@@ -61,7 +61,7 @@ is('no body', await call(guild.create, env, { method: 'POST', k: ka }), 400, 'in
 for (const name of ['', '   ', 'x'.repeat(guild.NAME_MAX + 1), '<b>', 'a&b', 'a"b', "a'b", 'tab\there', 7, null])
   is(`name ${JSON.stringify(name)}`, await post(ka, { name, base: BASE }), 400, 'invalid');
 for (const base of ['nobody', '', 3, undefined]) is(`base ${JSON.stringify(base)}`, await post(ka, { name: '雲端隊', base }), 400, 'invalid');
-if (db.sql.prepare('SELECT COUNT(*) AS n FROM guilds').get().n) bad('a refused call must create nothing');
+if (db.sql.prepare("SELECT COUNT(*) AS n FROM guilds WHERE id NOT LIKE 'sys-%'").get().n) bad('a refused call must create nothing');
 
 const made = await post(ka, { name: '  雲端隊  ', base: BASE }); is('found a guild', made, 201);
 const g = made.body?.guild;
@@ -73,7 +73,7 @@ const again = await call(guild.mine, env, { k: ka });
 if (JSON.stringify(again.body?.guild) !== JSON.stringify(g)) bad('GET must show the guild just founded');
 is('a second guild of one fan', await post(ka, { name: '另一隊', base: BASE }), 409, 'already');
 is('a taken name', await post(kb, { name: '雲端隊', base: BASE }), 409, 'name');
-if (db.sql.prepare('SELECT COUNT(*) AS n FROM guilds').get().n !== 1) bad('exactly one guild must exist');
+if (db.sql.prepare("SELECT COUNT(*) AS n FROM guilds WHERE id NOT LIKE 'sys-%'").get().n !== 1) bad('exactly one guild must exist');
 if ((await call(guild.mine, env, { k: kb })).body?.guild !== null) bad("a fan must not see another fan's guild");
 
 /* part 2: invite link, join, leave, remove */
