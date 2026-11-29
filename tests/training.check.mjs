@@ -35,7 +35,8 @@ import { validateSplit, evenSplit, defaultSplit, ROLE_SPLIT, PITCH_SHARE, trainK
 import { targets, daysTo, choiceOf, withPitches, pitchRun, learnDays, LEARN_WIDE } from '../league/tools/train_sim.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DAYS = 400, EPS = 1e-9;
+const SIXTH = Math.ceil(DAYS_PER_SEASON / 6);   /* a sixth of a season */
+const DAYS = Math.round(DAYS_PER_SEASON * 2.2), EPS = 1e-9;   /* about two seasons: ages 20-24 stay before the decline */
 const problems = [], bad = m => problems.push(m);
 const rng = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
@@ -86,7 +87,7 @@ for (const role of ['RP', 'CL']) if (!(ROLE_SPLIT.SP.stuff < ROLE_SPLIT[role].st
   if (makePlayer(9, PIT).player.pitches) bad('a pitcher created without a list got pitches');
   /* a pitch grows with its share and never moves the overall */
   const s = { pit: true, age0: 20, day: 0, pot: 99, split: { stuff: 0, ctrl: 0, arm: 0, [FB]: 100 }, abil: { stuff: 60, ctrl: 60, arm: 60, [FB]: 60 } }, o0 = overallOf(s);
-  for (let d = 0; d < 30; d++) trainDay(s, rng(d), 0);
+  for (let d = 0; d < SIXTH; d++) trainDay(s, rng(d), 0);
   if (!(s.abil[FB] > 60) || s.abil.stuff !== 60 || overallOf(s) !== o0) bad(`100 % on ${FB}: pitch ${s.abil[FB]}, stuff ${s.abil.stuff}, overall ${o0} -> ${overallOf(s)}`);
   /* more pitches, slower to the 一軍 (train_sim) */
   const sr2 = rng(5); let slower = 0, faster = 0;
@@ -118,7 +119,7 @@ for (const role of ['RP', 'CL']) if (!(ROLE_SPLIT.SP.stuff < ROLE_SPLIT[role].st
     if (learnPitch(s, CU).length || knownPitches(s).includes(CU)) bad(`${CU} refused or thrown at once after ${SL}`);
   }
   { const s = mk(99), o0 = overallOf(s); learnPitch(s, SL, { stuff: 0, ctrl: 0, arm: 0, [FB]: 0, [SL]: 100 });
-    for (let d = 0; d < 30; d++) trainDay(s, rng(d), 0);
+    for (let d = 0; d < SIXTH; d++) trainDay(s, rng(d), 0);
     if (overallOf(s) !== o0 || s.abil.stuff !== 60) bad('learning a pitch moved the overall'); }
   const lr = rng(11); let slower = 0;
   for (let i = 1; i < 40; i += 2) { const made = withPitches(makePlayer(3000 + i, choiceOf(i, lr)), 1); if (!(learnDays(made, SL, LEARN_WIDE, 0, i) < learnDays(made, SL, LEARN_SHARE, 0, i))) slower++; }

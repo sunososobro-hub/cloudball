@@ -22,6 +22,8 @@ const labelOf = k => ABILITY_LABEL[k] || k;   /* a pitch is shown by its own nam
 /* the 九宮格 side that follows the split: batting abilities train in bat practice, pitching abilities in pitch practice */
 export const sideOf = p => (kindOf(p) === 'pit' ? 'pitch' : 'bat');
 export const bonusOf = r => (r && r.tier === 'full' ? ACTIVE_BONUS : r && r.tier === 'half' ? BONUS_HALF : 0);
+/* the bonus as shown: one decimal (ACTIVE_BONUS is a season's gain over 14 days, #1027) */
+export const bonusText = r => String(Math.round(bonusOf(r) * 10) / 10);
 export const gameUrl = (id, side) => `${GAME_PAGE}?player=${encodeURIComponent(id)}&side=${side}`;
 
 /* the saved split when it is a legal one for this player, else his default (pitchers by role, batters even) */
@@ -47,7 +49,7 @@ export function handsOffText(table, p) {
   return `放養：${Math.round(100 * h.share)}% 的球員在 ${table.horizon} 天內練到 ready（綜合 ${table.target}，一軍中位數），這些人要 ${h.median} 天（中間一半在 ${h.p25}–${h.p75} 天）。ready 不等於上一軍，還要等位置。` +
     (table.active ? `認真練的話約 ${table.active.median} 天。` : '');
 }
-export const resultText = r => (r && r.result ? `最近一次練習：${r.result.side === 'bat' ? '打擊' : '投球'} ${r.result.pitches} 球 ${r.result.hits} ${r.result.side === 'bat' ? '安打' : '成功'}，訓練加成 +${bonusOf(r.result)}。` : '還沒有練習紀錄。');
+export const resultText = r => (r && r.result ? `最近一次練習：${r.result.side === 'bat' ? '打擊' : '投球'} ${r.result.pitches} 球 ${r.result.hits} ${r.result.side === 'bat' ? '安打' : '成功'}，訓練加成 +${bonusText(r.result)}。` : '還沒有練習紀錄。');
 
 /* #558: the call-up state of player `id`, from league/callup.js `decide` over the site data (no rule here). Local display only (rule 10).
  * The queue is the 二軍 pool (tier 2) plus him; days waited are not on the site, so ties fall to id. null when he is not in the data. */

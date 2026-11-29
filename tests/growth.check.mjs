@@ -9,7 +9,7 @@
 import { createRequire } from 'node:module';
 import { CREATE, makePlayer } from '../league/freeagents.js';
 import { growTo, viewOf, checkpointOf, CKPT_EVERY } from '../league/growth.js';
-import { ABIL_MAX, DAYS_PER_SEASON, overallOf } from '../league/training.js';
+import { ABIL_MAX, DAYS_PER_SEASON, ACTIVE_BONUS, overallOf } from '../league/training.js';
 import { RETIRE_AGE } from '../league/callup.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
 import * as lib from '../functions/lib/agents.js';
@@ -17,6 +17,7 @@ import * as lib from '../functions/lib/agents.js';
 const problems = [], bad = m => problems.push(m);
 const rng = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const r = rng(564), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const EDGE = Math.floor(DAYS_PER_SEASON / 3);   /* a third of a season of the mini-game bonus (#1027; was 60 of 180), rounded down */
 const DAYS = [1, 7, 29, 30, 31, 100, DAYS_PER_SEASON, 400];
 
 for (let i = 0; i < 40; i++) {
@@ -36,8 +37,8 @@ for (let i = 0; i < 40; i++) {
     for (const [k, x] of Object.entries(full.abil)) if (x > ABIL_MAX) bad(`${tag}: ${k} ${x} passes ${ABIL_MAX}`);
   }
   if (!p.role) { const g = viewOf(p, R, growTo(p, R, DAYS_PER_SEASON)); if (R.pot > R.ovr + 5 && g.ratings.ovr <= R.ovr) bad(`${tag}: no growth in a season (${R.ovr} -> ${g.ratings.ovr}, pot ${R.pot})`); }
-  const bonus = { ...p, bonus: Object.fromEntries(Array.from({ length: 60 }, (_, d) => [d, 0.5])) };
-  if (R.pot > R.ovr + 8 && overallOf(growTo(bonus, R, 60)) <= overallOf(growTo(p, R, 60))) bad(`${tag}: a 60-day bonus does not help`);
+  const bonus = { ...p, bonus: Object.fromEntries(Array.from({ length: EDGE }, (_, d) => [d, ACTIVE_BONUS])) };
+  if (R.pot > R.ovr + 8 && overallOf(growTo(bonus, R, EDGE)) <= overallOf(growTo(p, R, EDGE))) bad(`${tag}: a ${EDGE}-day bonus does not help`);
   const old = { ...p, age: RETIRE_AGE - 1 }, a = growTo(old, R, 5 * DAYS_PER_SEASON), b = growTo(old, R, 9 * DAYS_PER_SEASON);
   if (a.day !== DAYS_PER_SEASON || !same(a.abil, b.abil)) bad(`${tag}: a player reaching age ${RETIRE_AGE} keeps training (day ${a.day})`);
 }
