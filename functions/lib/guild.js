@@ -1,6 +1,7 @@
 /* Guilds, #800 part 1: one fan founds a guild and is its 領隊 (management) and, by default, its 總教練 (strategy, part 3).
  * Never official, no chat, $0. Uses the fan account of agents.js (key -> SHA-256 id) and the same D1 store; the engine is not touched
- * (rule 10). A guild plays on the roster of one league team (`base`); a member replaces the NPC at his position (part 2).
+ * (rule 10). An old guild plays on the roster of one league team (`base`); a member replaces the NPC at his position (part 2).
+ * #1001 (owner 2026-11-29): a new guild has no base team (`base` = ''); its empty seats are stand-ins at the lock (league/guild_base.js).
  * One guild per fan: guilds.leader and guild_members.agent_id are unique. */
 import { guarded, json, fail, readBody, methodNotAllowed, sha256 } from './agents.js';
 import { moveStep, limited } from './caps.js';
@@ -31,7 +32,8 @@ export const lineupAtLock = row => {
 };
 /* guild colours (#800 part 8): a fixed palette, so a request can never put its own text into a style; null = none chosen */
 export const GUILD_COLORS = ['#c0392b', '#e67e22', '#d4ac0d', '#27ae60', '#16a085', '#2980b9', '#8e44ad', '#7f8c8d'];
-export const BASES = TEAMS.map(t => t.id);
+/* a guild's base team as the page shows it: null for a guild without one (#1001) */
+export const baseView = id => id ? { id, name: TEAMS.find(t => t.id === id)?.name || id } : null;
 /* a guild name: 1..NAME_MAX characters, no control characters, no < > & " ' (it is drawn as text, never as markup) */
 export const nameProblem = raw => {
   if (typeof raw !== 'string') return 'name must be text';
@@ -45,11 +47,10 @@ export const nameProblem = raw => {
 const viewOf = async (db, g, viewer) => {
   const rows = (await db.prepare(`SELECT m.agent_id, p.name, p.kind, p.ovr, p.player FROM guild_members m
     LEFT JOIN players p ON p.agent_id = m.agent_id WHERE m.guild_id = ?1 ORDER BY m.joined_at, m.agent_id`).bind(g.id).all()).results;
-  const team = TEAMS.find(t => t.id === g.base);
   const lineup = lineupAtLock(await db.prepare('SELECT batting, sp FROM guild_lineups WHERE guild_id = ?1').bind(g.id).first());
   /* a member's ref names him to the 領隊 for a removal without showing his agent id */
   const refs = await Promise.all(rows.map(async r => (await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN)));
-  return { id: g.id, name: g.name, system: isSystemId(g.id), color: GUILD_COLORS.includes(g.color) ? g.color : null, rest: g.rest === 1 || g.rest === true, base: { id: g.base, name: team ? team.name : g.base }, created: g.created_at, lineup,
+  return { id: g.id, name: g.name, system: isSystemId(g.id), color: GUILD_COLORS.includes(g.color) ? g.color : null, rest: g.rest === 1 || g.rest === true, base: baseView(g.base), created: g.created_at, lineup,
     /* agent ids never leave the server: roles are flags on the member rows */
     members: rows.map((r, i) => {
       let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
@@ -80,7 +81,7 @@ const placeInSystem = async (db, agent) => {
 export const isGuildId = id => typeof id === 'string' && (/^[0-9a-f]{12}$/.test(id) || isSystemId(id));
 const systemList = async (db, except) => {
   const taken = await systemTaken(db);
-  return SYSTEM_GUILDS.filter(g => g.id !== except).map(g => ({ id: g.id, name: g.name, base: TEAMS.find(t => t.id === g.base)?.name || g.base, seats: GUILD_SEATS, taken: taken[g.id] || 0 }));
+  return SYSTEM_GUILDS.filter(g => g.id !== except).map(g => ({ id: g.id, name: g.name, base: baseView(g.base)?.name || null, seats: GUILD_SEATS, taken: taken[g.id] || 0 }));
 };
 
 /* GET /api/guild: this agent's guild, or null */
@@ -89,19 +90,20 @@ export const mine = guarded(async ({ request, db, agent }) => {
   /* ?join=<guild id>: what the invite link shows before he taps join (name, base, seats; no member names) */
   const code = new URL(request.url).searchParams.get('join');
   const inv = code && isGuildId(code) ? await db.prepare('SELECT g.id, g.name, g.base, (SELECT COUNT(*) FROM guild_members WHERE guild_id = g.id) AS n FROM guilds g WHERE g.id = ?1').bind(code).first() : null;
-  const invite = inv ? { id: inv.id, name: inv.name, base: TEAMS.find(t => t.id === inv.base)?.name || inv.base, seats: GUILD_SEATS, taken: inv.n } : null;
+  const invite = inv ? { id: inv.id, name: inv.name, base: baseView(inv.base)?.name || null, seats: GUILD_SEATS, taken: inv.n } : null;
   /* #916: the 系統工會 a fan may join by choice (name, base, seats taken), when he has none of his own; a placed fan sees the others to switch to */
   const systemGuilds = g && !isSystemId(g.id) ? [] : await systemList(db, g && g.id);
-  return json(200, { ok: true, guild: g ? await viewOf(db, g, agent.id) : null, invite, systemGuilds, seats: GUILD_SEATS, bases: TEAMS.map(t => ({ id: t.id, name: t.name })), nameMax: NAME_MAX, colors: GUILD_COLORS });
+  return json(200, { ok: true, guild: g ? await viewOf(db, g, agent.id) : null, invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
 }, { needKey: true });
 
-/* POST /api/guild { name, base }: found a guild; the founder is 領隊 and 總教練 and the first member */
+/* POST /api/guild { name }: found a guild; the founder is 領隊 and 總教練 and the first member. No base team (#1001): every other seat starts empty,
+ * a `base` in the body is ignored, and the row stores '' (the column is NOT NULL for the old guilds). */
+export const NO_BASE = '';
 export const create = guarded(async ({ request, db, agent }) => {
   const body = await readBody(request);
   if (!body) return fail(400, 'invalid', { reasons: ['no choice given'] });
   const reasons = [], bad = nameProblem(body.name);
   if (bad) reasons.push(bad);
-  if (!BASES.includes(body.base)) reasons.push(`base must be one of ${BASES.join(', ')}`);
   if (reasons.length) return fail(400, 'invalid', { reasons });
   if (isSystemName(body.name)) return fail(409, 'name');
   /* a fan placed in a 系統工會 may found his own: his seat there is given up in the same batch (#916) */
@@ -111,7 +113,7 @@ export const create = guarded(async ({ request, db, agent }) => {
   try {
     await db.batch([
       ...(cur ? [db.prepare('DELETE FROM guild_members WHERE agent_id = ?1 AND guild_id = ?2').bind(agent.id, cur.id)] : []),
-      db.prepare('INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES (?1, ?2, ?3, ?4, ?4, ?5)').bind(id, name, body.base, agent.id, now),
+      db.prepare('INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES (?1, ?2, ?3, ?4, ?4, ?5)').bind(id, name, NO_BASE, agent.id, now),
       db.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, ?2, ?3)').bind(agent.id, id, now),
     ]);
   } catch (e) {
@@ -119,7 +121,7 @@ export const create = guarded(async ({ request, db, agent }) => {
     const now2 = await myGuild(db, agent);
     return fail(409, now2 && !isSystemId(now2.id) ? 'already' : 'name');
   }
-  return json(201, { ok: true, guild: await viewOf(db, { id, name, base: body.base, leader: agent.id, coach: agent.id, created_at: now }, agent.id) });
+  return json(201, { ok: true, guild: await viewOf(db, { id, name, base: NO_BASE, leader: agent.id, coach: agent.id, created_at: now }, agent.id) });
 }, { needKey: true });
 
 /* one counted move of this fan (join / leave / remove / hand-over): the first one makes his counter row, then the capped UPDATE. false = over the cap */
