@@ -95,7 +95,9 @@ const ex = await call(guild.exportPage, env, { path: '/api/guilds/export' }); is
 const exC = (ex.body?.guilds || []).find(x => x.id === gC);
 if (!exC || exC.members.filter(m => m.player?.npc).length !== guild.GUILD_SEATS - 1) bad('the export must mark every signed filler npc');
 const list = await call(agents.list, env, { path: '/api/freeagents' }), seated = (list.body?.players || []).filter(p => p.seated).length;
-if (seated !== n("SELECT COUNT(*) AS n FROM guild_members WHERE agent_id LIKE 'sys:%'") || (list.body?.players || []).some(p => p.seated && !p.player?.system)) bad(`the free-agent list must mark exactly the signed fillers seated, got ${seated}`);
+/* the list is one page (#1048: the refilled pool is longer than a page): every seated row is a signed filler, and every listed signed filler is seated */
+const signedIds = new Set(db.sql.prepare("SELECT substr(agent_id, 5) AS id FROM guild_members WHERE agent_id LIKE 'sys:%'").all().map(r => r.id));
+if (!seated || (list.body?.players || []).some(p => !!p.seated !== signedIds.has(p.id) || (p.seated && !p.player?.system))) bad(`the free-agent list must mark exactly the signed fillers seated, got ${seated}`);
 const seatedIds = new Set((list.body?.players || []).filter(p => p.seated).map(p => p.id));
 if (!seatedIds.size || recruitRows(list.body?.players, fa.body?.guild, '').some(r => seatedIds.has(r.id))) bad('the recruiting view must list no seated filler');
 

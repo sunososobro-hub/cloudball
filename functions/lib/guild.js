@@ -3,7 +3,7 @@
  * (rule 10). An old guild plays on the roster of one league team (`base`); a member replaces the NPC at his position (part 2).
  * #1001 (owner 2026-11-29): a new guild has no base team (`base` = ''); its empty seats are stand-ins at the lock (league/guild_base.js).
  * One guild per fan: guilds.leader and guild_members.agent_id are unique. */
-import { guarded, json, fail, readBody, methodNotAllowed, sha256 } from './agents.js';
+import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers } from './agents.js';
 import { moveStep, limited } from './caps.js';
 import { TEAMS } from '../../league/teams.js';
 import { storedSet } from './agentset_store.js';
@@ -313,6 +313,7 @@ export const autofill = guarded(async ({ db, agent }) => {
   const have = (await db.prepare('SELECT p.kind, p.player FROM guild_members m JOIN players p ON p.agent_id = m.agent_id WHERE m.guild_id = ?1').bind(g.id).all()).results;
   const free = (await db.prepare(`SELECT p.agent_id, p.kind, p.ovr, p.player FROM players p WHERE p.agent_id LIKE ?1
     AND NOT EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = p.agent_id)`).bind(FILLER_PREFIX + '%').all()).results;
+  free.push(...await refillFillers(db, free));   /* #1048: the pool tops itself up, so every guild can reach a full roster */
   const picks = autofillPicks(free, have, open);
   if (!picks.length) return json(200, { ok: true, signed: 0, guild: await viewOf(db, g, agent.id) });
   if (!(await countMove(db, agent))) return limited();
