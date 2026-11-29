@@ -17,7 +17,13 @@
  *     Only whole windows (WINDOW_NIGHTS nights, fixed: window w = nights [w*WINDOW_NIGHTS, (w+1)*WINDOW_NIGHTS)) are judged.
  *   canRejoin(leaves, id, night)   false while `night` is inside the REJOIN_COOLDOWN_WINDOWS windows after he left (leaves = this guild's leaversOf)
  *   destinations(leaves, seats)    each leaver (in the given order) takes the open 系統工會 seat of the lowest id (seats = [{ id, open }]),
- *                                  else 'free' (自由市場): [{ id, to }]. Fill-in NPCs at lock (#798) are not members: never pass them in. */
+ *                                  else 'free' (自由市場): [{ id, to }]. Fill-in NPCs at lock (#798) are not members: never pass them in.
+ *
+ * #917 part 7 (wiring into the nightly run):
+ *   marksFrom(nights, id, upTo)    the guild's marks of nights 0..upTo-1 from the published night files of one season (guild_night.js `marks`);
+ *                                  a night with no file, or a file without that guild, is 'off' (not offered: never held against the guild)
+ *   stayingMembers(guild, nights, night)   an export guild with the NPC members who have left by `night` taken out (members whose `player.npc === true`
+ *                                  and `player.joined` = the night index he joined; id = his name); fans and members without those fields always stay */
 
 export const WINDOW_NIGHTS = 7;                  /* one window = one week of guild nights */
 export const DEMAND_SHARE_BY_OVR = [             /* [min overall, share of offered nights he wants played]; first guess, the owner can change it */
@@ -83,4 +89,18 @@ export function destinations(leaves, seats) {
     if (s) s.open--;
     return { id: l.id, to: s ? s.id : 'free' };
   });
+}
+
+export function marksFrom(nights, id, upTo) {
+  const at = new Map();
+  for (const f of nights || []) if (f && Number.isInteger(f.night) && f.marks && typeof f.marks[id] === 'string') at.set(f.night, f.marks[id]);
+  return Array.from({ length: Math.max(0, upTo | 0) }, (_, n) => at.get(n) || 'off');
+}
+
+export function stayingMembers(guild, nights, night) {
+  const members = (guild.members || []).flatMap(m => (m && m.player && m.player.npc === true && Number.isInteger(m.player.joined)
+    ? [{ id: m.player.name, name: m.player.name, npc: true, joined: m.player.joined, ovr: m.player.ovr }] : []));
+  if (!members.length) return guild;
+  const gone = new Set(leaversOf({ members, marks: marksFrom(nights, guild.id, night) }).filter(l => l.night <= night).map(l => l.id));
+  return gone.size ? { ...guild, members: guild.members.filter(m => !(m && m.player && m.player.npc === true && gone.has(m.player.name))) } : guild;
 }
