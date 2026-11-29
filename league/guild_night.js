@@ -17,7 +17,8 @@
  *   freeze(exp, date, commit)               the lock snapshot (sorted by id; only public fields)
  *   fixtures(ids, night)                    the pairings of a night: circle method over the sorted ids, a bye when the count is odd
  *   shardOf(key)                            0..LINE_SHARDS-1 (FNV-1a of the key)
- *   guildNight({ exp, date, commit, season, night, prev, play, rosterOf, beacon?, round? })   the four kinds of file above
+ *   gamesOf(ids, night, plan?)              the night's games: the plan's (guild_schedule.nightPlan, #917 part 3) or the old round robin
+ *   guildNight({ exp, date, commit, season, night, prev, plan?, play, rosterOf, beacon?, round? })   the four kinds of file above
  *   lockFile({ exp, date, commit, round? })  { path, text } of the lock alone: the only file public before kickoff (#917 part 3)
  *   splitPublish(files)                     { before, after }: the lock goes out before the games; night, standings and lines only after the last game
  *
@@ -75,6 +76,14 @@ export function fixtures(ids, night) {
   return out;
 }
 
+/* #917 part 3: the games of a night. `plan` = a guild_schedule.nightPlan result (divisions, finals, 休賽, dormant); none = the old round robin of every guild.
+ * A plan game of an unknown guild or of a guild against itself is dropped; order = division order, so same plan = same bytes. */
+export function gamesOf(ids, night, plan) {
+  if (!plan) return fixtures(ids, night);
+  const known = new Set(ids);
+  return (plan.divisions || []).flatMap(d => d.games).filter(g => g && g.home !== g.away && known.has(g.home) && known.has(g.away));
+}
+
 const lockText = lock => JSON.stringify(lock) + '\n';
 const withRound = (lock, round) => (round === undefined ? lock : { ...lock, round });
 
@@ -89,7 +98,7 @@ export function splitPublish(files) {
   return { before, after };
 }
 
-export function guildNight({ exp, date, commit, season, night, prev = {}, play, rosterOf, beacon, round }) {
+export function guildNight({ exp, date, commit, season, night, prev = {}, plan, play, rosterOf, beacon, round }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('guildNight: date must be YYYY-MM-DD');
   if (!Number.isInteger(season) || !Number.isInteger(night) || night < 0) throw new Error('guildNight: season and night must be whole numbers');
   if (beacon !== undefined && (!isBeacon(beacon) || round === undefined)) throw new Error('guildNight: beacon must be 64 hex digits and come with its round');
@@ -103,7 +112,7 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, play, 
   table.order = ids.slice();
   const games = [], shards = {};
   const shardRows = i => shards[i] || (shards[i] = structuredClone((prev.lines && prev.lines[i]) || {}));
-  for (const { home, away } of fixtures(ids, night)) {
+  for (const { home, away } of gamesOf(ids, night, plan)) {
     let done = null;
     for (let n = 0; n <= TIE_REPLAYS && !done; n++) {
       const seed = seedOf(home, away, n);
