@@ -5,6 +5,7 @@
  *     OPTIONAL_MS, so play.html could not fall back to the frozen game;
  *   - arm() does not put a named line + 重試 on the entry card after STALL_MS, or does so once the button woke or boot failed;
  *   - STALL_MS is over 20 s (issue #668) or the replay give-up comes after the stall line.
+ *   - stampBuild() / readBuild() do not put the sha7 of .deploy-stamp in BOOT.t.build, or not '?' when it is unreadable (#236).
  * Usage: node tests/bootwait.check.mjs */
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -68,6 +69,22 @@ W.hide(doc);
 
 if (W.STALL_MS > 20000) bad(`STALL_MS ${W.STALL_MS} > 20000 (#668)`);
 if (!(W.OPTIONAL_MS < W.STALL_MS)) bad('OPTIONAL_MS must end before the stall line shows');
+
+/* #236: build commit from .deploy-stamp (the real stamp file must parse, so a format change cannot silently give '?') */
+{
+  const stamp = readFileSync(path.join(ROOT, '.deploy-stamp'), 'utf8'), sha = stamp.trim().split(/\s+/).pop();
+  if (W.stampBuild(stamp) !== sha.slice(0, 7)) bad(`stampBuild: .deploy-stamp ${JSON.stringify(stamp.trim())} gave ${W.stampBuild(stamp)}`);
+  if (W.stampBuild('') !== '?' || W.stampBuild('<!doctype html><html>') !== '?' || W.stampBuild(null) !== '?') bad('stampBuild: no sha must give ?');
+  const run = async (fetchFn, pre) => { const B = { t: { ...pre } }; await W.readBuild(B, fetchFn); return B.t.build; };
+  const ok = t => async () => ({ ok: true, text: async () => t });
+  const got = await run(ok(stamp));
+  if (got !== sha.slice(0, 7)) bad(`readBuild: served stamp gave ${got}`);
+  if (await run(async () => ({ ok: false, text: async () => stamp })) !== '?') bad('readBuild: 404 must give ?');
+  if (await run(async () => { throw new Error('offline'); }) !== '?') bad('readBuild: a failed fetch must give ?');
+  if (await run(() => { throw new Error('no fetch'); }) !== '?') bad('readBuild: a throwing fetch must give ?');
+  if (await run(ok('<!doctype html>')) !== '?') bad('readBuild: an HTML fallback page must give ?');
+  if (await run(ok(stamp), { build: 'keep' }) !== 'keep') bad('readBuild: must keep a build already set');
+}
 
 if (problems.length) { console.error('bootwait: FAIL\n  ' + problems.join('\n  ')); process.exit(1); }
 console.log(`bootwait: ok (stall line at ${W.STALL_MS / 1000} s, replay give-up at ${W.OPTIONAL_MS / 1000} s, farm ${fid} blocked -> ${thrown.status})`);
