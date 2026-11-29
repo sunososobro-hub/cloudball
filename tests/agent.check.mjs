@@ -188,7 +188,9 @@ is('create with a taken name', await call(lib.create, env, { method: 'POST', k: 
     cdb.sql.prepare("UPDATE players SET agent_id = 'free:' || pid WHERE pid = ?").run(f3.pid);
     is('a released player is not a 系統 filler', await post(kb, { id: f3.pid }), 409);
     if (cdb.sql.prepare('SELECT agent_id FROM players WHERE pid = ?').get(f2.pid).agent_id !== 'sys:' + f2.pid) bad('an untouched filler must stay a filler');
-    await call(lib.create, cenv, { method: 'POST', k: kc, body: BAT });
+    /* #999: the fan's seed is random, so his first name can hit a filler's (409 name): draw the next name until it is free, then the create must be 201 */
+    let made; for (let draw = 0; draw < 20; draw++) { made = await call(lib.create, cenv, { method: 'POST', k: kc, body: { ...BAT, nameDraw: draw } }); if (made.status !== 409) break; }
+    is('claim check: the fan creates a player first', made, 201);
     is('claim by a fan who created a player first', await post(kc, { id: f2.pid }), 409, 'owned');
   } }
 
