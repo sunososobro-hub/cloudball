@@ -3,19 +3,20 @@
  * Checks what the plain-Node checks cannot see: the "AI 語音" label shows while bank audio can play, the page asks only for clip files of
  * lines whose clips are ALL in the manifest (never half a line), never the whole bank, and the browser voice never says a bank line.
  * Needs `playwright` (skips without it) and three.js: the CDN, or OFFLINE_THREE=<node_modules/three> for a machine without that network.
- * Usage: node tests/bank_browser.check.mjs   (PORT=8124) */
+ * Not a *.check.mjs (static.mjs must not boot a browser); like tests/smoke/play.mjs, the ci.yml `full` job should run it after the play smoke (protected path, own ticket).
+ * Usage: node tests/smoke/bank_voice.mjs   (PORT=8124) */
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TEAMS } from '../engine/index.js';
-import { parseRecording } from '../league/recording.js';
-import { draftFromBank } from '../commentary/player.js';
-import { bankFile, BANK_DIR } from '../commentary/bankplay.js';
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-let chromium; try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { console.log('bank_browser: playwright not installed, skipped'); process.exit(0); }
+import { TEAMS } from '../../engine/index.js';
+import { parseRecording } from '../../league/recording.js';
+import { draftFromBank } from '../../commentary/player.js';
+import { bankFile, BANK_DIR } from '../../commentary/bankplay.js';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+let chromium; try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { console.log('bank_voice: playwright not installed, skipped'); process.exit(0); }
 const PORT = Number(process.env.PORT || 8124), READY_MS = 90000, PLAY_MS = 25000;
 const MANIFEST_SHARE = 85;   /* percent of the draft's clip ids that get a (silent) fixture clip; the rest are missing */
 const SILENT_MP3 = Buffer.from('SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMAAAAAAAAAAAAAAA//NwwAAAAAAAAAAAAEluZm8AAAAPAAAACAAAAYcAiIiIiIiIiIiIiIiImZmZmZmZmZmZmZmZqqqqqqqqqqqqqqqqqru7u7u7u7u7u7u7u8zMzMzMzMzMzMzMzMzd3d3d3d3d3d3d3d3u7u7u7u7u7u7u7u7u////////////////AAAAAExhdmM2MC4zMQAAAAAAAAAAAAAAACQC1AAAAAAAAAGHZX1jsAAAAAAAAAAAAAAAAAD/8xDEAAAAA0gAAAAATEFNRTMuMTAwVVVVVf/zEsQNAAADSAAAAABVVVVVVVVVVVVVVVVVVf/zEMQbAAADSAAAAABVVVVVVVVVVVVVVVVV//MQxCgAAANIAAAAAFVVVVVVVVVVVVVVVVX/8xDENQAAA0gAAAAAVVVVVVVVVVVVVVVVVf/zEMRCAAADSAAAAABVVVVVVVVVVVVVVVVV//MQxE8AAANIAAAAAFVVVVVVVVVVVVVVVVX/8xDEXAAAA0gAAAAAVVVVVVVVVVVVVVVVVQ==', 'base64');
@@ -30,7 +31,7 @@ const okFiles = new Set(playable.flatMap(l => l.clips.map(bankFile)));
 const allManifestFiles = new Set(Object.keys(manifest).map(bankFile));
 const allFiles = new Set(draft.flatMap(l => (l.clips || []).map(bankFile)));
 const bad = [], bad_ = m => bad.push(m);
-if (playable.length < 5 || playable.length === draft.length) { console.error(`bank_browser: fixture is not useful (${playable.length} of ${draft.length} lines playable)`); process.exit(1); }
+if (playable.length < 5 || playable.length === draft.length) { console.error(`bank_voice: fixture is not useful (${playable.length} of ${draft.length} lines playable)`); process.exit(1); }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.txt': 'text/plain', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav' };
 const asked = new Set(), BASE = `commentary/${BANK_DIR}`;
 const server = createServer(async (req, res) => {
@@ -72,7 +73,7 @@ try {
   if (asked.size >= allFiles.size) bad_(`fetched ${asked.size} of ${allFiles.size} clip files: the whole game's bank`);
   const lineTexts = new Set(draft.map(l => l.text));
   for (const t of spoken) if (lineTexts.has(t)) bad_(`the browser voice said a bank line: ${t}`);
-  console.log(`bank_browser: ${playable.length}/${draft.length} lines playable, ${asked.size} clip files fetched, ${spoken.length} browser-voice texts`);
+  console.log(`bank_voice: ${playable.length}/${draft.length} lines playable, ${asked.size} clip files fetched, ${spoken.length} browser-voice texts`);
 } finally { await browser.close(); server.close(); }
-if (bad.length) { console.error('bank_browser FAIL\n - ' + bad.join('\n - ')); process.exit(1); }
-console.log('bank_browser ok');
+if (bad.length) { console.error('bank_voice FAIL\n - ' + bad.join('\n - ')); process.exit(1); }
+console.log('bank_voice ok');
