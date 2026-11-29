@@ -35,7 +35,8 @@
 1. If the owner strikes wave-2 lines (list at the top of the #54 wave-2 PR), rewrite only those; then #54 closes. Order: issue #68.
 2. #336 follow-ups: fill 二軍/free agents (`buildSite({second, free})`) once placement exists; add each new recorded game to `RECORDED_GAMES`.
 
-- #916 part 1 (#800 part 5): `system_guild.js` (pure) = one 系統工會 per league team (`sys-<team>`, NPC 領隊 / 總教練 `npc:<team>`, `TOP_DIVISION`), `placeFan` (most open seats, FNV tie); D1 seeds the rows (`agents.js` `seedSystemGuilds`); GET /api/guild places a fan with a player, no guild and no guild_fans row; a placed fan can found / join (his row moves) / leave; team names reserved. `tests/system_guild.check.mjs`. Left: guild page text for a 系統工會, league NPC players as its lineup in guild_night (`guild_roster` base team already does it), joining a 系統工會 by choice.
+- #916 part 1 (#800 part 5): `system_guild.js` (pure) = one 系統工會 per league team (`sys-<team>`, NPC 領隊 / 總教練 `npc:<team>`, `TOP_DIVISION`), `placeFan` (most open seats, FNV tie); D1 seeds the rows (`agents.js` `seedSystemGuilds`); GET /api/guild places a fan with a player, no guild and no guild_fans row; a placed fan can found / join (his row moves) / leave; team names reserved. `tests/system_guild.check.mjs`. Left: guild page text for a 系統工會, league NPC players as its lineup in guild_night (`guild_roster` base team already does it).
+- #916 part 2: joining a 系統工會 by choice: `join` takes `sys-<team>` (`isGuildId`; same seat-checked INSERT / row move; his own one = 409 already), `?join=sys-<team>` previews it, GET returns `systemGuilds` (name, base, seats, taken; all for a guildless fan, the others for a placed one, [] in a fan guild); guild.html maker lists them (full = disabled). `tests/system_guild.check.mjs`.
 
 ## Known traps
 - The engine looks players up by `name`: full names must stay unique per team or games change.

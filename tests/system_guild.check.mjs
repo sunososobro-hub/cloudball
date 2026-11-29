@@ -5,7 +5,9 @@
  *   - the database has no 系統工會 rows, or a fan guild can take a league team's name (create or rename);
  *   - a fan with a player and no guild is not placed on GET /api/guild, a fan with no player is, or a fan who left is placed again;
  *   - a placed fan can save the lineup, rename, remove or hand over (the NPC 總教練 keeps the automatic lineup), or cannot leave, found his own guild or join by invite;
- *   - a 系統工會 is placed past GUILD_SEATS, or an answer shows an agent id.
+ *   - a 系統工會 is placed past GUILD_SEATS, or an answer shows an agent id;
+ *   - a guildless fan cannot see the 系統工會 list, preview one or join one by choice, a placed fan cannot switch to another, a fan guild member sees the list,
+ *     or a join by choice takes a full 系統工會, an unknown sys- id, or the one he is already in.
  * Usage: node tests/system_guild.check.mjs */
 import { createRequire } from 'node:module';
 import * as agents from '../functions/lib/agents.js';
@@ -47,9 +49,9 @@ const makeDb = () => {
 const HOST = 'https://dev.cloudball-3uy.pages.dev';
 const key = () => [...crypto.getRandomValues(new Uint8Array(32))].map(x => x.toString(16).padStart(2, '0')).join('');
 let ipN = 0;
-const call = async (handler, env, { method = 'GET', k, body } = {}) => {
+const call = async (handler, env, { method = 'GET', k, body, query = '' } = {}) => {
   const headers = { 'CF-Connecting-IP': `10.1.${ipN >> 8 & 255}.${++ipN & 255}` }; if (k) headers.authorization = `Bearer ${k}`;
-  const res = await handler({ request: new Request(HOST + '/api/guild', { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env });
+  const res = await handler({ request: new Request(HOST + '/api/guild' + query, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env });
   return { status: res.status, body: await res.json().catch(() => null) };
 };
 const is = (what, r, status, why) => { if (r.status !== status || (why && r.body?.why !== why)) bad(`${what}: expected ${status}${why ? ' ' + why : ''}, got ${r.status} ${JSON.stringify(r.body)}`); };
@@ -94,6 +96,22 @@ if (j.body?.guild?.id !== own.body?.guild?.id || db.sql.prepare('SELECT COUNT(*)
 is('leave', await call(guild.leave, env, { method: 'POST', k: k2 }), 200);
 if ((await call(guild.mine, env, { k: k2 })).body?.guild !== null) bad('a fan who left must not be placed again');
 
+/* joining a 系統工會 by choice (#916 part 2): the list, the preview, the join, a switch */
+if ((await call(guild.mine, env, { k: k1 })).body?.systemGuilds?.length !== 0) bad('a fan guild member must not get the 系統工會 list');
+const left = (await call(guild.mine, env, { k: k2 })).body?.systemGuilds;
+if (!Array.isArray(left) || left.length !== TEAMS.length || left.some((x, i) => x.id !== SYSTEM_GUILDS[i].id || x.name !== TEAMS[i].name || x.seats !== guild.GUILD_SEATS || x.taken !== 0)) bad(`a guildless fan must get every 系統工會 with its seats, got ${JSON.stringify(left)}`);
+const pv = (await call(guild.mine, env, { k: k2, query: `?join=${b}` })).body?.invite;
+if (!pv || pv.id !== b || pv.name !== TEAMS[1].name || pv.taken !== 0) bad(`?join=<系統工會> must preview it, got ${JSON.stringify(pv)}`);
+is('join an unknown sys- id', await call(guild.join, env, { method: 'POST', k: k2, body: { guild: 'sys-nope' } }), 400, 'invalid');
+const pick = await call(guild.join, env, { method: 'POST', k: k2, body: { guild: b } }); is('guildless fan picks a 系統工會', pick, 200);
+if (pick.body?.guild?.id !== b || !pick.body.guild.system || pick.body.guild.members.length !== 1 || !pick.body.guild.members[0].me) bad('a pick must seat him in that 系統工會');
+is('pick the 系統工會 he is in', await call(guild.join, env, { method: 'POST', k: k2, body: { guild: b } }), 409, 'already');
+const others = (await call(guild.mine, env, { k: k2 })).body?.systemGuilds;
+if (!Array.isArray(others) || others.length !== TEAMS.length - 1 || others.some(x => x.id === b)) bad('a placed fan must see the other 系統工會 only');
+is('placed fan switches 系統工會', await call(guild.join, env, { method: 'POST', k: k2, body: { guild: c } }), 200);
+if (db.sql.prepare('SELECT guild_id FROM guild_members WHERE guild_id LIKE \'sys-%\'').all().map(r => r.guild_id).join() !== c) bad('a switch must move his one row');
+is('leave after a pick', await call(guild.leave, env, { method: 'POST', k: k2 }), 200);
+
 /* seats: placement stops at GUILD_SEATS per 系統工會 */
 const total = guild.GUILD_SEATS * TEAMS.length;
 const placed = [];
@@ -101,6 +119,7 @@ for (let i = 0; i < total + 2; i++) { const k = await fan(10 + i); placed.push([
 const per = db.sql.prepare("SELECT guild_id, COUNT(*) AS n FROM guild_members WHERE guild_id LIKE 'sys-%' GROUP BY guild_id").all();
 if (per.length !== TEAMS.length || per.some(r => r.n !== guild.GUILD_SEATS)) bad(`every 系統工會 must fill to exactly GUILD_SEATS, got ${JSON.stringify(per)}`);
 if (placed.slice(-2).some(([, g]) => g !== null)) bad('a fan must stay guildless when every 系統工會 is full');
+is('pick a full 系統工會', await call(guild.join, env, { method: 'POST', k: placed[placed.length - 1][0], body: { guild: a } }), 409, 'full');
 
 /* a placed fan may leave (the NPC 領隊 is never him) */
 const [kp, gp] = placed[0];
@@ -109,4 +128,4 @@ is('placed fan leaves', await call(guild.leave, env, { method: 'POST', k: kp }),
 if ((await call(guild.mine, env, { k: kp })).body?.guild !== null) bad('a placed fan who left must stay guildless');
 
 if (problems.length) { console.error(`FAILED: ${problems.length} problem(s)`); for (const p of problems) console.error('  ' + p); process.exit(1); }
-console.log(`OK system_guild: ${TEAMS.length} 系統工會 (NPC 領隊 + 總教練, top division), placement by open seats up to ${guild.GUILD_SEATS}, placed fans can found / join / leave, team names reserved.`);
+console.log(`OK system_guild: ${TEAMS.length} 系統工會 (NPC 領隊 + 總教練, top division), placement by open seats up to ${guild.GUILD_SEATS}, placed fans can found / join / leave, a 系統工會 can be picked, team names reserved.`);

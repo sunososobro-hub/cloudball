@@ -29,7 +29,7 @@ async function api(method, body, path = '') {
 }
 const isClosed = r => !r.body || [0, 405, 501].includes(r.status) || (r.status === 404 && !r.body.why) || r.body.why === 'closed';
 
-const joinCode = () => { const c = new URLSearchParams(location.search).get('join'); return c && /^[0-9a-f]{12}$/.test(c) ? c : ''; };
+const joinCode = () => { const c = new URLSearchParams(location.search).get('join'); return c && /^([0-9a-f]{12}|sys-[a-z]+)$/.test(c) ? c : ''; };
 const inviteUrl = g => `${location.origin}${location.pathname}?join=${g.id}`;
 const fail = r => say(isClosed(r) ? '還沒開放。' : (WHY[r.body.why] || '沒成功，等一下再試。'), true);
 
@@ -242,7 +242,14 @@ function lineupBox(parent, g, edit) {
   draw();
 }
 
-function buildMaker(bases, nameMax) {
+/* #916: a fan with no guild may pick a 系統工會 (NPC 領隊 + 總教練) instead of founding one; the tap shows the same join card as an invite */
+function systemPicker(list) {
+  const box = el('div', 'seg'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', '系統工會');
+  for (const s of list) { const x = el('button', null, `${s.name}（${s.taken} / ${s.seats}）`); x.type = 'button'; x.disabled = s.taken >= s.seats; x.onclick = () => buildJoin(s); box.appendChild(x); }
+  return [el('h2', null, '或加入系統工會'), box];
+}
+
+function buildMaker(bases, nameMax, system = []) {
   const m = $('maker'); m.replaceChildren(el('h2', null, '成立球團'));
   const label = el('label', null, `團名（最多 ${nameMax} 個字）`), input = el('input'); input.type = 'text'; input.maxLength = nameMax; input.autocomplete = 'off';
   label.appendChild(input); m.appendChild(label);
@@ -257,7 +264,7 @@ function buildMaker(bases, nameMax) {
     if (r.body && r.body.ok) { say(''); showGuild(r.body.guild, r.body.seats); return; }
     go.disabled = false; say(isClosed(r) ? '還沒開放。' : (WHY[r.body.why] || '創團失敗，等一下再試。'), true);
   };
-  m.appendChild(go); m.hidden = false;
+  m.appendChild(go); if (system.length) m.append(...systemPicker(system)); m.hidden = false;
 }
 
 function buildJoin(inv) {
@@ -278,6 +285,6 @@ async function start() {
   if (isClosed(r)) { say('還沒開放。'); return; }
   if (!r.body.ok) { say(WHY[r.body.why] || '讀不到你的球團，等一下再試。', true); return; }
   palette = Array.isArray(r.body.colors) ? r.body.colors : []; say(''); $('mine').hidden = true; $('maker').hidden = true;
-  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.bases, r.body.nameMax);
+  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.bases, r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : []);
 }
 start();
