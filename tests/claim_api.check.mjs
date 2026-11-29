@@ -73,5 +73,29 @@ db.sql.prepare("UPDATE players SET player = json_set(player, '$.age', 99) WHERE 
 const ke = key(); await call(lib.register, env, { k: ke });
 is('a retired filler', await call(lib.claim, env, { k: ke, body: { id: old } }), 403, 'retired');
 
+/* #627 part 4: a 自由市場 snapshot player becomes the fan's row on his claim; a 一軍 snapshot player, a second claim and a second fan are refused */
+const snap = JSON.parse((await import('node:fs')).readFileSync(new URL('../league/site/players.json', import.meta.url)));
+const free = Object.entries(snap).filter(([, x]) => x.tier === 3 && x.age < 40), [bid, bat] = free.find(([, x]) => x.role === 'B'), [pid2, pit] = free.find(([, x]) => x.role === 'P');
+const first1 = Object.keys(snap).find(i => snap[i].tier === 1);
+const [kf, kg, kh] = [key(), key(), key()]; for (const k of [kf, kg, kh]) await call(lib.register, env, { k });
+is('a 一軍 snapshot player', await call(lib.claim, env, { k: kf, body: { id: first1 } }), 403, 'first');
+const sc = await call(lib.claim, env, { k: kf, body: { id: bid } }); is('claim a 自由市場 batter', sc, 200);
+const srow = db.sql.prepare('SELECT * FROM players WHERE pid = ?').get(bid);
+if (!srow || srow.agent_id.startsWith('sys:') || srow.agent_id.startsWith('free:')) bad('the snapshot claim made no row for the fan');
+else {
+  const sp = JSON.parse(srow.player), sr = JSON.parse(srow.ratings);
+  if (srow.name !== bat.name || srow.ovr !== bat.overall || sp.age !== bat.age || sp.pos !== bat.pos || sp.hand !== bat.hand || sp.num !== bat.num || srow.kind !== 'bat') bad('the snapshot batter lost his name, overall, age, position, hand or number');
+  for (const [k, v] of Object.entries(bat.abilities)) if (sr[k] !== v) bad(`the snapshot batter's ${k} changed: ${sr[k]} != ${v}`);
+  if (sp.system || sp.fan || sp.tier !== undefined) bad('the claimed row carries system / fan / tier');
+}
+is('the same snapshot player by another fan', await call(lib.claim, env, { k: kg, body: { id: bid } }), 409, 'taken');
+is('a second claim by the same fan', await call(lib.claim, env, { k: kf, body: { id: pid2 } }), 409, 'owned');
+const [t1, t2] = await Promise.all([call(lib.claim, env, { k: kg, body: { id: pid2 } }), call(lib.claim, env, { k: kh, body: { id: pid2 } })]);
+if ([t1, t2].filter(r => r.status === 200).length !== 1) bad(`two fans claiming one snapshot player: ${t1.status} + ${t2.status}, want exactly one 200`);
+const prow = db.sql.prepare('SELECT * FROM players WHERE pid = ?').get(pid2);
+if (!prow || prow.kind !== 'pit' || JSON.parse(prow.player).role !== pit.pos) bad('the snapshot pitcher row has the wrong kind or role');
+if (db.sql.prepare('SELECT COUNT(*) AS n FROM players WHERE pid = ?').get(pid2).n !== 1) bad('a snapshot player has more than one row');
+const mineS = await call(lib.mine, env, { method: 'GET', k: kf }); if (mineS.body?.player?.id !== bid || mineS.body.player.ovr !== bat.overall) bad('GET /api/player does not show the claimed snapshot player');
+
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log('claim_api.check ok');

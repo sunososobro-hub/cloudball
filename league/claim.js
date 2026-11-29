@@ -16,6 +16,7 @@
 import { RETIRE_AGE } from './callup.js';
 import { BAT_POSITIONS } from './needs.js';
 import { ROTATION_SIZE } from '../engine/constants.js';
+import { CREATE, presetHt } from './freeagents.js';
 
 export const TIER = { FIRST: 1, SECOND: 2, FREE: 3 };   /* same numbers as league/tools/site.mjs TIER */
 export const SECOND_BULLPEN = 4;                         /* relievers per 二軍, same as league/tools/site.mjs SECOND_BULLPEN (claim check) */
@@ -72,4 +73,17 @@ export function claimPlayer(players, opts = {}) {
   if (!gone) return no('full');
   delete out[gone];
   return { players: out, claimed: playerId, replaced: gone, reason: null };
+}
+
+/* #627 part 4: a 自由市場 player of the day-1 snapshot (league/site/players.json, tier 3) is not a D1 row yet. snapshotRow turns him into the row a
+ * fan holds: same name, number, age, position / role, hand and overall; his abilities become the row's ratings as they are (no draw, no change);
+ * the standard build and look (the page needs them); no `train`, so he does not grow (as a 系統 filler: his numbers are the day-1 numbers).
+ * He joins no team seat: like a created player he is placed by `place` (#438, default 自由市場). Pure. */
+export const SNAPSHOT_BUILD = 'normal', SNAPSHOT_LOOK = { head: 0, skin: 0, hair: 0 };
+export function snapshotRow(id, p) {
+  const pit = isPit(p), { abilities, overall } = p;
+  const player = { id, name: p.name, num: p.num, age: p.age, ...abilities, build: SNAPSHOT_BUILD, body: { ...CREATE.builds[SNAPSHOT_BUILD].body }, ht: presetHt(SNAPSHOT_BUILD), look: { ...SNAPSHOT_LOOK } };
+  if (pit) Object.assign(player, { role: p.pos, throws: p.hand });
+  else Object.assign(player, { pos: p.pos, hand: p.hand });
+  return { kind: pit ? 'pit' : 'bat', name: p.name, ovr: overall, player, ratings: { ovr: overall, ...abilities } };
 }

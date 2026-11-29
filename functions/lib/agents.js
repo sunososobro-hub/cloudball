@@ -9,7 +9,8 @@ import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, is
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, CKPT_EVERY } from '../../league/growth.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
-import { refusal as claimRefusal, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
+import { refusal as claimRefusal, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER, snapshotRow } from '../../league/claim.js';
+import SNAPSHOT from '../../league/site/players.json' with { type: 'json' };   /* #627 part 4: the day-1 snapshot, 自由市場 players are claimed from it */
 
 export const DRAW_CAP = 20;               /* name draws 0 .. DRAW_CAP (the first one plus this many redraws) */
 export const AGENTS_PER_DAY = 300;        /* new agents per UTC day, in total */
@@ -362,11 +363,11 @@ export const claimable = guarded(async ({ db }) => {
   return json(200, { ok: true, players: open.slice(0, PAGE_SIZE).map(r => publicRow(r)) }, { 'cache-control': 'public, max-age=10' });
 });
 
-/* POST /api/player/claim {id}: #627 part 2, a fan takes over an existing 系統 二軍 filler instead of creating a player. Name, ratings, age and his team
+/* POST /api/player/claim {id}: #627 part 2, a fan takes over an existing 系統 二軍 filler (or, part 4, a 自由市場 snapshot player) instead of creating a player. Name, ratings, age and his team
  * seat stay (the filler's row is the seat: the fan takes it, as in #437); only the holder changes, `system` goes, and growth starts on the claim day
  * (created_at = now, so he does not jump by the days since he was seeded). One player per agent: players.agent_id is the primary key, so the
  * UPDATE itself refuses a second one, and it is the gate for two fans taking the same filler (`changes` decides). The rules are league/claim.js
- * `refusal`; a 一軍 player, a retired one or a second player is refused with a named reason. 自由市場 players of the static snapshot are not rows yet (left). */
+ * `refusal`; a 一軍 player, a retired one or a second player is refused with a named reason. a 自由市場 player of the static snapshot becomes a row on his claim (league/claim.js snapshotRow). */
 const CLAIM_STATUS = { unknown: 404, first: 403, retired: 403, taken: 409, owned: 409, fan: 400, team: 400, full: 409 };
 export const claim = guarded(async ({ request, db, agent }) => {
   const body = await readBody(request), pid = body && typeof body.id === 'string' && body.id.length <= 64 ? body.id : null;
@@ -374,12 +375,25 @@ export const claim = guarded(async ({ request, db, agent }) => {
   const row = await db.prepare('SELECT pid, agent_id, player FROM players WHERE pid = ?1').bind(pid).first();
   /* the row as claim.js sees it: a 系統 filler is a 二軍 player with system:true; a row an agent holds, or a released one, is a fan's (`fan`) */
   const p = row ? JSON.parse(row.player) : null;
-  const known = row && (row.agent_id.startsWith('sys:') ? { ...p, tier: CLAIM_TIER.SECOND, system: true } : { ...p, tier: CLAIM_TIER.FREE, fan: row.agent_id });
+  const snap = !row && Object.hasOwn(SNAPSHOT, pid) ? SNAPSHOT[pid] : null;   /* a snapshot 自由市場 player nobody has claimed yet: no row */
+  const known = snap || row && (row.agent_id.startsWith('sys:') ? { ...p, tier: CLAIM_TIER.SECOND, system: true } : { ...p, tier: CLAIM_TIER.FREE, fan: row.agent_id });
   const own = await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first();
   const why = claimRefusal(known ? { [pid]: known } : {}, { fan: agent.id, playerId: pid, owns: !!own });
   if (why) return fail(CLAIM_STATUS[why] || 409, why, { reason: CLAIM_REFUSED[why] });
-  const { system, ...rest } = p;
   let done;
+  if (snap) {   /* materialize him as the fan's row; the NOT EXISTS is the gate for two fans taking the same player (`changes` decides) */
+    const r = snapshotRow(pid, snap), ratings = r.ratings;
+    try {
+      done = await db.prepare(`INSERT INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at, ${ABILS.map(k => `a_${k}`)}) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${ABILS.map((k, i) => `?${i + 9}`)}
+        WHERE NOT EXISTS (SELECT 1 FROM players WHERE pid = ?2)`).bind(agent.id, pid, r.name, r.kind, r.ovr, JSON.stringify(r.player), JSON.stringify(ratings), Date.now(), ...abilsOf(ratings)).run();
+    } catch (e) {
+      return fail(409, 'owned', { reason: CLAIM_REFUSED.owned });   /* the primary key (this agent got a player at the same moment) or his name is a created player's */
+    }
+    if (!done.meta.changes) return fail(409, 'taken', { reason: CLAIM_REFUSED.taken });
+    const mineNow = await db.prepare('SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
+    return json(200, { ok: true, claimed: pid, player: publicRow(mineNow) });
+  }
+  const { system, ...rest } = p;
   try {
     done = await db.prepare('UPDATE players SET agent_id = ?2, player = ?3, created_at = ?4 WHERE pid = ?1 AND agent_id = ?5').bind(pid, agent.id, JSON.stringify(rest), Date.now(), row.agent_id).run();
   } catch (e) {
