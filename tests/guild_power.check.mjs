@@ -8,6 +8,8 @@
 import { readFileSync } from 'node:fs';
 import { siteRoster } from '../league/site_roster.js';
 import { ratingsOf } from '../league/ratings.js';
+import { baseFor } from '../league/guild_base.js';
+import { TEAMS } from '../engine/index.js';
 import { guildPower, DEF_ARM_SHARE } from '../league/guild_power.js';
 
 const bad = [], eq = (a, b, m) => { if (a !== b) bad.push(`${m}: got ${a}, expected ${b}`); };
@@ -42,6 +44,17 @@ if (/Math\.random|Date|fetch\(|XMLHttp/.test(src)) bad.push('guild_power.js uses
 const ui = readFileSync(new URL('../ui/guild.js', import.meta.url), 'utf8');
 if (!ui.includes("from '../league/guild_power.js'") || !ui.includes('guildPower(')) bad.push('ui/guild.js does not take the numbers from league/guild_power.js');
 if (/api\([^)]*power/i.test(ui)) bad.push('ui/guild.js asks the server for the power');
+
+/* #1001 part 6: a base-less guild (no base team) has a 戰力 too, on stand-ins for its empty seats (0, 3 and 9 members) */
+const stand = id => baseFor({ id, base: '' }, { players, tier: 1, teamIds: TEAMS.map(t => t.id), seed: id });
+for (const n of [0, 3, 9]) {
+  const ms = Array.from({ length: n }, (_, i) => mem(`新人${i}`, i % 3 === 2 ? 'pit' : 'bat', 60, i % 3 === 2 ? 'SP' : base.bat[i].pos));
+  const a = guildPower({ id: 'bbbbbbbbbbbb', name: '乙', base: '', members: ms }, stand('bbbbbbbbbbbb')), b = guildPower({ id: 'bbbbbbbbbbbb', name: '乙', base: '', members: ms }, stand('bbbbbbbbbbbb'));
+  eq(JSON.stringify(a), JSON.stringify(b), `base-less ${n} members: same answer twice`);
+  for (const k of ['pit', 'bat', 'def', 'all']) if (!(Number.isInteger(a[k]) && a[k] >= 1 && a[k] <= 100)) bad.push(`base-less ${n} members: ${k} = ${a[k]} is not 1..100`);
+}
+if (!ui.includes('baseFor(')) bad.push('ui/guild.js 戰力 does not use baseFor for guilds without a base');
+if (ui.includes('新球團還沒有戰力')) bad.push('ui/guild.js still says a new guild has no 戰力');
 
 if (bad.length) { console.error('guild_power.check FAILED:\n- ' + bad.join('\n- ')); process.exit(1); }
 console.log('guild_power.check ok');
