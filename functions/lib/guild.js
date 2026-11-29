@@ -57,13 +57,18 @@ const viewOf = async (db, g, viewer) => {
     }) };
 };
 const myGuild = (db, agent) => db.prepare('SELECT g.* FROM guilds g JOIN guild_members m ON m.guild_id = g.id WHERE m.agent_id = ?1').bind(agent.id).first();
+/* fans seated per 系統工會: { <guild id>: n } (none seated = absent) */
+const systemTaken = async db => {
+  const ids = SYSTEM_GUILDS.map(g => g.id), taken = {};
+  for (const r of (await db.prepare(`SELECT guild_id, COUNT(*) AS n FROM guild_members WHERE guild_id IN (${ids.map((_, i) => '?' + (i + 1)).join(',')}) GROUP BY guild_id`).bind(...ids).all()).results) taken[r.guild_id] = r.n;
+  return taken;
+};
 /* #916: a fan with a player, no guild and no move of his own yet (no guild_fans row: he never joined or left one) is placed in the 系統工會 with the most
  * open seats (league/system_guild.js placeFan). A fan who left a guild stays guildless by his choice. The seat check is part of the INSERT. */
 const placeInSystem = async (db, agent) => {
   if (!(await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first())) return null;
   if (await db.prepare('SELECT 1 AS x FROM guild_fans WHERE agent_id = ?1').bind(agent.id).first()) return null;
-  const ids = SYSTEM_GUILDS.map(g => g.id), taken = {};
-  for (const r of (await db.prepare(`SELECT guild_id, COUNT(*) AS n FROM guild_members WHERE guild_id IN (${ids.map((_, i) => '?' + (i + 1)).join(',')}) GROUP BY guild_id`).bind(...ids).all()).results) taken[r.guild_id] = r.n;
+  const taken = await systemTaken(db);
   const to = placeFan(taken, GUILD_SEATS, agent.id);
   if (!to) return null;
   const done = await db.prepare(`INSERT OR IGNORE INTO guild_members (agent_id, guild_id, joined_at) SELECT ?1, ?2, ?3
@@ -71,14 +76,23 @@ const placeInSystem = async (db, agent) => {
   return done.meta.changes ? myGuild(db, agent) : null;
 };
 
+/* a guild id: a fan guild's 12 hex, or a 系統工會 id (#916: joining one by choice uses the same join path as an invite) */
+export const isGuildId = id => typeof id === 'string' && (/^[0-9a-f]{12}$/.test(id) || isSystemId(id));
+const systemList = async (db, except) => {
+  const taken = await systemTaken(db);
+  return SYSTEM_GUILDS.filter(g => g.id !== except).map(g => ({ id: g.id, name: g.name, base: TEAMS.find(t => t.id === g.base)?.name || g.base, seats: GUILD_SEATS, taken: taken[g.id] || 0 }));
+};
+
 /* GET /api/guild: this agent's guild, or null */
 export const mine = guarded(async ({ request, db, agent }) => {
   const g = (await myGuild(db, agent)) || (await placeInSystem(db, agent));
   /* ?join=<guild id>: what the invite link shows before he taps join (name, base, seats; no member names) */
   const code = new URL(request.url).searchParams.get('join');
-  const inv = code && /^[0-9a-f]{12}$/.test(code) ? await db.prepare('SELECT g.id, g.name, g.base, (SELECT COUNT(*) FROM guild_members WHERE guild_id = g.id) AS n FROM guilds g WHERE g.id = ?1').bind(code).first() : null;
+  const inv = code && isGuildId(code) ? await db.prepare('SELECT g.id, g.name, g.base, (SELECT COUNT(*) FROM guild_members WHERE guild_id = g.id) AS n FROM guilds g WHERE g.id = ?1').bind(code).first() : null;
   const invite = inv ? { id: inv.id, name: inv.name, base: TEAMS.find(t => t.id === inv.base)?.name || inv.base, seats: GUILD_SEATS, taken: inv.n } : null;
-  return json(200, { ok: true, guild: g ? await viewOf(db, g, agent.id) : null, invite, seats: GUILD_SEATS, bases: TEAMS.map(t => ({ id: t.id, name: t.name })), nameMax: NAME_MAX, colors: GUILD_COLORS });
+  /* #916: the 系統工會 a fan may join by choice (name, base, seats taken), when he has none of his own; a placed fan sees the others to switch to */
+  const systemGuilds = g && !isSystemId(g.id) ? [] : await systemList(db, g && g.id);
+  return json(200, { ok: true, guild: g ? await viewOf(db, g, agent.id) : null, invite, systemGuilds, seats: GUILD_SEATS, bases: TEAMS.map(t => ({ id: t.id, name: t.name })), nameMax: NAME_MAX, colors: GUILD_COLORS });
 }, { needKey: true });
 
 /* POST /api/guild { name, base }: found a guild; the founder is 領隊 and 總教練 and the first member */
@@ -114,12 +128,12 @@ const countMove = async (db, agent) => {
   return (await moveStep(db, 'guild_fans', 'agent_id', agent.id).run()).meta.changes > 0;
 };
 
-/* POST /api/guild/join { guild }: join by the invite link (the guild id); one guild per fan, any time, no cooldown (daily move cap only) */
+/* POST /api/guild/join { guild }: join by the invite link (the guild id) or pick a 系統工會 (`sys-<team>`, #916); one guild per fan, any time, no cooldown (daily move cap only) */
 export const join = guarded(async ({ request, db, agent }) => {
   const body = await readBody(request);
-  if (!body || typeof body.guild !== 'string' || !/^[0-9a-f]{12}$/.test(body.guild)) return fail(400, 'invalid', { reasons: ['no invite given'] });
+  if (!body || !isGuildId(body.guild)) return fail(400, 'invalid', { reasons: ['no invite given'] });
   const cur = await myGuild(db, agent);
-  if (cur && !isSystemId(cur.id)) return fail(409, 'already');
+  if (cur && (!isSystemId(cur.id) || cur.id === body.guild)) return fail(409, 'already');
   const g = await db.prepare('SELECT * FROM guilds WHERE id = ?1').bind(body.guild).first();
   if (!g) return fail(404, 'none');
   if (!(await countMove(db, agent))) return limited();
