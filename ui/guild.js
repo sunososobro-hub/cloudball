@@ -5,10 +5,11 @@ import { guildPower } from '../league/guild_power.js';
 import { siteRoster } from '../league/site_roster.js';
 import { TEAMS } from '../league/teams.js';
 import { ENGINE_PIN } from '../league/engine_pin.js';
-import { practiceMembers, practiceLink } from '../league/practice_guild.js';
+import { practiceMembers, practiceLink, versusLink } from '../league/practice_guild.js';
 import { gamesLeft, takeGame, PRACTICE_PER_DAY } from './practice_limit.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL } from '../league/guild_record.js';
+import { lockUrl, versusOpponents } from '../league/guild_versus.js';
 import { recruitRows, inviteText } from '../league/guild_recruit.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
@@ -96,6 +97,7 @@ function showGuild(g, seats = 10) {
   s.appendChild(el('p', 'left', `其他位置由電腦球員補上（最多 ${seats} 位隊員）。`));
   lineupBox(s, g, iAmCoach);
   practiceBox(s, g);
+  versusBox(s, g);
   if (iAmLeader) recruitBox(s, g);
   const link = el('input'); link.type = 'text'; link.readOnly = true; link.value = inviteUrl(g); link.setAttribute('aria-label', '邀請連結');
   const copy = el('button', 'btn', '複製邀請連結'); copy.type = 'button';
@@ -178,6 +180,33 @@ function practiceBox(parent, g) {
       location.href = r.link;
     };
     box.append(seg, go, el('p', 'left', left > 0 ? `今天還能開 ${left} 場（每天 ${PRACTICE_PER_DAY} 場，只記在這個瀏覽器）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
+  };
+  draw();
+}
+
+/* 開打 (#918 part 9): a friendly against another guild's published members (last nightly lock), computed in the browser like 練習賽: zero server calls, never counted (rule 24),
+ * the same daily limit. The other guild's starter is slot 0 until the lock carries saved lineups. */
+async function versusBox(parent, g) {
+  const base = TEAMS.findIndex(t => t.id === g.base.id), box = el('div', 'practice versus');
+  parent.append(el('h3', null, '開打（對別的公會）'), box);
+  box.appendChild(el('p', 'left', '讀取對手…'));
+  const url = lockUrl(await getJson(STANDINGS_URL)), opps = url ? versusOpponents(await getJson(url), g) : [];
+  if (!opps.length) { box.replaceChildren(el('p', 'left', '還沒有可以挑戰的公會（要等晚上的公會賽跑過，而且對手的基地球隊要和你們不同）。')); return; }
+  let pick = 0;
+  const draw = () => {
+    box.replaceChildren(el('p', 'left', '用你們現在的打序和先發，對上另一個公會公布的名單，在這個瀏覽器裡馬上算出來，不算戰績、不花錢。'));
+    const sel = el('select'); sel.setAttribute('aria-label', '對手公會');
+    opps.forEach((o, i) => { const x = el('option', null, `${o.name}（${o.members.length} 人）`); x.value = String(i); x.selected = i === pick; sel.appendChild(x); });
+    sel.onchange = () => { pick = Number(sel.value); };
+    const left = gamesLeft(), go = el('button', 'btn', '開打'); go.type = 'button'; go.disabled = base < 0 || left <= 0;
+    go.onclick = () => {
+      const o = opps[pick], seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
+      const r = versusLink({ mine: practiceMembers(g), theirs: o.members, baseMine: base, baseTheirs: TEAMS.findIndex(t => t.id === o.base), spMine: (g.lineup && g.lineup.sp) || 0, seed, commit: ENGINE_PIN.commit });
+      if (!r.link) { say('這場放不進連結。', true); return; }
+      if (!takeGame().ok) { draw(); return; }
+      location.href = r.link;
+    };
+    box.append(sel, go, el('p', 'left', left > 0 ? `今天還能開 ${left} 場（和練習賽共用）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
   };
   draw();
 }

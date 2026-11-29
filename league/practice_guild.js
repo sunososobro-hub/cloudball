@@ -14,7 +14,8 @@
  *   guildShare(a, g, commit, base)    the 友誼賽 share link (league/friendly.js) + `m=`
  *   practiceMembers(view)             the members of a guild page view ({ player } rows) as link members: only his own players, pitchers other than SP are RP, at most MEMBERS_MAX
  *   practiceLink({ members, base, opp, sp, seed, commit, page })   the link of a guild's practice game: the guild is the HOME side on team index `base`, `opp` is the NPC team, `sp` the guild's starter place 0..4; { link } or { problem }
- *   guildPlay(x, m, base)             for play.html: { status: 'none' (no m) | 'invalid' | 'ok', reason, rosters, team } (rosters = guildRosters; team = the side's team index to patch into the viewer's ENGINE.ROSTERS)
+ *   guildPlay(x, m, base, n)          for play.html: { status: 'none' (no m) | 'invalid' | 'ok', reason, rosters, team, teams } (rosters = guildRosters; team = the side's team index to patch into the viewer's ENGINE.ROSTERS; n = the other guild's members, optional, teams = every patched team index)
+ *   versusLink({ mine, theirs, baseMine, baseTheirs, spMine, seed, commit, page })   #918 part 9: the link of 開打, a guild against another guild's published members: mine = HOME on team `baseMine` (m=), theirs = AWAY on `baseTheirs` (n=); two guilds on one base team cannot meet
  *   guildOpening(s, m, engine, base)  friendlyOpening with the guild's rosters: { status, reason, opening, names } (names = members who found a seat) */
 import { friendlyShare, friendlyProblem, parseFriendly, friendlyOpening } from './friendly.js';
 import { guildRoster } from './guild_roster.js';
@@ -104,13 +105,27 @@ export function guildOpening(s, m, engine, base) {
   return { status: r.status, reason: r.reason, opening: r.opening, names: rosters.names };
 }
 
-export function guildPlay(x, m, base) {
-  if (m === null || m === undefined || m === '') return { status: 'none', reason: null, rosters: undefined, team: -1 };
-  const a = parseFriendly(x), g = parseMembers(m);
-  const bad = r => ({ status: 'invalid', reason: r, rosters: undefined, team: -1 });
+export function guildPlay(x, m, base, n) {
+  const noN = n === null || n === undefined || n === '';
+  if ((m === null || m === undefined || m === '') && noN) return { status: 'none', reason: null, rosters: undefined, team: -1, teams: [] };
+  const a = parseFriendly(x), g = parseMembers(m), h = noN ? null : parseMembers(n);
+  const bad = r => ({ status: 'invalid', reason: r, rosters: undefined, team: -1, teams: [] });
   if (!a) return bad('x is not <away>-<home>-<awaySP>-<homeSP>-<seed>');
   if (a.own) return bad('a guild game carries no single own player');
-  const why = friendlyProblem(a) || (g ? null : 'm is not <side>~<member>...');
+  const why = friendlyProblem(a) || (g ? null : 'm is not <side>~<member>...') || (noN || h ? null : 'n is not <side>~<member>...') || (h && h.side === g.side ? 'n is the same side as m' : null);
   if (why) return bad(why);
-  try { return { status: 'ok', reason: null, rosters: guildRosters(g, a, base), team: guildTeam(g, a) }; } catch (e) { return bad((e && e.message) || String(e)); }
+  try {
+    let rosters = guildRosters(g, a, base);
+    const teams = [guildTeam(g, a)];
+    if (h) { rosters = guildRosters(h, a, rosters); teams.push(guildTeam(h, a)); }
+    return { status: 'ok', reason: null, rosters, team: teams[0], teams };
+  } catch (e) { return bad((e && e.message) || String(e)); }
+}
+
+/* #918 part 9: 開打, my guild (home, the saved starter) against another guild's published members (away, starter 1). Both sides are frozen into the link: m= mine, n= theirs. */
+export function versusLink({ mine, theirs, baseMine, baseTheirs, spMine = 0, spTheirs = 0, seed, commit, page = 'play.html' }) {
+  const a = { away: baseTheirs, home: baseMine, sp: [spTheirs, spMine], seed }, g = { side: 1, members: mine }, h = { side: 0, members: theirs };
+  const why = friendlyProblem(a) || guildProblem(g) || guildProblem(h);
+  if (why) return { problem: why };
+  return { link: `${guildShare(a, g, commit, page)}&n=${encodeURIComponent(memberParam(h))}` };
 }
