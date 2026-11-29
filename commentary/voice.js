@@ -3,6 +3,7 @@
  * line without a file stays silent, and a file that fails to load is skipped, never read by the
  * browser. The browser's own speechSynthesis is only for games with no recorded audio at all.
  * Nothing here calls a paid service. */
+import { BANK_DIR, playClipSeq } from './bankplay.js';
 /* fan / fan_f: the fan guest in the third seat (a man / a woman), see personas/ */
 const CAST = { pbp: { rate: 1.15, pitch: 1.15 }, color: { rate: 0.95, pitch: 0.55 }, fan: { rate: 1.1, pitch: 0.85 }, fan_f: { rate: 1.1, pitch: 1.35 } };
 const MAX_QUEUE = 4;
@@ -46,13 +47,25 @@ export function createVoice({ audioBase = 'commentary/', onTalk = null } = {}) {
     current = { stop: () => { settled = true; a.pause(); } };
     a.play().catch(finish);
   }
+  /* a bank line (#605 part 2): its clips back to back, BANK_CLIP_GAP apart; one failed clip ends the line, never the browser voice */
+  function playClips(job, done) {
+    const one = (file, cb) => {
+      const a = new Audio(audioBase + BANK_DIR + file); let settled = false;
+      const end = ok => { if (!settled) { settled = true; cb(ok); } };
+      a.volume = BOOTH_GAIN; a.onended = () => end(true); a.onerror = () => end(false);
+      a.play().catch(() => end(false));
+      return { stop() { settled = true; a.pause(); } };
+    };
+    const seq = playClipSeq(job.clipFiles, { start: one, delay: (fn, s) => { const t = setTimeout(fn, s * 1000); return () => clearTimeout(t); }, done });
+    current = seq;
+  }
   function next() {
     if (busy || !queue.length) return;
     busy = true; const job = queue.shift(), gen = generation;
     const done = () => { if (gen !== generation) return; busy = false; current = null; if (!queue.length) setTalking(false); next(); };
     if (job.audio ? !HAS_AUDIO : recorded || !speakable(job.text).trim()) return done();
     setTalking(true);
-    job.audio ? playAudio(job, done) : speakText(job, done);
+    job.clipFiles ? playClips(job, done) : job.audio ? playAudio(job, done) : speakText(job, done);
   }
   return {
     get available() { return !!SS || HAS_AUDIO; },
@@ -63,11 +76,11 @@ export function createVoice({ audioBase = 'commentary/', onTalk = null } = {}) {
     /* speaker: 'pbp' | 'color' | 'fan'. urgent: drop whatever is queued and say this now.
      * cast: voice for the fan guest ('fan' or 'fan_f'). aside: part of a fan moment; a new
      * play-by-play call drops queued asides, so the guest never holds up a live call. */
-    say(speaker, text, { urgent = false, audio = null, cast = null, aside = speaker === 'fan' } = {}) {
+    say(speaker, text, { urgent = false, audio = null, clipFiles = null, cast = null, aside = speaker === 'fan' } = {}) {
       if (urgent) this.stop();
       else if (speaker === 'pbp' && !aside) queue = queue.filter(j => !j.aside);
       if (queue.length >= MAX_QUEUE) return;
-      queue.push({ speaker, text, audio, cast, aside }); next();
+      queue.push({ speaker, text, audio, clipFiles, cast, aside }); next();
     },
     stop() { generation++; queue = []; busy = false; if (current) current.stop(); current = null; if (SS) SS.cancel(); setTalking(false); },
   };
