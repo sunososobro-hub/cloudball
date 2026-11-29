@@ -17,7 +17,7 @@
  *     Only whole windows (WINDOW_NIGHTS nights, fixed: window w = nights [w*WINDOW_NIGHTS, (w+1)*WINDOW_NIGHTS)) are judged.
  *   canRejoin(leaves, id, night)   false while `night` is inside the REJOIN_COOLDOWN_WINDOWS windows after he left (leaves = this guild's leaversOf)
  *   destinations(leaves, seats)    each leaver (in the given order) takes the open 系統工會 seat of the lowest id (seats = [{ id, open }]),
- *                                  else 'free' (自由市場): [{ id, to }]. Fill-in NPCs at lock (#798) are not members: never pass them in.
+ *                                  else 'free' (自由市場): [{ id, to }]; a leave with `from` (the guild he left) never takes a seat in that same guild. Fill-in NPCs at lock (#798) are not members: never pass them in.
  *
  * #917 part 7 (wiring into the nightly run):
  *   marksFrom(nights, id, upTo)    the guild's marks of nights 0..upTo-1 from the published night files of one season (guild_night.js `marks`);
@@ -85,7 +85,7 @@ export function canRejoin(leaves, id, night) {
 export function destinations(leaves, seats) {
   const open = (seats || []).map(s => ({ id: s.id, open: s.open })).sort((a, b) => cmp(a.id, b.id));
   return leaves.map(l => {
-    const s = open.find(x => x.open > 0);
+    const s = open.find(x => x.open > 0 && x.id !== l.from);   /* the guild he just left is in his cooldown (canRejoin): no bounce back into it (#978) */
     if (s) s.open--;
     return { id: l.id, to: s ? s.id : 'free' };
   });

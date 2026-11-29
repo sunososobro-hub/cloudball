@@ -124,7 +124,7 @@ export function leaverMoves(exp, nights, night, date, seats = 10) {
   }
   const gone = new Set(left.map(l => l.guild + '/' + l.id));
   const open = guilds.filter(g => /^sys-/.test(g.id)).map(g => ({ id: g.id, open: Math.max(0, seats - (g.members || []).filter(m => !(m && m.player && gone.has(g.id + '/' + m.player.name))).length) }));
-  const to = destinations(left, open);
+  const to = destinations(left.map(l => ({ ...l, from: l.guild })), open);
   return left.map((l, i) => ({ guild: l.guild, id: l.id, to: to[i].to }));
 }
 
