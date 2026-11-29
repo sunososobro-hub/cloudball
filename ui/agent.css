@@ -70,5 +70,6 @@ main h2{margin:0 0 10px;font-size:20px}
 .claimbox{margin-top:26px}
 .claimbox h2{margin:0 0 6px}
 .claim-row .who{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.claim-row .tag{font-size:12px;padding:1px 8px;border-radius:10px;border:1px solid currentColor;opacity:.8}
 .claim-take{min-height:44px;min-width:64px;margin-left:auto;padding:0 16px;font-size:15px}
 @media(min-width:1000px){.claimbox{width:min(100%,980px);margin-inline:auto}}

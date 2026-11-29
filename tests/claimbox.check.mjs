@@ -29,6 +29,7 @@ const { claimBox, claimMeta, claimWhy, CLAIM_WHY } = await import(pathToFileURL(
 const rows = [
   { id: 'sys:b1', kind: 'bat', ovr: 61, player: { name: '甲', num: 7, pos: 'SS', hand: 'L', age: 22 } },
   { id: 'sys:p1', kind: 'pit', ovr: 55, player: { name: '乙', num: 31, role: 'SP', throws: 'R', age: 24 } },
+  { id: 'owls-b3', kind: 'bat', ovr: 50, player: { name: '丙', num: 9, pos: 'CF', hand: 'R', age: 28, place: 'free' } },
 ];
 const isClosed = r => !r.body || r.status === 0 || r.status === 404 || r.body.why === 'closed';
 async function make({ list = { status: 200, body: { ok: true, players: rows } }, claim = { status: 200, body: { ok: true, claimed: 'sys:b1', player: rows[0] } } } = {}) {
@@ -45,10 +46,11 @@ async function make({ list = { status: 200, body: { ok: true, players: rows } },
   const btns = box.all(e => e.tag === 'button');
   if (box.hidden) bad('a non-empty list must show the box');
   if (calls[0].p !== '/api/player/claimable' || calls[0].method !== 'GET') bad('the list comes from GET /api/player/claimable');
-  if (btns.length !== 2 || btns.some(b => b.textContent !== '認領' || b.type !== 'button')) bad(`expected 2 認領 buttons, saw ${btns.map(b => b.textContent)}`);
+  if (btns.length !== 3 || btns.some(b => b.textContent !== '認領' || b.type !== 'button')) bad(`expected 3 認領 buttons, saw ${btns.map(b => b.textContent)}`);
   const t = box.textContent;
   if (!t.includes('甲') || !t.includes('乙') || !t.includes('游擊手') || !t.includes('先發投手')) bad('rows carry name and position / role');
   if (!t.includes('一軍球員不能認領')) bad('the box says 一軍 players cannot be claimed');
+  if ((t.match(/自由市場/g) || []).length !== 2) bad('only the 自由市場 player carries the 自由市場 tag (plus the intro line)');
 }
 /* 2. 認領 posts exactly {id} with the key; success hands the claimed row over */
 {
