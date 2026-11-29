@@ -9,6 +9,9 @@
  *   nemesisOf(book, team)                the opponent team index whose pair holds the most grudge points with `team` (both
  *                                        directions), or undefined below NEMESIS_MIN points (no 宿敵 label); ties -> lower index.
  *   nemesisLabel(name)                   the site text for a 宿敵 opponent name.
+ *   siteRivals(book, ids, n)             the season.json form (#379 part 14): { nemesis: { <team id>: <opponent id> } (teams
+ *                                        with a 宿敵 only), top: { <player id>: topGrudges(book, id, n) } }; `ids` = team id per
+ *                                        index (TEAMS order). Keys sorted, so the same book gives the same bytes.
  * Data format (book): { players: { <from id>: { <to id>: points } }, teams: { 'a-b': points } }, plain JSON; pair keys as
  * league/grudges.js pairKey. The input book is never changed. */
 import { pairKey } from './grudges.js';
@@ -48,3 +51,10 @@ export function nemesisOf(book, team) {
 }
 
 export const nemesisLabel = name => `宿敵：${name}`;
+
+export function siteRivals(book, ids, n = RIVAL_TOP) {
+  const nemesis = {}, top = {};
+  ids.forEach((id, t) => { const o = nemesisOf(book, t); if (o !== undefined) nemesis[id] = ids[o]; });
+  for (const from of Object.keys((book && book.players) || {}).sort()) { const rows = topGrudges(book, from, n); if (rows.length) top[from] = rows; }
+  return { nemesis, top };
+}
