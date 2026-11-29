@@ -52,6 +52,7 @@ const ACOL_DDL = ABILS.map(k => `a_${k} INTEGER NOT NULL DEFAULT -1`).join(', ')
 const ACOL_SET = ABILS.map((k, i) => `a_${k} = ?${i + 4}`).join(', ');
 const abilsOf = ratings => ABILS.map(k => Number.isFinite(ratings && ratings[k]) ? Math.round(ratings[k]) : -1);
 const SORT_INDEXES = [
+  'CREATE INDEX IF NOT EXISTS players_pid ON players (pid)',   /* #627 part 9: the fans export pages by pid */
   'CREATE INDEX IF NOT EXISTS players_ovr2 ON players (ovr DESC, created_at DESC, pid DESC)',
   'CREATE INDEX IF NOT EXISTS players_new2 ON players (created_at DESC, pid DESC)',
   ...ABILS.map(k => `CREATE INDEX IF NOT EXISTS players_a_${k} ON players (a_${k} DESC, ovr DESC, created_at DESC, pid DESC)`),
@@ -431,3 +432,21 @@ export const claim = guarded(async ({ request, db, agent }) => {
   const mineNow = await db.prepare('SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
   return json(200, { ok: true, claimed: pid, player: publicRow(mineNow) });
 }, { needKey: true });
+
+/* GET /api/fans/export (#627 part 9): the claimed players that have a team seat, as the `fans.json` rows of `league/tools/site.mjs --fans`
+ * ([{ team, player: { id, place, team, replaces? } }]; claims only, `placeClaims` moves them). Public, no key, no agent id, no name, no ratings.
+ * Keyset by pid on the pid index; at most FANS_SCAN rows are read per call (sparse matches still cost one bounded read), `next` = the last pid read
+ * (null = the end), so the nightly tool pages with ?after=<next> until it is null. A 系統 filler or a released player is never listed. */
+export const FANS_SCAN = 200;
+export const fansExport = guarded(async ({ request, db }) => {
+  const after = new URL(request.url).searchParams.get('after') || '';
+  if (after && !CURSOR_PID.test(after)) return fail(400, 'after');
+  const rows = (await db.prepare('SELECT pid, agent_id, player FROM players WHERE pid > ?1 ORDER BY pid LIMIT ?2').bind(after, FANS_SCAN).all()).results;
+  const fans = [];
+  for (const r of rows) {
+    if (/^(sys|free):/.test(r.agent_id)) continue;
+    let p = null; try { p = JSON.parse(r.player); } catch (e) { /* a bad row is skipped */ }
+    if (p && p.place === 'second' && typeof p.team === 'string' && p.team) fans.push({ team: p.team, player: { id: r.pid, place: 'second', team: p.team, ...(typeof p.replaces === 'string' ? { replaces: p.replaces } : {}) } });
+  }
+  return json(200, { ok: true, fans, next: rows.length === FANS_SCAN ? rows[rows.length - 1].pid : null }, { 'cache-control': 'public, max-age=10' });
+});

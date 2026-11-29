@@ -149,5 +149,24 @@ else {
   if (JSON.stringify(JSON.parse(readFileSync(new URL('../league/site/players.json', import.meta.url), 'utf8'))) !== JSON.stringify(SNAP)) bad('the snapshot changed');
 }
 
+/* #627 part 9: GET /api/fans/export lists the claimed players with a team seat, nothing else, in pages that end */
+{
+  const get = async (q = '') => { const r = await lib.fansExport({ request: new Request(HOST + '/api/fans/export' + q, { headers: { 'CF-Connecting-IP': '9.9.9.9' } }), env }); return { status: r.status, body: await r.json() }; };
+  const all = []; let after = '', guard = 0;
+  do { const r = await get(after ? `?after=${after}` : ''); is('fans export page', r, 200); all.push(...r.body.fans); after = r.body.next; } while (after && ++guard < 50);
+  const want = db.sql.prepare("SELECT pid, agent_id, player FROM players ORDER BY pid").all().filter(r => !/^(sys|free):/.test(r.agent_id) && JSON.parse(r.player).place === 'second' && JSON.parse(r.player).team);
+  if (!want.length) bad('fans export: the check made no seated claim to list');
+  if (all.map(f => f.player.id).join() !== want.map(r => r.pid).join()) bad(`fans export lists ${all.map(f => f.player.id)} want ${want.map(r => r.pid)}`);
+  for (const f of all) {
+    const p = JSON.parse(want.find(r => r.pid === f.player.id).player);
+    if (f.team !== p.team || f.player.team !== p.team || f.player.place !== 'second' || (f.player.replaces || null) !== (p.replaces || null)) bad(`fans export row ${f.player.id} differs from his stored player`);
+    if (Object.keys(f.player).some(k => !['id', 'place', 'team', 'replaces'].includes(k)) || JSON.stringify(f).includes(want.find(r => r.pid === f.player.id).agent_id)) bad(`fans export row ${f.player.id} leaks a field`);
+  }
+  const { siteFiles } = await import('../league/tools/site.mjs');
+  const out = JSON.parse(siteFiles(undefined, all, SNAP)['players.json']);   /* the export is exactly the fans.json format site.mjs --fans takes */
+  for (const f of all) if (!out[f.player.id] || out[f.player.id].team !== f.team || out[f.player.id].tier !== 2) bad(`site.mjs --fans does not seat the exported ${f.player.id} in ${f.team}'s 二軍`);
+  is('fans export bad cursor', await get('?after=%27%3B--'), 400, 'after');
+}
+
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log('claim_api.check ok');
