@@ -6,8 +6,8 @@
  *     power = bigger arm pump and more lean; heavy = shorter, choppier stride, upright;
  *   - the id adds a small personal spread (SPREAD) so two men of one build still differ.
  * Speed stays the engine's (rule 10): only how the legs move over the same ground changes, never where he is.
- * This part is the pure function and its check only; game.js does not read it yet
- * (left: in animate(f, dt) use f.ph += sp*dt*RUN_PH_PER_M*g.cadence, legs *g.leg, arms *g.arm, f.rig.up.rotation.x += g.lean*min(1, sp/6)).
+ * Part 6: game.js animate() applies cadence, leg and arm (lean not yet).
+ * (left: the forward lean, f.rig.up.rotation.x += g.lean*min(1, sp/6), where no other pose owns the torso).
  * Check: tests/gait.check.mjs. */
 import { hashId, playerKey } from './stance.js';
 
