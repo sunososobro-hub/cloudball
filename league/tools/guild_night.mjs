@@ -30,6 +30,7 @@ import { guildPower } from '../guild_power.js';
 import { nightPlan } from '../guild_schedule.js';
 import { stayingMembers } from '../npc_leave.js';
 import { pitchingFromStream } from './player_stats.mjs';
+import { gameAgents } from '../night_play.js';
 
 export const SITE_DIR = fileURLToPath(new URL('../site/', import.meta.url));
 const TEAM_ONE = 1;   /* tier 1 = 一軍 */
@@ -53,13 +54,8 @@ export function readPrev(dir, season) {
   return prev;
 }
 
-/* #795 part 4b: one game's simGame opts.agents ({ <name>: frozen 經紀人 set }) from both sides' seated members; the engine keys sets by name,
- * so a member name that also plays on the other side gets none (neutral) rather than lending his set to that player. null = no set (factory game). */
-export function gameAgents(rosters, sides) {
-  const onSide = rosters.map(r => new Set([...r.bat, ...r.pit, ...(r.bench || [])].map(p => p.name))), out = {};
-  (sides || []).forEach((a, k) => { for (const [name, set] of Object.entries(a || {})) if (!onSide[1 - k].has(name)) out[name] = set; });
-  return Object.keys(out).length ? out : null;
-}
+/* #795 part 4b: gameAgents moved to league/night_play.js (the browser replay shares it); re-exported for the tools and checks */
+export { gameAgents };
 
 /* the engine as the core's `play` and `rosterOf`: the two rosters sit at team slots 0 (away) and 1 (home), so two guilds of one base team still differ */
 export function makePlay(players) {
