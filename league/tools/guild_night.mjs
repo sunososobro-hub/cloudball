@@ -1,6 +1,9 @@
 /* One night of scheduled guild games (#809 part 3): the runner on league/guild_night.js. Hand-run, engine only, no network; it never fetches the export.
  *
- *   node league/tools/guild_night.mjs --export <file> --date YYYY-MM-DD --season N --night N [--commit sha] [--out <dir>] [--round N [--beacon hex]] [--write]
+ *   node league/tools/guild_night.mjs --export <file> --date YYYY-MM-DD --season N --night N [--commit sha] [--out <dir>] [--round N [--beacon hex]] [--plan] [--write]
+ *
+ * #917 part 6: `--plan` plays the night of league/guild_schedule.js (divisions of 8 by power, round robin + final, 休賽, dormant) instead of the
+ * old round robin of every guild; the export's optional `rest` (or `settings.rest`) and `idleDays` per guild feed it, missing = plays / not dormant.
  *
  * #917 part 5 (comment A): a live night runs twice. Before kickoff `--round N` (the drand round at kickoff, league/kickoff_seed.js roundAt) writes
  * the lock alone, plays no game and so cannot leak a seed, score or box line. After kickoff `--round N --beacon <64 hex>` (the beacon of that round,
@@ -20,6 +23,8 @@ import { simGame, boxFromStream, TEAMS } from '../../engine/index.js';
 import { guildNight, lockFile, splitPublish, GUILD_DIR, LINE_SHARDS } from '../guild_night.js';
 import { guildRoster } from '../guild_roster.js';
 import { siteRoster } from '../site_roster.js';
+import { guildPower } from '../guild_power.js';
+import { nightPlan } from '../guild_schedule.js';
 import { pitchingFromStream } from './player_stats.mjs';
 
 export const SITE_DIR = fileURLToPath(new URL('../site/', import.meta.url));
@@ -74,6 +79,18 @@ export function makePlay(players) {
   return { play, rosterOf };
 }
 
+/* #917 part 6: the night's plan from the export. power = guildPower(...).all on the guild's base team (一軍); rank = the standings' order of the
+ * season (prev.standings.rank), ids it does not know last in the power order the plan already gives. */
+export function planFor({ exp, night, prev = {}, players }) {
+  const guilds = exp.guilds.map(g => ({
+    id: g.id, power: guildPower(g, siteRoster(players, g.base, TEAM_ONE)).all,
+    rest: g.rest === true || !!(g.settings && g.settings.rest === true), idleDays: Number.isFinite(g.idleDays) ? g.idleDays : undefined,
+  }));
+  const order = ((prev.standings && prev.standings.rank) || []).map(r => r.id);
+  const rank = ids => ids.slice().sort((a, b) => { const x = order.indexOf(a), y = order.indexOf(b); return (x < 0 ? Infinity : x) - (y < 0 ? Infinity : y); });
+  return nightPlan({ guilds, night, rank });
+}
+
 /* #917 part 5: the files one run writes. round only = before kickoff (lock alone, `play` never called); round + beacon = after kickoff (all files,
  * `published` = the lock text already public, or null); neither = the old public-seed night. */
 export function nightFiles({ round, beacon, published = null, ...opts }) {
@@ -90,14 +107,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const file = arg('--export'), date = arg('--date'), season = Number(arg('--season')), night = Number(arg('--night'));
   const out = path.resolve(arg('--out') || SITE_DIR);
   const round = arg('--round') === undefined ? undefined : Number(arg('--round')), beacon = arg('--beacon');
-  if (!file || !date || !Number.isInteger(season) || !Number.isInteger(night)) { console.error('usage: node league/tools/guild_night.mjs --export <file> --date YYYY-MM-DD --season N --night N [--commit sha] [--out dir] [--round N [--beacon hex]] [--write]'); process.exit(2); }
+  if (!file || !date || !Number.isInteger(season) || !Number.isInteger(night)) { console.error('usage: node league/tools/guild_night.mjs --export <file> --date YYYY-MM-DD --season N --night N [--commit sha] [--out dir] [--round N [--beacon hex]] [--plan] [--write]'); process.exit(2); }
   let commit = arg('--commit');
   if (!commit) { try { commit = execSync('git rev-parse HEAD', { cwd: path.dirname(fileURLToPath(import.meta.url)) }).toString().trim(); } catch (e) { commit = ''; } }
   const players = JSON.parse(readFileSync(path.join(SITE_DIR, 'players.json'), 'utf8'));
   const { play, rosterOf } = makePlay(players);
   const lockAt = path.join(out, `${GUILD_DIR.replace(/^league\/site\//, '')}/lock-${date}.json`);
   const published = round !== undefined && beacon !== undefined && existsSync(lockAt) ? readFileSync(lockAt, 'utf8') : null;
-  const files = nightFiles({ exp: readExport(readFileSync(file, 'utf8')), date, commit, season, night, prev: readPrev(out, season), play, rosterOf, round, beacon, published });
+  const exp = readExport(readFileSync(file, 'utf8')), prev = readPrev(out, season);
+  const plan = a.includes('--plan') ? planFor({ exp, night, prev, players }) : undefined;
+  const files = nightFiles({ exp, date, commit, season, night, prev, plan, play, rosterOf, round, beacon, published });
   for (const [p, text] of Object.entries(files)) {
     const rel = p.replace(/^league\/site\//, ''), dest = path.join(out, rel);
     if (a.includes('--write')) { mkdirSync(path.dirname(dest), { recursive: true }); writeFileSync(dest, text); }
