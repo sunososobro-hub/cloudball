@@ -8,6 +8,9 @@
  *   member  <kind>.<pos>.<ovr>.<name>   kind b|p, pos 1B..DH or SP|RP, ovr 1..100 (display), name 1..12 plain characters
  *   order   optional last item `o.<nine digits>` (#918 part 12): the saved batting order, lineup spots 0..8 each once (league/guild_roster.js `batting`);
  *           only written when it is not the base order 012345678, so a link without a saved order stays byte for byte
+ *   stand-in optional first item after the side `s.<median>` (#1001 part 7): the guild has no base team; its side plays on generated stand-ins
+ *           (league/guild_standin.js, guild id `practice-<team index>`, seed = the seed of `x`, overall around <median> 1..100) and its members take
+ *           their seats; the team index of `x` then only names the side. With it the guild may carry 0 members (every seat a stand-in).
  *
  *   MEMBERS_MAX                       members one link may carry
  *   memberParam(list) / parseMembers(s)   text <-> { side, members: [{ player: { name, kind, ovr, pos } }], batting? } (null when it does not fit)
@@ -21,10 +24,12 @@
  *   guildOpening(s, m, engine, base)  friendlyOpening with the guild's rosters: { status, reason, opening, names } (names = members who found a seat) */
 import { friendlyShare, friendlyProblem, parseFriendly, friendlyOpening } from './friendly.js';
 import { guildRoster, isOrder } from './guild_roster.js';
+import { standinBase } from './guild_standin.js';
 
 export const MEMBERS_MAX = 9;
 export const BAT_SLOTS = 9;   /* lineup spots of a team, as guild_versus.js / guild_night.js */
-const ORDER_RE = /^o\.([0-8]{9})$/;
+const ORDER_RE = /^o\.([0-8]{9})$/, STANDIN_RE = /^s\.([0-9]{1,3})$/;
+const isMedian = n => Number.isInteger(n) && n >= 1 && n <= 100;
 const IDENTITY = Array.from({ length: BAT_SLOTS }, (_, i) => i).join('');
 /* the order item of a link, or '' (no order, a bad one or the base order) */
 const orderItem = bo => (isOrder(bo, BAT_SLOTS) && bo.join('') !== IDENTITY ? `o.${bo.join('')}` : '');
@@ -34,7 +39,9 @@ const POS_BAT = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'], POS_PIT =
 export function guildProblem(g) {
   if (!g || typeof g !== 'object') return 'no guild';
   if (g.side !== 0 && g.side !== 1) return 'guild side is not 0 or 1';
-  if (!Array.isArray(g.members) || g.members.length < 1 || g.members.length > MEMBERS_MAX) return `guild has not 1..${MEMBERS_MAX} members`;
+  if (g.standin !== undefined && !isMedian(g.standin)) return 'stand-in overall is not 1..100';
+  const least = g.standin === undefined ? 1 : 0;
+  if (!Array.isArray(g.members) || g.members.length < least || g.members.length > MEMBERS_MAX) return `guild has not ${least}..${MEMBERS_MAX} members`;
   for (const m of g.members) {
     const p = m && m.player;
     if (!p) return 'member has no player';
@@ -50,21 +57,24 @@ export function memberParam(g) {
   const why = guildProblem(g);
   if (why) throw new Error(why);
   const o = orderItem(g.batting);
-  return [g.side, ...g.members.map(m => `${m.player.kind === 'pit' ? 'p' : 'b'}.${m.player.pos}.${m.player.ovr}.${m.player.name}`), ...(o ? [o] : [])].join('~');
+  return [g.side, ...(g.standin === undefined ? [] : [`s.${g.standin}`]), ...g.members.map(m => `${m.player.kind === 'pit' ? 'p' : 'b'}.${m.player.pos}.${m.player.ovr}.${m.player.name}`), ...(o ? [o] : [])].join('~');
 }
 
 export function parseMembers(s) {
   if (typeof s !== 'string') return null;
   const f = s.split('~'), om = f.length > 2 ? ORDER_RE.exec(f[f.length - 1]) : null;
   if (om) f.pop();
-  if (!/^[01]$/.test(f[0]) || f.length < 2 || f.length > MEMBERS_MAX + 1) return null;
+  const sm = f.length > 1 ? STANDIN_RE.exec(f[1]) : null;
+  if (sm) f.splice(1, 1);
+  if (!/^[01]$/.test(f[0]) || f.length < (sm ? 1 : 2) || f.length > MEMBERS_MAX + 1) return null;
   const members = [];
   for (const t of f.slice(1)) {
-    const m = /^([bp])\.([A-Z0-9]{2,2})\.([0-9]{1,3})\.(.+)$/u.exec(t);
+    const m = /^([bp])\.([A-Z0-9]{1,2})\.([0-9]{1,3})\.(.+)$/u.exec(t);
     if (!m) return null;
     members.push({ player: { name: m[4], kind: m[1] === 'p' ? 'pit' : 'bat', pos: m[2], ovr: Number(m[3]) } });
   }
   const g = { side: Number(f[0]), members };
+  if (sm) g.standin = Number(sm[1]);
   if (om) { const bo = [...om[1]].map(Number); if (!isOrder(bo, BAT_SLOTS)) return null; g.batting = bo; }
   return guildProblem(g) ? null : g;
 }
@@ -81,8 +91,10 @@ export function practiceMembers(view) {
   return out;
 }
 
-export function practiceLink({ members, base, opp, sp = 0, bo, seed, commit, page = 'play.html' }) {
+/* `standin` (optional, #1001 part 7): the median overall of a guild with no base team; `base` is then only the team index that names the home side */
+export function practiceLink({ members, base, opp, sp = 0, bo, seed, commit, page = 'play.html', standin }) {
   const a = { away: opp, home: base, sp: [0, sp], seed }, g = { side: 1, members, batting: bo };
+  if (standin !== undefined) g.standin = standin;
   const why = friendlyProblem(a) || guildProblem(g);
   if (why) return { problem: why };
   return { link: guildShare(a, g, commit, page) };
@@ -93,7 +105,8 @@ export const guildTeam = (g, a) => (g.side === 0 ? a.away : a.home);
 export function guildRosters(g, a, base) {
   const t = guildTeam(g, a);
   if (!base[t]) throw new Error(`no team ${t}`);
-  const { roster, names } = guildRoster({ id: `practice-${t}`, members: g.members, batting: g.batting }, base[t]);
+  const on = g.standin === undefined ? base[t] : standinBase({ guildId: `practice-${t}`, seed: String(a.seed), median: g.standin });
+  const { roster, names } = guildRoster({ id: `practice-${t}`, members: g.members, batting: g.batting }, on);
   const out = base.map((r, i) => (i === t ? roster : r));
   out.names = names;
   return out;
