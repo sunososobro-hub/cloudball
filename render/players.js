@@ -1252,7 +1252,8 @@ function makeRealPlayer(opts, A) {
        the figure's spot (hips travel is measured from there), dz = metres of g.position.z the caller already moved (taken back off).
        The clip holds only while the proxies stay as they were at this call: any later pose (another event, resetPose) drops it. */
     /* lw (optional, #274): [legs[0], legs[1]] clip weights for the leg bones (thigh to toe), in place of w; the rest of the body keeps w */
-    setMocap(clip, t, w, mirror, t0 = 0, dz = 0, lw = null) { f.mo = clip && w > 0 ? { clip, t, w, mirror, t0, dz, lw, key: proxyKey() } : null },
+    /* tilt (optional, #941 part 8): { x, z } rad, a turn of the trunk (spine bone) about the rig's x / z axes on top of the clip, times w */
+    setMocap(clip, t, w, mirror, t0 = 0, dz = 0, lw = null, tilt = null) { f.mo = clip && w > 0 ? { clip, t, w, mirror, t0, dz, lw, tilt, key: proxyKey() } : null },
     /* Metres the clip's hips travel along z (toward the plate) from clip time t0 to t on this figure: same scale as setMocap's root move.
        A caller that hands back from the clip to its own pose stands the figure there, so the hand-off moves nothing (#186, no glide). */
     moTravel(clip, t, t0 = 0) { const o = { q: clip.names.map(() => new THREE.Quaternion()), p: new THREE.Vector3() };
@@ -1311,7 +1312,7 @@ function makeRealPlayer(opts, A) {
   const MO_ORDER = []; { const walk = i => { MO_ORDER.push(i); PAR.forEach((p, k) => { if (p === i) walk(k) }) }; walk(0) }
   const PX = [up, hg, l0, l1, a0, a1, hips];
   const proxyKey = () => { let k = g.position.x + ',' + g.position.z; for (const o of PX) k += ',' + o.quaternion.x + ',' + o.quaternion.y + ',' + o.quaternion.z + ',' + o.quaternion.w + ',' + o.scale.y; return k };
-  let moDirty = false;
+  let moDirty = false; const _moE = new THREE.Euler();
   const moS = { q: [], p: new THREE.Vector3(), p0: new THREE.Vector3() }, moW = [], moT = bones.map(() => new THREE.Quaternion()), moSet = bones.map(() => false), _ml = new THREE.Quaternion();
   function moClear() { for (const i of MO_FREE) bones[i].quaternion.identity(); bones[0].position.copy(rootRest); moDirty = false }
   function moApply(m) {
@@ -1328,6 +1329,9 @@ function makeRealPlayer(opts, A) {
       _ml.copy(p < 0 ? moT[i] : _q4.copy(moT[p]).invert().multiply(moT[i]));
       const lg = MO_LEG[i]; bones[i].quaternion.slerp(_ml, m.lw && lg >= 0 ? m.lw[lg] : m.w);
     }
+    /* #941 part 8: the per-pitcher trunk tilt, in rig axes: spine' = root^-1 * R * root * spine (the spine hangs off the root bone) */
+    if (m.tilt && (m.tilt.x || m.tilt.z)) { _ml.setFromEuler(_moE.set(m.tilt.x * m.w, 0, m.tilt.z * m.w)); const q0 = bones[0].quaternion;
+      bones[B.spine].quaternion.premultiply(_q4.copy(q0).invert().multiply(_ml).multiply(q0)) }
     /* Hips travel in hip heights, measured from the clip's start spot; the caller's own stride (dz) comes back off */
     /* The root bone sits on the floor: its turn (the hips') pivots about the pelvis joint instead */
     const hh = pelvisAt.y, k = f.k || 1;
