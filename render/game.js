@@ -894,6 +894,14 @@ function batHabit(e,u){if(!HABIT||HABIT_OFF||!e.bat||u<=HABIT.HAB_AT)return null
   const n=e.bat[1]*4+(e.c0?e.c0[0]+e.c0[1]:0);if(!HABIT.habitOn(key,n))return null;const r=HABIT.habitHand(h,u-HABIT.HAB_AT);return r.w>0?r:null}
 function batStance(e){if(!STANCE||!e.bat||STANCE_OFF)return null;const b=batOf(e);if(!b)return null;const key=STANCE.playerKey(b),h=b.hand==='L'?'L':'R',ck=key+'|'+h;
   let s=stanceCache.get(ck);if(!s){s=STANCE.stanceFor(key,h);stanceCache.set(ck,s)}return s}
+/* #941 part 9: the seven fielders' idle habit before the pitch (habit.js fieldOn / fieldHand): the bare hand to the cap / mouth / sleeve / glove,
+   each man on his own pitches and with his own start, only while he stands on his spot and no other pose holds him. ?off=habit = none. */
+const FIELD_HAB_STILL=.05;/* m: a fielder further than this off his spot is walking, no habit */
+function poseFieldHabits(e,u,ei){if(!HABIT||HABIT_OFF||!HABIT.fieldHand||e.k!=='P'||e.bk||e.po||u<=HABIT.HAB_AT||u>=HABIT.FIELD_END)return;
+  for(const k of FIELDER_KEYS){if(k==='P'||k==='C')continue;const f=fielders[k];if(!f.who||f.armsHeld||!f.auto||!f.pos)continue;
+    if(Math.hypot(f.g.position.x-f.pos[0],f.g.position.z-f.pos[1])>FIELD_HAB_STILL)continue;
+    const key=HABIT.playerKey(f.who);if(!HABIT.fieldOn(key,ei))continue;let h=habitCache.get(key);if(!h){h=HABIT.habitFor(key);habitCache.set(key,h)}
+    const r=HABIT.fieldHand(h,u-HABIT.HAB_AT,HABIT.fieldLag(key));if(!(r.w>0))continue;f.auto=false;f.noAnim=true;/* he stands: no stride swing over the held arm */pbArm(f.rig.a1,T_SX,r.p,r.w)}}
 function poseBatter(e,u){
   const bn=buntE(e)?ease(sat01((u-(ARRIVE-BUNT_SQUARE_LEAD))/BUNT_SQUARE_DUR))*bfbRel(e,u):0;
   const hs=chkHalf(e,u),ld=ease(sat01((u-(ARRIVE-BAT_LOAD_LEAD))/BAT_LOAD_DUR)),sw=hs&&!bn?Math.min(ease(sat01((u-(ARRIVE-BAT_SWING_LEAD))/BAT_SWING_DUR)),hs.cap)*(1-hs.back):e.swing&&!bn?ease(sat01((u-(ARRIVE-BAT_SWING_LEAD))/BAT_SWING_DUR)):0,ft=e.swing&&!bn&&!hs?ease(sat01((u-(ARRIVE+BAT_FT_DELAY))/BAT_FT_DUR)):0;
@@ -1601,7 +1609,7 @@ function brkSwap(e,u,off,def,ei){const ev=game&&game.ev&&game.ev[ei]===e?game.ev
 const curPit=[0,0],numOf=(t,name)=>{const R=ROSTERS[t],b=R.bat.find(x=>x.name===name)||(R.bench||[]).find(x=>x.name===name);return b?b.num:undefined};
 function applyNums(e,off,def){const R=ROSTERS[def];if(e.pit&&e.pit[0]!==undefined)curPit[e.pit[0]]=e.pit[1];
   const LU=lineupNow(e,def)||R.bat;/* #436: a pinch hitter / runner who stayed in plays his man's position */
-  for(const k of FIELDER_KEYS){const b=k==='P'?R.pit[curPit[def]+(e.k==='CHG'&&R.pit[curPit[def]+1]?1:0)]:LU.find(x=>x.pos===k);/* #611 part 3: on a CHG frame the figure on the mound is the reliever, the old pitcher is dsOut */setNum(fielders[k],b?b.num:undefined);dress(fielders[k],b);if(k==='P'){fielders.P.setThrows(b&&b.throws||'R');fielders.P.dlv=deliveryOf(b)}}
+  for(const k of FIELDER_KEYS){const b=k==='P'?R.pit[curPit[def]+(e.k==='CHG'&&R.pit[curPit[def]+1]?1:0)]:LU.find(x=>x.pos===k);/* #611 part 3: on a CHG frame the figure on the mound is the reliever, the old pitcher is dsOut */setNum(fielders[k],b?b.num:undefined);dress(fielders[k],b);fielders[k].who=b;if(k==='P'){fielders.P.setThrows(b&&b.throws||'R');fielders.P.dlv=deliveryOf(b)}}
   const bb=e.k==='P'&&e.bat?batOf(e):null;setNum(batter,bb?bb.num:undefined);if(bb)dress(batter,bb)}
 /* Slide pose (feet first): k 0->1; torso leans back, lead leg straight, trail leg bent, arms up, centre of mass low */
 const SLIDE_HOLD=.6,SLIDE_UP=.45;
@@ -1944,7 +1952,7 @@ function poseScene(e,u,dt,ei){
   const moving=new Set(k3Moves(e).map(m=>m[2]));
   for(let i=0;i<3;i++){const n=e.s0.b[i];if(n&&!moving.has(n)){if(e.po&&i===0)poRunner(e,u,n,(...a)=>{showRunner(...a);return runners[ri-1]});else if(rd3On(e)&&i===2){if(!rd3Run(e,u,n,(...a)=>{showRunner(...a);return runners[ri-1]}))standRunner(i,u,n)}else if(rd2On(e)&&i===1){if(!rd2Run(e,u,n,(...a)=>{showRunner(...a);return runners[ri-1]}))standRunner(i,u,n)}else if(ldEntry(e,i+1))ldRunner(e,u,i,n,ldEntry(e,i+1));else standRunner(i,u,n)}}
   const contact=e.r==='inplay'||e.r==='foul';
-  poseBatter(e,u);batterWalk(e,u);batterMocap(e,u);placeUmp(e,u,ei);bcPose(ump,4,e,u);/* #42 slice 8: his calls at the plate and on pop-ups */
+  poseBatter(e,u);batterWalk(e,u);batterMocap(e,u);placeUmp(e,u,ei);bcPose(ump,4,e,u);poseFieldHabits(e,u,ei);/* #42 slice 8: his calls at the plate and on pop-ups */
   const hit0=bunt||fbunt?buntHit(e,u):contact?contactPt(e):null;if(hit0)plate.splice(0,3,...hit0);
   let bp=null;
   if(u<pr||e.bk){const q=fielders.P.handWorld(1);bp=[q.x,q.y,q.z]}/* balk: the ball never leaves his hand */
