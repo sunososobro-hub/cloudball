@@ -1,7 +1,7 @@
 /* Plays one whole season-0 from a seed and prints it (#599 part 3). Hand-run, engine only, no network, writes nothing.
  *
  *   node league/tools/season_run.mjs [--seed N] [--json] [--farm [--commit sha] [--write [--replace]]]   (--farm: the 二軍 of league/site/players.json)
- *   node league/tools/season_run.mjs --site --start YYYY-MM-DD [--seed N] [--seasons K] [--days N] [--commit sha] [--write]   (#743/#749: league/site/season.json, 試跑)
+ *   node league/tools/season_run.mjs --site --start YYYY-MM-DD [--seed N] [--seasons K] [--days N] [--feud] [--injury] [--commit sha] [--write]   (#743/#749: league/site/season.json, 試跑; --feud / --injury #379 part 14)
  *   node league/tools/season_run.mjs --reset --start YYYY-MM-DD [--seed N] [--seasons K] [--commit sha] [--write]   (#750: the owner's start)
  * --reset = the official start: season.json is played again from day 0 on `start` (no night before it, clean standings) and
  * farm_games.json loses every trial record (ids restart at f-1). players.json and the fan players (D1) are never touched.
@@ -25,6 +25,9 @@ import { OUT as FARM_OUT, serialize as farmSerialize } from './farm_record.mjs';
 import { siteFile } from '../season_site.js';
 import { advanceYear, seasonEnd } from '../turnover.js';
 import { siteRoster } from '../site_roster.js';
+import { owedFor, recordOwed } from '../grudges.js';
+import { emptyRivals, recordGrudges } from '../rivals.js';
+import { recordInjuries, outOn, pickHealthyStarter, healthyGame } from '../injuries.js';
 
 export const SITE_OUT = fileURLToPath(new URL('../site/season.json', import.meta.url));
 /* one night per line, so a new season reads as a small diff */
@@ -40,20 +43,38 @@ const FINAL_SLOT = 0;
 /* #748 part 2: the rosters the site shows, in the engine shape. tier 1 = 一軍 (the 試跑 nights), tier 2 = 二軍 (the farm games). One entry per TEAMS index. */
 export const siteRosters = (players, tier) => TEAMS.map(t => siteRoster(players, t.id, tier));
 
-/* rosters: one { bat, pit, bench } per TEAMS index; the default stays the factory ROSTERS (seed 704 and every older check are byte for byte the same). */
-export function runSeason(seed, { rosters = ROSTERS } = {}) {
+/* rosters: one { bat, pit, bench } per TEAMS index; the default stays the factory ROSTERS (seed 704 and every older check are byte for byte the same).
+ * feud (#379 part 9): simGame grudge options, e.g. { grudge: true, retaliate: true }; off by default (no feud = every game as before).
+ * With it, each game gets the pair's last `owed` from the grudge book (league/grudges.js) as opts.owed, the log line keeps it as
+ * `owedIn` (so the game replays), and the counted game's `owed` replaces the pair's entry; the run returns the final `grudges` book
+ * and `rivals` (#379 part 13, league/rivals.js: the season's grudge totals per player and team pair, for 宿敵 text).
+ * injury (#379 part 11): true = simGame opts.injury; off by default (every game as before). The league keeps the injured list
+ * (league/injuries.js): a player out tonight leaves the lineup / bullpen (healthyRoster) and the rotation skips him
+ * (pickHealthyStarter). The log line keeps `out` ({ <team index>: names }) so the game replays with healthyGame (league/injuries.js);
+ * `sp` stays the index into the full pit. The run returns the final `injured` list. */
+export { healthyGame };
+
+export function runSeason(seed, { rosters = ROSTERS, feud, injury } = {}) {
   const ids = TEAMS.map(t => t.id), ix = Object.fromEntries(ids.map((id, i) => [id, i]));
   const schedule = S.makeSchedule(ids), table = S.newStandings(ids), rot = S.newRotation(ids), log = [];
+  let book = {}, injured = [], rivals = emptyRivals();
   function play(day, slot, g, phase) {
-    const sides = [g.away, g.home];
-    const sp = sides.map(id => S.pickStarter(rot, id, rosters[ix[id]].pit, day));
+    const sides = [g.away, g.home], teams = sides.map(id => ix[id]);
+    const outs = teams.map(t => (injury ? outOn(injured, t, day) : []));
+    const sp = sides.map((id, k) => pickHealthyStarter(rot, id, rosters[ix[id]].pit, day, outs[k]));
+    const out = outs.some(o => o.length) ? Object.fromEntries(teams.map((t, k) => [t, outs[k]]).filter(e => e[1].length)) : undefined;
+    const hg = healthyGame(rosters, teams, sp, out);
     sides.forEach((id, k) => S.recordStart(rot, id, sp[k], day));
+    const owedIn = feud ? owedFor(book, teams) : undefined;
+    const fo = feud ? { ...feud, ...(owedIn ? { owed: owedIn } : {}) } : {};
     for (let n = 0; n <= TIE_REPLAYS; n++) {
-      const game = simGame((seed * 1000 + day * GAME_SEED_STEP + slot + n * SUBSEED_STEP * 100000) >>> 0, {}, { teams: sides.map(id => ix[id]), starters: sp, rosters });
+      const game = simGame((seed * 1000 + day * GAME_SEED_STEP + slot + n * SUBSEED_STEP * 100000) >>> 0, {}, { teams, starters: hg.starters, rosters: hg.rosters, ...fo, ...(injury ? { injury: true } : {}) });
       const [awayRuns, homeRuns] = game.final.sc;
       if (awayRuns === homeRuns) continue;
       const res = { home: g.home, away: g.away, homeRuns, awayRuns };
-      log.push({ day, phase, ...res, starters: sides.map((id, k) => rosters[ix[id]].pit[sp[k]].name), replays: n, slot, sp: sp.slice(), seed: (seed * 1000 + day * GAME_SEED_STEP + slot + n * SUBSEED_STEP * 100000) >>> 0 });
+      log.push({ day, phase, ...res, starters: sides.map((id, k) => rosters[ix[id]].pit[sp[k]].name), replays: n, slot, sp: sp.slice(), seed: (seed * 1000 + day * GAME_SEED_STEP + slot + n * SUBSEED_STEP * 100000) >>> 0, ...(owedIn ? { owedIn } : {}), ...(out ? { out } : {}) });
+      if (feud) { book = recordOwed(book, teams, game.owed); rivals = recordGrudges(rivals, teams, game.grudges); }
+      if (injury) injured = recordInjuries(injured, game.injuries, day);
       return res;
     }
     throw new Error(`season ${seed} day ${day}: still tied after ${TIE_REPLAYS} replays`);
@@ -61,7 +82,7 @@ export function runSeason(seed, { rosters = ROSTERS } = {}) {
   schedule.forEach((night, day) => night.forEach((g, slot) => S.applyResult(table, play(day, slot, g, 'season'))));
   const fin = S.newFinal(table);
   for (let g = S.nextFinalGame(fin); g; g = S.nextFinalGame(fin)) S.applyFinalResult(fin, play(S.SEASON_NIGHTS + fin.games.length, FINAL_SLOT, g, 'final'));
-  return { seed, schedule, standings: S.rank(table).map(id => ({ id, ...table.teams[id] })), final: fin, champion: S.champion(fin), log, rot };
+  return { seed, schedule, standings: S.rank(table).map(id => ({ id, ...table.teams[id] })), final: fin, champion: S.champion(fin), log, rot, ...(feud ? { grudges: book, rivals, feud } : {}), ...(injury ? { injured, injury: true } : {}) };
 }
 
 /* Chained seasons of the 試跑 (#749): season 1 plays `seed`; after each season the display league (players.json format) is
@@ -69,11 +90,11 @@ export function runSeason(seed, { rosters = ROSTERS } = {}) {
  * league shows at that moment (#748 part 2: siteRosters(league, 1)); the engine plays every game (rule 10). Each run gets `.season`
  * and (except the last) `.turnover` = { retired, culled, called, signed, released, rookies } counts. Pure but for the engine. */
 export const turnoverSeed = (seed, k) => (Math.imul(seed >>> 0, 0x9e3779b1) ^ Math.imul(k, 0x85ebca6b)) >>> 0;
-export function runSeasons(seed, { seasons = 0, minDays = MIN_SITE_DAYS, players } = {}) {
+export function runSeasons(seed, { seasons = 0, minDays = MIN_SITE_DAYS, players, feud, injury } = {}) {
   const runs = [];
   let league = players, days = 0;
   for (let k = 1; seasons ? k <= seasons : days < minDays; k++) {
-    const rosters = siteRosters(league, 1), run = runSeason(seed + (k - 1) * SEASON_SEED_STEP, { rosters });
+    const rosters = siteRosters(league, 1), run = runSeason(seed + (k - 1) * SEASON_SEED_STEP, { rosters, feud, injury });
     run.season = k; run.rosters = rosters; days += new Set(run.log.map(x => x.day)).size; runs.push(run);
     if (seasons ? k < seasons : days < minDays) {
       const r = seasonEnd(advanceYear(league), { seed: turnoverSeed(seed, k) });
@@ -106,6 +127,12 @@ export function farmGames(seed, { commit, startId = 1, rosters } = {}) {
  * Every game is played again here with its logged seed to get the line score the replay checks; the engine plays it (rule 10). */
 export const TRIAL_OUT = fileURLToPath(new URL('../site/trial_games.json', import.meta.url));
 const slimRoster = r => ({ ...r, bat: r.bat.map(slimPlayer), pit: r.pit.map(slimPlayer) });
+/* #379 part 12: a run played with feud / injury (runSeasons options, off by default) logs `owedIn` / `out` per game; the trial
+ * line keeps `out` and `opts` (the engine flags + `owed`) so the replay builds the same game. Off = no new keys (file unchanged). */
+export function gameOpts(run, x) {
+  const o = { ...(run.feud || {}), ...(x.owedIn ? { owed: x.owedIn } : {}), ...(run.injury ? { injury: true } : {}) };
+  return Object.keys(o).length ? o : undefined;
+}
 export function trialFile(runs, { commit = '', version = ENGINE_VERSION } = {}) {
   const ids = TEAMS.map(t => t.id), ix = Object.fromEntries(ids.map((id, i) => [id, i])), seasons = [], games = [];
   let offset = 0;
@@ -114,9 +141,9 @@ export function trialFile(runs, { commit = '', version = ENGINE_VERSION } = {}) 
     seasons.push({ n: i + 1, rosters: rosters.map(slimRoster) });
     const days = [...new Set(run.log.map(x => x.day))].sort((a, b) => a - b);
     for (const x of run.log) {
-      const teams = [ix[x.away], ix[x.home]], game = simGame(x.seed, {}, { teams, starters: x.sp, rosters });
-      const b = boxFromStream(game.stream);
-      games.push({ day: offset + x.day, slot: x.slot, season: i + 1, teams, sp: x.sp, seed: x.seed, score: b.score, line: b.line });
+      const teams = [ix[x.away], ix[x.home]], hg = healthyGame(rosters, teams, x.sp, x.out), extra = gameOpts(run, x);
+      const b = boxFromStream(simGame(x.seed, {}, { teams, starters: hg.starters, rosters: hg.rosters, ...(extra || {}) }).stream);
+      games.push({ day: offset + x.day, slot: x.slot, season: i + 1, teams, sp: x.sp, seed: x.seed, score: b.score, line: b.line, ...(x.out ? { out: x.out } : {}), ...(extra ? { opts: extra } : {}) });
     }
     offset += days.length;
   });
@@ -130,6 +157,11 @@ export function resetFiles({ seed = 1, start, commit, version = ENGINE_VERSION, 
   const runs = runSeasons(seed, { seasons, players });
   return { season: siteSerialize(siteFile(runs, { start, commit, version })), trial: trialSerialize(trialFile(runs, { commit, version })), farm: farmSerialize(farm.filter(r => !(r && r.trial === true))) };
 }
+
+/* #379 part 14: the --site switches. --feud = grudge + retaliation + bench-clearing + both ejections (every feud flag
+ * of simGame; owed carries between meetings by the league book); --injury = short injuries. Neither = undefined, so the run and the file are as before. */
+export const SITE_FEUD = { grudge: true, retaliate: true, benchClear: true, eject: true, ejectBatter: true };
+export const siteSwitches = a => ({ feud: a.includes('--feud') ? { ...SITE_FEUD } : undefined, injury: a.includes('--injury') || undefined });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const a = process.argv.slice(2), seed = a.includes('--seed') ? Number(a[a.indexOf('--seed') + 1]) : 1;
@@ -153,7 +185,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!Number.isInteger(seasons) || seasons < 0) { console.error('--seasons must be a whole number >= 1'); process.exit(2); }
     const days = a.includes('--days') ? Number(a[a.indexOf('--days') + 1]) : MIN_SITE_DAYS;
     if (!Number.isInteger(days) || days < 1) { console.error('--days must be a whole number >= 1'); process.exit(2); }
-    const runs = runSeasons(seed, { seasons, minDays: days, players: JSON.parse(readFileSync(PLAYERS_IN, 'utf8')) });
+    const { feud, injury } = siteSwitches(a);
+    const runs = runSeasons(seed, { seasons, minDays: days, players: JSON.parse(readFileSync(PLAYERS_IN, 'utf8')), feud, injury });
     const text = siteSerialize(siteFile(runs, { start, commit, version: ENGINE_VERSION }));
     if (a.includes('--write')) { writeFileSync(SITE_OUT, text); writeFileSync(TRIAL_OUT, trialSerialize(trialFile(runs, { commit, version: ENGINE_VERSION }))); console.log(`wrote ${SITE_OUT} and ${TRIAL_OUT}`); } else process.stdout.write(text);
     process.exit(0);

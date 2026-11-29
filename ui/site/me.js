@@ -6,7 +6,8 @@ import { farmGameOn, farmUrl } from '../../league/farm.js';
 import { TEAMS } from '../../league/teams.js';
 import { seasonAt, nightDate } from '../../league/season_site.js';
 import { trialUrl } from '../../league/trial_games.js';
-import { seasonLine, lineText, pitchLine, pitchText, batLog, pitLog, batGameText, pitGameText } from '../../league/player_stats.js';
+import { paLink } from '../../render/pa_start.js';
+import { seasonLine, lineText, pitchLine, pitchText, batLog, pitLog, batGameText, pitGameText, careerRows, careerText, shapeText } from '../../league/player_stats.js';
 /* #586: 二軍 daily text report; `d.day` (a whole number, from the data) is today, else REPORT_DAY. Text only.
  * #600 part 3: report day N (1-based) is 二軍 night N - 1 of league/site/farm_games.json (`d.farm`); a day whose team played a
  * recorded game links to its 3D replay (play.html?f=<id>), a day without a record stays plain text. */
@@ -23,6 +24,8 @@ const statBox = (d, id, p) => { if (!d.trial || !d.stats || !d.today) return '';
  * when that record holds him on a roster). Rows come from the same file as the season line; a night without a record stays plain text. */
 export const LOG_TITLE = '最近 10 場（試跑）';
 const REPLAY_NOTE = '看重播';
+/* #804 part 8: the same replay, started at his first plate appearance (a pitcher: his first pitch), play.html `&p=<id>` (render/pa_start.js) */
+export const PA_NOTE = '看他的打席', PIT_NOTE = '看他投球';
 const logRow = (d, id, p, s, { day, row }) => {
   const ix = TEAMS.findIndex(t => t.id === p.team), mine = ix >= 0 ? TEAMS[ix] : null;
   let vs = '', href = '';
@@ -31,10 +34,14 @@ const logRow = (d, id, p, s, { day, row }) => {
   else if (mine) { const n = d.trial.nights.find(x => x.day === day), k = n ? n.games.findIndex(g => g.home === mine.id || g.away === mine.id) : -1;
     if (k >= 0) { const g = n.games[k]; vs = TEAMS.find(t => t.id === (g.home === mine.id ? g.away : g.home)); href = trialUrl(day, k); } }
   const text = p.role === 'P' ? pitGameText(row) : batGameText(row);
-  return `<li>${esc(nightDate(d.trial.start, day))}　${vs ? `對 ${esc(vs.name || teamName(d, vs.id))}　` : ''}${esc(text)}${href ? ` <a class="farm-replay" href="${esc(href)}">${REPLAY_NOTE}</a>` : ''}</li>`;
+  return `<li>${esc(nightDate(d.trial.start, day))}　${vs ? `對 ${esc(vs.name || teamName(d, vs.id))}　` : ''}${esc(text)}${href ? ` <a class="farm-replay" href="${esc(href)}">${REPLAY_NOTE}</a> <a class="farm-replay" href="${esc(paLink(href, id))}">${p.role === 'P' ? PIT_NOTE : PA_NOTE}</a>` : ''}</li>`;
 };
 const logBox = (d, id, p) => { if (!d.trial || !d.stats || !d.today) return ''; const s = seasonAt(d.trial, d.today); if (!s || s.state === 'before') return '';
   const rows = (p.role === 'P' ? pitLog : batLog)(d.stats, id, s.season, s.day); return rows.length ? `<section class="game-log"><h3>${LOG_TITLE}</h3><ul>${rows.map(r => logRow(d, id, p, s, r)).join('')}</ul></section>` : ''; };
+/* #804 part 6: career by season, one row per finished 試跑 season before today's (the season's own line is the box above). */
+export const CAREER_TITLE = '歷年成績（試跑）';
+const careerBox = (d, id, p) => { if (!d.trial || !d.stats || !d.today) return ''; const s = seasonAt(d.trial, d.today); if (!s || s.state === 'before') return '';
+  const rows = careerRows(d.stats, id, p.role, s.season); return rows.length ? `<section class="career"><h3>${CAREER_TITLE}</h3><ul>${rows.map(r => `<li>第 ${esc(r.season)} 季　${r.shape ? `${esc(shapeText(r.shape))}　` : ''}${esc(careerText(r.line, p.role === 'P'))}</li>`).join('')}</ul></section>` : ''; };
 /* #438: a created player's place (二軍 / 自由市場) and one button to move him to the other (wired in site-page.js; POST /api/player/place) */
 export const PLACE_TEXT = { second: ['二軍', '明天開始出賽，每場都有成績單。'], free: ['自由市場', '等球隊來挑。'] };
 const placeBox = p => { if (p.team != null || p.system === true || !PLACE_TEXT[p.place]) return ''; const to = p.place === 'second' ? 'free' : 'second';
@@ -53,5 +60,5 @@ export function view(d, id, sub) {
   if (sub === 'train') return trainShell;
   const where = p.team == null ? TIER_LABEL[p.tier === 2 ? 2 : 3] : p.tier === 3 ? TIER_LABEL[3] : `${esc(teamName(d, p.team))}　${esc(TIER_LABEL[p.tier] || '')}`;
   const trainEntry = '<p class="agent-entry"><a href="#me/train">訓練</a></p>';
-  return `<section class="me"><h2>${esc(p.name)}</h2><dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd><dt>目前</dt><dd>${where}</dd><dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('建立或管理你的球員')}</section>`;
+  return `<section class="me"><h2>${esc(p.name)}</h2><dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd><dt>目前</dt><dd>${where}</dd><dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('建立或管理你的球員')}</section>`;
 }

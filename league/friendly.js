@@ -28,8 +28,13 @@
  *   (0..4) and must be that side's starting pitcher (sp[side] = starter), so the link says who starts.
  *   ownParam(o) / parseOwn(s)         text <-> { side, slot, con, pow, eye, spd, arm, hand, age, num, name } (parse gives null when it does not fit)
  *   ownProblem(o)                     named reason why an own player is not playable, or null
+ * Look (#751 part 6, optional, appearance only: the engine never reads it, so the game is the same with or without it): four more fields
+ *   .<slim>.<power>.<heavy>.<ht> after the name (batter 15 fields, pitcher 13): build blend weights 0..100 (league/players.js body x 100) and
+ *   height in cm (LOOK_HT_MIN..LOOK_HT_MAX); `o.body = { slim, power, heavy }`, `o.ht`. Links without them draw him with the normal build.
  * He takes the slot's defensive position; his raw ratings come from league/friendly_own.js (ownRosters), which builds the `rosters` argument of
- * friendlyOpening / friendlyOpeningAt. Practice and friendly games never count for anyone's stats (rule 24). */
+ * friendlyOpening / friendlyOpeningAt. Practice and friendly games never count for anyone's stats (rule 24).
+ * 經紀人 set (#795 part 8, optional): `t=<12 digits>` next to `o=` carries the own player's agent set; league/friendly_agent.js parses it into
+ * the `agents` argument of friendlyOpening / friendlyOpeningAt (kept out of this file so it stays import-free). */
 export const TEAM_COUNT = 4;
 export const STARTERS = 5;
 export const X_RE = /^([0-9]{1,2})-([0-9]{1,2})-([0-9]{1,2})-([0-9]{1,2})-([0-9]{1,10})$/;
@@ -38,11 +43,14 @@ export const COMMIT_RE = /^[0-9a-f]{7,40}$/;
 export const LINEUP_SLOTS = 9;
 export const OWN_RATINGS = ['con', 'pow', 'eye', 'spd', 'arm'];
 export const OWN_PITCH_RATINGS = ['stuff', 'ctrl', 'arm'];
+export const LOOK_KEYS = ['slim', 'power', 'heavy'];
+export const LOOK_HT_MIN = 150, LOOK_HT_MAX = 220;   /* cm; the league's players are 1.72..1.92 m (league/freeagents.js CREATE builds) */
+const lookParam = o => (o.body ? `.${LOOK_KEYS.map(k => o.body[k]).join('.')}.${o.ht}` : '');
 const NAME_RE = /^[^.\u0000-\u001f<>&"'\\]{1,12}$/u;
 
 export const ownParam = o => (o.role === 'P'
-  ? `${o.side}.${o.slot}.${OWN_PITCH_RATINGS.map(k => o[k]).join('.')}.${o.hand}.${o.age}.${o.num}.${o.name}`
-  : `${o.side}.${o.slot}.${OWN_RATINGS.map(k => o[k]).join('.')}.${o.hand}.${o.age}.${o.num}.${o.name}`);
+  ? `${o.side}.${o.slot}.${OWN_PITCH_RATINGS.map(k => o[k]).join('.')}.${o.hand}.${o.age}.${o.num}.${o.name}${lookParam(o)}`
+  : `${o.side}.${o.slot}.${OWN_RATINGS.map(k => o[k]).join('.')}.${o.hand}.${o.age}.${o.num}.${o.name}${lookParam(o)}`);
 
 export function ownProblem(o) {
   if (!o || typeof o !== 'object') return 'no own player';
@@ -55,19 +63,24 @@ export function ownProblem(o) {
   if (!Number.isInteger(o.age) || o.age < 15 || o.age > 60) return 'own age is not 15..60';
   if (!Number.isInteger(o.num) || o.num < 0 || o.num > 99) return 'own number is not 0..99';
   if (typeof o.name !== 'string' || !NAME_RE.test(o.name)) return 'own name is not 1..12 plain characters';
+  if (o.body !== undefined || o.ht !== undefined) {
+    if (!o.body || typeof o.body !== 'object' || !LOOK_KEYS.every(k => Number.isInteger(o.body[k]) && o.body[k] >= 0 && o.body[k] <= 100)) return 'own body is not three 0..100 weights';
+    if (!Number.isInteger(o.ht) || o.ht < LOOK_HT_MIN || o.ht > LOOK_HT_MAX) return `own height is not ${LOOK_HT_MIN}..${LOOK_HT_MAX} cm`;
+  }
   return null;
 }
 
 export function parseOwn(s) {
   if (typeof s !== 'string') return null;
   const f = s.split('.');
-  if (f.length !== 11 && f.length !== 9) return null;
+  if (![9, 11, 13, 15].includes(f.length)) return null;
   const n = i => (/^[0-9]{1,3}$/.test(f[i]) ? Number(f[i]) : NaN);
-  if (f.length === 9) {
-    const q = { role: 'P', side: n(0), slot: n(1), stuff: n(2), ctrl: n(3), arm: n(4), hand: f[5], age: n(6), num: n(7), name: f[8] };
+  const look = (q, i) => (f.length > i ? Object.assign(q, { body: { slim: n(i), power: n(i + 1), heavy: n(i + 2) }, ht: n(i + 3) }) : q);
+  if (f.length === 9 || f.length === 13) {
+    const q = look({ role: 'P', side: n(0), slot: n(1), stuff: n(2), ctrl: n(3), arm: n(4), hand: f[5], age: n(6), num: n(7), name: f[8] }, 9);
     return ownProblem(q) ? null : q;
   }
-  const o = { side: n(0), slot: n(1), con: n(2), pow: n(3), eye: n(4), spd: n(5), arm: n(6), hand: f[7], age: n(8), num: n(9), name: f[10] };
+  const o = look({ side: n(0), slot: n(1), con: n(2), pow: n(3), eye: n(4), spd: n(5), arm: n(6), hand: f[7], age: n(8), num: n(9), name: f[10] }, 11);
   return ownProblem(o) ? null : o;
 }
 
@@ -105,13 +118,16 @@ export function friendlyProblem(a) {
   return null;
 }
 
-export function friendlyOpening(s, engine, rosters) {
+/* agents (#795 part 8, optional): simGame opts.agents ({ <own player's name>: his 經紀人 set }, league/friendly_agent.js); none = the game as before */
+export function friendlyOpening(s, engine, rosters, agents) {
   const a = parseFriendly(s);
   if (!a) return { arrangement: null, opening: null, status: 'invalid', reason: 'x is not <away>-<home>-<awaySP>-<homeSP>-<seed>' };
   const why = friendlyProblem(a);
   if (why) return { arrangement: a, opening: null, status: 'invalid', reason: why };
   try {
-    const game = engine.simGame(a.seed, {}, rosters ? { teams: [a.away, a.home], starters: a.sp, rosters } : { teams: [a.away, a.home], starters: a.sp });
+    const opts = rosters ? { teams: [a.away, a.home], starters: a.sp, rosters } : { teams: [a.away, a.home], starters: a.sp };
+    if (agents) opts.agents = agents;
+    const game = engine.simGame(a.seed, {}, opts);
     return { arrangement: a, opening: { seed: a.seed, game, friendly: s }, status: 'ok', reason: '' };
   } catch (e) {
     return { arrangement: a, opening: null, status: 'unavailable', reason: (e && e.message) || String(e) };
@@ -132,15 +148,15 @@ export function friendlyShare(a, commit, base = 'play.html') {
   return `${base}?x=${friendlyParam(a)}${pin.commit ? `&e=${pin.commit}` : ''}${a.own ? `&o=${encodeURIComponent(ownParam(a.own))}` : ''}`;
 }
 
-export async function friendlyOpeningAt(s, e, load, rosters) {
+export async function friendlyOpeningAt(s, e, load, rosters, agents) {
   const pin = friendlyCommitPin(e);
   if (!pin.ok) return { arrangement: parseFriendly(s), opening: null, status: 'invalid', reason: pin.reason };
-  if (!pin.commit) return friendlyOpening(s, await load(null), rosters);
+  if (!pin.commit) return friendlyOpening(s, await load(null), rosters, agents);
   const a = parseFriendly(s), why = a ? friendlyProblem(a) : 'x is not <away>-<home>-<awaySP>-<homeSP>-<seed>';
   if (why) return { arrangement: a, opening: null, status: 'invalid', reason: why };
   let engine;
   try { engine = await load(pin.commit); } catch (err) { return { arrangement: a, opening: null, status: 'unavailable', reason: `engine ${pin.commit}: ${(err && err.message) || err}` }; }
-  const r = friendlyOpening(s, engine, rosters);
+  const r = friendlyOpening(s, engine, rosters, agents);
   if (r.opening) r.opening.engine = pin.commit;
   return r;
 }

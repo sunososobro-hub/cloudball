@@ -122,31 +122,9 @@ const skyU={horizon:TSL.uniform(new THREE.Vector3(...SKY_HORIZON)),zenith:TSL.un
 
 /* field texture */
 const GROUND_FADE_NEAR=25,GROUND_FADE_FAR=70,GROUND_FADE_MAX=.85,GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
-const CHALK_SCUFFS=420,FIELD_WEAR_R=30,BOX_SCUFFS=160,BASE_DUST=60,DIRT_RGB='122,88,58';
+const {DIRT_RGB}=window.FIELDTEX;/* #563 part 7: the field map is drawn by render/field_tex.js (shared with the 九宮格 3D field) */
 function fieldTex(){
-  const X0=-130,Z0=-150,W=260,H=190,S=3072/W,c=document.createElement('canvas');c.width=3072;c.height=Math.round(H*S);
-  const g=c.getContext('2d'),X=x=>(x-X0)*S,Y=z=>(z-Z0)*S;
-  const wedge=r=>{g.beginPath();g.moveTo(X(0),Y(0));for(let a=-45;a<=45;a+=1){const t=a*Math.PI/180;g.lineTo(X(Math.sin(t)*r),Y(-Math.cos(t)*r))}g.closePath()};
-  g.fillStyle='#2c6331';g.fillRect(0,0,c.width,c.height);
-  g.save();wedge(110);g.clip();for(let z=-150,i=0;z<10;z+=6,i++){g.fillStyle=i%2?'#27662c':'#317a36';g.fillRect(0,Y(z),c.width,6*S)}g.restore();
-  g.save();wedge(110);g.fillStyle='#7a5a3c';g.fill();wedge(106);g.clip();for(let z=-150,i=0;z<10;z+=6,i++){g.fillStyle=i%2?'#27662c':'#317a36';g.fillRect(0,Y(z),c.width,6*S)}g.restore();
-  g.fillStyle='#9c6b42';g.beginPath();g.arc(X(0),Y(-18.4),29*S,0,7);g.fill();
-  g.fillStyle='#3a8440';g.beginPath();g.moveTo(X(0),Y(-3.2));g.lineTo(X(16.2),Y(-19.4));g.lineTo(X(0),Y(-35.6));g.lineTo(X(-16.2),Y(-19.4));g.closePath();g.fill();
-  g.fillStyle='#9c6b42';for(const [x,z,r] of [[0,-18.4,2.7],[0,0,4],[19.4,-19.4,2.2],[0,-38.8,2.2],[-19.4,-19.4,2.2]]){g.beginPath();g.arc(X(x),Y(z),r*S,0,7);g.fill()}
-  g.strokeStyle='#fff';g.lineWidth=.12*S;
-  for(const s of [-1,1]){g.beginPath();g.moveTo(X(0),Y(0));g.lineTo(X(s*Math.sin(Math.PI/4)*110),Y(-Math.cos(Math.PI/4)*110));g.stroke();g.strokeRect(X(s>0?.6:-1.5),Y(-.9),.9*S,1.8*S)}
-  g.fillStyle='#fff';for(const [x,z] of [[19.4,-19.4],[0,-38.8],[-19.4,-19.4]]){g.save();g.translate(X(x),Y(z));g.rotate(Math.PI/4);g.fillRect(-.22*S,-.22*S,.44*S,.44*S);g.restore()}
-  g.beginPath();g.moveTo(X(-.22),Y(-.22));g.lineTo(X(.22),Y(-.22));g.lineTo(X(.22),Y(0));g.lineTo(X(0),Y(.22));g.lineTo(X(-.22),Y(0));g.closePath();g.fill();
-  g.fillRect(X(-.3),Y(-18.5),.6*S,.15*S);
-  /* #150 round 2: worn chalk, dusty bases, plate and rubber. Dirt-coloured dabs (fixed LCG, same park every load): CHALK_SCUFFS along each
-     foul line inside FIELD_WEAR_R, heavier rub-out on the batter's boxes, a dusting on each base, the plate and the rubber. */
-  {let r=4242;const R=()=>(r=(r*1103515245+12345)&0x7fffffff)/0x7fffffff,dab=(x,z,rad,n,a,col)=>{for(let i=0;i<n;i++){const t=R()*6.283,d=Math.sqrt(R())*rad,s=(.03+R()*.09)*S;
-      g.fillStyle=`rgba(${col},${a*(.4+R()*.6)})`;g.fillRect(X(x+Math.cos(t)*d)-s/2,Y(z+Math.sin(t)*d)-s/2,s,s*(.5+R()))}};
-    for(const s of [-1,1])for(let i=0;i<CHALK_SCUFFS;i++){const L=R()*FIELD_WEAR_R;dab(s*L*Math.SQRT1_2,-L*Math.SQRT1_2,.12,1,.55,DIRT_RGB)}
-    for(const x of [-1.05,1.05])dab(x,-.1,1.1,BOX_SCUFFS,.6,DIRT_RGB);
-    for(const [x,z] of [[19.4,-19.4],[0,-38.8],[-19.4,-19.4],[0,0]])dab(x,z,.24,BASE_DUST,.35,DIRT_RGB);
-    dab(0,-18.42,.3,BASE_DUST,.4,DIRT_RGB)}
-  try{const im=g.getImageData(0,0,c.width,c.height),d=im.data;let r=12345;for(let i=0;i<d.length;i+=4){r=(r*1103515245+12345)&0x7fffffff;const n=((r>>16)&31)-15;d[i]+=n;d[i+1]+=n*1.1;d[i+2]+=n*.7}g.putImageData(im,0,0)}catch(e){}
+  const {c,g,X,Y,S}=window.FIELDTEX.drawFieldTex(document);
   try{FIELD_PIX={d:g.getImageData(0,0,c.width,c.height).data,w:c.width,h:c.height,X,Y}}catch(e){}
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=renderer.getMaxAnisotropy();FIELD_CV={c,g,X,Y,S,t};return t;
 }
@@ -902,10 +880,16 @@ function hbpBall(e,u){const S=hbpSpot(e),t=u-ARRIVE,sg=S[0]>0?-1:1;/* he stands 
   if(t<HBP_DROP_DUR)return arc(S,g1,HBP_DROP_PEAK,t/HBP_DROP_DUR);
   if(t<HBP_DROP_DUR+HBP_HOP_DUR)return arc(g1,g2,HBP_HOP_PEAK,(t-HBP_DROP_DUR)/HBP_HOP_DUR);
   return t<HBP_BALL_GONE?g2:null}
+/* #941: the batter's stance (render/stance.js, display only). Cached per batter key and hand. */
+let STANCE=null;import(new URL('stance.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{STANCE=M}).catch(err=>console.warn('stance off',err));
+const stanceCache=new Map(),STANCE_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='stance'}catch(err){return false}})();
+function batStance(e){if(!STANCE||!e.bat||STANCE_OFF)return null;const b=batOf(e);if(!b)return null;const key=STANCE.playerKey(b),h=b.hand==='L'?'L':'R',ck=key+'|'+h;
+  let s=stanceCache.get(ck);if(!s){s=STANCE.stanceFor(key,h);stanceCache.set(ck,s)}return s}
 function poseBatter(e,u){
   const bn=buntE(e)?ease(sat01((u-(ARRIVE-BUNT_SQUARE_LEAD))/BUNT_SQUARE_DUR))*bfbRel(e,u):0;
   const hs=chkHalf(e,u),ld=ease(sat01((u-(ARRIVE-BAT_LOAD_LEAD))/BAT_LOAD_DUR)),sw=hs&&!bn?Math.min(ease(sat01((u-(ARRIVE-BAT_SWING_LEAD))/BAT_SWING_DUR)),hs.cap)*(1-hs.back):e.swing&&!bn?ease(sat01((u-(ARRIVE-BAT_SWING_LEAD))/BAT_SWING_DUR)):0,ft=e.swing&&!bn&&!hs?ease(sat01((u-(ARRIVE+BAT_FT_DELAY))/BAT_FT_DUR)):0;
-  const K=(k,c)=>{const a=BK[k];let v=lerp(a[0],a[1],ld);v=lerp(v,c===undefined?a[2]:c,sw);return lerp(v,a[3],ft)};
+  const SD=batStance(e),wg=SD&&STANCE?STANCE.waggleAt(SD.waggle,u,(1-ld)*(1-sw)*(1-bn)):0;
+  const K=(k,c)=>{const a=BK[k],o=SD?SD.d[k]||0:0;let v=lerp(a[0]+o+(k==='bx'||k==='bz'?wg:0),a[1]+o,ld);v=lerp(v,c===undefined?a[2]:c,sw);return lerp(v,a[3],ft)};
   const stay=!(e.pa&&e.r!=='ibb'),kOut=batKOut(e),rw=kOut?ease(sat01((u-(ARRIVE+BAT_K_REST_AT[e.r==='sstr'?1:0]))/BAT_K_REST_DUR)):stay?Math.max(ease(sat01((u-(ARRIVE+BAT_REST_AT))/BAT_REST_DUR)),(e.c0[0]+e.c0[1]>0&&e.c0[0]+e.c0[1]!==undefined)?1-ease(sat01(u/BAT_UNREST_DUR)):0):0;
   const lk=kOut?batLookW(e,u):0,oh=kOut&&e.r==='sstr'?ease(sat01((u-(ARRIVE+BAT_ONE_AT))/BAT_ONE_DUR)):0;
   const yaw=lerp(lerp(K('yaw'),BAT_REST.yaw,rw),BAT_LOOK_YAW,lk),py=.45+e.zy*.75,dyC=Math.max(-.7,Math.min(.2,(py-1.33)/.85));
@@ -1521,6 +1505,7 @@ function infSigPose(f,b,e,u){const s=infM&&!f.armsHeld?infM.infSignal(e,u,b,SIG_
   f.auto=false;f.armsHeld=true;const R=f.rig,L0=[-BC_REST[0],BC_REST[1],BC_REST[2]],r=BC_REST.map((v,i)=>lerp(v,s.arms[i],s.w)),l=L0.map((v,i)=>lerp(v,s.arms[3+i],s.w));
   aimArm(R.a1,BAT_SHOULDER_X,r[0],r[1],r[2]);aimArm(R.a0,-BAT_SHOULDER_X,l[0],l[1],l[2])}
 /* #841 part 1 (render/umpobs.js): on an obstruction play U1 points at the first baseman from the batter's arrival at first until he has second. Off with ?off=umpobs. */
+let obsLM=null;import(new URL('obslane.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('obslane'))obsLM=M}).catch(err=>console.warn('obstruction lane off',err));/* #841 part 2 (render/obslane.js): the first baseman stands in the batter's lane, the batter slows at the contact and is still on time at second. Off with ?off=obslane. */
 let obsM=null;import(new URL('umpobs.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('umpobs'))obsM=M}).catch(err=>console.warn('obstruction signal off',err));
 const OBS_T={runTime,BASE_PATH:window.ENGINE.BASE_PATH};
 function obsSigPose(f,b,e,u){const s=obsM&&!f.armsHeld?obsM.obsSignal(e,u,b,OBS_T):null;if(!s)return;
@@ -1686,6 +1671,25 @@ const PO_LEAD_FROM=.2,PO_LEAD_GROW=.8,PO_TURN=.3,PO_XFER=.35,PO_REACT=.3,PO_SLID
 let rdM=null;import(new URL('rundown.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('rundown'))rdM=M}).catch(err=>console.warn('rundown off',err));
 const RD_XFER=.3,RD_REL_Y=1.6,RD_TGT_Y=1.2,RD_PEAK=.3,RD_REACH=.45;
 const rdOn=e=>!!(rdM&&e.plan&&e.plan.rundown&&e.plan.rd);
+/* #890: rundown off second (play.rd2, plan.rd2): runner, the two covers and the ball from render/rd2.js (pure, plan times, seconds after contact); module not in yet -> the plain groundout. Dev switch ?off=rd2 */
+let rd2M=null;import(new URL('rd2.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('rd2'))rd2M=M}).catch(err=>console.warn('rd2 off',err));
+const rd2On=e=>!!(rd2M&&e.r==='inplay'&&e.plan&&e.plan.rd2);
+function rd2Run(e,u,nm,show){const S=e.plan,u2=u-ARRIVE,R=S.rd2;if(!rd2M.rd2Go(S,u2))return false;if(rd2M.rd2Gone(S,u2))return true;const [x,z]=BASES[2],[ux,uz]=rd2M.LINE_DIR,d=rd2M.rd2Runner(S,u2),back=u2>=(S.arrive+R.backAt)/2&&u2<R.tagAt;
+  const r=show(x+ux*d,z+uz*d,-x,-z,nm);if(r)face(r,back?-ux:ux,back?-uz:uz);return true}
+function rd2Field(e,u2,bp){const S=e.plan,R=S.rd2,k3=fielders[R.key3],k2=fielders[R.key2],[ux,uz]=rd2M.LINE_DIR,p3=rd2M.rd2Cover3(S,u2,k3.ret),p2=rd2M.rd2Cover2(S,u2,k2.pos,k2.ret);
+  const rel=rd2M.rd2Cover3(S,R.s0,k3.ret),tgt2=rd2M.rd2Cover2(S,R.r3,k2.pos,k2.ret),a=[rel[0],RD_REL_Y,rel[1]],b=[tgt2[0],RD_TGT_Y,tgt2[1]];
+  const home=u2>R.tagAt+rd2M.RD2_HOME_AT;
+  if(u2>=S.arrive){k3.g.position.set(p3[0],0,p3[1]);
+    if(home){resetPose(k3);k3.noAnim=false;face(k3,k3.ret[0]-p3[0],k3.ret[1]-p3[1])}
+    else if(u2>=R.s0-RD_XFER&&u2<R.s0+RD_XFER){k3.noAnim=true;face(k3,p2[0]-p3[0],p2[1]-p3[1]);throwPose(k3,u2-(R.s0-RD_XFER),RD_XFER,b)}
+    else if(u2>=S.arrive+.25){resetPose(k3);k3.noAnim=false;face(k3,-ux,-uz)}}
+  k2.g.position.set(p2[0],0,p2[1]);
+  if(home){resetPose(k2);k2.noAnim=false;face(k2,k2.ret[0]-p2[0],k2.ret[1]-p2[1])}
+  else if(u2>=R.r3-RD_REACH){face(k2,p3[0]-p2[0],p3[1]-p2[1]);if(u2<R.r3){k2.noAnim=true;gloveTo(k2,ease(sat01((u2-(R.r3-RD_REACH))/RD_REACH)),null)}else tagPose(k2,u2,R.r3,R.tagAt,2,true)}
+  else{resetPose(k2);k2.noAnim=false;face(k2,u2<R.r3-RD_REACH-.5?rd2M.SECOND_SPOT[0]-k2.pos[0]:ux,u2<R.r3-RD_REACH-.5?rd2M.SECOND_SPOT[1]-k2.pos[1]:uz)}
+  const B=rd2M.rd2Ball(S,u2);if(u2<S.arrive)return bp;if(!B)return null;
+  if(B.hold){const q=fielders[R[B.hold]].handWorld(B.hold==='key3'?1:0);return[q.x,q.y,q.z]}
+  return arc(a,b,RD_PEAK,B.k)}
 function rdRunnerDraw(e,u,nm,show){const S=e.plan,R=S.rd;if(u>R.tagAt+rdM.RD_OFF)return;const [x,z]=BASES[1],[ux,uz]=rdM.LINE_DIR;
   const d=u<R.goAt?lerp(LEAD_PRIMARY,S.lead,ease(sat01((u-PO_LEAD_FROM)/PO_LEAD_GROW))):rdM.rdRunner(S,u);
   const r=show(x+ux*d,z+uz*d,-x,-z,nm);if(!r||u<R.goAt)return;const back=u>=(R.r2+R.backAt)/2;face(r,back?-ux:ux,back?-uz:uz)}
@@ -1898,7 +1902,7 @@ function poseScene(e,u,dt,ei){
     P.mix={k,l0:P.legs[0].rotation.x,l1:P.legs[1].rotation.x,a0:P.arms[0].rotation.x,a1:wrapA(P.arms[1].rotation.x)}}
   const hand=pp.rel,plate=[e.zx,.45+e.zy*.75,.6],bunt=e.r==='inplay'&&e.play.bunt,hbp=e.r==='hbp',fbunt=e.r==='foul'&&!!e.bunt;
   const moving=new Set(k3Moves(e).map(m=>m[2]));
-  for(let i=0;i<3;i++){const n=e.s0.b[i];if(n&&!moving.has(n)){if(e.po&&i===0)poRunner(e,u,n,(...a)=>{showRunner(...a);return runners[ri-1]});else if(ldEntry(e,i+1))ldRunner(e,u,i,n,ldEntry(e,i+1));else standRunner(i,u,n)}}
+  for(let i=0;i<3;i++){const n=e.s0.b[i];if(n&&!moving.has(n)){if(e.po&&i===0)poRunner(e,u,n,(...a)=>{showRunner(...a);return runners[ri-1]});else if(rd2On(e)&&i===1){if(!rd2Run(e,u,n,(...a)=>{showRunner(...a);return runners[ri-1]}))standRunner(i,u,n)}else if(ldEntry(e,i+1))ldRunner(e,u,i,n,ldEntry(e,i+1));else standRunner(i,u,n)}}
   const contact=e.r==='inplay'||e.r==='foul';
   poseBatter(e,u);batterWalk(e,u);batterMocap(e,u);placeUmp(e,u,ei);bcPose(ump,4,e,u);/* #42 slice 8: his calls at the plate and on pop-ups */
   const hit0=bunt||fbunt?buntHit(e,u):contact?contactPt(e):null;if(hit0)plate.splice(0,3,...hit0);
@@ -1929,7 +1933,7 @@ function poseScene(e,u,dt,ei){
     const tl=GRDR?GRDR.grdTl(e,tl0,SIG_T,runDist,from,to):tl0;/* #718 part 4: trot once the ball is over the wall */
     const {st0,spd,slide,ts,slideTime:ST,arriveT}=tl,lead=from>0&&u<st0?(tl.tag?tagLeadAt(u,st0):leadAt(u)):tl.lead,Ltot=(to-from)*27.43;
     if(from===0)batGone=st0;
-    let prog;const gp=GRDR?GRDR.grdProg(tl,u,Ltot):null;if(gp!=null)prog=gp;else if(u<ts)prog=runDist(Math.min(u,tl.tagStop??Infinity)-st0,spd)+lead;else{const sl=sat01((u-ts)/ST);prog=Ltot-SLIDE_D+SLIDE_D*(1-(1-sl)*(1-sl))}
+    let prog;const gp=GRDR?GRDR.grdProg(tl,u,Ltot):null;if(gp!=null)prog=gp;else if(u<ts)prog=runDist(Math.min(from===0&&obsLM?u-obsLM.obsLag(e,u,OBS_T):u,tl.tagStop??Infinity)-st0,spd)+lead;else{const sl=sat01((u-ts)/ST);prog=Ltot-SLIDE_D+SLIDE_D*(1-(1-sl)*(1-sl))}
     let [x,z,done]=pathPos(from,to,prog);
     if(from===0&&u<st0)continue;
     if(from===0)[x,z]=batLeave(e,prog,x,z);
@@ -2019,12 +2023,15 @@ function poseScene(e,u,dt,ei){
         else if(dp&&u2<t1){const q=pv.handWorld(u2-a1<PIVOT_XFER*.45?0:1);bp=[q.x,q.y,q.z]}
         else if(dp&&u2<arrive){const rel=throwRelease({t:e.t+.5},pv,PVspot,PIVOT_XFER,tgt);bp=arc(rel,tgt,throwPeak(TT2),(u2-t1)/TT2)}
         else if(u2<arrive+3.2){if(c){const q=c.handWorld(tg||u2-arrive<.25?0:1);bp=[q.x,q.y,q.z]}else bp=tgt}}}
+    if(u2>0&&rd2On(e))bp=rd2Field(e,u2,bp);/* #890 */
     if(hr&&u2>0&&u2<T+.2&&!bp)bp=null;
     function ballAt(t){if(t<=0)return null;if(t<T)return p.type==='GB'?gbAt(t):flyPath(e,hit0,land,T)(t);if(DR0){const q=IFD.dropAt(DR0,t);if(q)return q}if(hit)return t<T+rollDur?rollBall(t-T):rollEnd;if(gbHop&&t<=catchT)return GBP.gbGlove(land,PL.stand,T,catchT,t);return null}
   }
   if(!bp&&pbOn&&pbM&&!OFF.has('pbback')&&u>=BALL_BACK_AT+BALL_BACK_DUR&&pbM.pbAt(u,BALL_BACK_AT+BALL_BACK_DUR,pbS).holdsBall){const g=fielders.P.handWorld(0);bp=[g.x,g.y,g.z]}/* #642: the ball stays in his glove through the look, the turn and the walk */
   if(bp){ball.visible=true;ball.position.set(bp[0],bp[1],bp[2]);ballSh.position.set(bp[0],.03,bp[2]);const dB=ball.position.distanceTo(camera.getWorldPosition(_cw)),pxR=BALL_R*(innerHeight/2)/(dB*Math.tan(camera.fov*Math.PI/360)),bs=clamp(BALL_MIN_PX/pxR,1,BALL_MAX);ball.scale.setScalar(bs);ballSh.scale.setScalar(.35*bs)}
   ballSh.visible=ball.visible;
+  if(obsLM&&e.r==='inplay'&&e.play&&e.play.obstruction){const k=obsLM.obsStand(e,u,OBS_T),f1=fielders['1B'];/* #841 part 2: no ball, not fielding: he steps off his spot onto the home-first line just short of the bag and faces the batter coming up it */
+    if(k>0&&f1&&!f1.armsHeld){const [lx,lz]=pathPos(0,1,27.43-obsLM.OBS_LANE_BEFORE);f1.g.position.set(lerp(f1.ret[0],lx,k),0,lerp(f1.ret[1],lz,k));if(k>=1)face(f1,-lx,-lz)}}
   /* sound cues */
   const cue=(name,at,fn)=>{const key=e.t+name;if(u>=at&&u<at+.6&&!cues.has(key)){cues.add(key);fn()}};
   if(contact)cue('crack',ARRIVE,()=>crack(bunt?BUNT_CRACK:e.r==='inplay'?1:.5));
@@ -2114,16 +2121,17 @@ function say(who,text,urgent){if(sayOn)VOICE.say(WHO[who]||who,text,{urgent:!!ur
 const scriptP=new Map(),loadScript=seed=>{if(window.FARM||window.LEDGER_GAME||window.FRIENDLY||window.TRIAL_GAME)return Promise.reject(new Error('replayed record: no commentary script (silent, feed only, #600 #592 #751 #743)'));if(!scriptP.has(seed))scriptP.set(seed,window.COMMENTARY.loadScript(seed).catch(err=>{scriptP.delete(seed);throw err}));return scriptP.get(seed)};
 if(window.FARM_NOTE)window.READY.then(()=>note(window.FARM_NOTE));
 if(window.OPENING)loadScript(window.OPENING.seed).catch(()=>{});/* fetched while the park compiles, not after the click */
-function makeBooth(script){const g=game;return window.COMMENTARY.createBooth({stream:g.stream,seed:g.seed,bank:window.COMMENTARY_BANK,script,teams:g.teams.map(i=>TEAMS[i]),describe:x=>g.ev[x.f].desc})}
+function makeBooth(script,manifest){const g=game;return window.COMMENTARY.createBooth({stream:g.stream,seed:g.seed,bank:window.COMMENTARY_BANK,script,manifest,teams:g.teams.map(i=>TEAMS[i]),describe:x=>g.ev[x.f].desc})}
 function showAiTag(){const v=!(sayOn&&booth&&booth.recorded);if(aiTag.hidden!==v)aiTag.hidden=v}
 /* lines: [[who,text],...] said by the browser voice only if this game turns out to have no recorded voice */
 function sayHello(lines){if(boothFor===game&&booth){if(!booth.recorded)for(const [w,t] of lines)say(w,t)}else hello=lines}
 function setBooth(b,T0){booth=b;VOICE.setRecorded(b.recorded);b.due(T0-BOOTH_PRIME);showAiTag();
   const h=hello;hello=null;if(h&&!b.recorded)for(const [w,t] of h)say(w,t)}
 function commentary(T){if(!sayOn||!window.COMMENTARY_BANK)return;
-  if(boothFor!==game){const g=boothFor=game;booth=null;VOICE.setRecorded(false);loadScript(g.seed).then(sc=>{if(boothFor===g)setBooth(makeBooth(sc),T)},()=>{})}
+  if(boothFor!==game){const g=boothFor=game;booth=null;VOICE.setRecorded(false);Promise.all([loadScript(g.seed),window.COMMENTARY.loadBankManifest()]).then(([sc,mf])=>{if(boothFor===g)setBooth(makeBooth(sc,mf),T)},()=>{})}
   if(!booth)return;showAiTag();
-  for(const l of booth.due(T,{fast:mode!=='live'&&speed>1}))if(seekGame!==game||l.at>=seekFloor)VOICE.say(l.speaker,l.text,{urgent:l.priority>=2&&l.speaker==='pbp',audio:l.audio,cast:l.cast,aside:l.aside})}
+  const due=booth.due(T,{fast:mode!=='live'&&speed>1});if(booth.recorded&&(due.length||!booth.fetched)){booth.fetched=true;VOICE.prefetch(window.COMMENTARY.prefetchFiles(booth.lines,T))}/* #605 part 4: bank clips of the next lines load ahead, never the whole bank */
+  for(const l of due)if(seekGame!==game||l.at>=seekFloor)VOICE.say(l.speaker,l.text,{urgent:l.priority>=2&&l.speaker==='pbp',audio:l.audio,clipFiles:l.clipFiles,cast:l.cast,aside:l.aside})}
 const sayBtn=$('say');
 /* "AI 語音" licence note (#26): shown while recorded voice can play. Styled here; a ui/ stylesheet rule for .ai-voice overrides it. */
 const aiTag=document.createElement('span');aiTag.className='ai-voice';aiTag.textContent='AI 語音';aiTag.hidden=true;
@@ -2360,7 +2368,7 @@ function statusText(){const now=Date.now(),T=(now-gameStart)/1000,next=gameStart
   if(mode==='replay')return{cls:'',txt:`重播中（${fmtT(gameStart)} 場）`,sub:`${speed}× 速度・不影響直播`};
   if(T<game.dur)return{cls:'live',txt:'直播中',sub:`${fmtT(gameStart)} 開打・下一場 ${fmtT(next)}`};
   const left=Math.max(0,Math.floor((next-now)/1000));return{cls:'',txt:`下一場 ${fmtT(next)} 開打`,sub:`倒數 ${Math.floor(left/60)} 分 ${left%60} 秒・可按「看重播」回顧上一場`}}
-const enter=(snd,hlWant)=>{$('intro').hidden=true;entryT0=performance.now();entryDraw=entryGap=0;entryLog.length=0;fpsAcc=fpsN=0;tierT0=performance.now();/* #133: frames drawn under the blurred entry card are not the game's frame rate */if(!LIVE_ENABLED){if(window.OPENING){startOpening();if(hlWant)startHighlights()}else startPractice()}if(snd){startAudio();if(ac){ac.resume();sndBtn.setAttribute('aria-pressed','true')}if(VOICE.available){sayOn=true;sayBtn.setAttribute('aria-pressed','true');sayHello([[0,'歡迎來到雲端職棒'],[1,'今晚一起來看球']])}}};
+const enter=(snd,hlWant)=>{$('intro').hidden=true;entryT0=performance.now();entryDraw=entryGap=0;entryLog.length=0;fpsAcc=fpsN=0;tierT0=performance.now();/* #133: frames drawn under the blurred entry card are not the game's frame rate */if(!LIVE_ENABLED){if(window.OPENING){startOpening();if(hlWant)startHighlights();else if(window.PA_JUMP){seekTo(window.PA_JUMP.t,window.PA_JUMP.i);note(window.PA_JUMP.note)}/* #804 part 8: play.html &p=<id> */}else startPractice()}if(snd){startAudio();if(ac){ac.resume();sndBtn.setAttribute('aria-pressed','true')}if(VOICE.available){sayOn=true;sayBtn.setAttribute('aria-pressed','true');sayHello([[0,'歡迎來到雲端職棒'],[1,'今晚一起來看球']])}}};
 $('enter').onclick=()=>enter(true);$('enterMute').onclick=()=>enter(false);$('enterHl').onclick=()=>enter(true,true);
 $('enterHl').hidden=!(window.OPENING&&window.HIGHLIGHTS);
 /* ?hl=1 (#118): straight into the highlights, for a link in a post. Without a click the browser keeps the sound off: the first tap turns it on. */

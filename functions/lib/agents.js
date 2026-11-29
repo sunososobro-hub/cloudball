@@ -8,6 +8,8 @@
 import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, isPlace } from '../../league/freeagents.js';
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, CKPT_EVERY } from '../../league/growth.js';
+import { SYSTEM_GUILDS } from '../../league/system_guild.js';
+import { refusal as claimRefusal, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
 
 export const DRAW_CAP = 20;               /* name draws 0 .. DRAW_CAP (the first one plus this many redraws) */
 export const AGENTS_PER_DAY = 300;        /* new agents per UTC day, in total */
@@ -72,8 +74,9 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS guild_members_guild ON guild_members (guild_id)',
   /* #800 part 2: the fan's own move counter (caps.js kind 'move'); it outlives the member row, which a leave deletes. One row per fan, made on his first move */
   'CREATE TABLE IF NOT EXISTS guild_fans (agent_id TEXT PRIMARY KEY, moved_day INTEGER NOT NULL DEFAULT 0, moves_today INTEGER NOT NULL DEFAULT 0)',
-  /* #808: the fan's own save counter (caps.js kind 'save'), one row per fan, made on his first counted save */
-  'CREATE TABLE IF NOT EXISTS guild_saves (agent_id TEXT PRIMARY KEY, saved_day INTEGER NOT NULL DEFAULT 0, saves_today INTEGER NOT NULL DEFAULT 0)',
+  /* #808: the fan's own save counter (caps.js kind 'save'), one row per fan, made on his first counted save.
+   #795 part 4: `agentset` = his player's 經紀人 set in that same row ({"pid","set"} JSON, functions/lib/agentset_store.js), so a save is one row write */
+  'CREATE TABLE IF NOT EXISTS guild_saves (agent_id TEXT PRIMARY KEY, saved_day INTEGER NOT NULL DEFAULT 0, saves_today INTEGER NOT NULL DEFAULT 0, agentset TEXT)',
   /* #800 part 3: the 總教練's saved lineup, one row per guild (guild.js): order = JSON of the nine batting-slot numbers in batting order, sp = rotation slot */
   'CREATE TABLE IF NOT EXISTS guild_lineups (guild_id TEXT PRIMARY KEY, batting TEXT NOT NULL, sp INTEGER NOT NULL, saved_at INTEGER NOT NULL)',
 ];
@@ -96,6 +99,10 @@ const seedSystem = async db => {
   steps.push(db.prepare("INSERT OR IGNORE INTO meta (k, v) VALUES ('system_seeded', '1')"));
   await db.batch(steps);
 };
+/* #916 (#800 part 5): one 系統工會 row per league team (league/system_guild.js), leader / coach 'npc:<team>'. INSERT OR IGNORE keeps an existing row;
+ * if a fan guild already holds the team's name, the second statement gives the 系統工會 the name with a （系統） mark instead */
+const seedSystemGuilds = db => db.batch(SYSTEM_GUILDS.flatMap(g => [g.name, `${g.name}（系統）`].map(name =>
+  db.prepare('INSERT OR IGNORE INTO guilds (id, name, base, leader, coach, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 0)').bind(g.id, name, g.base, g.leader, g.coach))));
 const ready = new WeakMap();
 /* #806 migration, once per database (meta 'abil_cols'): a table made before has no a_* columns: add them, fill them from the stored ratings, then index */
 const migrateAbils = async db => {
@@ -108,7 +115,17 @@ const migrateAbils = async db => {
   }
   await db.batch(SORT_INDEXES.map(x => db.prepare(x)));
 };
-const ensure = db => { if (!ready.has(db)) ready.set(db, db.batch(SCHEMA.map(s => db.prepare(s))).then(() => migrateAbils(db)).then(() => seedSystem(db)).catch(e => { ready.delete(db); throw e; })); return ready.get(db); };
+/* #795 part 4 migration: a guild_saves table made before has no agentset column */
+const migrateSaves = async db => {
+  const have = new Set(((await db.prepare("SELECT name FROM pragma_table_info('guild_saves')").all()).results || []).map(r => r.name));
+  if (!have.has('agentset')) await db.prepare('ALTER TABLE guild_saves ADD COLUMN agentset TEXT').run();
+};
+/* #800 part 8 migration: a guilds table made before has no colour column (null = no colour chosen) */
+const migrateGuildColor = async db => {
+  const have = new Set(((await db.prepare("SELECT name FROM pragma_table_info('guilds')").all()).results || []).map(r => r.name));
+  if (!have.has('color')) await db.prepare('ALTER TABLE guilds ADD COLUMN color TEXT').run();
+};
+const ensure = db => { if (!ready.has(db)) ready.set(db, db.batch(SCHEMA.map(s => db.prepare(s))).then(() => migrateAbils(db)).then(() => migrateSaves(db)).then(() => migrateGuildColor(db)).then(() => seedSystem(db)).then(() => seedSystemGuilds(db)).catch(e => { ready.delete(db); throw e; })); return ready.get(db); };
 
 /* every handler: closed unless the binding exists on a dev host; one small catch so nothing ever breaks the page */
 export const guarded = (handler, { needKey = false } = {}) => async ctx => {
@@ -333,4 +350,32 @@ export const place = guarded(async ({ request, db, agent }) => {
   const done = await db.prepare("UPDATE players SET player = json_set(player, '$.place', ?2) WHERE agent_id = ?1").bind(agent.id, to).run();
   if (!done.meta.changes) return fail(404, 'none');
   return json(200, { ok: true, place: to });
+}, { needKey: true });
+
+/* POST /api/player/claim {id}: #627 part 2, a fan takes over an existing 系統 二軍 filler instead of creating a player. Name, ratings, age and his team
+ * seat stay (the filler's row is the seat: the fan takes it, as in #437); only the holder changes, `system` goes, and growth starts on the claim day
+ * (created_at = now, so he does not jump by the days since he was seeded). One player per agent: players.agent_id is the primary key, so the
+ * UPDATE itself refuses a second one, and it is the gate for two fans taking the same filler (`changes` decides). The rules are league/claim.js
+ * `refusal`; a 一軍 player, a retired one or a second player is refused with a named reason. 自由市場 players of the static snapshot are not rows yet (left). */
+const CLAIM_STATUS = { unknown: 404, first: 403, retired: 403, taken: 409, owned: 409, fan: 400, team: 400, full: 409 };
+export const claim = guarded(async ({ request, db, agent }) => {
+  const body = await readBody(request), pid = body && typeof body.id === 'string' && body.id.length <= 64 ? body.id : null;
+  if (!pid) return fail(400, 'invalid', { reasons: ['id must be a player id'] });
+  const row = await db.prepare('SELECT pid, agent_id, player FROM players WHERE pid = ?1').bind(pid).first();
+  /* the row as claim.js sees it: a 系統 filler is a 二軍 player with system:true; a row an agent holds, or a released one, is a fan's (`fan`) */
+  const p = row ? JSON.parse(row.player) : null;
+  const known = row && (row.agent_id.startsWith('sys:') ? { ...p, tier: CLAIM_TIER.SECOND, system: true } : { ...p, tier: CLAIM_TIER.FREE, fan: row.agent_id });
+  const own = await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first();
+  const why = claimRefusal(known ? { [pid]: known } : {}, { fan: agent.id, playerId: pid, owns: !!own });
+  if (why) return fail(CLAIM_STATUS[why] || 409, why, { reason: CLAIM_REFUSED[why] });
+  const { system, ...rest } = p;
+  let done;
+  try {
+    done = await db.prepare('UPDATE players SET agent_id = ?2, player = ?3, created_at = ?4 WHERE pid = ?1 AND agent_id = ?5').bind(pid, agent.id, JSON.stringify(rest), Date.now(), row.agent_id).run();
+  } catch (e) {
+    return fail(409, 'owned', { reason: CLAIM_REFUSED.owned });   /* the primary key: this agent got a player at the same moment */
+  }
+  if (!done.meta.changes) return fail(409, 'taken', { reason: CLAIM_REFUSED.taken });
+  const mineNow = await db.prepare('SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
+  return json(200, { ok: true, claimed: pid, player: publicRow(mineNow) });
 }, { needKey: true });

@@ -13,7 +13,7 @@ import * as K from '../constants.js';
 import { mulberry32 } from '../rng.js';
 import { FIELDER_KEYS, OUTFIELD_KEYS, HOME, BASES, spotXZ, dist, clamp, runnerTimeline, fielderStart, runPace } from '../rules/field.js';
 import { strikeout, isForced } from '../rules/outs.js';
-import { resolveGround, resolveFly, resolveHit, resolveSteal, resolvePickoff, resolveRundown, resolveDroppedThird, resolveTriple, resolveDoubledOff } from '../rules/fielding.js';
+import { resolveGround, resolveFly, resolveHit, resolveSteal, resolvePickoff, resolveRundown, resolveDroppedThird, resolveTriple, resolveDoubledOff, resolveRundownHome, resolveRundownThird } from '../rules/fielding.js';
 import { TEAMS } from '../../league/teams.js';
 import { ROSTERS } from '../../league/players.js';
 import { COPY } from './copy.js';
@@ -49,6 +49,8 @@ export function simGame(seed, decisions, opts) {
   const ejectOn = benchOn && (opts.eject ?? K.EJECT_ON);   /* #379 part 6: needs bench-clearing; off = part 5 games byte for byte */
   const ejected = [false, false];                      /* the team's pitcher was ejected: the next reliever comes in before the next pitch */
   const ejectBatOn = benchOn && (opts.ejectBatter ?? K.EJECT_BATTER_ON);   /* #379 part 7: needs bench-clearing; off = part 6 games byte for byte */
+  const injuryOn = opts.injury ?? K.INJURY_ON;        /* #379 part 10: draws after the last out from its own RNG; off = part 9 games byte for byte */
+  const hbpCount = [new Map(), new Map()];            /* name -> times hit by a pitch, per team (injury chance) */
   const ejectedBat = [null, null];                     /* name of the team's ejected batter-runner: a bench man runs for him before the next pitch */
   /* #795 part 2: 經紀人 agent sets, { <player name>: set } (league/agentset.js, frozen at game lock). A missing set or a neutral
    * cell multiplies nothing and draws nothing extra, so games without opts.agents are factory games byte for byte. */
@@ -69,6 +71,8 @@ export function simGame(seed, decisions, opts) {
   const look = mulberry32((seed ^ K.COSMETIC_SALT) >>> 0);   /* decides looks only; never read by outcome code */
   const rare = mulberry32((seed ^ K.RARE_PLAY_SALT) >>> 0);
   const obsR = mulberry32((seed ^ K.OBSTRUCTION_SALT) >>> 0);   /* #614 part 15: obstruction draws, apart so R, rare and look keep their sequences */
+  const rd3R = mulberry32((seed ^ K.RD3_SALT) >>> 0);   /* #614 part 16: runner caught off third, apart so R, rare and look keep their sequences */
+  const rd2R = mulberry32((seed ^ K.RD2_SALT) >>> 0);   /* #614 part 17: runner caught off second, apart so R, rare, look and rd3R keep their sequences */
   const visitR = mulberry32((seed ^ K.VISIT_SALT) >>> 0);   /* #614 part 11: catcher visits (timing only), drawn apart so R and look keep their sequences */  /* #614 part 9: outcomes of rare plays (catcher's interference), drawn apart so the main sequence R is not shifted */
   const ev = [], stream = [];
   let t = K.PRE_DUR, decisionNo = 0, over = false, lead = -1, wp = null, lp = null;
@@ -317,7 +321,8 @@ export function simGame(seed, decisions, opts) {
       }
       const pit0 = RR[def].pit[st.pi[def]], bi = st.lu[off], bat = RR[off].bat[bi], bs = stats[off][row[off][bi]], ps = pst[def][st.pi[def]];
       const tire = Math.max(0, st.pc[def] - K.TIRE_AFTER_PITCHES);
-      const pit = { name: pit0.name, stuff: pit0.stuff * (1 - tire * K.TIRE_STUFF_PER_PITCH), ctrl: pit0.ctrl * (1 - tire * K.TIRE_CTRL_PER_PITCH) };
+      const velo = 1 + (clamp(pit0.arm || 1, K.ARM_MIN, K.ARM_MIN + K.ARM_SPAN) - 1) * K.PIT_ARM_STUFF_W;
+      const pit = { name: pit0.name, stuff: pit0.stuff * velo * (1 - tire * K.TIRE_STUFF_PER_PITCH), ctrl: pit0.ctrl * (1 - tire * K.TIRE_CTRL_PER_PITCH) };
       const line = COPY.batLine(bs), pline = COPY.pitLine(ps);
       const ctxOf = play => ({ play, bases: st.b.slice(), outs: st.outs, batter: bat.name, arm: armOf(def), vavg: rangeOf(def), pace: runPace(bat.spd) });
       const endPA = () => { st.lu[off] = (bi + 1) % K.LINEUP_SIZE; st.hold[def]--; ps.bf++; st.phAsked = false; st.prAsked = false; };
@@ -433,6 +438,7 @@ export function simGame(seed, decisions, opts) {
         } else if (e.r === 'hbp' || balls === K.BALLS_FOR_WALK) {
           const f = forceAdvance(name); moves = f.moves; runs = f.runs; bs.bb++; ps.bb++; paDone = true;
           result = e.r === 'hbp' ? 'hit_by_pitch' : 'walk';
+          if (e.r === 'hbp') hbpCount[off].set(bat.name, (hbpCount[off].get(bat.name) || 0) + 1);
           if (e.r === 'hbp' && grudgeOn) {
             const tp = temperOf(bat);
             const score = K.GRUDGE_HBP * K.GRUDGE_TEMPER_SCALE[tp];
@@ -625,7 +631,17 @@ export function simGame(seed, decisions, opts) {
                 if (B[2]) { moves.push([3, HOME, B[2]]); runs++; nb[2] = null; }
                 if (B[1] && !nb[2]) { moves.push([2, 3, B[1]]); nb[2] = B[1]; nb[1] = null; }
                 result = 'groundout'; desc = COPY.groundAdvance(name, fielder);
-              } else { result = 'groundout'; desc = COPY.groundOut(name, fielder); }
+              } else {
+                /* #614 part 16: the runner on third (first open) broke on contact; the fielder throws home and he is run down
+                 * between third and home (resolveRundownHome). The batter is safe at first: a fielder's choice */
+                const rd3 = B[2] && !B[0] && st.outs < K.OUTS_PER_HALF - 1 && fielder !== 'C' && rd3R() < K.RD3_OF_GB_HOLD_P ? resolveRundownHome(ctx) : null;
+                /* #614 part 17: the runner on second alone broke for third on a ball in front of him (3B, SS, P); thrown to third
+                 * and run down between second and third (resolveRundownThird). The batter is safe at first: a fielder's choice */
+                const rd2 = !rd3 && B[1] && !B[0] && !B[2] && st.outs < K.OUTS_PER_HALF - 1 && (fielder === '3B' || fielder === 'SS' || fielder === 'P') && rd2R() < K.RD2_OF_GB_HOLD_P ? resolveRundownThird(ctx) : null;
+                if (rd3) { plan = rd3.plan; outs = rd3.outs; nb[2] = null; nb[0] = name; play.rd3 = true; result = 'fielders_choice'; desc = COPY.rundownHome(name, fielder, B[2]); }
+                else if (rd2) { plan = rd2.plan; outs = rd2.outs; nb[1] = null; nb[0] = name; play.rd2 = true; result = 'fielders_choice'; desc = COPY.rundownThird(name, fielder, B[1]); }
+                else { result = 'groundout'; desc = COPY.groundOut(name, fielder); }
+              }
               st.b = nb;
             } else {
               /* the defence could not make any play in time: an infield hit. Forced runners move up one base. */
@@ -813,6 +829,23 @@ export function simGame(seed, decisions, opts) {
   fin.outs = K.OUTS_PER_HALF;
   ev.push({ t, d: 1e9, k: 'END', desc: winner < 0 ? COPY.tie(fin.sc) : COPY.final(TT[winner], fin.sc), s0: fin, s1: fin });
   const out = { ev, stream, dur: t, stats, batters, pst, final: fin, wp, lp, staff: RR.map(r => r.pit), teams: TI, seed, engine: K.ENGINE_VERSION };
+  if (injuryOn) {
+    /* #379 part 10: one draw per appearance, team 0 then 1, batting rows then pitchers in roster order; days drawn only on an injury */
+    const injR = mulberry32((seed ^ K.INJURY_SALT) >>> 0), injuries = [];
+    const draw = (k, p) => {
+      const hbp = hbpCount[k].get(p.name) || 0;
+      if (injR() >= K.INJURY_P + K.INJURY_HBP_P * hbp) return;
+      const days = K.INJURY_DAYS[0] + Math.floor(injR() * (K.INJURY_DAYS[1] - K.INJURY_DAYS[0] + 1));
+      injuries.push({ team: TI[k], name: p.name, ...(p.id ? { id: p.id } : {}), days, ...(hbp ? { hbp } : {}) });
+    };
+    const byName = k => new Map([...RR[k].bat, ...RR[k].bench].map(p => [p.name, p]));
+    for (const k of [0, 1]) {
+      const look = byName(k), seen = new Set();
+      for (const n of batters[k]) if (!seen.has(n)) { seen.add(n); draw(k, look.get(n) || { name: n }); }
+      RR[k].pit.forEach((p, i) => { if (pst[k][i].bf > 0 && !seen.has(p.name)) { seen.add(p.name); draw(k, p); } });
+    }
+    out.injuries = injuries;
+  }
   if (grudgeOn) { out.grudges = grudges; out.owed = { [TI[0]]: owed[0], [TI[1]]: owed[1] }; }
   return out;
 }

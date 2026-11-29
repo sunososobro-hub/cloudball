@@ -19,6 +19,7 @@
  *   learnSplit(split, name, pct) the split after adding that pitch: pct (default LEARN_SHARE) percent on it, the rest in
  *                                the old ratio.
  *   knownPitches(state)          the pitches he throws: those at LEARN_AT or above (the caller copies them to the player).
+ *   npcSplit(state)              the even split an NPC / 系統 player trains with (#923): no targeted split, bonus 0.
  *   declineFactor(age)           decline multiplier of that age (DECLINE_CURVE, straight lines between its points, #433).
  *   declineDay(age, key)         display points that ability loses in one day at that age, before DECLINE_FLOOR.
  *
@@ -106,6 +107,10 @@ function scaleTo(w, total) {
   return out;
 }
 export const evenSplit = keys => Object.fromEntries(keys.map((k, i) => [k, Math.floor(SPLIT_TOTAL / keys.length) + (i < SPLIT_TOTAL % keys.length ? 1 : 0)]));
+
+/* an NPC / 系統工會 player's split (#923): even over his keys, never targeted; with bonus 0 he grows by the plain age
+ * curve only (ageFactor, declineFactor, roomFactor), while a fan-agent player keeps his own split and the mini-game bonus. */
+export const npcSplit = s => evenSplit(Object.keys(s.split));
 
 export function defaultSplit(kind, role, pitches) {
   const base = kind === 'pit' && ROLE_SPLIT[role] ? { ...ROLE_SPLIT[role] } : evenSplit(KEYS[kind]);

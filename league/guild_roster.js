@@ -8,15 +8,20 @@
  *   - a pitcher with `pos` SP takes the next free starter seat, any other pitcher the next free bullpen seat (then any free seat); he keeps that seat's role;
  *   - a member who finds no free seat sits out (his lines are empty);
  *   - his abilities: every ability is his overall (a flat profile; the export has no split), age AGE, pot POT, bats / throws R, a number from 90 up;
- *   - a name that is already on the roster gets `·<n>` (lines are keyed by name).
- * guildRoster(guild, base) -> { roster, names }: the new roster and the member names that play (the ones whose lines count). */
+ *   - a name that is already on the roster gets `·<n>` (lines are keyed by name);
+ *   - `guild.batting` (optional, #918 part 11) = the saved batting order: nine lineup spot numbers, each once; the lineup is played in that order (a seat keeps its position).
+ * guildRoster(guild, base) -> { roster, names, agents }: the new roster, the member names that play (the ones whose lines count), and
+ *   agents = { <roster name>: tactics } of the seated members whose player carries `tactics` (#795 part 4b: his frozen 經紀人 set, for simGame opts.agents). */
 import { sitePlayer } from './site_roster.js';
 
 export const MEMBER_AGE = 26, MEMBER_POT = 50, MEMBER_NUM_FROM = 90;
 const clampOvr = n => Math.min(100, Math.max(1, Math.round(Number(n) || 1)));
 
+/* a batting order is each lineup spot 0..n-1 exactly once */
+export const isOrder = (o, n) => Array.isArray(o) && o.length === n && new Set(o).size === n && o.every(x => Number.isInteger(x) && x >= 0 && x < n);
+
 export function guildRoster(guild, base) {
-  const bat = base.bat.slice(), pit = base.pit.slice(), taken = new Set(), names = [];
+  const bat = base.bat.slice(), pit = base.pit.slice(), taken = new Set(), names = [], agents = {};
   const used = new Set([...base.bat, ...base.pit, ...(base.bench || [])].map(p => p.name));
   const free = (list, tag) => i => i >= 0 && i < list.length && !taken.has(tag + i);
   const lastFree = (list, tag) => { for (let i = list.length - 1; i >= 0; i--) if (!taken.has(tag + i)) return i; return -1; };
@@ -36,6 +41,7 @@ export function guildRoster(guild, base) {
       const name = nameOf(p.name, n);
       pit[i] = sitePlayer(`${guild.id}:${n}`, { ...common, name, role: 'P', pos: pit[i].role, abilities: { stuff: ovr, ctrl: ovr, arm: ovr, pot: MEMBER_POT } });
       names.push(name);
+      if (p.tactics) agents[name] = p.tactics;
     } else {
       let i = bat.findIndex((b, k) => b.pos === p.pos && !taken.has('b' + k));
       if (i < 0) i = lastFree(bat, 'b');
@@ -44,7 +50,10 @@ export function guildRoster(guild, base) {
       const name = nameOf(p.name, n);
       bat[i] = sitePlayer(`${guild.id}:${n}`, { ...common, name, role: 'B', pos: bat[i].pos, abilities: { con: ovr, pow: ovr, eye: ovr, spd: ovr, arm: ovr, pot: MEMBER_POT } });
       names.push(name);
+      if (p.tactics) agents[name] = p.tactics;
     }
   });
-  return { roster: { ...base, bat, pit }, names };
+  /* #918 part 11: the saved batting order (lineup spots by number, each once) reorders the lineup after seating; no valid order = the base team's own */
+  const bo = guild.batting, order = isOrder(bo, bat.length) ? bo.map(i => bat[i]) : bat;
+  return { roster: { ...base, bat: order, pit }, names, agents };
 }

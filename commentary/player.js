@@ -12,6 +12,7 @@
 import { mulberry32 } from '../engine/rng.js';
 import { staffOf, crewFor, umpire } from '../league/staff.js';
 import { validateLine, speak, partsOf } from './clips.js';
+import { bankVoice } from './bankplay.js';
 
 export const SPEAKERS = ['pbp', 'color', 'fan'];   /* play-by-play voice, colour voice, the home team's fan guest */
 const SEEK_GAP = 6;                                /* a jump in playback time longer than this is a seek, not playback */
@@ -120,6 +121,8 @@ function triggerOf(x, m) {
     case 'mound_visit': return x.staff === 'catcher' ? 'catcher_visit' : null;
     case 'out': return x.steal ? 'caught_stealing' : null;
     case 'pa_end': if (x.result === 'lineout' && m.doubledOff === 1) return 'line_double_play';   /* #606 part 5: a line drive caught and one runner doubled off (a triple play is its own result) */
+      if (x.obstruction) return 'obstruction';   /* #606 part 8: single, the batter awarded second (pa_end.obstruction) */
+      if (x.groundRule) return 'ground_rule_double';   /* #606 part 8: pa_end.groundRule, every runner moves two bases */
       if (m.frameRuns > 0 && x.result !== 'home_run') return 'run_scores'; return x.result;
     case 'substitution': return x.role === 'pitcher' ? 'pitching_change' : x.role === 'pinch_hitter' ? 'pinch_hitter' : x.role === 'pinch_runner' ? 'pinch_runner' : x.role === 'defensive' ? 'defensive_sub' : null;   /* #436: a pinch hitter / runner is not a pitching change; #606 part 4: each has its own name-free call */
     case 'runner_placed': return 'runner_placed';
@@ -369,11 +372,13 @@ export function planRecorded(lines, stream) {
 }
 
 /* The booth for one game. due(T) returns the lines whose moment has come since the last call. */
-export function createBooth({ stream, seed, bank, script, teams, describe }) {
-  const usable = script && validateScript(script, stream).length === 0, recorded = usable && isRecorded(script);
+export function createBooth({ stream, seed, bank, script, teams, describe, manifest = null }) {
+  const usable = script && validateScript(script, stream).length === 0;
   const guest = guestOf(bank, (usable && script.guest) || (teams && teams[1] && teams[1].id));
-  const all = (usable ? script.lines : draftFromBank(stream, bank, { seed, teams, describe }))
+  const mapped = (usable ? script.lines : draftFromBank(stream, bank, { seed, teams, describe }))
     .map(l => ({ ...l, ...(l.speaker === 'fan' && guest && guest.cast && !l.cast ? { cast: guest.cast } : {}), time: stream[l.at].t + (l.delay || 0) }));
+  /* #605: a game without its own recorded script is voiced from the shared clip bank when a manifest is given (a line with a missing clip stays silent) */
+  const all = !usable && manifest ? bankVoice(mapped, manifest) : mapped, recorded = usable ? isRecorded(script) : !!manifest && all.some(l => l.bank);
   const plan = recorded ? planRecorded(all, stream) : null;
   const lines = plan ? plan.filter(l => !l.drop).sort((a, b) => a.time - b.time) : all;
   let cursor = 0, lastT = null;

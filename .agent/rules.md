@@ -9,11 +9,11 @@ W3. Ready = the owner's open issue, `status:todo`, none of `needs-owner` `needs-
 W4. Claim = `bash scripts/claim_branch.sh fix/N <dev sha> N <session>`: exit 0 yours, 1 taken (next item), 3 blocked write.
     Then `status:todo` -> `status:doing`. `fix/N*`, no open PR, tip > 60 min old: claim the next free `fix/N-rK` on its tip (younger = taken).
 W5. PR: head `fix/N*` (or `feat/N`), base `dev`, body has `Closes #N` (or `Refs #N` for a part, with what is left),
-    last line `cb-usage: window=<role> model=<m> minutes=N`. Swap `status:doing` -> `status:review` in the same run.
+    last line `cb-usage: window=<role> model=<m> minutes=N`. Swap `status:doing` -> `status:review` in the same run; a part (`Refs #N`) -> `status:todo` instead, rest commented (W7).
 W6. Overlapping files: just before the last check run, `git fetch origin dev && git merge --no-edit origin/dev`
     and resolve conflicts yourself, keeping both sides' intent. Never skip an issue because another PR touches its files.
 W7. Small pieces: ~25 min, <= 400 changed lines. Bigger -> a `Refs #N` part, rest commented; its PR title and commits
-    say `#N part K: ...`, never `fix`/`closes #N` (GitHub would close the issue). Reviewer reopens it if closed anyway.
+    say `#N part K: ...`, never `fix`/`closes #N` (GitHub would close the issue). Reviewer reopens it if closed anyway. Parallel rest: own `status:todo` tickets `Refs #N`; dependent ones `status:blocked`, freed when their part merges.
 W8. Fix round (reviewer `CHANGES`, red `test`, conflict): the issue goes back to `status:todo` with a `requeue:` comment;
     claim `claim/N-<head sha7>` on the PR head, push the fix to the SAME PR branch, back to `status:review`.
 W9. Auto-merge (owner 2026-11-26, #472): the dev ruleset requires checks `test` + `gate` (merge-gate.yml job; behind dev is fine). `gate` fails an outside PR,

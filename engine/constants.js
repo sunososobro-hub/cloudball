@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.38';
+export const ENGINE_VERSION = '0.4.41';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -45,6 +45,8 @@ export const MOUND_VISIT_DUR = 16;
 /* #614 part 11: the catcher's mound visit (frame `CVIS`, stream `mound_visit` staff `catcher`). Timing only: drawn from its own seeded RNG
  * (`VISIT_SALT`), so R and the looks RNG keep their sequences; no outcome reads it. */
 export const OBSTRUCTION_SALT = 0x0b57c7ed; /* #614 part 15: seed offset of the RNG for obstruction draws (one per outfield single with second open) */
+export const RD3_SALT = 0x0d3c0ff3;         /* #614 part 16: seed offset of the RNG for runners caught off third (one draw per held runner on a groundout) */
+export const RD2_SALT = 0x0d2c0ff2;         /* #614 part 17: seed offset of the RNG for runners caught off second (one draw per held runner on a left-side groundout) */
 export const VISIT_SALT = 0x0b15175a;      /* seed offset of the RNG that decides catcher visits */
 export const MOUND_VISIT_LIMIT = 4;        /* mound visits per team per nine innings, coach and catcher together (OBR 5.10(m), 4 since 2024) */
 export const MOUND_VISIT_EXTRA = 1;        /* one more for each extra inning a team starts with none left (OBR 5.10(m)) */
@@ -96,6 +98,12 @@ export const HBP_P = 0.0077;              /* chance that a taken pitch outside t
  * about 5.4e-4 per PA = ~0.04 a game for both teams. MLB swings ~1.9 times a PA (47% of ~3.9 pitches, Statcast) -> 2.8e-4 a swing,
  * but this engine swings more often: 2.8e-4 gave 0.054 a game (seeds 1-2000), scaled to 0.04 -> 2.1e-4 (0.035 on seeds 1-2000) */
 export const CI_OF_SWING = 0.00021;
+/* #794 part 5: a pitcher's `arm` is his arm strength, so it also adds velocity: his stuff on every pitch is multiplied by
+ * 1 + (arm - 1) x PIT_ARM_STUFF_W, arm clamped to the ARM_MIN..ARM_MIN + ARM_SPAN band (0.85..1.15 -> stuff x0.9625..1.0375,
+ * about -+2.6 km/h on the gun via KMH_PER_STUFF). Before this pitcher arm only fed pickoff / fielding throws, so the arm
+ * build was the weakest pitcher build (season_sim --builds). Tuned on --builds (data in PR #794 part 5): arm build within
+ * the even build's band. The factory staffs average arm 1.007, so league totals barely move. */
+export const PIT_ARM_STUFF_W = 0.25;
 export const TIRE_AFTER_PITCHES = 85;
 export const TIRE_STUFF_PER_PITCH = 0.003;
 export const TIRE_CTRL_PER_PITCH = 0.002;
@@ -369,6 +377,28 @@ export const RD_TURN = 0.5;
 export const RD_CHASE = 0.8;
 export const RD_1B_UP = 4;
 export const RD_TAG_REACH = 1.0;
+/* #614 part 16: rundown off third. Of the groundouts to an infielder (P included) with a runner on third, first open, fewer than
+ * two outs and the runner held, this share find him broken on contact (a bad read or a contact play); drawn from its own RNG
+ * (RD3_SALT) so R, look and rare keep their sequences. Then timing decides: he runs from his secondary lead (LEAD_PITCH) since
+ * BAT_RUN_DELAY, the fielder throws home instead of to first, the runner stops when the catcher has it (RD_TURN), the catcher
+ * runs him back RD_CHASE s and tosses to the third baseman (or SS when 3B fielded it), who has stepped RD_3B_UP m down the
+ * line and tags him before he is back. Too close to home (within RD3_MIN_GAP m) or any step that does not fit = the ordinary
+ * groundout. The batter is safe at first: a fielder's choice. Data: estimate, no count at hand (a rare play, well under the
+ * ~0.1 a game of line-drive double plays). 0.25 gives 0.0095 a game here (seeds 1-2000), nearly all on balls back to the
+ * pitcher: on a longer throw home the runner is within RD3_MIN_GAP and the play stays the groundout. */
+export const RD3_OF_GB_HOLD_P = 0.25;
+export const RD3_MIN_GAP = 6;     /* m: a runner this close to home when the catcher has the ball is not run back (he would be tagged at the plate) */
+export const RD_3B_UP = 4;        /* m: the third baseman steps this far down the line toward home before the toss */
+/* #614 part 17: rundown off second. Of the groundouts to 3B, SS or P with the runner on second alone, fewer than two outs and
+ * the runner held, this share find him broken for third on contact (the ball was in front of him: a bad read); own RNG
+ * (RD2_SALT) so R, look, rare and rd3R keep their sequences. Then timing decides: he runs from his secondary lead
+ * (LEAD_PITCH) since BAT_RUN_DELAY, the fielder throws to third instead of first, he stops when the cover has it (RD_TURN),
+ * the cover runs him back RD_CHASE s and tosses to the man covering second, RD_2B_UP m toward third, who tags him before he
+ * is back. Within RD2_MIN_GAP m of third or any step that does not fit = the ordinary groundout. The batter is safe at first:
+ * a fielder's choice. Data: estimate, no count at hand (rare, the same order as the rundown off third). */
+export const RD2_OF_GB_HOLD_P = 0.12;
+export const RD2_MIN_GAP = 4;     /* m: a runner this close to third when the cover has the ball slides in, he is not run back */
+export const RD_2B_UP = 4;        /* m: the man covering second steps this far toward third before the toss */
 export const RD_STEP = 0.01;      /* s: time step when finding where the first baseman meets the runner */
 /* Throw-over that does not get him (#38): same set-up, drawn with POF_P after the pickoff draw, at most POF_MAX_PA times
  * in one plate appearance (MLB rule since 2023: two disengagements per plate appearance; a third that does not get the
@@ -453,6 +483,18 @@ export const EJECT_BATTER_MAX_P = 0.45;
  * game against that opponent with GRUDGE_CARRY of it (memory fades, a new umpire, no warning yet). No draw; no opts.owed = 0, so
  * games without it are unchanged. First guess, no data yet. */
 export const GRUDGE_CARRY = 0.5;
+/* short injuries (#379 part 10, off): with INJURY_ON (simGame opts.injury overrides) the engine draws, after the last out, one
+ * chance per player who appeared (every batting row, every pitcher who faced a batter), INJURY_P, plus INJURY_HBP_P for each time he
+ * was hit by a pitch, from its own seeded RNG (INJURY_SALT), so R and every other RNG keep their sequences and the game itself never
+ * changes. An injured player misses INJURY_DAYS[0]..INJURY_DAYS[1] whole game days (drawn only for him); nothing permanent. simGame
+ * returns `injuries`, [{ team, name, id, days, hbp }]; the league skips him until he is back. First guesses, not fitted: MLB puts
+ * roughly 0.01 players per player-game on the injured list, most short day-to-day knocks never reach it; a hit batter misses a game
+ * or two now and then. */
+export const INJURY_ON = false;
+export const INJURY_SALT = 0x01a7e2d5;
+export const INJURY_P = 0.004;
+export const INJURY_HBP_P = 0.05;
+export const INJURY_DAYS = [1, 5];
 export const DS_EDGE = 0.1;               /* asked only when the bench man's glove (def x arm) is this much better at that position */
 export const DS_OFF_POS = 0.8;            /* glove factor the coach gives a man playing out of his own position (a pinch hitter / runner) */
 export const DS_CLOSE_RUNS = 3;           /* coach's own pick is the replacement only with a lead of at most this many runs */
@@ -529,7 +571,8 @@ export const RETURN_AFTER_THROW = 0.7;
 export const RUN_SPEED = 7.8;
 /* Batter-runner pace (#794): his `spd` scales RUN_SPEED out of the box (infield hits, beating the double play, stretching
  * a single), so a speed build pays off at the plate, not only on steals. Statcast sprint speed: league average 27 ft/s,
- * elite 30 (+11%), slow 24 (-11%); created players reach spd ~1.3 at the cap, factory players ~0.9-1.3. */
+ * elite 30 (+11%), slow 24 (-11%); factory players ~0.9-1.2 (display 42-90); a created player at the display cap 70 reads
+ * only spd ~1.06 (league/ratings.js), so a fresh speed build runs barely faster (#815 part 2). */
 export const RUN_PACE_PER_SPD = 0.35;
 export const RUN_PACE_RANGE = [0.88, 1.12];
 export const WALK_SPEED = 4.5;            /* trot on a walk */

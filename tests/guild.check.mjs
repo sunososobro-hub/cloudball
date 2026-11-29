@@ -11,11 +11,18 @@
  *   - (part 3) the lineup is saved by anyone but the 總教練, or off the rules (not nine distinct batting slots, a bad starter slot); a save is not shown back;
  *     no save plays the automatic lineup; the 領隊 hands the seat to a non-member / a member can hand it over; the new 總教練 cannot save, the old one cannot.
  *   - (#809 part 2) the export is not closed without the binding / on production, repeats or skips a guild across pages, shows an agent id, or writes.
+ *   - (#916) a 系統工會 is missing from the export or has another base, or the nightly run does not play it as its league team's 一軍 NPCs (a member takes one seat).
  * Usage: node tests/guild.check.mjs */
 import { createRequire } from 'node:module';
 import * as agents from '../functions/lib/agents.js';
 import * as guild from '../functions/lib/guild.js';
 import { TEAMS } from '../league/teams.js';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { SYSTEM_GUILDS, isSystemId } from '../league/system_guild.js';
+import { siteRoster } from '../league/site_roster.js';
+import { guildNight } from '../league/guild_night.js';
+import { makePlay } from '../league/tools/guild_night.mjs';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = (process.removeAllListeners('warning'), require('node:sqlite'));
@@ -61,7 +68,7 @@ is('no body', await call(guild.create, env, { method: 'POST', k: ka }), 400, 'in
 for (const name of ['', '   ', 'x'.repeat(guild.NAME_MAX + 1), '<b>', 'a&b', 'a"b', "a'b", 'tab\there', 7, null])
   is(`name ${JSON.stringify(name)}`, await post(ka, { name, base: BASE }), 400, 'invalid');
 for (const base of ['nobody', '', 3, undefined]) is(`base ${JSON.stringify(base)}`, await post(ka, { name: '雲端隊', base }), 400, 'invalid');
-if (db.sql.prepare('SELECT COUNT(*) AS n FROM guilds').get().n) bad('a refused call must create nothing');
+if (db.sql.prepare("SELECT COUNT(*) AS n FROM guilds WHERE id NOT LIKE 'sys-%'").get().n) bad('a refused call must create nothing');
 
 const made = await post(ka, { name: '  雲端隊  ', base: BASE }); is('found a guild', made, 201);
 const g = made.body?.guild;
@@ -73,7 +80,7 @@ const again = await call(guild.mine, env, { k: ka });
 if (JSON.stringify(again.body?.guild) !== JSON.stringify(g)) bad('GET must show the guild just founded');
 is('a second guild of one fan', await post(ka, { name: '另一隊', base: BASE }), 409, 'already');
 is('a taken name', await post(kb, { name: '雲端隊', base: BASE }), 409, 'name');
-if (db.sql.prepare('SELECT COUNT(*) AS n FROM guilds').get().n !== 1) bad('exactly one guild must exist');
+if (db.sql.prepare("SELECT COUNT(*) AS n FROM guilds WHERE id NOT LIKE 'sys-%'").get().n !== 1) bad('exactly one guild must exist');
 if ((await call(guild.mine, env, { k: kb })).body?.guild !== null) bad("a fan must not see another fan's guild");
 
 /* part 2: invite link, join, leave, remove */
@@ -190,10 +197,84 @@ if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the max
   if (seen.length !== total || new Set(seen.map(x => x.id)).size !== total) bad(`the pages must list every guild exactly once, got ${seen.length} of ${total}`);
   if (seen.some((x, i) => i && seen[i - 1].id >= x.id)) bad('guilds must come in id order');
   if (/[0-9a-f]{64}|agent|ref/.test(JSON.stringify(seen.map(x => ({ ...x, id: 0 }))))) bad('the export must show no agent id or member ref');
+  /* #918 part 10: every guild exports its saved starter slot (0 = nothing saved); the saved one (above, sp 1) shows up */
+  if (seen.some(x => !Number.isInteger(x.sp) || x.sp < 0 || x.sp >= guild.ROTATION_SLOTS)) bad('every exported guild must carry sp 0..ROTATION_SLOTS-1');
+  { const lr = db.sql.prepare('SELECT guild_id, batting FROM guild_lineups').all();   /* #918 part 11: a saved batting order exports as bo, an unsaved one has no bo */
+    for (const x of seen) { const r = lr.find(y => y.guild_id === x.id); if (r ? JSON.stringify(x.bo) !== r.batting : 'bo' in x) bad(`guild ${x.id}: bo must be the saved batting order only`); } }
+  const spRows = db.sql.prepare('SELECT guild_id, sp FROM guild_lineups').all();
+  for (const r of spRows) if (seen.find(x => x.id === r.guild_id)?.sp !== r.sp) bad('a saved starter must export as the guild sp');
   const mine = seen.find(x => x.id === INV);
   if (!mine || mine.members.length !== 1 || !mine.members[0].leader || !mine.members[0].coach || mine.settings !== null) bad('a guild must list its members with the leader / coach flags and settings null');
+  /* #916: every 系統工會 is in the export with its league team as base, and the nightly run plays it as that team's 一軍 NPCs
+   * (no member = the team's own roster, byte for byte; a member takes one seat, the rest stay NPCs; only members get lines) */
+  const sysEx = seen.filter(x => isSystemId(x.id));
+  if (sysEx.map(x => `${x.id}>${x.base}`).sort().join() !== SYSTEM_GUILDS.map(g => `${g.id}>${g.base}`).sort().join()) bad(`the export must list every 系統工會 with its team as base, got ${sysEx.map(x => x.id).join()}`);
+  const sitePlayers = JSON.parse(readFileSync(fileURLToPath(new URL('../league/site/players.json', import.meta.url)), 'utf8'));
+  const night = makePlay(sitePlayers);
+  for (const x of sysEx) {
+    const team = siteRoster(sitePlayers, x.base, 1), empty = night.rosterOf({ ...x, members: [] });
+    if (JSON.stringify(empty) !== JSON.stringify(team)) bad(`${x.id} with no member must play its league team's 一軍 roster`);
+    const seat = 2, one = night.rosterOf({ ...x, members: [{ leader: false, coach: false, player: { name: '系統測試', kind: 'bat', ovr: 70, pos: team.bat[seat].pos } }] });
+    const diff = one.bat.map((b, i) => (JSON.stringify(b) === JSON.stringify(team.bat[i]) ? -1 : i)).filter(i => i >= 0);
+    if (diff.join() !== String(seat) || one.bat[seat].name !== '系統測試' || JSON.stringify(one.pit) !== JSON.stringify(team.pit)) bad(`${x.id}: a member must take exactly his seat, the other NPCs stay (changed seats ${diff.join()})`);
+  }
+  if (sysEx.length >= 2) {
+    const files = guildNight({ exp: { guilds: sysEx }, date: '2026-12-01', commit: 'abc1234', season: 1, night: 0, prev: {}, ...night });
+    const nf = JSON.parse(files['league/site/guilds/night-2026-12-01.json']), who = new Set(sysEx.flatMap(x => x.members.filter(mm => mm.player).map(mm => `${x.id}:${mm.player.name}`)));
+    if (nf.games.length !== Math.floor(sysEx.length / 2)) bad(`the 系統工會 must play ${Math.floor(sysEx.length / 2)} games a night, got ${nf.games.length}`);
+    for (const gm of nf.games) for (const k of Object.keys(gm.lines)) if (!who.has(k)) bad(`a 系統工會 line of a non-member: ${k}`);
+  }
+  /* #795 part 4b: a member's stored, non-neutral 經紀人 set rides along as player.tactics (canonical); a neutral set, a set saved for an
+   * earlier player, or none -> no tactics key (the export of a fan without a set is unchanged) */
+  {
+    const G = seen[seen.length - 1].id, put = (aid, pid, name, kind, set) => {
+      db.sql.prepare("INSERT INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at) VALUES (?1, ?2, ?3, ?4, 60, '{}', '{}', 1)").run(aid, pid, name, kind);
+      db.sql.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, ?2, ?3)').run(aid, G, name.length);
+      if (set !== undefined) db.sql.prepare('INSERT INTO guild_saves (agent_id, agentset) VALUES (?1, ?2)').run(aid, set);
+    };
+    const hot = { v: 1, kind: 'bat', rows: { normal: { steal: 4, bunt: 0 } } };
+    put('t1', 'p-t1', 'T一', 'bat', JSON.stringify({ pid: 'p-t1', set: hot }));
+    put('t2', 'p-t2', 'T二二', 'bat', JSON.stringify({ pid: 'p-t2', set: { v: 1, kind: 'bat', rows: {} } }));
+    put('t3', 'p-t3', 'T三三三', 'bat', JSON.stringify({ pid: 'p-old', set: hot }));
+    put('t4', 'p-t4', 'T四四四四', 'pit');
+    const r = await exp('?after=' + seen[seen.length - 2].id), gm = r.body?.guilds?.find(x => x.id === G), by = n => gm && gm.members.find(x => x.player && x.player.name === n);
+    if (!gm || gm.members.length < 4) bad('the export must list the tactics test members');
+    else {
+      if (JSON.stringify(by('T一').player.tactics) !== JSON.stringify(hot)) bad(`a stored set must export as player.tactics, got ${JSON.stringify(by('T一').player.tactics)}`);
+      for (const n of ['T二二', 'T三三三', 'T四四四四']) if ('tactics' in by(n).player) bad(`${n}: a neutral, other-player or missing set must export no tactics`);
+      if (/[0-9a-f]{64}|agent|ref/.test(JSON.stringify({ ...gm, id: 0 }))) bad('the export with tactics must still show no agent id or member ref');
+    }
+  }
   const w = db.sql.prepare('SELECT COUNT(*) AS n FROM guild_members').get().n;
   await exp(); if (db.sql.prepare('SELECT COUNT(*) AS n FROM guild_members').get().n !== w) bad('the export must write nothing');
+}
+
+/* #800 part 8: name + colour by the 領隊 only, palette only, unchanged writes nothing, a taken name is refused */
+{
+  const sty = (k, body) => call(guild.style, env, { method: 'POST', k, body });
+  const C = guild.GUILD_COLORS[2], [kl, km, kn] = [key(), key(), key()];
+  for (const k of [kl, km, kn]) is('register', await call(agents.register, env, { method: 'POST', k }), 201);
+  const founded = await post(kl, { name: '風格隊', base: BASE }); is('found for the style check', founded, 201);
+  is('a member joins for the style check', await call(guild.join, env, { method: 'POST', k: km, body: { guild: founded.body?.guild?.id } }), 200);
+  is('style with no body', await call(guild.style, env, { method: 'POST', k: kl }), 400, 'invalid');
+  is('style with nothing to change', await sty(kl, {}), 400, 'invalid');
+  is('style off the palette', await sty(kl, { color: 'red' }), 400, 'invalid');
+  is('style with markup in the name', await sty(kl, { name: '<b>x' }), 400, 'invalid');
+  is('style with no guild', await sty(kn, { color: C }), 404, 'none');
+  is('a member styles the guild', await sty(km, { color: C }), 403, 'leader');
+  const ok = await sty(kl, { name: '改名隊', color: C });
+  is('the 領隊 styles the guild', ok, 200);
+  if (ok.body?.guild?.name !== '改名隊' || ok.body.guild.color !== C) bad('a style change must show back the new name and colour');
+  const rows = () => db.sql.prepare('SELECT COALESCE(SUM(saves_today), 0) AS n FROM guild_saves').get().n;
+  const before = rows();
+  is('the same style again', await sty(kl, { name: '改名隊', color: C }), 200);
+  if (rows() !== before) bad('an unchanged style must write nothing (no counter bump)');
+  if ((await call(guild.mine, env, { k: kl })).body?.guild?.color !== C) bad('the colour must be kept');
+  is('clear the colour', await sty(kl, { color: null }), 200);
+  if ((await call(guild.mine, env, { k: kl })).body?.guild?.color !== null) bad('a null colour must clear it');
+  const other = key(); is('register for the name clash', await call(agents.register, env, { method: 'POST', k: other }), 201);
+  is('found a second guild', await post(other, { name: '另一隊', base: BASE }), 201);
+  is('rename to a taken name', await sty(other, { name: '改名隊' }), 409, 'name');
 }
 
 if (problems.length) { console.error(`FAILED: ${problems.length} problem(s)`); for (const p of problems) console.error('  ' + p); process.exit(1); }
