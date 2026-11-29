@@ -85,7 +85,7 @@ export function canRejoin(leaves, id, night) {
 export function destinations(leaves, seats) {
   const open = (seats || []).map(s => ({ id: s.id, open: s.open })).sort((a, b) => cmp(a.id, b.id));
   return leaves.map(l => {
-    const s = open.find(x => x.open > 0 && x.id !== l.from);   /* the guild he just left is in his cooldown (canRejoin): no bounce back into it (#978) */
+    const s = open.find(x => x.open > 0 && x.id !== l.from && !(l.avoid || []).includes(x.id));   /* `avoid` = guilds he left less than the cooldown ago (canRejoin, earlier nights) */   /* the guild he just left is in his cooldown (canRejoin): no bounce back into it (#978) */
     if (s) s.open--;
     return { id: l.id, to: s ? s.id : 'free' };
   });
@@ -95,6 +95,31 @@ export function marksFrom(nights, id, upTo) {
   const at = new Map();
   for (const f of nights || []) if (f && Number.isInteger(f.night) && f.marks && typeof f.marks[id] === 'string') at.set(f.night, f.marks[id]);
   return Array.from({ length: Math.max(0, upTo | 0) }, (_, n) => at.get(n) || 'off');
+}
+
+/* #978 part 5: the moves the night files recorded (`moves`: { guild, id, to, night, player? }) before night `upTo`, night order */
+export function movesFrom(nights, upTo) {
+  return (nights || []).filter(f => f && Number.isInteger(f.night) && f.night < upTo && Array.isArray(f.moves))
+    .sort((a, b) => a.night - b.night).flatMap(f => f.moves.filter(m => m && typeof m.guild === 'string' && typeof m.id === 'string').map(m => ({ ...m, night: f.night })));
+}
+
+/* guilds `id` may not be sent to at `night`: every guild he left with a cooldown still running (canRejoin over the recorded moves) */
+export function avoidFor(history, id, night) {
+  return [...new Set(history.filter(m => m.id === id && !canRejoin([{ id, night: m.night }], id, night)).map(m => m.guild))].sort(cmp);
+}
+
+/* the export with the earlier moves applied: a leaver who went to a 系統工會 sits in its members (his `player` snapshot, no `joined`, so the leave rule
+ * leaves him alone), once; a move to 'free' or without a snapshot only leaves the origin (stayingMembers does that from the marks) */
+export function seatMoved(exp, history) {
+  const seat = new Map();
+  for (const m of history) if (/^sys-/.test(m.to || '') && m.player) seat.set(m.id, m);
+  const has = new Set(exp.guilds.flatMap(g => (g.members || []).filter(x => x && x.player && x.player.npc === true).map(x => g.id + '/' + x.player.name)));
+  const add = new Map();
+  for (const m of seat.values()) {
+    if (has.has(m.to + '/' + m.id)) continue;
+    (add.get(m.to) || add.set(m.to, []).get(m.to)).push({ leader: false, coach: false, player: { ...m.player, name: m.id, npc: true, joined: undefined } });
+  }
+  return add.size ? { ...exp, guilds: exp.guilds.map(g => (add.has(g.id) ? { ...g, members: (g.members || []).concat(add.get(g.id)) } : g)) } : exp;
 }
 
 export function stayingMembers(guild, nights, night) {
