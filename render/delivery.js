@@ -2,7 +2,7 @@
  * Six delivery variants (leg kick height, arm slot, pause at the top, tempo, stride and trunk lean) as small factors the pitch frame can apply
  * to its keyframes (PK in game.js: l0 leg lift, a1 arm circle, lean, yaw) and to the clip's time warp. This part is the pure function and its
  * check; part 5 applies `kick`, `pause` and `tempo` in game.js (pitchPose, pmTime); part 8 applies `slot` and `lean` as a trunk tilt on the
- * mocap spine (trunkTiltAt); `stride` is not applied yet.
+ * mocap spine (trunkTiltAt); part 10 applies `stride` (strideOffsetAt).
  * The id picks the variant and a small personal spread (SPREAD), so two men on one variant still differ.
  * Check: tests/delivery.check.mjs. */
 import { hashId, playerKey } from './stance.js';
@@ -32,7 +32,7 @@ export function deliveryFor(key, hand) {
 
 /* Applied in game.js (#941 part 5): `kick` scales the keyframe leg lift (PK.l0), `pause` and `tempo` warp the mocap clip time (pitchClipTime).
  * Part 8: `slot` and `lean` tilt the trunk (trunkTiltAt below); game.js measures the release hand with the tilt on, so the ball still leaves
- * the hand the picture shows. Left: `stride` (it moves the planted foot, so it needs its own foot-glide check). */
+ * the hand the picture shows. Part 10: `stride` (strideOffsetAt below, checked for foot glide). */
 export const PAUSE_MAX_SHARE = .5;   /* the hold at the top of the leg kick never takes more than this share of the knee -> release span */
 /* pitchClipTime(u, d, o) -> clip time (s) at event time u. o = { start, knee, kneeU, release, tr, end }: clip time at the set, at the leg-lift peak,
  * event time of the peak, event time of the release, clip time of the release frame, last clip time. With d = null it is the plain two-ramp map.
@@ -61,4 +61,15 @@ export function trunkTiltAt(u, d, o) {
   if (!d) return { x: 0, z: 0 };
   const e = u <= o.release ? smooth((u - o.kneeU) / (o.release - o.kneeU)) : 1 - smooth((u - o.release) / (o.out - o.release));
   return { x: (d.lean - 1) * LEAN_EXTRA * e, z: -d.slot * SLOT_TILT * e };
+}
+
+/* #941 part 10: stride length. The mocap stride is one fixed length; `stride` (about .95 .. 1.1) stretches or shortens it by moving the whole
+ * body that many extra metres forward while the stride foot is still in the air (from the leg-lift peak to the plant), then holds it: the foot
+ * is planted at a slightly different spot and does not slide while it is down. game.js multiplies the result by the stride leg's clip weight
+ * (pmStrideW), so the offset is gone only once that foot has left the ground. Display only. d = null -> 0. Pure. */
+export const STRIDE_MAX_M = .1;      /* the largest extra (or missing) stride in metres, whatever the build's travel */
+export function strideOffsetAt(u, d, o) {
+  if (!d) return 0;
+  const m = Math.min(STRIDE_MAX_M, Math.max(-STRIDE_MAX_M, (d.stride - 1) * o.travel));
+  return m * smooth((u - o.kneeU) / (o.plant - o.kneeU));
 }
