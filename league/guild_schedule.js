@@ -1,0 +1,51 @@
+/* Who plays whom on a guild night (#917 part 1, #800 part 6). Pure: no DOM, network, clock, randomness or engine; never official (rule 24).
+ * The caller (the nightly Node run) hands in the guilds with today's power; the files are written by league/guild_night.js, not here.
+ *   guild = { id, power, rest?, idleDays? }   power = guild_power.js `all`; rest = the 領隊 pressed 休賽; idleDays = days since a member last did anything
+ *   isDormant(g)                  idleDays >= DORMANT_DAYS: the guild is skipped (no game, nothing to publish), it counts as a night played-nothing
+ *   divisionsOf(guilds)           active guilds (not 休賽, not dormant) sorted by power (high first, then id), cut into ceil(n / DIVISION_SIZE) divisions of
+ *                                 balanced size (never above DIVISION_SIZE, never a lone guild unless it is the only one): [[id, ...], ...]
+ *   seasonNights(size)            nights of one division's season: round robin (size - 1 nights, size when odd: each guild sits out one) + 1 final
+ *   nightPlan({ guilds, night, rank })
+ *       -> { divisions: [{ ids, kind: 'round' | 'final', games: [{ home, away }], byes: [id] }], rest: [id], dormant: [id] }
+ *     night = whole number counted from the season start; a division of its own length L plays round `night % L`; the last night of it is the final
+ *     between the top two of that division. rank(ids) -> ids best first (the standings); missing = the power order. A division of one has no game. */
+import { fixtures } from './guild_night.js';
+
+export const DIVISION_SIZE = 8;   /* #800: divisions of 8 by power */
+export const DORMANT_DAYS = 14;   /* first guess: two weeks without any member action = dormant (the owner can change it) */
+
+export const isDormant = g => Number.isFinite(g.idleDays) && g.idleDays >= DORMANT_DAYS;
+const byPower = (a, b) => (b.power - a.power) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+export function divisionsOf(guilds) {
+  const act = guilds.filter(g => !g.rest && !isDormant(g)).sort(byPower).map(g => g.id);
+  const k = Math.ceil(act.length / DIVISION_SIZE), out = [];
+  for (let i = 0, at = 0; i < k; i++) {
+    const size = Math.floor(act.length / k) + (i < act.length % k ? 1 : 0);   /* the first `act % k` divisions take one more */
+    out.push(act.slice(at, at += size));
+  }
+  return out;
+}
+
+export const seasonNights = size => (size < 2 ? 0 : (size % 2 ? size : size - 1) + 1);
+
+export function nightPlan({ guilds, night, rank }) {
+  if (!Number.isInteger(night) || night < 0) throw new Error('nightPlan: night must be a whole number >= 0');
+  const power = Object.fromEntries(guilds.map(g => [g.id, g.power]));
+  const divisions = divisionsOf(guilds).map(ids => {
+    const L = seasonNights(ids.length);
+    if (!L) return { ids, kind: 'round', games: [], byes: ids.slice() };
+    const k = night % L;
+    if (k === L - 1) {
+      const order = (rank ? rank(ids.slice()) : ids).filter(id => ids.includes(id)), top = order.slice(0, 2);
+      return { ids, kind: 'final', games: [{ home: top[0], away: top[1] }], byes: ids.filter(id => !top.includes(id)) };
+    }
+    const games = fixtures(ids, k), used = new Set(games.flatMap(g => [g.home, g.away]));
+    return { ids, kind: 'round', games, byes: ids.filter(id => !used.has(id)).sort() };
+  });
+  return {
+    divisions,
+    rest: guilds.filter(g => g.rest && !isDormant(g)).map(g => g.id).sort(),
+    dormant: guilds.filter(isDormant).map(g => g.id).sort(),
+  };
+}
