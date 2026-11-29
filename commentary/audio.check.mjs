@@ -14,6 +14,8 @@ import { simGame, TEAMS } from '../engine/index.js';
 import { parseRecording } from '../league/recording.js';
 import { createBooth, CALL_GRACE } from './player.js';
 import { lineId } from './tools/line-id.mjs';
+import { fillDur } from './tools/manifest-dur.mjs';
+import { bankVoice } from './bankplay.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url)), TOOL = path.join(DIR, 'tools', 'wire-audio.mjs');
 const EPS = 1e-6;
@@ -122,6 +124,27 @@ const deployProblems = (files, sizeOf) => {
     const files = ls.stdout.split('\0').filter(f => f && existsSync(path.join(ROOT, f)));
     for (const m of deployProblems(files, f => statSync(path.join(ROOT, f)).size)) bad(m);
   }
+}
+
+/* 4. #605 part 3: the synth manifest gets each clip's length, and the booth then plays exactly the lines whose clips are all there */
+{
+  const dir = mkdtempSync(path.join(tmpdir(), 'bank-dur-'));
+  try {
+    writeFileSync(path.join(dir, 'a.mp3'), fakeMp3(0.48));
+    writeFileSync(path.join(dir, 'b.mp3'), fakeMp3(0.96));
+    const man = { a: { hash: 'x' }, b: { hash: 'y', dur: 7 }, c: { hash: 'z' } };   /* c has no file; b already has a length */
+    const ch = fillDur(man, dir);
+    if (ch.join() !== 'a') bad(`fillDur changed ${ch.join()} (wanted a only)`);
+    if (Math.abs(man.a.dur - 0.48) > FRAME_SEC) bad(`a.dur ${man.a.dur} is not about 0.48`);
+    if (man.b.dur !== 7) bad('fillDur overwrote an existing dur');
+    if ('dur' in man.c) bad('fillDur made up a length for a clip with no file');
+    fillDur(man, dir, { all: true });
+    if (Math.abs(man.b.dur - 0.96) > FRAME_SEC) bad(`all: b.dur ${man.b.dur} is not about 0.96`);
+    if (fillDur(man, dir).length) bad('a second fillDur changed something');
+    const [l1, l2, l3] = bankVoice([{ clips: ['a', 'b'] }, { clips: ['a', 'c'] }, { clips: ['b'] }], man);
+    if (!l1.bank || !l3.bank || l2.bank) bad('the booth should say lines a+b and b, and keep a+c (clip c has no length) silent');
+    if (l1.bank && Math.abs(l1.dur - (man.a.dur + man.b.dur + 0.06)) > 1e-9) bad(`a+b dur ${l1.dur}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 if (errs.length) { console.error(errs.join('\n')); process.exit(1); }
