@@ -12,6 +12,7 @@ import path from 'node:path';
 import * as engine from '../engine/index.js';
 import { ROSTERS } from '../league/players.js';
 import { friendlyParam } from '../league/friendly.js';
+import { guildRoster } from '../league/guild_roster.js';
 import { MEMBERS_MAX, memberParam, parseMembers, guildProblem, guildRosters, guildShare, guildOpening, practiceMembers, practiceLink, guildPlay } from '../league/practice_guild.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -104,6 +105,13 @@ for (const [what, o] of [['same team', { base: 0, opp: 0 }], ['no members', { me
     if (r.status !== 'invalid' || !r.reason || r.rosters) fail(`guildPlay ${what}: ${r.status}`);
   }
 }
+/* #918 part 11: a saved batting order plays the lineup in that order (each seat keeps its position); a bad order changes nothing */
+{ const base = ROSTERS[0], rev = [8, 7, 6, 5, 4, 3, 2, 1, 0], mem = [G.members[0]];
+  const plain = guildRoster({ id: 'bo', members: mem }, base).roster.bat, ordered = guildRoster({ id: 'bo', members: mem, batting: rev }, base).roster.bat;
+  if (ordered.map(b => b.name).join() !== rev.map(i => plain[i].name).join()) fail('the batting order must reorder the lineup');
+  if (ordered.length !== plain.length || new Set(ordered.map(b => b.name)).size !== plain.length) fail('a batting order must keep all nine batters once');
+  for (const bo of [[0, 1, 2], [0, 0, 1, 2, 3, 4, 5, 6, 7], [9, 1, 2, 3, 4, 5, 6, 7, 8], 'x', null]) if (guildRoster({ id: 'bo', members: mem, batting: bo }, base).roster.bat.map(b => b.name).join() !== plain.map(b => b.name).join()) fail(`bad order ${JSON.stringify(bo)} must leave the lineup alone`);
+  if (!ordered.some(b => b.name === '阿傑')) fail('the member must still play after the reorder'); }
 if (digest() !== before) fail('a guild practice game changed an official file (rule 24)');
 const src = readFileSync(path.join(ROOT, 'league/practice_guild.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 if (/Math\.random|Date\b|fetch\(|XMLHttpRequest|sendBeacon|ledger|farm_games|localStorage|sessionStorage/.test(src)) fail('league/practice_guild.js uses a clock, randomness, the network, storage or the ledger by name');
