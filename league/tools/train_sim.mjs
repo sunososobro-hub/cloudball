@@ -120,7 +120,7 @@ export function ageRun(made, bonus, seed, ages = TABLE_AGES, seasons = LONG_SEAS
 
 /* NPC vs fan-agent growth (#923). EDGE_DAYS of training of one created player in three modes; gain = display points
  * gained on his trained abilities (split above the even share), and on all abilities (the overall's weights not applied). */
-export const EDGE_DAYS = 60;            /* the first stretch of training: later the potential stop holds everybody to the same ceiling and hides the edge */
+export const EDGE_DAYS = Math.round(DAYS_PER_SEASON / 3);   /* a third of a season (#1027; was 60 of 180): the first stretch of training: later the potential stop holds everybody to the same ceiling and hides the edge */
 export const EDGE_ROOM = 15;            /* only players whose potential is at least this far above the overall (the potential stop hides the edge otherwise) */
 export const FAN_EDGE_MIN = 1.5;        /* the active fan-agent's median gain on his trained abilities must be at least this many times the NPC's (named, first guess) */
 export const EDGE_MODES = ['npc', 'hands-off', 'active'];
