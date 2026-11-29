@@ -48,7 +48,7 @@ export default {
     "overall": 52,
     "abilities": {
       "con": 44,
-      "pow": 73,
+      "pow": 74,
       "eye": 49,
       "spd": 40,
       "arm": 40,
@@ -64,12 +64,12 @@ export default {
     "role": "B",
     "pos": "DH",
     "hand": "L",
-    "overall": 49,
+    "overall": 48,
     "abilities": {
-      "con": 63,
-      "pow": 60,
+      "con": 62,
+      "pow": 59,
       "eye": 54,
-      "spd": 40,
+      "spd": 41,
       "arm": 40,
       "pot": 59
     },
@@ -121,10 +121,10 @@ export default {
     "role": "B",
     "pos": "1B",
     "hand": "R",
-    "overall": 52,
+    "overall": 51,
     "abilities": {
-      "con": 51,
-      "pow": 50,
+      "con": 50,
+      "pow": 49,
       "eye": 48,
       "spd": 67,
       "arm": 71,
@@ -549,11 +549,11 @@ export default {
     "role": "P",
     "pos": "MR",
     "hand": "R",
-    "overall": 62,
+    "overall": 61,
     "abilities": {
-      "stuff": 70,
+      "stuff": 69,
       "ctrl": 69,
-      "arm": 69,
+      "arm": 68,
       "pot": 62
     },
     "team": null,
@@ -567,12 +567,12 @@ export default {
     "role": "B",
     "pos": "C",
     "hand": "R",
-    "overall": 67,
+    "overall": 68,
     "abilities": {
       "con": 78,
       "pow": 64,
       "eye": 59,
-      "spd": 84,
+      "spd": 85,
       "arm": 45,
       "pot": 98
     },
@@ -1107,7 +1107,7 @@ export default {
     "hand": "R",
     "overall": 97,
     "abilities": {
-      "stuff": 94,
+      "stuff": 93,
       "ctrl": 93,
       "arm": 93,
       "pot": 97
@@ -1123,9 +1123,9 @@ export default {
     "role": "B",
     "pos": "DH",
     "hand": "R",
-    "overall": 54,
+    "overall": 55,
     "abilities": {
-      "con": 68,
+      "con": 69,
       "pow": 55,
       "eye": 71,
       "spd": 40,
@@ -1201,10 +1201,10 @@ export default {
     "hand": "R",
     "overall": 47,
     "abilities": {
-      "con": 58,
-      "pow": 60,
+      "con": 57,
+      "pow": 59,
       "eye": 56,
-      "spd": 56,
+      "spd": 57,
       "arm": 46,
       "pot": 59
     },
@@ -1237,12 +1237,12 @@ export default {
     "role": "B",
     "pos": "RF",
     "hand": "L",
-    "overall": 59,
+    "overall": 60,
     "abilities": {
-      "con": 58,
-      "pow": 55,
-      "eye": 65,
-      "spd": 55,
+      "con": 59,
+      "pow": 56,
+      "eye": 66,
+      "spd": 56,
       "arm": 78,
       "pot": 82
     },
@@ -1324,9 +1324,9 @@ export default {
     "role": "P",
     "pos": "RP",
     "hand": "R",
-    "overall": 89,
+    "overall": 87,
     "abilities": {
-      "stuff": 90,
+      "stuff": 89,
       "ctrl": 78,
       "arm": 61,
       "pot": 89
@@ -1829,7 +1829,7 @@ export default {
     "hand": "L",
     "overall": 45,
     "abilities": {
-      "stuff": 56,
+      "stuff": 55,
       "ctrl": 58,
       "arm": 40,
       "pot": 46
@@ -1847,8 +1847,8 @@ export default {
     "overall": 97,
     "abilities": {
       "stuff": 96,
-      "ctrl": 84,
-      "arm": 78,
+      "ctrl": 83,
+      "arm": 77,
       "pot": 97
     },
     "team": "muntjacs",
@@ -2249,7 +2249,7 @@ export default {
     "team": "muntjacs",
     "tier": 2,
     "system": true,
-    "waited": 1260
+    "waited": 98
   },
   "fa-1pnn93u": {
     "name": "郭柏豪",
@@ -2268,7 +2268,7 @@ export default {
     "team": "owls",
     "tier": 2,
     "system": true,
-    "waited": 1260
+    "waited": 98
   },
   "fa-yiwyvf": {
     "name": "陳家銘",
@@ -2287,7 +2287,7 @@ export default {
     "team": "owls",
     "tier": 2,
     "system": true,
-    "waited": 1260
+    "waited": 98
   },
   "fa-18vzrlk": {
     "name": "謝子豪",
@@ -2306,7 +2306,7 @@ export default {
     "team": "owls",
     "tier": 2,
     "system": true,
-    "waited": 1260
+    "waited": 98
   },
   "fa-1pmnupn": {
     "name": "李宗霖",
@@ -2325,7 +2325,7 @@ export default {
     "team": "pheasants",
     "tier": 2,
     "system": true,
-    "waited": 1260
+    "waited": 98
   },
   "fa-hqa2yy": {
     "name": "鄭家銘",
@@ -2516,7 +2516,7 @@ export default {
     "team": "owls",
     "tier": 2,
     "system": true,
-    "waited": 1080
+    "waited": 84
   },
   "fa-3nvsnm": {
     "name": "邱信宏",
@@ -2789,7 +2789,7 @@ export default {
     "team": "owls",
     "tier": 2,
     "system": true,
-    "waited": 900
+    "waited": 70
   },
   "fa-4h4f0h": {
     "name": "詹柏翰",
@@ -2826,7 +2826,7 @@ export default {
     "team": "owls",
     "tier": 2,
     "system": true,
-    "waited": 900
+    "waited": 70
   },
   "fa-vkvaup": {
     "name": "洪信宏",
@@ -2845,7 +2845,7 @@ export default {
     "team": "pheasants",
     "tier": 2,
     "system": true,
-    "waited": 900
+    "waited": 70
   },
   "fa-1mpll34": {
     "name": "李子豪",
@@ -2864,7 +2864,7 @@ export default {
     "team": "pheasants",
     "tier": 2,
     "system": true,
-    "waited": 900
+    "waited": 70
   },
   "fa-1cciscz": {
     "name": "施家銘",
@@ -3079,7 +3079,7 @@ export default {
     "team": "muntjacs",
     "tier": 2,
     "system": true,
-    "waited": 720
+    "waited": 56
   },
   "fa-5axcnt": {
     "name": "江家榮",
@@ -3098,7 +3098,7 @@ export default {
     "team": "muntjacs",
     "tier": 2,
     "system": true,
-    "waited": 720
+    "waited": 56
   },
   "fa-bpi1fy": {
     "name": "蔡俊傑",
@@ -3153,7 +3153,7 @@ export default {
     "team": "owls",
     "tier": 2,
     "system": true,
-    "waited": 720
+    "waited": 56
   },
   "fa-5bwr20": {
     "name": "張承翰",
@@ -3674,7 +3674,7 @@ export default {
     "team": "muntjacs",
     "tier": 2,
     "system": true,
-    "waited": 360
+    "waited": 28
   },
   "fa-i0b35p": {
     "name": "陳宇軒",
@@ -3711,7 +3711,7 @@ export default {
     "team": "muntjacs",
     "tier": 2,
     "system": true,
-    "waited": 360
+    "waited": 28
   },
   "fa-yryknz": {
     "name": "楊宗翰",
@@ -3730,7 +3730,7 @@ export default {
     "team": "muntjacs",
     "tier": 2,
     "system": true,
-    "waited": 360
+    "waited": 28
   },
   "fa-blqedk": {
     "name": "張冠瑋",
@@ -3749,7 +3749,7 @@ export default {
     "team": "muntjacs",
     "tier": 2,
     "system": true,
-    "waited": 360
+    "waited": 28
   },
   "fa-192367j": {
     "name": "吳俊宇",
@@ -3886,7 +3886,7 @@ export default {
     "team": "pheasants",
     "tier": 2,
     "system": true,
-    "waited": 360
+    "waited": 28
   },
   "fa-16osv1": {
     "name": "謝柏翰",
@@ -3925,7 +3925,7 @@ export default {
     "team": "macaques",
     "tier": 2,
     "system": true,
-    "waited": 180
+    "waited": 14
   },
   "fa-1egf0lb": {
     "name": "李俊傑",
@@ -4000,7 +4000,7 @@ export default {
     "team": "muntjacs",
     "tier": 2,
     "system": true,
-    "waited": 180
+    "waited": 14
   },
   "fa-xns4ou": {
     "name": "洪彥均",
@@ -4019,7 +4019,7 @@ export default {
     "team": "muntjacs",
     "tier": 2,
     "system": true,
-    "waited": 180
+    "waited": 14
   },
   "fa-6m01n0": {
     "name": "張彥均",
@@ -4100,7 +4100,7 @@ export default {
     "team": "owls",
     "tier": 2,
     "system": true,
-    "waited": 180
+    "waited": 14
   },
   "fa-183t4lk": {
     "name": "李品豪",
