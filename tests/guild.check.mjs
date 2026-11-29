@@ -190,6 +190,10 @@ if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the max
   if (seen.length !== total || new Set(seen.map(x => x.id)).size !== total) bad(`the pages must list every guild exactly once, got ${seen.length} of ${total}`);
   if (seen.some((x, i) => i && seen[i - 1].id >= x.id)) bad('guilds must come in id order');
   if (/[0-9a-f]{64}|agent|ref/.test(JSON.stringify(seen.map(x => ({ ...x, id: 0 }))))) bad('the export must show no agent id or member ref');
+  /* #918 part 10: every guild exports its saved starter slot (0 = nothing saved); the saved one (above, sp 1) shows up */
+  if (seen.some(x => !Number.isInteger(x.sp) || x.sp < 0 || x.sp >= guild.ROTATION_SLOTS)) bad('every exported guild must carry sp 0..ROTATION_SLOTS-1');
+  const spRows = db.sql.prepare('SELECT guild_id, sp FROM guild_lineups').all();
+  for (const r of spRows) if (seen.find(x => x.id === r.guild_id)?.sp !== r.sp) bad('a saved starter must export as the guild sp');
   const mine = seen.find(x => x.id === INV);
   if (!mine || mine.members.length !== 1 || !mine.members[0].leader || !mine.members[0].coach || mine.settings !== null) bad('a guild must list its members with the leader / coach flags and settings null');
   /* #795 part 4b: a member's stored, non-neutral 經紀人 set rides along as player.tactics (canonical); a neutral set, a set saved for an

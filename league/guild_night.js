@@ -39,9 +39,13 @@ const tacticsOf = p => {
   return { tactics: freezeSet(t) };
 };
 
+/* #918 part 10: the guild's saved starter (rotation slot 0..SP_SLOTS-1) rides in the lock so another guild's 開打 can use it; no valid `sp` = no key (an old lock stays byte for byte) */
+const SP_SLOTS = 5;
+const spOf = g => (Number.isInteger(g.sp) && g.sp >= 0 && g.sp < SP_SLOTS ? { sp: g.sp } : {});
+
 export function freeze(exp, date, commit) {
   const guilds = (exp && Array.isArray(exp.guilds) ? exp.guilds : []).map(g => ({
-    id: g.id, name: g.name, base: g.base, settings: g.settings === undefined ? null : g.settings,
+    id: g.id, name: g.name, base: g.base, settings: g.settings === undefined ? null : g.settings, ...spOf(g),
     members: (g.members || []).map(m => ({ leader: !!m.leader, coach: !!m.coach, player: m.player ? { name: m.player.name, kind: m.player.kind, ovr: m.player.ovr, pos: m.player.pos ?? null, ...tacticsOf(m.player) } : null })),
   })).sort(byId);
   return { date, commit, guilds };

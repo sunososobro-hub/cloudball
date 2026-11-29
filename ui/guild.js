@@ -187,7 +187,7 @@ function practiceBox(parent, g) {
 }
 
 /* 開打 (#918 part 9): a friendly against another guild's published members (last nightly lock), computed in the browser like 練習賽: zero server calls, never counted (rule 24),
- * the same daily limit. The other guild's starter is slot 0 until the lock carries saved lineups. */
+ * the same daily limit. The other guild's starter is its saved one (`sp` in the lock). */
 async function versusBox(parent, g) {
   const base = TEAMS.findIndex(t => t.id === g.base.id), box = el('div', 'practice versus');
   parent.append(el('h3', null, '開打（對別的公會）'), box);
@@ -203,7 +203,7 @@ async function versusBox(parent, g) {
     const left = gamesLeft(), go = el('button', 'btn', '開打'); go.type = 'button'; go.disabled = base < 0 || left <= 0;
     go.onclick = () => {
       const o = opps[pick], seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
-      const r = versusLink({ mine: practiceMembers(g), theirs: o.members, baseMine: base, baseTheirs: TEAMS.findIndex(t => t.id === o.base), spMine: (g.lineup && g.lineup.sp) || 0, seed, commit: ENGINE_PIN.commit });
+      const r = versusLink({ mine: practiceMembers(g), theirs: o.members, baseMine: base, baseTheirs: TEAMS.findIndex(t => t.id === o.base), spMine: (g.lineup && g.lineup.sp) || 0, spTheirs: o.sp, seed, commit: ENGINE_PIN.commit });
       if (!r.link) { say('這場放不進連結。', true); return; }
       if (!takeGame().ok) { draw(); return; }
       location.href = r.link;

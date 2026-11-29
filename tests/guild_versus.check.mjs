@@ -25,7 +25,7 @@ for (const s of [null, {}, { date: '../x' }, { date: '2026-1-1' }, { date: 20261
 const p = (name, kind, pos, ovr) => ({ player: { name, kind, pos, ovr } });
 const lock = { guilds: [
   { id: 'aaaaaaaaaaaa', name: '我們', base: 'a', members: [p('甲', 'bat', 'SS', 80)] },
-  { id: 'bbbbbbbbbbbb', name: '乙團', base: 'b', members: [p('阿乙', 'bat', 'CF', 99), p('小乙', 'pit', 'SP', 99), { player: null }] },
+  { id: 'bbbbbbbbbbbb', name: '乙團', base: 'b', sp: 3, members: [p('阿乙', 'bat', 'CF', 99), p('小乙', 'pit', 'SP', 99), { player: null }] },
   { id: 'cccccccccccc', name: '同基地', base: 'a', members: [p('丙', 'bat', 'SS', 70)] },
   { id: 'dddddddddddd', name: '空團', base: 'c', members: [] },
   { id: 'eeeeeeeeeeee', name: '壞資料', base: 'c', members: [p('', 'bat', 'SS', 70), p('x', 'bat', 'ZZ', 70)] },
@@ -35,6 +35,8 @@ const lock = { guilds: [
 const mine = { id: 'aaaaaaaaaaaa', base: { id: 'a' } };
 const opps = versusOpponents(lock, mine);
 if (opps.map(o => o.id).join() !== 'ffffffffffff,bbbbbbbbbbbb') fail(`opponents ${opps.map(o => o.id)}`);
+if (opps[1] && opps[1].sp !== 3) fail('the saved starter must ride along'); if (opps[0] && opps[0].sp !== 0) fail('no sp in the lock must read slot 0');
+for (const sp of [-1, 5, 1.5, '2', null]) if (versusOpponents({ guilds: [{ ...lock.guilds[1], sp }] }, mine)[0].sp !== 0) fail(`bad sp ${sp} must read slot 0`);
 if (opps[1] && opps[1].members.length !== 2) fail('a member with no player stays in the list');
 if (opps[0] && opps[0].members[0].player.pos !== 'RP') fail('a non-SP pitcher is not RP');
 if (versusOpponents(null, mine).length || versusOpponents(lock, null).length || versusOpponents({ guilds: 5 }, mine).length) fail('bad lock gives rows');
@@ -43,6 +45,8 @@ const MINE = [p('阿傑', 'bat', 'SS', 99), p('大雄', 'pit', 'SP', 99)], THEIR
 const args = { mine: MINE, theirs: THEIRS, baseMine: 0, baseTheirs: 2, spMine: 1, seed: 918, commit: 'abcdef1' };
 if (!versusLink({ ...args, baseTheirs: 0 }).problem) fail('two guilds on one base team accepted');
 if (!versusLink({ ...args, theirs: [] }).problem) fail('an empty opponent accepted');
+const spLink = new URL(versusLink({ ...args, spTheirs: 3 }).link, 'https://example.test/').searchParams.get('x');
+if (spLink !== '2-0-3-1-918') fail(`their starter must reach x, got ${spLink}`);
 const { link } = versusLink(args), u = new URL(link, 'https://example.test/');
 const g1 = parseMembers(u.searchParams.get('m')), g2 = parseMembers(u.searchParams.get('n'));
 if (!g1 || g1.side !== 1 || !g2 || g2.side !== 0) fail(`m / n sides: ${link}`);
