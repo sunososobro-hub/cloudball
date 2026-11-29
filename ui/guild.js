@@ -10,6 +10,7 @@ import { gamesLeft, takeGame, PRACTICE_PER_DAY } from './practice_limit.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL } from '../league/guild_record.js';
 import { recruitRows, inviteText } from '../league/guild_recruit.js';
+import { guildRoles } from '../league/system_guild.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
 const WHY = { already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', limit: '今天換太多次了，明天再試。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
@@ -67,10 +68,11 @@ function showGuild(g, seats = 10) {
   if (g.color && /^#[0-9a-f]{6}$/.test(g.color)) s.firstChild.style.borderLeft = `8px solid ${g.color}`;
   s.appendChild(el('p', 'left', `基地球隊：${g.base.name}（球團用這支球隊的名單，隊員加入後取代他的位置）`));
   const roles = el('dl', 'r');
-  const who = role => g.members.find(m => m[role]);
   const nameOf = m => (m && m.player ? m.player.name : '你');
-  roles.append(el('dt', null, '領隊'), el('dd', null, nameOf(who('leader'))), el('dt', null, '總教練'), el('dd', null, nameOf(who('coach'))));
+  const rl = guildRoles(g, nameOf);   /* a 系統工會 has an NPC 領隊 / 總教練 (#916): never read as "你" */
+  roles.append(el('dt', null, '領隊'), el('dd', null, rl.leader), el('dt', null, '總教練'), el('dd', null, rl.coach));
   s.appendChild(roles);
+  if (rl.note) s.appendChild(el('p', 'left', rl.note));
   if (iAmLeader) styleBox(s, g);
   powerBox(s, g);
   recordBox(s, g);
