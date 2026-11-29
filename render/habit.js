@@ -2,7 +2,8 @@
  * Four habits (glove tap, helmet touch, sleeve tug, spit) played at a low rate between pitches. `habitFor(key)` gives the player's habit
  * (kind, how often, how long, how big); `habitOn(key, n)` says whether he does it before his n-th pitch / plate appearance of the game,
  * so replays of one game show the same habits. `habitHand(h, t)` is the clip itself: the top hand's target in the batter's up frame
- * (aimArm units) and a 0..1 weight over `t` seconds. game.js plays it on the batter before the load (#941 part 7; fielders: left).
+ * (aimArm units) and a 0..1 weight over `t` seconds. game.js plays it on the batter before the load (#941 part 7) and, through
+ * `fieldHand` / `fieldOn`, on the seven fielders (not P, C) before the pitch with the bare (throwing) hand (#941 part 9).
  * Check: tests/habit.check.mjs. */
 import { hashId, playerKey } from './stance.js';
 
@@ -46,4 +47,17 @@ export function habitHand(h, t) {
   const x = t / h.dur;
   if (!(x > 0 && x < 1)) return { w: 0, p: HAND[h.variant] };
   return { w: Math.min(1, Math.sin(Math.PI * x) * h.amp), p: HAND[h.variant] };
+}
+
+/* #941 part 9: fielders. The bare hand is the right arm (shoulder at x +.3, aimArm units), so the batter's left-hand targets mirror in x.
+ * FIELD_SALT keeps a man's fielding pitches apart from his batting ones; FIELD_LAG_MAX spreads the seven starts so they seldom move together. */
+export const FIELD_SALT = 'field';
+export const FIELD_LAG_MAX = .35;  /* s: latest personal start after HAB_AT */
+export const FIELD_END = 1.5;      /* s: every fielder clip is over by then, before the pitch leaves the hand (engine RELEASE 1.6) */
+export const fieldLag = key => unit(String(key), 'flag') * FIELD_LAG_MAX;
+export const fieldOn = (key, n) => unit(String(key) + '|' + FIELD_SALT + '|' + (n | 0), 'on') < habitFor(key).rate;
+/* fieldHand(h, t, lag) -> { w, p }: habitHand shifted by lag, target mirrored to the right arm. */
+export function fieldHand(h, t, lag = 0) {
+  const r = habitHand(h, t - lag), p = r.p;
+  return { w: r.w, p: [-p[0], p[1], p[2]] };
 }

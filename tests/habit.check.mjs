@@ -33,5 +33,18 @@ if(M.playerKey({id:'a'})!=='a')bad.push('playerKey not re-exported');
     if(HAB_AT+h.dur>1.15)bad.push(`${id} clip ends ${HAB_AT+h.dur} after the load starts at 1.15`);}
   if(HAND.length!==HABITS.length)bad.push('one hand target per habit');
   for(const t of HAND)if(Math.hypot(t[0]+.3,t[1]-.57,t[2])>.6)bad.push(`hand target ${t} out of arm reach`);}
+/* #941 part 9: fielders. Pure, mirrored to the bare (right) hand, own pitches (not the batting ones), own start, over before the release. */
+{const {fieldHand,fieldOn,fieldLag,habitHand,HAB_AT,FIELD_END,FIELD_LAG_MAX}=M;let diffN=0,lags=new Set();
+  for(const id of ids){const h=habitFor(id),L=fieldLag(id);lags.add(L.toFixed(3));
+    if(fieldLag(id)!==L||L<0||L>FIELD_LAG_MAX)bad.push(`${id} fieldLag ${L} not pure or out of range`);
+    if(HAB_AT+L+h.dur>FIELD_END)bad.push(`${id} fielder clip ends ${(HAB_AT+L+h.dur).toFixed(3)} after FIELD_END ${FIELD_END}`);
+    for(let n=0;n<20;n++){if(fieldOn(id,n)!==fieldOn(id,n))bad.push(`fieldOn(${id},${n}) is not pure`);if(fieldOn(id,n)!==habitOn(id,n))diffN++}
+    if(fieldHand(h,L-.01,L).w!==0||fieldHand(h,L+h.dur+.01,L).w!==0)bad.push(`${id} fielder hand not zero outside its clip`);
+    const a=fieldHand(h,L+h.dur*.4,L),b=habitHand(h,h.dur*.4);
+    if(Math.abs(a.w-b.w)>1e-9||a.p[0]!==-b.p[0]||a.p[1]!==b.p[1]||a.p[2]!==b.p[2])bad.push(`${id} fieldHand is not the mirrored habitHand`);
+    if(Math.hypot(a.p[0]-.3,a.p[1]-.57,a.p[2])>.6)bad.push(`${id} fielder hand target ${a.p} out of the right arm's reach`);}
+  if(diffN===0)bad.push('fieldOn picks the same pitches as habitOn');
+  if(lags.size<ids.length*.9)bad.push(`only ${lags.size} distinct fielder starts for ${ids.length} ids`);
+  if(!(FIELD_END<1.6))bad.push('FIELD_END not before the engine release (1.6 s)');}
 if(bad.length){console.error('habit.check FAIL\n - '+bad.join('\n - '));process.exit(1)}
 console.log(`habit.check ok (${HABITS.length} habits, ${sig.size} distinct of ${ids.length}, share ${(on/tot).toFixed(3)})`);
