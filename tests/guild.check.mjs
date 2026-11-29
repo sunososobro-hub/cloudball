@@ -6,7 +6,7 @@
  *   - the founder is not 領隊 and 總教練 and the first member, or his player is missing from the member list;
  *   - a second guild of one fan, or two guilds with one name, is accepted;
  *   - an answer shows an agent id, or one fan sees another fan's guild.
- *   - (part 2) a join without a free seat, twice, or by a fan who has a guild, is accepted; a leave / remove writes more than the member row;
+ *   - (part 2) a join without a free seat or twice is accepted (#1001 part 3: a fan of another guild may move, a 領隊 may not); a leave / remove writes more than the member row;
  *     the 領隊 can leave or remove himself, a member can remove; a leaving 總教練 does not hand the seat back; an agent id shows; a move past the daily cap is accepted.
  *   - (part 3) the lineup is saved by anyone but the 總教練, or off the rules (not nine distinct batting slots, a bad starter slot); a save is not shown back;
  *     no save plays the automatic lineup; the 領隊 hands the seat to a non-member / a member can hand it over; the new 總教練 cannot save, the old one cannot.
@@ -183,6 +183,22 @@ const pc = await call(agents.create, env, { method: 'POST', k: kc, body: PIT });
 const gc = (await post(kc, { name: '十二個字十二個字十二個字', base: TEAMS[1].id })).body?.guild;
 if (!gc || gc.members[0].player?.name !== pc.body?.player?.name || gc.members[0].player?.pos !== 'SP') bad('the founder\'s player must be listed with his role');
 if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the maximum length must be accepted');
+
+/* #1001 part 3: a fan who has a guild joins another one = he leaves the old one (one guild per fan, no cooldown); a 領隊 stays with his guild */
+{
+  const kd = key(); is('register', await call(agents.register, env, { method: 'POST', k: kd }), 201);
+  const where = async k => (await call(guild.mine, env, { k })).body?.guild?.id ?? null;
+  is('a recruit joins the first guild', await jn(kd, gc.id), 200);
+  if (await where(kd) !== gc.id) bad('the recruit must be in the first guild');
+  is('the recruit joins another guild', await jn(kd, INV), 200);
+  if (await where(kd) !== INV) bad('the recruit must now be in the new guild');
+  if ((await call(guild.mine, env, { k: kc })).body?.guild?.members.length !== 1) bad('the old guild must lose the recruit');
+  if (db.sql.prepare('SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = ?1').get(INV).n !== 2) bad('one guild per fan: the new guild must hold its founder + the recruit, once');
+  is('the recruit joins his own guild again', await jn(kd, INV), 409, 'already');
+  is('a 領隊 joins another guild', await jn(kc, INV), 409, 'leader');
+  if (await where(kc) !== gc.id) bad('a refused 領隊 must stay in his guild');
+  db.sql.prepare('DELETE FROM guild_members WHERE guild_id = ?1 AND agent_id NOT IN (SELECT leader FROM guilds)').run(INV);
+}
 
 /* #809 part 2: GET /api/guilds/export, public data, keyset paging, no write */
 {
