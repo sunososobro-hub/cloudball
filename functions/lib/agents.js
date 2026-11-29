@@ -352,6 +352,16 @@ export const place = guarded(async ({ request, db, agent }) => {
   return json(200, { ok: true, place: to });
 }, { needKey: true });
 
+/* GET /api/player/claimable: #627 part 3a, the 系統 二軍 fillers a fan may claim, best first (public, no key; the UI list of the 我的球員 create page).
+ * The test is league/claim.js `refusal` itself (no 一軍, no retired, nobody else's), so the list and POST /api/player/claim cannot disagree. A filler
+ * row is `sys:*`; the first CLAIMABLE_SCAN rows by ovr are read, at most PAGE_SIZE shown. Fields as /api/freeagents rows; never an agent id. */
+const CLAIMABLE_SCAN = 100;
+export const claimable = guarded(async ({ db }) => {
+  const rows = (await db.prepare("SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id LIKE 'sys:%' ORDER BY ovr DESC, pid DESC LIMIT ?1").bind(CLAIMABLE_SCAN).all()).results;
+  const open = rows.filter(r => claimRefusal({ [r.pid]: { ...JSON.parse(r.player), tier: CLAIM_TIER.SECOND, system: true } }, { fan: 'x', playerId: r.pid, owns: false }) === null);
+  return json(200, { ok: true, players: open.slice(0, PAGE_SIZE).map(r => publicRow(r)) }, { 'cache-control': 'public, max-age=10' });
+});
+
 /* POST /api/player/claim {id}: #627 part 2, a fan takes over an existing 系統 二軍 filler instead of creating a player. Name, ratings, age and his team
  * seat stay (the filler's row is the seat: the fan takes it, as in #437); only the holder changes, `system` goes, and growth starts on the claim day
  * (created_at = now, so he does not jump by the days since he was seeded). One player per agent: players.agent_id is the primary key, so the
