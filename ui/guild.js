@@ -163,6 +163,9 @@ function styleBox(parent, g) {
   box.append(input, seg, save);
 }
 
+/* #918 part 12: the saved batting order goes into the 練習賽 / 開打 link (nothing saved = the automatic order, no link item) */
+const savedOrder = g => (g.lineup && g.lineup.saved ? g.lineup.batting : undefined);
+
 /* 練習賽 (#800 part 7, #810): any member plays his guild's lineup against an NPC team, computed in the browser by play.html from a link that carries the members.
  * Zero server calls, never counted (rule 24); the daily limit lives in this browser only (ui/practice_limit.js). The guild is the home side, its starter is the saved one. */
 function practiceBox(parent, g) {
@@ -176,7 +179,7 @@ function practiceBox(parent, g) {
     const left = gamesLeft(), go = el('button', 'btn', '開始練習賽'); go.type = 'button'; go.disabled = base < 0 || left <= 0;
     go.onclick = () => {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
-      const r = practiceLink({ members: practiceMembers(g), base, opp, sp: (g.lineup && g.lineup.sp) || 0, seed, commit: ENGINE_PIN.commit });
+      const r = practiceLink({ members: practiceMembers(g), base, opp, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit });
       if (!r.link) { say('這支球團放不進練習賽連結。', true); return; }
       if (!takeGame().ok) { draw(); return; }
       location.href = r.link;
@@ -203,7 +206,7 @@ async function versusBox(parent, g) {
     const left = gamesLeft(), go = el('button', 'btn', '開打'); go.type = 'button'; go.disabled = base < 0 || left <= 0;
     go.onclick = () => {
       const o = opps[pick], seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
-      const r = versusLink({ mine: practiceMembers(g), theirs: o.members, baseMine: base, baseTheirs: TEAMS.findIndex(t => t.id === o.base), spMine: (g.lineup && g.lineup.sp) || 0, spTheirs: o.sp, seed, commit: ENGINE_PIN.commit });
+      const r = versusLink({ mine: practiceMembers(g), theirs: o.members, baseMine: base, baseTheirs: TEAMS.findIndex(t => t.id === o.base), spMine: (g.lineup && g.lineup.sp) || 0, spTheirs: o.sp, boMine: savedOrder(g), boTheirs: o.bo, seed, commit: ENGINE_PIN.commit });
       if (!r.link) { say('這場放不進連結。', true); return; }
       if (!takeGame().ok) { draw(); return; }
       location.href = r.link;
