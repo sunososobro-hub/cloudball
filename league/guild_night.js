@@ -21,6 +21,8 @@
  *   guildNight({ exp, date, commit, season, night, prev, plan?, play, rosterOf, beacon?, round? })   the four kinds of file above
  *   lockFile({ exp, date, commit, round? })  { path, text } of the lock alone: the only file public before kickoff (#917 part 3)
  *   splitPublish(files)                     { before, after }: the lock goes out before the games; night, standings and lines only after the last game
+ *   #917 part 7: with `plan` the night file also carries `marks` = { <guild id>: npc_leave.markOf } of every locked guild (play / rest / dormant / bye /
+ *   off), the public night history the NPC leave rule reads back (npc_leave.marksFrom); no plan = no key, so an old night file stays byte for byte
  *
  * #917 part 3 (comment A): with `beacon` (the drand randomness of `round`, the round at kickoff, league/kickoff_seed.js) a game seed is
  * kickoffSeed(beacon, sha256 of the lock bytes, commit, home, away, replay), unknown to anyone before kickoff; the lock then carries `round`
@@ -29,6 +31,7 @@
 import * as S from './season.js';
 import { validateSet, freezeSet, isNeutral } from './agentset.js';
 import { kickoffSeed, lockHash, isBeacon } from './kickoff_seed.js';
+import { markOf } from './npc_leave.js';
 
 export const LINE_SHARDS = 256;
 export const TIE_REPLAYS = 8;
@@ -140,7 +143,8 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, plan, 
   const files = {};
   const put = (path, v) => { files[path] = JSON.stringify(v) + '\n'; };
   files[lf.path] = lf.text;
-  put(`${GUILD_DIR}/night-${date}.json`, { date, commit, season, night, ...(lh ? { round, beacon, lockHash: lh } : {}), games });
+  const marks = plan ? { marks: Object.fromEntries(ids.map(id => [id, markOf(plan, id)])) } : {};
+  put(`${GUILD_DIR}/night-${date}.json`, { date, commit, season, night, ...(lh ? { round, beacon, lockHash: lh } : {}), games, ...marks });
   put(`${GUILD_DIR}/standings.json`, { season, night, date, commit, rank: S.rank(table).map(id => ({ id, ...table.teams[id] })), teams: table.teams, games: table.games });
   for (const i of Object.keys(shards).sort((a, b) => a - b)) put(`${GUILD_DIR}/lines/${season}/${String(i).padStart(3, '0')}.json`, sortKeys(shards[i]));
   return files;

@@ -5,6 +5,9 @@
  * #917 part 6: `--plan` plays the night of league/guild_schedule.js (divisions of 8 by power, round robin + final, 休賽, dormant) instead of the
  * old round robin of every guild; the export's optional `rest` (or `settings.rest`) and `idleDays` per guild feed it, missing = plays / not dormant.
  *
+ * #917 part 7: with `--plan` the NPC leave rule (league/npc_leave.js) runs first: an NPC member (`player.npc` + `player.joined`) who has left by
+ * this night, judged on the `marks` of the season's night files already under <dir>/guilds/, is not in the lock.
+ *
  * #917 part 5 (comment A): a live night runs twice. Before kickoff `--round N` (the drand round at kickoff, league/kickoff_seed.js roundAt) writes
  * the lock alone, plays no game and so cannot leak a seed, score or box line. After kickoff `--round N --beacon <64 hex>` (the beacon of that round,
  * fetched by whoever runs it; this tool still makes no network call) plays the night from that seed and writes everything; it refuses when the lock
@@ -25,6 +28,7 @@ import { guildRoster } from '../guild_roster.js';
 import { siteRoster } from '../site_roster.js';
 import { guildPower } from '../guild_power.js';
 import { nightPlan } from '../guild_schedule.js';
+import { stayingMembers } from '../npc_leave.js';
 import { pitchingFromStream } from './player_stats.mjs';
 
 export const SITE_DIR = fileURLToPath(new URL('../site/', import.meta.url));
@@ -91,6 +95,17 @@ export function planFor({ exp, night, prev = {}, players }) {
   return nightPlan({ guilds, night, rank });
 }
 
+/* #917 part 7: the night files of `season` under <dir>/guilds/ (parsed, night order), the public history the NPC leave rule reads */
+export function readNights(dir, season) {
+  const gd = path.join(dir, 'guilds');
+  if (!existsSync(gd)) return [];
+  return readdirSync(gd).filter(f => /^night-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort()
+    .map(f => JSON.parse(readFileSync(path.join(gd, f), 'utf8'))).filter(j => j && j.season === season).sort((a, b) => a.night - b.night);
+}
+
+/* #917 part 7: the export with the NPC members who have left by `night` taken out */
+export const withoutLeavers = (exp, nights, night) => ({ ...exp, guilds: exp.guilds.map(g => stayingMembers(g, nights, night)) });
+
 /* #917 part 5: the files one run writes. round only = before kickoff (lock alone, `play` never called); round + beacon = after kickoff (all files,
  * `published` = the lock text already public, or null); neither = the old public-seed night. */
 export function nightFiles({ round, beacon, published = null, ...opts }) {
@@ -114,7 +129,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { play, rosterOf } = makePlay(players);
   const lockAt = path.join(out, `${GUILD_DIR.replace(/^league\/site\//, '')}/lock-${date}.json`);
   const published = round !== undefined && beacon !== undefined && existsSync(lockAt) ? readFileSync(lockAt, 'utf8') : null;
-  const exp = readExport(readFileSync(file, 'utf8')), prev = readPrev(out, season);
+  const plain = readExport(readFileSync(file, 'utf8')), prev = readPrev(out, season);
+  const exp = a.includes('--plan') ? withoutLeavers(plain, readNights(out, season), night) : plain;
   const plan = a.includes('--plan') ? planFor({ exp, night, prev, players }) : undefined;
   const files = nightFiles({ exp, date, commit, season, night, prev, plan, play, rosterOf, round, beacon, published });
   for (const [p, text] of Object.entries(files)) {
