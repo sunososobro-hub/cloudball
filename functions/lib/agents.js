@@ -9,7 +9,7 @@ import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, is
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, CKPT_EVERY } from '../../league/growth.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
-import { refusal as claimRefusal, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
+import { refusal as claimRefusal, claimPlayer, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
 import { sitePlayer } from '../../league/site_roster.js';
 import { ratingsOf } from '../../league/ratings.js';
 import SNAPSHOT from '../../league/site/players.json' with { type: 'json' };
@@ -52,6 +52,7 @@ const ACOL_DDL = ABILS.map(k => `a_${k} INTEGER NOT NULL DEFAULT -1`).join(', ')
 const ACOL_SET = ABILS.map((k, i) => `a_${k} = ?${i + 4}`).join(', ');
 const abilsOf = ratings => ABILS.map(k => Number.isFinite(ratings && ratings[k]) ? Math.round(ratings[k]) : -1);
 const SORT_INDEXES = [
+  'CREATE INDEX IF NOT EXISTS players_pid ON players (pid)',   /* #627 part 9: the fans export pages by pid */
   'CREATE INDEX IF NOT EXISTS players_ovr2 ON players (ovr DESC, created_at DESC, pid DESC)',
   'CREATE INDEX IF NOT EXISTS players_new2 ON players (created_at DESC, pid DESC)',
   ...ABILS.map(k => `CREATE INDEX IF NOT EXISTS players_a_${k} ON players (a_${k} DESC, ovr DESC, created_at DESC, pid DESC)`),
@@ -128,7 +129,12 @@ const migrateGuildColor = async db => {
   const have = new Set(((await db.prepare("SELECT name FROM pragma_table_info('guilds')").all()).results || []).map(r => r.name));
   if (!have.has('color')) await db.prepare('ALTER TABLE guilds ADD COLUMN color TEXT').run();
 };
-const ensure = db => { if (!ready.has(db)) ready.set(db, db.batch(SCHEMA.map(s => db.prepare(s))).then(() => migrateAbils(db)).then(() => migrateSaves(db)).then(() => migrateGuildColor(db)).then(() => seedSystem(db)).then(() => seedSystemGuilds(db)).catch(e => { ready.delete(db); throw e; })); return ready.get(db); };
+/* #978 migration: a guilds table made before has no 休賽 flag (0 = plays, 1 = the 領隊 pressed 休賽) */
+const migrateGuildRest = async db => {
+  const have = new Set(((await db.prepare("SELECT name FROM pragma_table_info('guilds')").all()).results || []).map(r => r.name));
+  if (!have.has('rest')) await db.prepare('ALTER TABLE guilds ADD COLUMN rest INTEGER NOT NULL DEFAULT 0').run();
+};
+const ensure = db => { if (!ready.has(db)) ready.set(db, db.batch(SCHEMA.map(s => db.prepare(s))).then(() => migrateAbils(db)).then(() => migrateSaves(db)).then(() => migrateGuildColor(db)).then(() => migrateGuildRest(db)).then(() => seedSystem(db)).then(() => seedSystemGuilds(db)).catch(e => { ready.delete(db); throw e; })); return ready.get(db); };
 
 /* every handler: closed unless the binding exists on a dev host; one small catch so nothing ever breaks the page */
 export const guarded = (handler, { needKey = false } = {}) => async ctx => {
@@ -398,7 +404,13 @@ export const claim = guarded(async ({ request, db, agent }) => {
     || (snap && snap.tier !== CLAIM_TIER.FREE ? 'first' : null);   /* a snapshot 二軍 player has no seat row to take: only the 自由市場 is claimed this way */
   if (why) return fail(CLAIM_STATUS[why] || 409, why, { reason: CLAIM_REFUSED[why] });
   if (snap) {
-    const player = { ...sitePlayer(pid, snap), place: 'free' }, ratings = ratingsOf(player);
+    /* #627 part 6: an optional `team` puts the claimed 自由市場 player into that team's 二軍 when a seat of his position is open (league/claim.js claimPlayer);
+     * a 系統 二軍 filler of his position (else kind) is the seat he takes (`replaces`: the site export drops it). Without `team` he stays on the 自由市場. */
+    const team = body.team == null ? null : typeof body.team === 'string' && body.team.length <= 32 && Object.values(SNAPSHOT).some(q => q.team === body.team) ? body.team : false;
+    if (team === false) return fail(400, 'team', { reason: CLAIM_REFUSED.team });
+    const seat = team ? claimPlayer(SNAPSHOT, { fan: agent.id, playerId: pid, team, owns: !!own }) : null;
+    if (seat && seat.reason) return fail(CLAIM_STATUS[seat.reason] || 409, seat.reason, { reason: CLAIM_REFUSED[seat.reason] });
+    const player = { ...sitePlayer(pid, snap), ...(seat ? { place: 'second', team, ...(seat.replaced ? { replaces: seat.replaced } : {}) } : { place: 'free' }) }, ratings = ratingsOf(player);
     try {
       await db.prepare(`INSERT INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at, ${ABILS.map(k => `a_${k}`)}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${ABILS.map((k, i) => `?${i + 9}`)})`)
         .bind(agent.id, pid, player.name, snap.role === 'P' ? 'pit' : 'bat', ratings.ovr, JSON.stringify(player), JSON.stringify(ratings), Date.now(), ...abilsOf(ratings)).run();
@@ -420,3 +432,21 @@ export const claim = guarded(async ({ request, db, agent }) => {
   const mineNow = await db.prepare('SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
   return json(200, { ok: true, claimed: pid, player: publicRow(mineNow) });
 }, { needKey: true });
+
+/* GET /api/fans/export (#627 part 9): the claimed players that have a team seat, as the `fans.json` rows of `league/tools/site.mjs --fans`
+ * ([{ team, player: { id, place, team, replaces? } }]; claims only, `placeClaims` moves them). Public, no key, no agent id, no name, no ratings.
+ * Keyset by pid on the pid index; at most FANS_SCAN rows are read per call (sparse matches still cost one bounded read), `next` = the last pid read
+ * (null = the end), so the nightly tool pages with ?after=<next> until it is null. A 系統 filler or a released player is never listed. */
+export const FANS_SCAN = 200;
+export const fansExport = guarded(async ({ request, db }) => {
+  const after = new URL(request.url).searchParams.get('after') || '';
+  if (after && !CURSOR_PID.test(after)) return fail(400, 'after');
+  const rows = (await db.prepare('SELECT pid, agent_id, player FROM players WHERE pid > ?1 ORDER BY pid LIMIT ?2').bind(after, FANS_SCAN).all()).results;
+  const fans = [];
+  for (const r of rows) {
+    if (/^(sys|free):/.test(r.agent_id)) continue;
+    let p = null; try { p = JSON.parse(r.player); } catch (e) { /* a bad row is skipped */ }
+    if (p && p.place === 'second' && typeof p.team === 'string' && p.team) fans.push({ team: p.team, player: { id: r.pid, place: 'second', team: p.team, ...(typeof p.replaces === 'string' ? { replaces: p.replaces } : {}) } });
+  }
+  return json(200, { ok: true, fans, next: rows.length === FANS_SCAN ? rows[rows.length - 1].pid : null }, { 'cache-control': 'public, max-age=10' });
+});

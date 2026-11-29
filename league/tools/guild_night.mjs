@@ -28,8 +28,9 @@ import { guildRoster } from '../guild_roster.js';
 import { siteRoster } from '../site_roster.js';
 import { guildPower } from '../guild_power.js';
 import { nightPlan } from '../guild_schedule.js';
-import { stayingMembers } from '../npc_leave.js';
+import { stayingMembers, leaversOf, marksFrom, destinations, movesFrom, avoidFor, seatMoved } from '../npc_leave.js';
 import { pitchingFromStream } from './player_stats.mjs';
+import { gameAgents } from '../night_play.js';
 
 export const SITE_DIR = fileURLToPath(new URL('../site/', import.meta.url));
 const TEAM_ONE = 1;   /* tier 1 = 一軍 */
@@ -53,13 +54,8 @@ export function readPrev(dir, season) {
   return prev;
 }
 
-/* #795 part 4b: one game's simGame opts.agents ({ <name>: frozen 經紀人 set }) from both sides' seated members; the engine keys sets by name,
- * so a member name that also plays on the other side gets none (neutral) rather than lending his set to that player. null = no set (factory game). */
-export function gameAgents(rosters, sides) {
-  const onSide = rosters.map(r => new Set([...r.bat, ...r.pit, ...(r.bench || [])].map(p => p.name))), out = {};
-  (sides || []).forEach((a, k) => { for (const [name, set] of Object.entries(a || {})) if (!onSide[1 - k].has(name)) out[name] = set; });
-  return Object.keys(out).length ? out : null;
-}
+/* #795 part 4b: gameAgents moved to league/night_play.js (the browser replay shares it); re-exported for the tools and checks */
+export { gameAgents };
 
 /* the engine as the core's `play` and `rosterOf`: the two rosters sit at team slots 0 (away) and 1 (home), so two guilds of one base team still differ */
 export function makePlay(players) {
@@ -104,7 +100,48 @@ export function readNights(dir, season) {
 }
 
 /* #917 part 7: the export with the NPC members who have left by `night` taken out */
-export const withoutLeavers = (exp, nights, night) => ({ ...exp, guilds: exp.guilds.map(g => stayingMembers(g, nights, night)) });
+export const withoutLeavers = (exp, nights, night, date) => {
+  const left = { ...exp, guilds: exp.guilds.map(g => stayingMembers(nightJoined(g, night, date), nights, night)) };
+  return seatMoved(left, movesFrom(nights, night));   /* #978 part 5: leavers of earlier nights sit in their 系統工會 */
+};
+
+/* #978 part 2: the export's `player.joined` is a UTC day (days since 1970), the leave rule wants a night index. With the night's `date` (YYYY-MM-DD, one night
+ * a day) a member who joined d days before it joined at night `night - d`; before the season's first night = 0. No (valid) date = the guild as it is. */
+export const DAY_MS = 86400000;
+export const nightJoined = (g, night, date) => {
+  const today = Math.floor(Date.parse(date) / DAY_MS);
+  if (!Number.isFinite(today)) return g;
+  return { ...g, members: (g.members || []).map(m => (m && m.player && m.player.npc === true && Number.isInteger(m.player.joined)
+    ? { ...m, player: { ...m.player, joined: Math.max(0, night - (today - m.player.joined)) } } : m)) };
+};
+
+/* #978 part 2: where this night's NPC leavers go: a 系統工會 (id `sys-...`) seat that is short after they left (seats = `seats` per guild minus its members),
+ * else the 自由市場. -> [{ guild, id, to }] in guild id order; `to` = a 系統工會 id or 'free'. Report only: the run writes no seat (the server applies it). */
+export function leaverMoves(exp, nights, night, date, seats = 10) {
+  const guilds = exp.guilds.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(g => nightJoined(g, night, date));
+  const left = [];
+  for (const g of guilds) {
+    const members = (g.members || []).flatMap(m => (m && m.player && m.player.npc === true && Number.isInteger(m.player.joined)
+      ? [{ id: m.player.name, name: m.player.name, npc: true, joined: m.player.joined, ovr: m.player.ovr }] : []));
+    for (const l of leaversOf({ members, marks: marksFrom(nights, g.id, night) })) if (l.night === night) left.push({ guild: g.id, id: l.id, name: l.name });
+  }
+  const history = movesFrom(nights, night);
+  const gone = new Set(left.map(l => l.guild + '/' + l.id));
+  const open = guilds.filter(g => /^sys-/.test(g.id)).map(g => ({ id: g.id, open: Math.max(0, seats - (g.members || []).filter(m => !(m && m.player && gone.has(g.id + '/' + m.player.name))).length) }));
+  const to = destinations(left.map(l => ({ ...l, from: l.guild, avoid: avoidFor(history, l.id, night) })), open);
+  return left.map((l, i) => ({ guild: l.guild, id: l.id, to: to[i].to }));
+}
+
+/* #978 part 5: the night's moves as the night file records them: { guild, id, to, night, player }, `player` = the leaver's export entry so a later night can seat
+ * him in the 系統工會 (seatMoved) without asking the server; `exp` = the export the moves were computed on (the plain one, with the leavers still in) */
+export function moveRecords(exp, moves, night) {
+  const by = new Map(exp.guilds.map(g => [g.id, g]));
+  return moves.map(m => {
+    const seat = ((by.get(m.guild) || {}).members || []).find(x => x && x.player && x.player.name === m.id);
+    const { joined, ...player } = (seat && seat.player) || {};
+    return { guild: m.guild, id: m.id, to: m.to, night, ...(seat ? { player } : {}) };
+  });
+}
 
 /* #917 part 5: the files one run writes. round only = before kickoff (lock alone, `play` never called); round + beacon = after kickoff (all files,
  * `published` = the lock text already public, or null); neither = the old public-seed night. */
@@ -130,9 +167,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const lockAt = path.join(out, `${GUILD_DIR.replace(/^league\/site\//, '')}/lock-${date}.json`);
   const published = round !== undefined && beacon !== undefined && existsSync(lockAt) ? readFileSync(lockAt, 'utf8') : null;
   const plain = readExport(readFileSync(file, 'utf8')), prev = readPrev(out, season);
-  const exp = a.includes('--plan') ? withoutLeavers(plain, readNights(out, season), night) : plain;
+  const exp = a.includes('--plan') ? withoutLeavers(plain, readNights(out, season), night, date) : plain;
+  const moves = a.includes('--plan') ? leaverMoves(seatMoved(plain, movesFrom(readNights(out, season), night)), readNights(out, season), night, date) : [];
+  for (const m of moves) console.log(`leaver ${m.guild} ${m.id} -> ${m.to}`);
   const plan = a.includes('--plan') ? planFor({ exp, night, prev, players }) : undefined;
-  const files = nightFiles({ exp, date, commit, season, night, prev, plan, play, rosterOf, round, beacon, published });
+  const files = nightFiles({ exp, date, commit, season, night, prev, plan, moves: moveRecords(plain, moves, night), play, rosterOf, round, beacon, published });
   for (const [p, text] of Object.entries(files)) {
     const rel = p.replace(/^league\/site\//, ''), dest = path.join(out, rel);
     if (a.includes('--write')) { mkdirSync(path.dirname(dest), { recursive: true }); writeFileSync(dest, text); }

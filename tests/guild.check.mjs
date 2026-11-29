@@ -299,5 +299,35 @@ if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the max
   is('rename to a taken name', await sty(other, { name: '改名隊' }), 409, 'name');
 }
 
+/* #978 part 2: 休賽 by the 領隊 only, shown in the view and the export, unchanged writes nothing, a 系統工會 cannot rest */
+{
+  const rst = (k, body) => call(guild.rest, env, { method: 'POST', k, body }), [kl, km, kn] = [key(), key(), key()];
+  for (const k of [kl, km, kn]) is('register', await call(agents.register, env, { method: 'POST', k }), 201);
+  const founded = await post(kl, { name: '休賽隊', base: BASE }); is('found for the rest check', founded, 201);
+  const id = founded.body?.guild?.id;
+  is('a member joins for the rest check', await call(guild.join, env, { method: 'POST', k: km, body: { guild: id } }), 200);
+  const exp = async () => {
+    for (let after = ''; ;) {
+      const res = await guild.exportPage({ request: new Request(HOST + '/api/guilds/export' + (after ? '?after=' + after : '')), env }), j = await res.json();
+      const hit = j.guilds.find(x => x.id === id); if (hit || !j.next) return hit; after = j.next;
+    }
+  };
+  is('rest with no body', await call(guild.rest, env, { method: 'POST', k: kl }), 400, 'invalid');
+  is('rest that is not a boolean', await rst(kl, { rest: 'yes' }), 400, 'invalid');
+  is('rest with no guild', await rst(kn, { rest: true }), 404, 'none');
+  is('a member sets rest', await rst(km, { rest: true }), 403, 'leader');
+  if ('rest' in (await exp())) bad('a guild that plays must export no rest flag');
+  const on = await rst(kl, { rest: true }); is('the 領隊 sets rest', on, 200);
+  if (on.body?.guild?.rest !== true) bad('the view must show rest after it is set');
+  if ((await exp()).rest !== true) bad('the export must carry rest: true while resting');
+  const rows = () => db.sql.prepare('SELECT COALESCE(SUM(saves_today), 0) AS n FROM guild_saves').get().n, before = rows();
+  is('rest set again', await rst(kl, { rest: true }), 200);
+  if (rows() !== before) bad('setting the rest it already has must write nothing (no counter bump)');
+  const off = await rst(kl, { rest: false }); is('the 領隊 clears rest', off, 200);
+  if (off.body?.guild?.rest !== false || 'rest' in (await exp())) bad('clearing rest must show back and leave the export');
+  if ((await call(guild.mine, env, { k: kl })).body?.guild?.rest !== false) bad('mine must show rest false for a guild that plays');
+  if (SYSTEM_GUILDS.some(g => (db.sql.prepare('SELECT rest FROM guilds WHERE id = ?1').get(g.id) || {}).rest)) bad('a 系統工會 never rests');
+}
+
 if (problems.length) { console.error(`FAILED: ${problems.length} problem(s)`); for (const p of problems) console.error('  ' + p); process.exit(1); }
 console.log(`OK: guild routes closed without the binding and on production, name and base rules, founder is 領隊 + 總教練, one guild per fan, unique names.`);

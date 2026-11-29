@@ -35,5 +35,21 @@ for(const id of ids){const d=deliveryFor(id,'R');let prev=-1;
   const hold=Math.min(d.pause,PAUSE_MAX_SHARE*(O.release-O.kneeU));if(hold>.02&&Math.abs(pitchClipTime(O.kneeU+hold*.5,d,O)-O.knee)>1e-9)bad.push(`${id} does not hold at the top`)}
 const pa=deliveryFor('x-p1','R'),pb={...pa,pause:.22,tempo:.92},pc={...pa,pause:0,tempo:1.1};
 if(pitchClipTime(.3,pb,O)===pitchClipTime(.3,pc,O)||pitchClipTime(1,pb,O)===pitchClipTime(1,pc,O))bad.push('different deliveries give the same clip time');
+/* part 8: trunk tilt from slot and lean: 0 before the kick peak and after the hand-back, full at the release, continuous, same in = same out,
+   a sidearm man lowers the throwing shoulder (z < 0) and an overhand man raises it, different men tilt differently */
+const {trunkTiltAt,SLOT_TILT,LEAN_EXTRA}=M,TO={kneeU:.6,release:1.6,out:2.8};
+const z0=trunkTiltAt(1,null,TO);if(z0.x!==0||z0.z!==0)bad.push('trunkTiltAt(null) is not zero');
+if(!(SLOT_TILT>0&&SLOT_TILT<=.5&&LEAN_EXTRA>0&&LEAN_EXTRA<=1))bad.push('SLOT_TILT / LEAN_EXTRA out of range');
+for(const id of ids){const d=deliveryFor(id,'R');
+  for(const u of[0,.3,.6,2.8,3.5]){const t=trunkTiltAt(u,d,TO);if(Math.abs(t.x)>1e-12||Math.abs(t.z)>1e-12)bad.push(`${id} tilts at u=${u} (outside the kick..hand-back span)`)}
+  const r=trunkTiltAt(TO.release,d,TO);if(Math.abs(r.z+d.slot*SLOT_TILT)>1e-12||Math.abs(r.x-(d.lean-1)*LEAN_EXTRA)>1e-12)bad.push(`${id} is not at full tilt at the release`);
+  if(j(trunkTiltAt(1.2,d,TO))!==j(trunkTiltAt(1.2,d,TO)))bad.push(`${id} trunkTiltAt is not pure`);
+  let p=trunkTiltAt(0,d,TO);for(let u=.01;u<=3;u+=.01){const t=trunkTiltAt(u,d,TO);if(Math.abs(t.z-p.z)>SLOT_TILT*.05||Math.abs(t.x-p.x)>LEAN_EXTRA*.05){bad.push(`${id} tilt jumps at u=${u.toFixed(2)}`);break}p=t}}
+const side=DELIVERY_VARIANTS.findIndex(v=>v.name==='sidearm'),over=DELIVERY_VARIANTS.findIndex(v=>v.name==='overhand');
+const sid=ids.find(id=>deliveryFor(id,'R').variant===side),oid=ids.find(id=>deliveryFor(id,'R').variant===over);
+if(!sid||!oid)bad.push('no sidearm / overhand man among the ids');
+else{if(!(trunkTiltAt(1.6,deliveryFor(sid,'R'),TO).z<-.2))bad.push('sidearm man does not lower his throwing shoulder');
+  if(!(trunkTiltAt(1.6,deliveryFor(oid,'R'),TO).z>.05))bad.push('overhand man does not raise his throwing shoulder')}
+const tilts=new Set(ids.map(id=>j(trunkTiltAt(1.6,deliveryFor(id,'R'),TO))));if(tilts.size!==ids.length)bad.push(`only ${tilts.size} distinct trunk tilts for ${ids.length} ids`);
 if(bad.length){console.error('delivery.check FAIL\n - '+bad.join('\n - '));process.exit(1)}
 console.log(`delivery.check ok (${DELIVERY_VARIANTS.length} variants, ${sig.size} distinct of ${ids.length})`);
