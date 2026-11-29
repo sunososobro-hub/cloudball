@@ -6,8 +6,8 @@
  *     power = bigger arm pump and more lean; heavy = shorter, choppier stride, upright;
  *   - the id adds a small personal spread (SPREAD) so two men of one build still differ.
  * Speed stays the engine's (rule 10): only how the legs move over the same ground changes, never where he is.
- * Part 6: game.js animate() applies cadence, leg and arm (lean not yet).
- * (left: the forward lean, f.rig.up.rotation.x += g.lean*min(1, sp/6), where no other pose owns the torso).
+ * Part 6: game.js animate() applies cadence, leg and arm. Part 7: `leanAt(g, sp)` gives the forward lean; animate() sets it on the torso only
+ * where no other pose owns it (up.rotation.x is 0, or still the value animate() set last frame).
  * Check: tests/gait.check.mjs. */
 import { hashId, playerKey } from './stance.js';
 
@@ -42,4 +42,8 @@ export function gaitFor(key, body, ht) {
 }
 
 /* metres covered per full leg cycle (two steps) for a gait: longer for a lower cadence */
+/* forward lean (rad) of the torso at ground speed sp (m/s): none standing, the full g.lean from LEAN_FULL_SPEED on (part 7; game.js animate applies it) */
+export const LEAN_FULL_SPEED = 6;
+export const leanAt = (g, sp) => (g && Number.isFinite(g.lean) ? g.lean : 0) * Math.min(1, Math.max(0, num(sp)) / LEAN_FULL_SPEED);
+
 export const strideLen = g => 2 * Math.PI / (RUN_PH_PER_M * g.cadence);
