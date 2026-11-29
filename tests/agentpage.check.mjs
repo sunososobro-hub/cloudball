@@ -46,7 +46,7 @@ async function run({ key = null, storage = true, agent = 'ok', mine = null, made
     if (url.startsWith('/api/agent/draw')) return reply({ ok: true, n: 0, cap: 5, name: '測試', taken: false });
     if (url === '/api/agent' && method === 'POST') return agent === 'ok' ? reply({ ok: true, new: true }) : { status: 429, json: async () => ({ ok: false, why: 'limit' }) };
     if (url === '/api/player' && method === 'POST' && made) return { status: 201, json: async () => ({ ok: true, player: made }) };
-    if (url === '/api/player/place' && method === 'POST') return reply({ ok: true, place: JSON.parse(opt.body).place });
+    if (url === '/api/player/place' && method === 'POST') { const b = JSON.parse(opt.body); return reply({ ok: true, place: b.place, ...(b.team ? { team: b.team } : {}) }); }
     if (url === '/api/player' && method === 'GET') return mine === 'unknown' ? reply({ ok: false, why: 'unknown' }) : reply({ ok: true, player: mine });
     return reply({ ok: false, why: 'closed' });
   };
@@ -133,9 +133,32 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   const old = await run({ key: 'cd'.repeat(32), mine: { ...row, player: { ...row.player, place: undefined } } });
   if (!old.dom.mine.textContent.includes('目前在自由市場')) bad('#438: a player without a place shows as 自由市場');
 }
+/* 7. #627 part 11: a created 二軍 player with no team gets one button per league team; a tap posts {place:'second', team}, the team is shown and the
+ * buttons go; 自由市場 hides the picker; a player who already has a team shows it and has no buttons */
+{
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  const { TEAMS } = await import(pathToFileURL(path.join(ROOT, 'league/teams.js')).href);
+  const row = { id: 'fa-t', kind: 'bat', player: { id: 'fa-t', name: '測試', num: 3, pos: 'SS', bats: 'R', age: 20, place: 'second' }, ratings: { con: 50, pow: 50, eye: 50, spd: 50, arm: 50, ovr: 50 } };
+  const r = await run({ key: 'ab'.repeat(32), mine: row });
+  const picks = () => r.dom.mine.all(e => e.tag === 'button' && e.dataset.team);
+  if (picks().length !== TEAMS.length) bad(`#627: expected ${TEAMS.length} team buttons, saw ${picks().length}`);
+  else {
+    r.bodies.length = 0; await picks()[1].onclick(); await settle();
+    const p = r.bodies.find(b => b.url === '/api/player/place');
+    if (!p || p.body.place !== 'second' || p.body.team !== TEAMS[1].id || Object.keys(p.body).length !== 2) bad(`#627: a tap posts {place:'second', team}, saw ${JSON.stringify(p && p.body)}`);
+    if (!r.dom.mine.textContent.includes(`二軍球隊：${TEAMS[1].name}`)) bad('#627: the picked team must be shown');
+    if (r.dom.mine.all(e => e.className === 'chips' && e.hidden).length !== 1) bad('#627: the team buttons go once a team is picked');
+    const move = r.dom.mine.all(e => e.tag === 'button' && e.dataset.to)[0]; await move.onclick(); await settle();
+    const box = r.dom.mine.all(e => e.className === 'team-pick')[0];
+    if (!box || !box.hidden || row.player.team != null) bad('#627: going to 自由市場 hides the picker and drops the team');
+  }
+  const seated = await run({ key: 'cd'.repeat(32), mine: { ...row, player: { ...row.player, team: TEAMS[0].id } } });
+  if (!seated.dom.mine.textContent.includes(`二軍球隊：${TEAMS[0].name}`)) bad('#627: a seated player shows his team');
+  if (seated.dom.mine.all(e => e.className === 'chips' && !e.hidden).length) bad('#627: a seated player has no team buttons');
+}
 /* 5. the page itself: no register section left in the markup */
 const html = readFileSync(path.join(ROOT, 'agent.html'), 'utf8');
 if (/id="account"|一鍵開始/.test(html)) bad('agent.html: the register section is gone, nothing may point at it');
 
-console.log(problems.length ? problems.map(p => 'FAIL ' + p).join('\n') : 'OK agent page flow (fresh load reaches the maker without a click, 4 browser states, #438 start place and move)');
+console.log(problems.length ? problems.map(p => 'FAIL ' + p).join('\n') : 'OK agent page flow (fresh load reaches the maker without a click, 4 browser states, #438 start place and move, #627 team picker)');
 process.exit(problems.length ? 1 : 0);
