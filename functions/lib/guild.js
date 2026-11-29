@@ -133,18 +133,21 @@ export const join = guarded(async ({ request, db, agent }) => {
   const body = await readBody(request);
   if (!body || !isGuildId(body.guild)) return fail(400, 'invalid', { reasons: ['no invite given'] });
   const cur = await myGuild(db, agent);
-  if (cur && (!isSystemId(cur.id) || cur.id === body.guild)) return fail(409, 'already');
+  if (cur && cur.id === body.guild) return fail(409, 'already');
+  /* #1001: one guild per fan, a join from another guild = leave the old one; a 領隊 stays with his guild (he removes the others first) */
+  if (cur && !isSystemId(cur.id) && cur.leader === agent.id) return fail(409, 'leader');
   const g = await db.prepare('SELECT * FROM guilds WHERE id = ?1').bind(body.guild).first();
   if (!g) return fail(404, 'none');
   if (!(await countMove(db, agent))) return limited();
   /* the seat check is part of the INSERT, so two fans taking the last seat cannot both get it */
-  /* a fan in a 系統工會 moves his row (#916): the seat check is part of the UPDATE, so a full guild leaves him where he was */
+  /* a fan already in a guild (系統工會 #916, or a fan guild #1001) moves his row: the seat check is part of the UPDATE, so a full guild leaves him where he was */
   const done = cur ? await db.prepare(`UPDATE guild_members SET guild_id = ?2, joined_at = ?3 WHERE agent_id = ?1 AND guild_id = ?5
     AND (SELECT COUNT(*) FROM guild_members WHERE guild_id = ?2) < ?4`).bind(agent.id, g.id, Date.now(), GUILD_SEATS, cur.id).run().catch(() => null)
     : await db.prepare(`INSERT INTO guild_members (agent_id, guild_id, joined_at) SELECT ?1, ?2, ?3
     WHERE (SELECT COUNT(*) FROM guild_members WHERE guild_id = ?2) < ?4`).bind(agent.id, g.id, Date.now(), GUILD_SEATS).run().catch(() => null);
   if (!done) return fail(409, 'already');
   if (!done.meta.changes) return fail(409, 'full');
+  if (cur) await db.prepare('UPDATE guilds SET coach = leader WHERE id = ?1 AND coach = ?2').bind(cur.id, agent.id).run();
   return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });
 }, { needKey: true });
 
