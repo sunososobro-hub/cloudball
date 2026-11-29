@@ -20,7 +20,7 @@
  *   practiceMembers(view)             the members of a guild page view ({ player } rows) as link members: only his own players, pitchers other than SP are RP, at most MEMBERS_MAX
  *   practiceLink({ members, base, opp, sp, bo, seed, commit, page })   the link of a guild's practice game: the guild is the HOME side on team index `base`, `opp` is the NPC team, `sp` the guild's starter place 0..4, `bo` its saved batting order (optional); { link } or { problem }
  *   guildPlay(x, m, base, n)          for play.html: { status: 'none' (no m) | 'invalid' | 'ok', reason, rosters, team, teams } (rosters = guildRosters; team = the side's team index to patch into the viewer's ENGINE.ROSTERS; n = the other guild's members, optional, teams = every patched team index)
- *   versusLink({ mine, theirs, baseMine, baseTheirs, spMine, spTheirs, boMine, boTheirs, seed, commit, page })   #918 part 9: the link of 開打, a guild against another guild's published members: mine = HOME on team `baseMine` (m=), theirs = AWAY on `baseTheirs` (n=); two guilds on one base team cannot meet
+ *   versusLink({ mine, theirs, baseMine, baseTheirs, spMine, spTheirs, boMine, boTheirs, seed, commit, page })   #918 part 9: the link of 開打, a guild against another guild's published members: mine = HOME on team `baseMine` (m=), theirs = AWAY on `baseTheirs` (n=); two guilds on one base team cannot meet; #1001 part 9: `standinMine` / `standinTheirs` for a guild with no base team
  *   guildOpening(s, m, engine, base)  friendlyOpening with the guild's rosters: { status, reason, opening, names } (names = members who found a seat) */
 import { friendlyShare, friendlyProblem, parseFriendly, friendlyOpening } from './friendly.js';
 import { guildRoster, isOrder } from './guild_roster.js';
@@ -146,8 +146,11 @@ export function guildPlay(x, m, base, n) {
 }
 
 /* #918 part 9: 開打, my guild (home, the saved starter) against another guild's published members (away, starter 1). Both sides are frozen into the link: m= mine, n= theirs. */
-export function versusLink({ mine, theirs, baseMine, baseTheirs, spMine = 0, spTheirs = 0, boMine, boTheirs, seed, commit, page = 'play.html' }) {
+/* #1001 part 9: `standinMine` / `standinTheirs` (optional, 1..100) = that guild has no base team and plays on stand-ins around that overall (guild may carry 0 members; its team index only names the side) */
+export function versusLink({ mine, theirs, baseMine, baseTheirs, spMine = 0, spTheirs = 0, boMine, boTheirs, standinMine, standinTheirs, seed, commit, page = 'play.html' }) {
   const a = { away: baseTheirs, home: baseMine, sp: [spTheirs, spMine], seed }, g = { side: 1, members: mine, batting: boMine }, h = { side: 0, members: theirs, batting: boTheirs };
+  if (standinMine !== undefined) g.standin = standinMine;
+  if (standinTheirs !== undefined) h.standin = standinTheirs;
   const why = friendlyProblem(a) || guildProblem(g) || guildProblem(h);
   if (why) return { problem: why };
   return { link: `${guildShare(a, g, commit, page)}&n=${encodeURIComponent(memberParam(h))}` };
