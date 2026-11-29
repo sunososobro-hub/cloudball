@@ -185,6 +185,27 @@ export const remove = guarded(async ({ request, db, agent }) => {
   return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });
 }, { needKey: true });
 
+/* POST /api/guild/sign { id }: the 領隊 signs a player of the 自由市場 (#1001 item 5): a players row whose agent_id is 'free:<pid>' (released, or a leaver that was stored).
+ * No draw, no price: first come first served. The member row is keyed by that agent_id ('free:<pid>', the same way a 系統 filler is 'sys:<pid>'), so the table's key lets
+ * exactly one guild have him (409 taken) and the seat check is part of the INSERT (409 full). Counted as a guild move (#808). The player leaves the free list while he is held;
+ * `remove` (or his guild going away) puts him back. */
+export const SIGN_ID = /^[A-Za-z0-9_-]{1,64}$/;
+export const sign = guarded(async ({ request, db, agent }) => {
+  const body = await readBody(request);
+  if (!body || typeof body.id !== 'string' || !SIGN_ID.test(body.id)) return fail(400, 'invalid', { reasons: ['id must be a player id'] });
+  const g = await myGuild(db, agent);
+  if (!g) return fail(404, 'none');
+  if (g.leader !== agent.id) return fail(403, 'leader');
+  const who = 'free:' + body.id;
+  if (!(await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(who).first())) return fail(404, 'player');
+  if (!(await countMove(db, agent))) return limited();
+  const done = await db.prepare(`INSERT INTO guild_members (agent_id, guild_id, joined_at) SELECT ?1, ?2, ?3
+    WHERE (SELECT COUNT(*) FROM guild_members WHERE guild_id = ?2) < ?4`).bind(who, g.id, Date.now(), GUILD_SEATS).run().catch(() => null);
+  if (!done) return fail(409, 'taken');   /* the key: another guild (or this one) already holds him */
+  if (!done.meta.changes) return fail(409, 'full');
+  return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });
+}, { needKey: true });
+
 /* POST /api/guild/lineup { order, sp }: the 總教練 saves the batting order and the starting pitcher (replaces the last save; counted as a daily save, SAVES_PER_DAY, #808; the same lineup again writes nothing) */
 export const lineup = guarded(async ({ request, db, agent }) => {
   const body = await readBody(request);
@@ -268,7 +289,7 @@ export const EXPORT_DAY_MS = 86400000;
  * and for a guild with no fan member, so guild_schedule.isDormant (needs a finite number) skips neither. */
 export const idleOf = (g, mem, today) => {
   if (isSystemId(g.id)) return {};
-  const days = mem.filter(r => r.guild_id === g.id && !/^sys:/.test(r.agent_id)).map(r => (Number.isFinite(r.seen) ? r.seen : Math.floor(r.joined_at / EXPORT_DAY_MS)));
+  const days = mem.filter(r => r.guild_id === g.id && !/^(sys|free):/.test(r.agent_id)).map(r => (Number.isFinite(r.seen) ? r.seen : Math.floor(r.joined_at / EXPORT_DAY_MS)));
   return days.length ? { idleDays: Math.max(0, today - Math.max(...days)) } : {};
 };
 export const exportPage = guarded(async ({ request, db }) => {
@@ -285,7 +306,7 @@ export const exportPage = guarded(async ({ request, db }) => {
        * so the nightly lock freezes it into his games (league/guild_night.js freeze) and a fan without a set exports exactly as before */
       const set = r.name ? storedSet(r.agentset, r.pid, r.kind) : null, tactics = set && !isNeutral(set) ? { tactics: set } : {};
       /* #978: `npc` marks a seat held by a code-generated player (agent 'sys:<pid>' / player.system), `joined` = the UTC day (days since 1970) he took the seat */
-      const npc = /^sys:/.test(r.agent_id) || /"system":\s*true/.test(r.player || '') ? { npc: true } : {};
+      const npc = /^(sys|free):/.test(r.agent_id) || /"system":\s*true/.test(r.player || '') ? { npc: true } : {};
       return { leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos, ...npc, joined: Math.floor(r.joined_at / EXPORT_DAY_MS), ...tactics } : null };
     }) }));
   return json(200, { ok: true, guilds, next: gs.length === EXPORT_PAGE ? gs[gs.length - 1].id : null });

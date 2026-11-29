@@ -305,7 +305,9 @@ export const list = guarded(async ({ request, db }) => {
   const cols = sort === 'ovr' ? ['ovr', 'created_at', 'pid'] : sort === 'new' ? ['created_at', 'pid'] : [`a_${sort}`, 'ovr', 'created_at', 'pid'];
   const raw = q.get('after'), parts = raw == null ? null : raw.split('~');
   if (parts && (parts.length !== cols.length || !parts.slice(0, -1).every(x => /^-?\d{1,16}$/.test(x)) || !CURSOR_PID.test(parts[parts.length - 1]))) return fail(400, 'after');
-  const where = parts ? `WHERE (${cols.join(', ')}) < (${cols.map((c, i) => `?${i + 2}`).join(', ')})` : '';
+  /* #1001 item 5: a 自由市場 player a guild has signed (his 'free:<pid>' is a guild_members key) is off the list until he is let go */
+  const notHeld = "not (agent_id like 'free:%' and exists (select 1 from guild_members gm where gm.agent_id = players.agent_id))";
+  const where = `WHERE ${parts ? `(${cols.join(', ')}) < (${cols.map((c, i) => `?${i + 2}`).join(', ')}) AND ` : ''}${notHeld}`;
   const args = parts ? parts.map((x, i) => i < parts.length - 1 ? Number(x) : x) : [];
   const saves = [], now = Date.now();
   const rows = (await db.prepare(`SELECT pid, name, kind, ovr, player, ratings, created_at, (agent_id LIKE 'free:%') AS free, ${cols.filter(c => c !== 'pid').join(', ')} FROM players ${where} ORDER BY ${cols.map(c => c + ' DESC').join(', ')} LIMIT ?1`)
@@ -339,7 +341,7 @@ export const reclaim = guarded(async ({ request, db, agent }) => {
   const rel = await db.prepare('SELECT former, released_at FROM releases WHERE pid = ?1').bind(pid).first();
   if (!rel || !canClaim({ tier: FREE_TIER, former: rel.former, releasedOn: Math.floor(rel.released_at / DAY_MS) }, agent.id, Math.floor(Date.now() / DAY_MS))) return fail(403, 'notyours');
   const cur = await db.prepare('SELECT pid FROM players WHERE agent_id = ?1').bind(agent.id).first();
-  if (!(await db.prepare('SELECT 1 AS x FROM players WHERE pid = ?1 AND agent_id = ?2').bind(pid, FREE(pid)).first())) return fail(409, 'taken');
+  if (!(await db.prepare('SELECT 1 AS x FROM players WHERE pid = ?1 AND agent_id = ?2 AND NOT EXISTS (SELECT 1 FROM guild_members WHERE agent_id = ?2)').bind(pid, FREE(pid)).first())) return fail(409, 'taken');   /* a guild holds him (#1001) */
   /* one batch: release the current player (if any), take the old one back, drop the release note */
   const steps = [];
   if (cur) steps.push(db.prepare('UPDATE players SET agent_id = ?2 WHERE agent_id = ?1').bind(agent.id, FREE(cur.pid)),
@@ -412,6 +414,7 @@ export const claim = guarded(async ({ request, db, agent }) => {
   /* the row as claim.js sees it: a 系統 filler is a 二軍 player with system:true; a row an agent holds, or a released one, is a fan's (`fan`) */
   const p = row ? JSON.parse(row.player) : null;
   const known = snap ? snap : row && (row.agent_id.startsWith('sys:') ? { ...p, tier: CLAIM_TIER.SECOND, system: true } : { ...p, tier: CLAIM_TIER.FREE, fan: row.agent_id });
+  if (row && await db.prepare('SELECT 1 AS x FROM guild_members WHERE agent_id = ?1').bind(row.agent_id).first()) return fail(409, 'taken', { reason: CLAIM_REFUSED.taken });   /* a guild holds him (#1001 item 5) */
   const why = claimRefusal(known ? { [pid]: known } : {}, { fan: agent.id, playerId: pid, owns: !!own })
     || (snap && snap.tier !== CLAIM_TIER.FREE ? 'first' : null);   /* a snapshot 二軍 player has no seat row to take: only the 自由市場 is claimed this way */
   if (why) return fail(CLAIM_STATUS[why] || 409, why, { reason: CLAIM_REFUSED[why] });
