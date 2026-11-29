@@ -11,11 +11,18 @@
  *   - (part 3) the lineup is saved by anyone but the 總教練, or off the rules (not nine distinct batting slots, a bad starter slot); a save is not shown back;
  *     no save plays the automatic lineup; the 領隊 hands the seat to a non-member / a member can hand it over; the new 總教練 cannot save, the old one cannot.
  *   - (#809 part 2) the export is not closed without the binding / on production, repeats or skips a guild across pages, shows an agent id, or writes.
+ *   - (#916) a 系統工會 is missing from the export or has another base, or the nightly run does not play it as its league team's 一軍 NPCs (a member takes one seat).
  * Usage: node tests/guild.check.mjs */
 import { createRequire } from 'node:module';
 import * as agents from '../functions/lib/agents.js';
 import * as guild from '../functions/lib/guild.js';
 import { TEAMS } from '../league/teams.js';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { SYSTEM_GUILDS, isSystemId } from '../league/system_guild.js';
+import { siteRoster } from '../league/site_roster.js';
+import { guildNight } from '../league/guild_night.js';
+import { makePlay } from '../league/tools/guild_night.mjs';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = (process.removeAllListeners('warning'), require('node:sqlite'));
@@ -192,6 +199,25 @@ if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the max
   if (/[0-9a-f]{64}|agent|ref/.test(JSON.stringify(seen.map(x => ({ ...x, id: 0 }))))) bad('the export must show no agent id or member ref');
   const mine = seen.find(x => x.id === INV);
   if (!mine || mine.members.length !== 1 || !mine.members[0].leader || !mine.members[0].coach || mine.settings !== null) bad('a guild must list its members with the leader / coach flags and settings null');
+  /* #916: every 系統工會 is in the export with its league team as base, and the nightly run plays it as that team's 一軍 NPCs
+   * (no member = the team's own roster, byte for byte; a member takes one seat, the rest stay NPCs; only members get lines) */
+  const sysEx = seen.filter(x => isSystemId(x.id));
+  if (sysEx.map(x => `${x.id}>${x.base}`).sort().join() !== SYSTEM_GUILDS.map(g => `${g.id}>${g.base}`).sort().join()) bad(`the export must list every 系統工會 with its team as base, got ${sysEx.map(x => x.id).join()}`);
+  const sitePlayers = JSON.parse(readFileSync(fileURLToPath(new URL('../league/site/players.json', import.meta.url)), 'utf8'));
+  const night = makePlay(sitePlayers);
+  for (const x of sysEx) {
+    const team = siteRoster(sitePlayers, x.base, 1), empty = night.rosterOf({ ...x, members: [] });
+    if (JSON.stringify(empty) !== JSON.stringify(team)) bad(`${x.id} with no member must play its league team's 一軍 roster`);
+    const seat = 2, one = night.rosterOf({ ...x, members: [{ leader: false, coach: false, player: { name: '系統測試', kind: 'bat', ovr: 70, pos: team.bat[seat].pos } }] });
+    const diff = one.bat.map((b, i) => (JSON.stringify(b) === JSON.stringify(team.bat[i]) ? -1 : i)).filter(i => i >= 0);
+    if (diff.join() !== String(seat) || one.bat[seat].name !== '系統測試' || JSON.stringify(one.pit) !== JSON.stringify(team.pit)) bad(`${x.id}: a member must take exactly his seat, the other NPCs stay (changed seats ${diff.join()})`);
+  }
+  if (sysEx.length >= 2) {
+    const files = guildNight({ exp: { guilds: sysEx }, date: '2026-12-01', commit: 'abc1234', season: 1, night: 0, prev: {}, ...night });
+    const nf = JSON.parse(files['league/site/guilds/night-2026-12-01.json']), who = new Set(sysEx.flatMap(x => x.members.filter(mm => mm.player).map(mm => `${x.id}:${mm.player.name}`)));
+    if (nf.games.length !== Math.floor(sysEx.length / 2)) bad(`the 系統工會 must play ${Math.floor(sysEx.length / 2)} games a night, got ${nf.games.length}`);
+    for (const gm of nf.games) for (const k of Object.keys(gm.lines)) if (!who.has(k)) bad(`a 系統工會 line of a non-member: ${k}`);
+  }
   /* #795 part 4b: a member's stored, non-neutral 經紀人 set rides along as player.tactics (canonical); a neutral set, a set saved for an
    * earlier player, or none -> no tactics key (the export of a fan without a set is unchanged) */
   {
