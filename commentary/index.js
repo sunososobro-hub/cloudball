@@ -3,6 +3,7 @@
 export { createBooth, draftFromBank, validateScript, validateBank, planRecorded, isRecorded, SPEAKERS } from './player.js';
 export { createVoice, CROWD_DUCK } from './voice.js';
 import { BANK_DIR } from './bankplay.js';
+export { prefetchFiles } from './bankplay.js';
 export { tensionTrack, tensionOf, emotionFor, EMOTIONS, TENSION_MAX } from './tension.js';
 
 const here = new URL('./', import.meta.url);
