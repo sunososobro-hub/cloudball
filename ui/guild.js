@@ -2,7 +2,7 @@
  * localStorage, sent as a Bearer header; the server judges every choice again (functions/lib/guild.js). No answer = 「還沒開放」. */
 import { seasonAt } from '../league/season_site.js';
 import { guildPower } from '../league/guild_power.js';
-import { siteRoster } from '../league/site_roster.js';
+import { baseFor } from '../league/guild_base.js';
 import { TEAMS } from '../league/teams.js';
 import { ENGINE_PIN } from '../league/engine_pin.js';
 import { practiceMembers, practiceLink, versusLink } from '../league/practice_guild.js';
@@ -47,13 +47,12 @@ async function lineFor(g, name) {
 const FIRST_TIER = 1;
 async function powerBox(parent, g) {
   const box = el('p', 'left power', '戰力：…'); parent.appendChild(box);
-  if (!g.base) { box.textContent = '戰力：新球團還沒有戰力（空位由替補球員上場）。'; return; }
   const players = await getJson('league/site/players.json');
   if (!players) { box.textContent = '戰力：讀不到球員資料。'; return; }
   try {
     const members = g.members.filter(m => m.player).map(m => ({ player: { name: m.player.name, kind: m.player.kind, ovr: m.player.ovr, pos: m.player.pos } }));
-    const p = guildPower({ id: g.id, members }, siteRoster(players, g.base.id, FIRST_TIER));
-    box.textContent = `戰力 ${p.all}（投球 ${p.pit}・打擊 ${p.bat}・守備 ${p.def}）。只是顯示，不影響比賽。`;
+    const p = guildPower({ id: g.id, members }, baseFor({ id: g.id, base: g.base ? g.base.id : '' }, { players, tier: FIRST_TIER, teamIds: TEAMS.map(t => t.id), seed: g.id }));
+    box.textContent = `戰力 ${p.all}（投球 ${p.pit}・打擊 ${p.bat}・守備 ${p.def}）。只是顯示，不影響比賽。${g.base ? '' : '空位按替補球員算。'}`;
   } catch (e) { box.textContent = '戰力：算不出來。'; }
 }
 
