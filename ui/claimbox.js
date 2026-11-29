@@ -1,6 +1,6 @@
 /* #627 part 3b: 認領 box on agent.html (under 建立你的球員). A fan without a player may take over an existing 系統 二軍 player instead of creating one.
  * GET /api/player/claimable lists them (the server runs league/claim.js `refusal`, so list and POST /api/player/claim cannot disagree);
- * 認領 POSTs /api/player/claim {id}. A 一軍 player is never listed (a 一軍 seat comes only by call-up on ability, #500). Display only: the
+ * 認領 POSTs /api/player/claim {id}. A 自由市場 player of the day-1 snapshot is listed too (#627 part 5, `player.place` 'free', tagged 自由市場). A 一軍 player is never listed (a 一軍 seat comes only by call-up on ability, #500). Display only: the
  * claimed player keeps his name, ratings, age and seat (rule 10). Phone first: one column, 44 px taps. `claimMeta` / `claimWhy` are pure,
  * exported for tests/claimbox.check.mjs. A closed server (no D1, production, offline) leaves the box empty and hidden. */
 export const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊' };
@@ -23,7 +23,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 export function claimBox({ api, key, isClosed, onClaimed, onPick }) {
   const s = el('section', 'claimbox'), list = el('ul', 'roster claim-list'), msg = el('p', 'status'), head = el('h2', null, '或是認領一位現成的球員');
   msg.setAttribute('role', 'status'); msg.hidden = true;
-  s.append(head, el('p', 'left', '這些是球隊二軍的現成球員，名字、能力、年齡都不變，認領後從今天起算成長。一軍球員不能認領。'), list, msg);
+  s.append(head, el('p', 'left', '這些是球隊二軍或自由市場的現成球員，名字、能力、年齡都不變，認領後從今天起算成長。一軍球員不能認領。'), list, msg);
   const say = (t, err) => { msg.textContent = t; msg.hidden = !t; msg.classList.toggle('err', !!err); };
   async function take(row, btn) {
     for (const b of list.querySelectorAll('button')) b.disabled = true; say('');
@@ -35,7 +35,7 @@ export function claimBox({ api, key, isClosed, onClaimed, onPick }) {
   function rowItem(row) {
     const p = row.player, li = el('li', 'p claim-row'), who = el('div', 'who'), take1 = el('button', 'btn claim-take', '認領');
     take1.type = 'button'; take1.setAttribute('aria-label', `認領 ${p.name}`); take1.onclick = ev => { ev.stopPropagation(); take(row, take1); };
-    who.append(el('b', null, p.name), el('span', 'no num', `#${p.num}`), el('span', null, claimMeta(row)), el('span', null, `${p.age} 歲`), el('span', 'ovr num', `綜合 ${row.ovr}`), take1);
+    who.append(el('b', null, p.name), el('span', 'no num', `#${p.num}`), el('span', null, claimMeta(row)), el('span', null, `${p.age} 歲`), ...(p.place === 'free' ? [el('span', 'tag', '自由市場')] : []), el('span', 'ovr num', `綜合 ${row.ovr}`), take1);
     li.appendChild(who); if (onPick) li.onclick = () => onPick(row);
     return li;
   }

@@ -359,10 +359,23 @@ export const place = guarded(async ({ request, db, agent }) => {
  * The test is league/claim.js `refusal` itself (no 一軍, no retired, nobody else's), so the list and POST /api/player/claim cannot disagree. A filler
  * row is `sys:*`; the first CLAIMABLE_SCAN rows by ovr are read, at most PAGE_SIZE shown. Fields as /api/freeagents rows; never an agent id. */
 const CLAIMABLE_SCAN = 100;
+/* #627 part 5: the 自由市場 players of the day-1 snapshot a fan may claim (POST /api/player/claim makes their row on the claim). Same test as the claim
+ * (`claimRefusal` + tier FREE); one with a row already (claimed, or the same name held) is left out. Built once: the snapshot is a static file. */
+let snapFree = null;
+const snapshotFree = () => snapFree || (snapFree = Object.entries(SNAPSHOT).filter(([id, p]) => p.tier === CLAIM_TIER.FREE && claimRefusal({ [id]: p }, { fan: 'x', playerId: id, owns: false }) === null).map(([id, p]) => {
+  const player = { ...sitePlayer(id, p), place: 'free' }, ratings = ratingsOf(player);
+  return { pid: id, name: player.name, kind: p.role === 'P' ? 'pit' : 'bat', ovr: ratings.ovr, player: JSON.stringify(player), ratings: JSON.stringify(ratings), created_at: 0 };
+}));
 export const claimable = guarded(async ({ db }) => {
   const rows = (await db.prepare("SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id LIKE 'sys:%' ORDER BY ovr DESC, pid DESC LIMIT ?1").bind(CLAIMABLE_SCAN).all()).results;
   const open = rows.filter(r => claimRefusal({ [r.pid]: { ...JSON.parse(r.player), tier: CLAIM_TIER.SECOND, system: true } }, { fan: 'x', playerId: r.pid, owns: false }) === null);
-  return json(200, { ok: true, players: open.slice(0, PAGE_SIZE).map(r => publicRow(r)) }, { 'cache-control': 'public, max-age=10' });
+  /* a snapshot player is out when a row has his id or his name (the name is the key that stops a second fan); ids and names go in as one JSON array (D1 binds at most 100 values) */
+  const snap = snapshotFree(), keys = JSON.stringify(snap.flatMap(r => [r.pid, r.name]));
+  const used = (await db.prepare('SELECT pid, name FROM players WHERE pid IN (SELECT value FROM json_each(?1)) OR name IN (SELECT value FROM json_each(?1))').bind(keys).all()).results;
+  const gone = new Set(used.flatMap(r => [r.pid, r.name]));
+  const free = snap.filter(r => !gone.has(r.pid) && !gone.has(r.name)).map(r => ({ ...r, created_at: Date.now() }));
+  const all = [...open, ...free].sort((a, b) => b.ovr - a.ovr || (a.pid < b.pid ? 1 : -1));
+  return json(200, { ok: true, players: all.slice(0, PAGE_SIZE).map(r => publicRow(r)) }, { 'cache-control': 'public, max-age=10' });
 });
 
 /* POST /api/player/claim {id}: #627 part 2, a fan takes over an existing 系統 二軍 filler instead of creating a player. Name, ratings, age and his team
