@@ -1,7 +1,7 @@
 /* Plays one whole season-0 from a seed and prints it (#599 part 3). Hand-run, engine only, no network, writes nothing.
  *
  *   node league/tools/season_run.mjs [--seed N] [--json] [--farm [--commit sha] [--write [--replace]]]   (--farm: the 二軍 of league/site/players.json)
- *   node league/tools/season_run.mjs --site --start YYYY-MM-DD [--seed N] [--seasons K] [--days N] [--commit sha] [--write]   (#743/#749: league/site/season.json, 試跑)
+ *   node league/tools/season_run.mjs --site --start YYYY-MM-DD [--seed N] [--seasons K] [--days N] [--feud] [--injury] [--commit sha] [--write]   (#743/#749: league/site/season.json, 試跑; --feud / --injury #379 part 14)
  *   node league/tools/season_run.mjs --reset --start YYYY-MM-DD [--seed N] [--seasons K] [--commit sha] [--write]   (#750: the owner's start)
  * --reset = the official start: season.json is played again from day 0 on `start` (no night before it, clean standings) and
  * farm_games.json loses every trial record (ids restart at f-1). players.json and the fan players (D1) are never touched.
@@ -158,6 +158,11 @@ export function resetFiles({ seed = 1, start, commit, version = ENGINE_VERSION, 
   return { season: siteSerialize(siteFile(runs, { start, commit, version })), trial: trialSerialize(trialFile(runs, { commit, version })), farm: farmSerialize(farm.filter(r => !(r && r.trial === true))) };
 }
 
+/* #379 part 14: the --site switches. --feud = grudge + retaliation + bench-clearing + both ejections (every feud flag
+ * of simGame; owed carries between meetings by the league book); --injury = short injuries. Neither = undefined, so the run and the file are as before. */
+export const SITE_FEUD = { grudge: true, retaliate: true, benchClear: true, eject: true, ejectBatter: true };
+export const siteSwitches = a => ({ feud: a.includes('--feud') ? { ...SITE_FEUD } : undefined, injury: a.includes('--injury') || undefined });
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const a = process.argv.slice(2), seed = a.includes('--seed') ? Number(a[a.indexOf('--seed') + 1]) : 1;
   if (!Number.isInteger(seed)) { console.error('usage: node league/tools/season_run.mjs [--seed N] [--json] [--farm [--commit sha] [--write]]'); process.exit(2); }
@@ -180,7 +185,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!Number.isInteger(seasons) || seasons < 0) { console.error('--seasons must be a whole number >= 1'); process.exit(2); }
     const days = a.includes('--days') ? Number(a[a.indexOf('--days') + 1]) : MIN_SITE_DAYS;
     if (!Number.isInteger(days) || days < 1) { console.error('--days must be a whole number >= 1'); process.exit(2); }
-    const runs = runSeasons(seed, { seasons, minDays: days, players: JSON.parse(readFileSync(PLAYERS_IN, 'utf8')) });
+    const { feud, injury } = siteSwitches(a);
+    const runs = runSeasons(seed, { seasons, minDays: days, players: JSON.parse(readFileSync(PLAYERS_IN, 'utf8')), feud, injury });
     const text = siteSerialize(siteFile(runs, { start, commit, version: ENGINE_VERSION }));
     if (a.includes('--write')) { writeFileSync(SITE_OUT, text); writeFileSync(TRIAL_OUT, trialSerialize(trialFile(runs, { commit, version: ENGINE_VERSION }))); console.log(`wrote ${SITE_OUT} and ${TRIAL_OUT}`); } else process.stdout.write(text);
     process.exit(0);
