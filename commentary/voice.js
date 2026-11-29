@@ -9,7 +9,8 @@ const CAST = { pbp: { rate: 1.15, pitch: 1.15 }, color: { rate: 0.95, pitch: 0.5
 const MAX_QUEUE = 4;
 const LANG = 'zh-TW';
 const BOOTH_GAIN = 0.9;     /* volume of the recorded booth (clips are normalised to -16 LUFS by tools/synth.mjs) */
-export const CROWD_DUCK = 0.4;   /* the crowd bed is multiplied by this while somebody in the booth talks */
+export const CROWD_DUCK = 0.4;
+export const PREFETCH_KEEP = 24;   /* bank clips held loaded ahead of play (#605 part 4); the oldest unplayed one is dropped past this */   /* the crowd bed is multiplied by this while somebody in the booth talks */
 
 /* make on-screen copy speakable (game content rules for the zh-TW voices) */
 const speakable = t => t.replace(/(\d+)\s*km\/h/gi, '時速$1公里').replace(/AVG/gi, '打擊率').replace(/\bNP\b/g, '球數').replace(/\b1B\b/g, '一壘安打').replace(/\b2B\b/g, '二壘安打')
@@ -19,6 +20,7 @@ const speakable = t => t.replace(/(\d+)\s*km\/h/gi, '時速$1公里').replace(/A
 export function createVoice({ audioBase = 'commentary/', onTalk = null } = {}) {
   const SS = typeof window !== 'undefined' ? window.speechSynthesis : null, HAS_AUDIO = typeof Audio !== 'undefined';
   let voices = { pbp: null, color: null, fan: null, fan_f: null }, queue = [], busy = false, current = null, generation = 0, recorded = false, talking = false;
+  const ahead = new Map();   /* bank file -> Audio already loading (prefetch), taken by playClips */
   const setTalking = on => { if (on === talking) return; talking = on; if (onTalk) onTalk(on); };
 
   /* prefer Taiwan Mandarin, avoid Cantonese; give the speakers different voices when possible */
@@ -50,7 +52,8 @@ export function createVoice({ audioBase = 'commentary/', onTalk = null } = {}) {
   /* a bank line (#605 part 2): its clips back to back, BANK_CLIP_GAP apart; one failed clip ends the line, never the browser voice */
   function playClips(job, done) {
     const one = (file, cb) => {
-      const a = new Audio(audioBase + BANK_DIR + file); let settled = false;
+      const a = ahead.get(file) || new Audio(audioBase + BANK_DIR + file); let settled = false;
+      ahead.delete(file);
       const end = ok => { if (!settled) { settled = true; cb(ok); } };
       a.volume = BOOTH_GAIN; a.onended = () => end(true); a.onerror = () => end(false);
       a.play().catch(() => end(false));
@@ -82,6 +85,16 @@ export function createVoice({ audioBase = 'commentary/', onTalk = null } = {}) {
       if (queue.length >= MAX_QUEUE) return;
       queue.push({ speaker, text, audio, clipFiles, cast, aside }); next();
     },
+    /* #605 part 4: start loading the bank clips of the next lines (bankplay.js prefetchFiles), so a clip is there when its line is due */
+    prefetch(files) {
+      if (!HAS_AUDIO) return;
+      for (const f of files) {
+        if (ahead.has(f)) continue;
+        const a = new Audio(audioBase + BANK_DIR + f); a.preload = 'auto'; ahead.set(f, a);
+        if (ahead.size > PREFETCH_KEEP) ahead.delete(ahead.keys().next().value);
+      }
+    },
+    get prefetched() { return [...ahead.keys()]; },
     stop() { generation++; queue = []; busy = false; if (current) current.stop(); current = null; if (SS) SS.cancel(); setTalking(false); },
   };
 }
