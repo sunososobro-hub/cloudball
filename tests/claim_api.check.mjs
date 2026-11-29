@@ -6,6 +6,8 @@
  *   - (#627 part 4) a 自由市場 player of the day-1 snapshot cannot be claimed into a row of his own with his name, ratings (overall = his site overall
  *     within 1), kind, age and place 'free', a pitcher likewise; a snapshot 一軍 or 二軍 player, a second claim, a second fan for him, or a claim after
  *     creating a player is accepted or answers without its named reason; the snapshot file or another row changes;
+ *   - (#627 part 10) POST /api/player/place with a team does not seat a created player in that team's 二軍 (or a bad team / a claimed player's team is
+ *     accepted), or GET /api/fans/export + site.mjs --fans do not put him there;
  * Usage: node tests/claim_api.check.mjs */
 import { createRequire } from 'node:module';
 import * as lib from '../functions/lib/agents.js';
@@ -149,6 +151,34 @@ else {
   if (JSON.stringify(JSON.parse(readFileSync(new URL('../league/site/players.json', import.meta.url), 'utf8'))) !== JSON.stringify(SNAP)) bad('the snapshot changed');
 }
 
+/* #627 part 10: POST /api/player/place {place: 'second', team} seats a created player in a team's 二軍; a bad team, a team with 自由市場 or a team for a
+ * claimed snapshot player is refused with its reason and changes no row; going to 自由市場 drops the team. The export below then lists him. */
+{
+  const teams = [...new Set(Object.values(SNAP).map(q => q.team).filter(Boolean))].sort();
+  const rowOf = k => sha(k).then(id => db.sql.prepare('SELECT pid, player, ratings FROM players WHERE agent_id = ?').get(id));
+  const [k8, k9] = [key(), key()]; for (const k of [k8, k9]) await call(lib.register, env, { k });
+  is('create (place team)', await make(env, k8), 201);
+  const r0 = await rowOf(k8), all0 = JSON.stringify(db.sql.prepare('SELECT * FROM players ORDER BY pid').all());
+  is('place with an unknown team', await call(lib.place, env, { k: k8, body: { place: 'second', team: 'no-such-team' } }), 400, 'team');
+  is('place 自由市場 with a team', await call(lib.place, env, { k: k8, body: { place: 'free', team: teams[0] } }), 400, 'team');
+  is('place with a team before having a player', await call(lib.place, env, { k: k9, body: { place: 'second', team: teams[0] } }), 404, 'none');
+  if (JSON.stringify(db.sql.prepare('SELECT * FROM players ORDER BY pid').all()) !== all0) bad('a refused place changed a row');
+  const ok = await call(lib.place, env, { k: k8, body: { place: 'second', team: teams[1] } });
+  is('place a created player in a team 二軍', ok, 200);
+  const r1 = await rowOf(k8), p1 = JSON.parse(r1.player);
+  if (ok.body?.team !== teams[1] || p1.place !== 'second' || p1.team !== teams[1]) bad(`placed player ${p1.place}/${p1.team}, want second/${teams[1]}`);
+  const { place: _p0, team: _t0, ...base0 } = JSON.parse(r0.player), { place: _p1, team: _t1, ...base1 } = p1;
+  if (JSON.stringify(base0) !== JSON.stringify(base1) || r0.ratings !== r1.ratings) bad('placing in a team changed the player beyond place / team (rule 10)');
+  is('move to 自由市場', await call(lib.place, env, { k: k8, body: { place: 'free' } }), 200);
+  if ('team' in JSON.parse((await rowOf(k8)).player)) bad('moving to 自由市場 kept the team');
+  is('back to a team 二軍', await call(lib.place, env, { k: k8, body: { place: 'second', team: teams[1] } }), 200);
+  const snapId = freeIds.find(i => !db.sql.prepare('SELECT 1 FROM players WHERE pid = ? OR name = ?').get(i, SNAP[i].name));
+  is('claim a snapshot player (place team)', await call(lib.claim, env, { k: k9, body: { id: snapId } }), 200);
+  const c0 = (await rowOf(k9)).player;
+  is('a team for a claimed snapshot player', await call(lib.place, env, { k: k9, body: { place: 'second', team: teams[0] } }), 409, 'claimed');
+  if ((await rowOf(k9)).player !== c0) bad('a refused team for a claimed player changed his row');
+}
+
 /* #627 part 9: GET /api/fans/export lists the claimed players with a team seat, nothing else, in pages that end */
 {
   const get = async (q = '') => { const r = await lib.fansExport({ request: new Request(HOST + '/api/fans/export' + q, { headers: { 'CF-Connecting-IP': '9.9.9.9' } }), env }); return { status: r.status, body: await r.json() }; };
@@ -156,15 +186,23 @@ else {
   do { const r = await get(after ? `?after=${after}` : ''); is('fans export page', r, 200); all.push(...r.body.fans); after = r.body.next; } while (after && ++guard < 50);
   const want = db.sql.prepare("SELECT pid, agent_id, player FROM players ORDER BY pid").all().filter(r => !/^(sys|free):/.test(r.agent_id) && JSON.parse(r.player).place === 'second' && JSON.parse(r.player).team);
   if (!want.length) bad('fans export: the check made no seated claim to list');
+  if (!want.some(r => !Object.hasOwn(SNAP, r.pid))) bad('fans export: the check made no seated created player to list');
   if (all.map(f => f.player.id).join() !== want.map(r => r.pid).join()) bad(`fans export lists ${all.map(f => f.player.id)} want ${want.map(r => r.pid)}`);
   for (const f of all) {
     const p = JSON.parse(want.find(r => r.pid === f.player.id).player);
     if (f.team !== p.team || f.player.team !== p.team || f.player.place !== 'second' || (f.player.replaces || null) !== (p.replaces || null)) bad(`fans export row ${f.player.id} differs from his stored player`);
-    if (Object.keys(f.player).some(k => !['id', 'place', 'team', 'replaces'].includes(k)) || JSON.stringify(f).includes(want.find(r => r.pid === f.player.id).agent_id)) bad(`fans export row ${f.player.id} leaks a field`);
+    if ((Object.hasOwn(SNAP, f.player.id) && Object.keys(f.player).some(k => !['id', 'place', 'team', 'replaces'].includes(k))) || JSON.stringify(f).includes(want.find(r => r.pid === f.player.id).agent_id)) bad(`fans export row ${f.player.id} leaks a field`);
+    /* #627 part 10: a created player goes out as his stored player (roster format for placeFans) */
+    if (!Object.hasOwn(SNAP, f.player.id) && (f.player.name !== p.name || 'replaces' in f.player)) bad(`fans export created row ${f.player.id} is not his stored player`);
   }
   const { siteFiles } = await import('../league/tools/site.mjs');
   const out = JSON.parse(siteFiles(undefined, all, SNAP)['players.json']);   /* the export is exactly the fans.json format site.mjs --fans takes */
-  for (const f of all) if (!out[f.player.id] || out[f.player.id].team !== f.team || out[f.player.id].tier !== 2) bad(`site.mjs --fans does not seat the exported ${f.player.id} in ${f.team}'s 二軍`);
+  for (const f of all.filter(f => Object.hasOwn(SNAP, f.player.id))) if (!out[f.player.id] || out[f.player.id].team !== f.team || out[f.player.id].tier !== 2) bad(`site.mjs --fans does not seat the exported ${f.player.id} in ${f.team}'s 二軍`);
+  /* #627 part 10: a created player is added before the day-1 run (placeFans), which may later move him, so his seat is checked at placeFans */
+  const { placeFans, systemSecond } = await import('../league/tools/site.mjs');
+  const made = all.filter(f => !Object.hasOwn(SNAP, f.player.id)), seated = placeFans(systemSecond(), made);
+  for (const f of made) if (!(seated[f.team] || []).some(q => q.id === f.player.id && q.name === f.player.name)) bad(`site.mjs placeFans does not seat the exported created ${f.player.id} in ${f.team}'s 二軍`);
+  if (!out[made[0]?.player.id]) bad('site.mjs --fans drops the exported created player');
   is('fans export bad cursor', await get('?after=%27%3B--'), 400, 'after');
 }
 
