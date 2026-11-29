@@ -3,6 +3,9 @@
  *   - a second claim by the same fan, a claim after creating a player, a claim of a fan's own / a released player, an unknown id or a bad body is accepted
  *     or answers without its named reason, or any of them changes a row;
  *   - two fans claiming the same filler both win;
+ *   - (#627 part 4) a 自由市場 player of the day-1 snapshot cannot be claimed into a row of his own with his name, ratings (overall = his site overall
+ *     within 1), kind, age and place 'free', a pitcher likewise; a snapshot 一軍 or 二軍 player, a second claim, a second fan for him, or a claim after
+ *     creating a player is accepted or answers without its named reason; the snapshot file or another row changes;
  * Usage: node tests/claim_api.check.mjs */
 import { createRequire } from 'node:module';
 import * as lib from '../functions/lib/agents.js';
@@ -72,6 +75,51 @@ const old = fillers().at(-1).pid;
 db.sql.prepare("UPDATE players SET player = json_set(player, '$.age', 99) WHERE pid = ?").run(old);
 const ke = key(); await call(lib.register, env, { k: ke });
 is('a retired filler', await call(lib.claim, env, { k: ke, body: { id: old } }), 403, 'retired');
+
+/* #627 part 4: a 自由市場 player of the day-1 snapshot */
+import { readFileSync } from 'node:fs';
+const SNAP = JSON.parse(readFileSync(new URL('../league/site/players.json', import.meta.url), 'utf8'));
+const freeIds = Object.keys(SNAP).filter(i => SNAP[i].tier === 3 && SNAP[i].age < 36).sort();
+const mkt = freeIds.find(i => SNAP[i].role === 'B'), mktP = freeIds.find(i => SNAP[i].role === 'P');
+const firstId = Object.keys(SNAP).find(i => SNAP[i].tier === 1), secId = Object.keys(SNAP).find(i => SNAP[i].tier === 2);
+if (!mkt || !mktP || !firstId || !secId) bad('the snapshot lacks a free batter, a free pitcher, a 一軍 or a 二軍 player');
+else {
+  const [k1, k2, k3, k4] = [key(), key(), key(), key()];
+  for (const k of [k1, k2, k3, k4]) await call(lib.register, env, { k });
+  const count = () => db.sql.prepare('SELECT COUNT(*) AS n FROM players').get().n;
+  const n0 = count();
+  is('a snapshot 一軍 player', await call(lib.claim, env, { k: k1, body: { id: firstId } }), 403, 'first');
+  is('a snapshot 二軍 player', await call(lib.claim, env, { k: k1, body: { id: secId } }), 403);
+  if (count() !== n0) bad('a refused snapshot claim made a row');
+  const r = await call(lib.claim, env, { k: k1, body: { id: mkt } });
+  is('claim a snapshot 自由市場 batter', r, 200);
+  const w = SNAP[mkt], rowS = db.sql.prepare('SELECT * FROM players WHERE pid = ?').get(mkt);
+  if (!rowS) bad('no row for the claimed snapshot player');
+  else {
+    const pl = JSON.parse(rowS.player), rt = JSON.parse(rowS.ratings);
+    if (rowS.name !== w.name || pl.name !== w.name || pl.age !== w.age || pl.num !== w.num) bad('the claimed snapshot player lost his name, age or number');
+    if (rowS.kind !== 'bat' || pl.pos !== w.pos || pl.hand !== w.hand) bad('the claimed snapshot batter changed kind, position or hand');
+    if (Math.abs(rt.ovr - w.overall) > 1 || rowS.ovr !== rt.ovr) bad(`overall ${rt.ovr} / ${rowS.ovr} is not the site overall ${w.overall}`);
+    for (const k of ['con', 'pow', 'eye', 'spd', 'arm', 'pot']) if (Math.abs(rt[k] - w.abilities[k]) > 1) bad(`${k} ${rt[k]} is not the site number ${w.abilities[k]}`);
+    if (pl.place !== 'free' || pl.system || rowS.agent_id === 'sys:' + mkt) bad('the claimed snapshot player is not a fan\'s free-market player');
+  }
+  if (r.body?.player?.id !== mkt) bad('the claim answer does not carry the snapshot player');
+  const mine2 = await call(lib.mine, env, { method: 'GET', k: k1 });
+  if (mine2.body?.player?.id !== mkt) bad('GET /api/player does not show the claimed snapshot player');
+  is('a second snapshot claim by the same fan', await call(lib.claim, env, { k: k1, body: { id: mktP } }), 409, 'owned');
+  is('the same snapshot player by another fan', await call(lib.claim, env, { k: k2, body: { id: mkt } }), 409, 'taken');
+  const rp = await call(lib.claim, env, { k: k2, body: { id: mktP } });
+  is('claim a snapshot 自由市場 pitcher', rp, 200);
+  const rowP = db.sql.prepare('SELECT * FROM players WHERE pid = ?').get(mktP), wp = SNAP[mktP];
+  if (rowP && (rowP.kind !== 'pit' || JSON.parse(rowP.player).role !== wp.pos || Math.abs(JSON.parse(rowP.ratings).stuff - wp.abilities.stuff) > 1)) bad('the claimed snapshot pitcher changed kind, role or stuff');
+  const c4 = await call(lib.create, env, { k: k3, body: BAT }); is('create (snapshot check)', c4, 201);
+  const other = freeIds.find(i => i !== mkt && i !== mktP);
+  is('a snapshot claim after creating a player', await call(lib.claim, env, { k: k3, body: { id: other } }), 409, 'owned');
+  const k5 = key(); await call(lib.register, env, { k: k5 });
+  const [s1, s2] = await Promise.all([call(lib.claim, env, { k: k4, body: { id: other } }), call(lib.claim, env, { k: k5, body: { id: other } })]);
+  if ([s1, s2].filter(x => x.status === 200).length !== 1) bad(`two fans claiming one snapshot player: ${s1.status} + ${s2.status}, want exactly one 200`);
+  if (JSON.stringify(JSON.parse(readFileSync(new URL('../league/site/players.json', import.meta.url), 'utf8'))) !== JSON.stringify(SNAP)) bad('the snapshot changed');
+}
 
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log('claim_api.check ok');
