@@ -13,8 +13,7 @@ W5. PR: head `fix/N*` (or `feat/N`), base `dev`, body has `Closes #N` (or `Refs 
 W6. Overlapping files: just before the last check run, `git fetch origin dev && git merge --no-edit origin/dev`
     and resolve conflicts yourself, keeping both sides' intent. Never skip an issue because another PR touches its files.
 W7. Small pieces: ~25 min, <= 400 changed lines. Bigger -> a `Refs #N` part, rest commented; its PR title and commits
-    say `#N part K: ...`, never `fix`/`closes #N` (GitHub would close the issue). Reviewer reopens it if closed anyway.
-    Rest that can run in parallel: own `status:todo` tickets `Refs #N`; dependent ones `status:blocked`, unblocked by the worker of the part they wait for.
+    say `#N part K: ...`, never `fix`/`closes #N` (GitHub would close the issue). Reviewer reopens it if closed anyway. Parallel rest: own `status:todo` tickets `Refs #N`; dependent ones `status:blocked`, freed when their part merges.
 W8. Fix round (reviewer `CHANGES`, red `test`, conflict): the issue goes back to `status:todo` with a `requeue:` comment;
     claim `claim/N-<head sha7>` on the PR head, push the fix to the SAME PR branch, back to `status:review`.
 W9. Auto-merge (owner 2026-11-26, #472): the dev ruleset requires checks `test` + `gate` (merge-gate.yml job; behind dev is fine). `gate` fails an outside PR,
