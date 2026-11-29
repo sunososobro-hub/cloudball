@@ -770,6 +770,10 @@ function prewarmBodies(){if(!window.PL)return;const dummies=[PL.makePlayer({head
   for(const t of [0,1])for(const p of [...ROSTERS[t].bat,...(ROSTERS[t].bench||[]),...ROSTERS[t].pit])list.push(p);
   const step=()=>{const t0=performance.now();while(list.length&&performance.now()-t0<8){const p=list.shift();for(const d of dummies)d.setBuild(p.body?qBody(p.body):'normal',p.ht,headIx(p))}if(list.length)(window.requestIdleCallback||setTimeout)(step)};step()}
 const headIx=p=>OFF.has('faces')||!window.PL?0:PL.headOfPlayer(p);/* ?off=faces: one head shape for all */
+/* #941 part 6: running stride per player (render/gait.js, display only: cadence, leg and arm swing over the same ground). ?off=gait = the old uniform stride. */
+let GAIT=null;import(new URL('gait.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{GAIT=M}).catch(err=>console.warn('gait off',err));
+const GAIT_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='gait'}catch(err){return false}})(),GAIT_UNIT={cadence:1,leg:1,arm:1};
+function gaitOf(f){if(!GAIT||GAIT_OFF||!f.gp)return GAIT_UNIT;if(!f.gait)f.gait=GAIT.gaitFor(GAIT.playerKey(f.gp),f.gp.body,f.gp.ht);return f.gait}
 function dress(f,p){if(f.setName)f.setName(p&&p.name);/* #204: family name on the back */if(!p){f.setBuild('normal');return}f.setBuild(p.body?qBody(p.body):'normal',p.ht,headIx(p))}
 const fielders={};for(const k of FIELDER_KEYS){const f=figure(matDef,pants,true);f.home=spotXZ(...FIELD_SPOTS[k]);fielders[k]=f}
 fielders.C.home=[0,1.75];
@@ -1261,9 +1265,9 @@ function leadPose(r,u,ld,st0){const M=leadM;if(!M||!r)return;const b=M.breakW(u,
   r.g.rotation.y=M.yawMix(r.g.rotation.y,M.leadYaw(x,z,P[0],P[1]),w);crouch(r,r.rig,cw,CROUCH_FWD,sp/cw,CROUCH_LEAN,CROUCH_SHRINK);
   if(b>=1){r.noAnim=true;r.px=x;r.pz=z}}
 function animate(f,dt){const x=f.g.position.x,z=f.g.position.z;if(f.still){f.px=x;f.pz=z;f.still=false}/* #687: the last frame did not animate him, so px / pz are old: no stride from them */const s=Math.hypot(x-f.px,z-f.pz)/Math.max(dt,1e-3);f.px=x;f.pz=z;
-  const sp=Math.min(s,9);f.ph+=sp*dt*2.4;const sw=Math.sin(f.ph)*Math.min(1,sp/6)*.9;f.legs[0].rotation.x=sw;f.legs[1].rotation.x=-sw;if(!f.armsHeld){f.arms[0].rotation.x=-sw*.8;f.arms[1].rotation.x=sw*.8}
+  const sp=Math.min(s,9),g=gaitOf(f);f.ph+=sp*dt*2.4*g.cadence;const sw=Math.sin(f.ph)*Math.min(1,sp/6)*.9*g.leg,sa=sw*.8*g.arm;f.legs[0].rotation.x=sw;f.legs[1].rotation.x=-sw;if(!f.armsHeld){f.arms[0].rotation.x=-sa;f.arms[1].rotation.x=sa}
   /* f.mix: limb angles of the motion this run grows out of (the pitcher's follow-through), faded out by f.mix.k */
-  const m=f.mix;if(m&&m.k>0){f.legs[0].rotation.x=lerp(sw,m.l0,m.k);f.legs[1].rotation.x=lerp(-sw,m.l1,m.k);f.arms[0].rotation.x=lerp(-sw*.8,m.a0,m.k);f.arms[1].rotation.x=lerp(sw*.8,m.a1,m.k)}return sp}
+  const m=f.mix;if(m&&m.k>0){f.legs[0].rotation.x=lerp(sw,m.l0,m.k);f.legs[1].rotation.x=lerp(-sw,m.l1,m.k);f.arms[0].rotation.x=lerp(-sa,m.a0,m.k);f.arms[1].rotation.x=lerp(sa,m.a1,m.k)}return sp}
 /* Batter: before the first pitch of each plate appearance he walks from BAT_FROM (where the on-deck walk-up left him, just outside the
    box: #42 slice 4 moved it in from [-7, 2.6], a 6.6 m/s dash) into the box; if the PA ends without him running (strikeout) he walks
    back to his own team's dugout (dugout(t), behind the plate at OD_BEHIND_Z when it is on the far side; slice 4: it was a fixed
