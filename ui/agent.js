@@ -5,6 +5,7 @@
 import { CREATE, validateCreate, pointKeys, budgetOf, positionFit, presetBody, presetHt, PLACES, DEFAULT_PLACE, placeOf } from '../league/freeagents.js';
 import { makePreview } from './agent-preview.js';
 import { agentSetBox } from './agentset-box.js';
+import { claimBox } from './claimbox.js';
 import { ratingRow } from './bars.js';
 import { attachCompare } from './compare.js';
 import { specOfChoice, specOfRow, LOOK_CHIPS, LOOK_LEGEND } from './preview-spec.js';
@@ -100,13 +101,20 @@ function buildSortBar() {
   }
 }
 
+/* ---- 認領 (#627 part 3b): under the maker, a list of 系統 二軍 players he may take instead of creating one ---- */
+async function showClaim(key) {
+  const host = $('claim'); if (!host) return;
+  const box = claimBox({ api, key, isClosed, onClaimed: row => showMine(row), onPick: row => showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`) });
+  host.replaceChildren(box); await box.load(); host.hidden = box.hidden;
+}
+
 /* ---- your player ---- */
 function showMine(row) {
   const pid = row.id ?? (row.player && row.player.id); try { if (pid != null) localStorage.setItem('cloudball.myPlayerId', String(pid)); } catch (e) { /* storage blocked: the data site cannot find him */ }  /* #399: the data site's 我的球員 looks him up by this id */
   const s = $('mine'); s.replaceChildren(el('h2', null, '你的球員'));
   const ul = el('ul', 'roster me'); ul.appendChild(playerRow(row)); s.append(ul, placeBox(row), el('p', 'left', '每個人只能有一位。'));
   if (pid != null && (row.kind === 'bat' || row.kind === 'pit')) s.append(agentSetBox({ api, key: store.get(), pid, kind: row.kind, storage: localStorage, isClosed }));   /* #795 part 5 */
-  s.hidden = false; $('maker').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
+  s.hidden = false; $('maker').hidden = true; if ($('claim')) $('claim').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
   if (list.page) loadList(true);
 }
 
@@ -233,7 +241,7 @@ function buildMaker(key, state) {
     else if (r.body && r.body.why === 'name') drawName(draw.n + 1); else refresh();
   };
   const placeRow = chipGroup('一建立就去哪裡', PLACES.map(p => [p, placeLabel(p)]), place, v => { place = v; }, 'place');
-  form.append(nameField, kindRow, fields, placeRow, make, msg, el('p', 'left', KEY_WARN)); s.appendChild(form); s.hidden = false; refresh(); drawName(0);
+  form.append(nameField, kindRow, fields, placeRow, make, msg, el('p', 'left', KEY_WARN)); s.appendChild(form); s.hidden = false; refresh(); drawName(0); showClaim(key);
 }
 
 /* ---- account (#350): no button, no heading. A browser without a key makes one and signs up by itself, then shows the maker. ---- */
