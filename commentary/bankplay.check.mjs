@@ -6,6 +6,7 @@
  *   - the look-ahead fetches at most BANK_LOOKAHEAD lines' clips and never the whole bank (rules 10, 11, 15) */
 import { simGame, TEAMS } from '../engine/index.js';
 import { draftFromBank, planRecorded, createBooth } from './player.js';
+import { createVoice, PREFETCH_KEEP } from './voice.js';
 import { bankVoice, prefetchFiles, playClipSeq, BANK_CLIP_GAP, BANK_LOOKAHEAD } from './bankplay.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -90,6 +91,34 @@ function seqRun(files, { failAt = -1, stopAfter = -1 } = {}) {
   if (!partial.recorded || !partial.lines.length) bad('one playable line must make a bank game');
   if (partial.lines.some(l => !(l.clips || []).every(id => id in one) || !l.clipFiles)) bad('booth played a half line');
   if (JSON.stringify(g.stream) !== before) bad('the booth changed the stream');
+}
+/* #605 part 4: the voice loads the look-ahead clips before their line is due, keeps a bounded set, and plays a loaded clip from it */
+{
+  const made = [], prevAudio = globalThis.Audio;
+  globalThis.Audio = class { constructor(src) { this.src = src; this.preload = 'none'; made.push(this); } play() { setTimeout(() => this.onended && this.onended(), 0); return Promise.resolve(); } pause() {} };
+  try {
+    const v = createVoice({ audioBase: 'commentary/' });
+    const g = simGame(2, {}), teams = g.teams.map(i => TEAMS[i]), describe = x => g.ev[x.f].desc;
+    const b = createBooth({ stream: g.stream, seed: 2, bank, script: null, teams, describe, manifest });
+    const first = prefetchFiles(b.lines, 0);
+    v.prefetch(first);
+    if (!first.length || made.length !== first.length) bad(`prefetch loaded ${made.length} clips for ${first.length} look-ahead files`);
+    if (made.some(a => a.preload !== 'auto' || !a.src.startsWith('commentary/audio/bank/'))) bad('prefetch must preload from commentary/audio/bank/');
+    v.prefetch(first);
+    if (made.length !== first.length) bad('prefetching the same files twice loaded them again');
+    const all = [...new Set(b.lines.flatMap(l => l.clipFiles || []))];
+    for (let i = 0; i < all.length; i += 4) v.prefetch(all.slice(i, i + 4));
+    if (v.prefetched.length > PREFETCH_KEEP) bad(`voice holds ${v.prefetched.length} prefetched clips (cap ${PREFETCH_KEEP}): it would load the whole bank`);
+    if (all.length < 30) bad(`seed 2 has only ${all.length} bank files; the cap is not exercised`);
+    const l = b.lines.find(x => x.clipFiles && x.clipFiles.every(f => v.prefetched.includes(f)));
+    if (!l) bad('no line whose clips are all prefetched');
+    else {
+      const n = made.length; v.setRecorded(true); v.say(l.speaker, l.text, { audio: l.audio, clipFiles: l.clipFiles });
+      await new Promise(r => setTimeout(r, 50));
+      if (made.length !== n) bad(`playing a prefetched line made ${made.length - n} new Audio objects (wanted 0)`);
+      if (l.clipFiles.some(f => v.prefetched.includes(f))) bad('a played clip stays in the prefetch set');
+    }
+  } finally { globalThis.Audio = prevAudio; }
 }
 if (!playable || !silent) bad(`fixture did not exercise both cases (playable ${playable}, silent ${silent})`);
 if (!prefixChecked) bad('no prefix line was compared');
