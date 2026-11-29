@@ -772,7 +772,7 @@ function prewarmBodies(){if(!window.PL)return;const dummies=[PL.makePlayer({head
 const headIx=p=>OFF.has('faces')||!window.PL?0:PL.headOfPlayer(p);/* ?off=faces: one head shape for all */
 /* #941 part 6: running stride per player (render/gait.js, display only: cadence, leg and arm swing over the same ground). ?off=gait = the old uniform stride. */
 let GAIT=null;import(new URL('gait.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{GAIT=M}).catch(err=>console.warn('gait off',err));
-const GAIT_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='gait'}catch(err){return false}})(),GAIT_UNIT={cadence:1,leg:1,arm:1};
+const GAIT_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='gait'}catch(err){return false}})(),GAIT_UNIT={cadence:1,leg:1,arm:1,lean:0};
 function gaitOf(f){if(!GAIT||GAIT_OFF||!f.gp)return GAIT_UNIT;if(!f.gait)f.gait=GAIT.gaitFor(GAIT.playerKey(f.gp),f.gp.body,f.gp.ht);return f.gait}
 function dress(f,p){if(f.setName)f.setName(p&&p.name);/* #204: family name on the back */if(!p){f.setBuild('normal');return}f.setBuild(p.body?qBody(p.body):'normal',p.ht,headIx(p))}
 const fielders={};for(const k of FIELDER_KEYS){const f=figure(matDef,pants,true);f.home=spotXZ(...FIELD_SPOTS[k]);fielders[k]=f}
@@ -1266,6 +1266,8 @@ function leadPose(r,u,ld,st0){const M=leadM;if(!M||!r)return;const b=M.breakW(u,
   if(b>=1){r.noAnim=true;r.px=x;r.pz=z}}
 function animate(f,dt){const x=f.g.position.x,z=f.g.position.z;if(f.still){f.px=x;f.pz=z;f.still=false}/* #687: the last frame did not animate him, so px / pz are old: no stride from them */const s=Math.hypot(x-f.px,z-f.pz)/Math.max(dt,1e-3);f.px=x;f.pz=z;
   const sp=Math.min(s,9),g=gaitOf(f);f.ph+=sp*dt*2.4*g.cadence;const sw=Math.sin(f.ph)*Math.min(1,sp/6)*.9*g.leg,sa=sw*.8*g.arm;f.legs[0].rotation.x=sw;f.legs[1].rotation.x=-sw;if(!f.armsHeld){f.arms[0].rotation.x=-sa;f.arms[1].rotation.x=sa}
+  /* #941 part 7: forward lean from the gait, only where no other pose owns the torso (x is 0 or still last frame's lean) */
+  if(GAIT&&!GAIT_OFF&&f.rig&&f.rig.up){const U=f.rig.up.rotation;if(U.x===0||U.x===f.leanSet){f.leanSet=GAIT.leanAt(g,sp);U.x=f.leanSet}else f.leanSet=undefined}
   /* f.mix: limb angles of the motion this run grows out of (the pitcher's follow-through), faded out by f.mix.k */
   const m=f.mix;if(m&&m.k>0){f.legs[0].rotation.x=lerp(sw,m.l0,m.k);f.legs[1].rotation.x=lerp(-sw,m.l1,m.k);f.arms[0].rotation.x=lerp(-sa,m.a0,m.k);f.arms[1].rotation.x=lerp(sa,m.a1,m.k)}return sp}
 /* Batter: before the first pitch of each plate appearance he walks from BAT_FROM (where the on-deck walk-up left him, just outside the
