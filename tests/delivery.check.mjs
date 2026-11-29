@@ -23,5 +23,17 @@ for(const id of ids){const d=deliveryFor(id,'R');
   if(Math.abs(d.slot)>1.1)bad.push(`${id} slot ${d.slot} out of range`);}
 for(const f of FIELDS)if(!(SPREAD[f]>=0&&SPREAD[f]<=.1))bad.push(`SPREAD.${f} too large`);
 if(M.playerKey({id:'a'})!=='a')bad.push('playerKey not re-exported');
+/* part 5: pitchClipTime is the plain two-ramp map without a delivery, hits the knee and the release frame exactly with one, never runs backwards */
+const O={start:1.2,knee:2.33,kneeU:.6,release:1.6,tr:3.1,end:4.6},{pitchClipTime,PAUSE_MAX_SHARE}=M;
+const plain=u=>u<O.kneeU?O.start+Math.max(0,u)*(O.knee-O.start)/O.kneeU:u<O.release?O.knee+(u-O.kneeU)*(O.tr-O.knee)/(O.release-O.kneeU):Math.min(O.end,O.tr+(u-O.release));
+for(let u=-.2;u<=3;u+=.05)if(Math.abs(pitchClipTime(u,null,O)-plain(u))>1e-9)bad.push(`pitchClipTime(null) differs from the plain map at u=${u.toFixed(2)}`);
+for(const id of ids){const d=deliveryFor(id,'R');let prev=-1;
+  if(Math.abs(pitchClipTime(O.kneeU,d,O)-O.knee)>1e-9)bad.push(`${id} misses the knee`);
+  if(Math.abs(pitchClipTime(O.release,d,O)-O.tr)>1e-9)bad.push(`${id} misses the release frame`);
+  if(Math.abs(pitchClipTime(0,d,O)-O.start)>1e-9)bad.push(`${id} misses the set`);
+  for(let u=0;u<=3;u+=.02){const t=pitchClipTime(u,d,O);if(t<prev-1e-9){bad.push(`${id} clip time runs backwards at u=${u.toFixed(2)}`);break}prev=t}
+  const hold=Math.min(d.pause,PAUSE_MAX_SHARE*(O.release-O.kneeU));if(hold>.02&&Math.abs(pitchClipTime(O.kneeU+hold*.5,d,O)-O.knee)>1e-9)bad.push(`${id} does not hold at the top`)}
+const pa=deliveryFor('x-p1','R'),pb={...pa,pause:.22,tempo:.92},pc={...pa,pause:0,tempo:1.1};
+if(pitchClipTime(.3,pb,O)===pitchClipTime(.3,pc,O)||pitchClipTime(1,pb,O)===pitchClipTime(1,pc,O))bad.push('different deliveries give the same clip time');
 if(bad.length){console.error('delivery.check FAIL\n - '+bad.join('\n - '));process.exit(1)}
 console.log(`delivery.check ok (${DELIVERY_VARIANTS.length} variants, ${sig.size} distinct of ${ids.length})`);
