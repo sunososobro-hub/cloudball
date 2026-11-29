@@ -24,5 +24,14 @@ let on=0,tot=0;for(const id of ids){let c=0;for(let n=0;n<400;n++){if(habitOn(id
   const f=c/400;on+=c;tot+=400;if(Math.abs(f-habitFor(id).rate)>.08)bad.push(`${id} habitOn share ${f.toFixed(3)} far from rate ${habitFor(id).rate.toFixed(3)}`);}
 if(on/tot>.25)bad.push(`overall habit share ${(on/tot).toFixed(3)} too high`);
 if(M.playerKey({id:'a'})!=='a')bad.push('playerKey not re-exported');
+{const {habitHand,HAND,HAB_AT}=M;
+  for(const id of ids){const h=habitFor(id);
+    if(habitHand(h,-.1).w!==0||habitHand(h,h.dur+.1).w!==0)bad.push(`${id} habit hand not zero outside its clip`);
+    let peak=0;for(let i=1;i<40;i++){const r=habitHand(h,h.dur*i/40);if(r.w<0||r.w>1)bad.push(`${id} hand weight ${r.w} out of 0..1`);peak=Math.max(peak,r.w)}
+    if(peak<.5)bad.push(`${id} habit hand peak ${peak.toFixed(2)} too small to see`);
+    if(j(habitHand(h,h.dur*.4))!==j(habitHand(h,h.dur*.4)))bad.push(`${id} habitHand not pure`);
+    if(HAB_AT+h.dur>1.15)bad.push(`${id} clip ends ${HAB_AT+h.dur} after the load starts at 1.15`);}
+  if(HAND.length!==HABITS.length)bad.push('one hand target per habit');
+  for(const t of HAND)if(Math.hypot(t[0]+.3,t[1]-.57,t[2])>.6)bad.push(`hand target ${t} out of arm reach`);}
 if(bad.length){console.error('habit.check FAIL\n - '+bad.join('\n - '));process.exit(1)}
 console.log(`habit.check ok (${HABITS.length} habits, ${sig.size} distinct of ${ids.length}, share ${(on/tot).toFixed(3)})`);
