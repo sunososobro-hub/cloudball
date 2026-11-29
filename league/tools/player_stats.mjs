@@ -12,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { COLS, PCOLS, SCOLS } from '../player_stats.js';
 import { ratingsOf } from '../ratings.js';
+import { trialRecord, trialParam } from '../trial_games.js';
 
 const site = n => fileURLToPath(new URL(`../site/${n}`, import.meta.url));
 export const OUT = site('player_stats.json');
@@ -38,7 +39,10 @@ const seasonOfDay = (seasons, day) => (seasons.filter(s => s.firstDay <= day).po
 export function build({ trial, farm, seasonFile, engine }) {
   const { simGame, boxFromStream } = engine;
   const players = {}, pitchers = {}, shape = {}, games = [];
-  for (const g of trial.games) games.push({ season: g.season, day: g.day, seed: g.seed, score: g.score, teams: g.teams, opts: { starters: g.sp, rosters: trial.seasons[g.season - 1].rosters }, where: `一軍 ${g.day}-${g.slot}` });
+  for (const g of trial.games) {   /* #379 part 16: trialRecord replays a feud / injury game (opts flags + owed, healthyGame of `out`) */
+    const rec = trialRecord(trial, trialParam(g.day, g.slot));
+    games.push({ season: g.season, day: g.day, seed: g.seed, score: g.score, teams: g.teams, opts: rec.opts, where: `一軍 ${g.day}-${g.slot}` });
+  }
   for (const r of farm) if (r.trial === true && r.opts && r.opts.rosters) games.push({ season: seasonOfDay(seasonFile.seasons, r.day), day: r.day, seed: r.seed, score: r.result.score, teams: r.teams, opts: r.opts, where: `二軍 ${r.id}` });
   for (const g of games) {
     const stream = simGame(g.seed, {}, { teams: g.teams, ...g.opts }).stream, box = boxFromStream(stream), pitching = pitchingFromStream(stream);
