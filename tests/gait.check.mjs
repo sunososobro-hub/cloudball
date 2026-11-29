@@ -24,6 +24,10 @@ const aPow=avg(id=>gaitFor(id,B.power.body,HT_MID).arm),aNorm=avg(id=>gaitFor(id
 if(!(aPow>aNorm+.05))bad.push(`power arm ${aPow.toFixed(3)} not bigger than normal ${aNorm.toFixed(3)}`);
 const lHeavy=avg(id=>gaitFor(id,B.heavy.body,HT_MID).lean),lPow=avg(id=>gaitFor(id,B.power.body,HT_MID).lean);
 if(!(lPow>lHeavy))bad.push(`power lean ${lPow.toFixed(3)} not more than heavy ${lHeavy.toFixed(3)}`);
+/* part 7: lean grows with speed, zero standing, full at LEAN_FULL_SPEED, never NaN */
+{const g=gaitFor('l-1',B.power.body,HT_MID),{leanAt,LEAN_FULL_SPEED}=M;
+if(leanAt(g,0)!==0)bad.push('lean standing is not 0');if(Math.abs(leanAt(g,LEAN_FULL_SPEED)-g.lean)>1e-12||leanAt(g,99)!==g.lean)bad.push('lean not full at LEAN_FULL_SPEED');
+if(!(leanAt(g,3)>0&&leanAt(g,3)<leanAt(g,5)))bad.push('lean not rising with speed');if(leanAt(null,5)!==0||leanAt(g,NaN)!==0||leanAt(g,-4)!==0)bad.push('leanAt bad input not 0')}
 /* bad inputs fall back, never NaN */
 for(const [b,h] of [[null,undefined],[{slim:'x'},'tall'],[{heavy:5},-1]]){const g=gaitFor('z',b,h);for(const f of Object.keys(LIMITS))if(!Number.isFinite(g[f]))bad.push(`gaitFor(z,${j(b)},${h}).${f} not finite`)}
 if(M.playerKey({id:'a'})!=='a')bad.push('playerKey not re-exported');
