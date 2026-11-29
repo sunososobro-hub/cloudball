@@ -6,21 +6,28 @@
  *   play.html?x=<away>-<home>-<awaySP>-<homeSP>-<seed>&e=<engine commit>&m=<side>~<member>~<member>...
  *   side    which side the guild is: 0 away, 1 home (the base team index is that side's team of `x`)
  *   member  <kind>.<pos>.<ovr>.<name>   kind b|p, pos 1B..DH or SP|RP, ovr 1..100 (display), name 1..12 plain characters
+ *   order   optional last item `o.<nine digits>` (#918 part 12): the saved batting order, lineup spots 0..8 each once (league/guild_roster.js `batting`);
+ *           only written when it is not the base order 012345678, so a link without a saved order stays byte for byte
  *
  *   MEMBERS_MAX                       members one link may carry
- *   memberParam(list) / parseMembers(s)   text <-> { side, members: [{ player: { name, kind, ovr, pos } }] } (null when it does not fit)
+ *   memberParam(list) / parseMembers(s)   text <-> { side, members: [{ player: { name, kind, ovr, pos } }], batting? } (null when it does not fit)
  *   guildProblem(g)                   named reason why a guild side is not playable, or null
  *   guildRosters(g, a, base)          `base` (the engine's ROSTERS) with the guild's side swapped for guildRoster(...); other teams are the same objects
  *   guildShare(a, g, commit, base)    the 友誼賽 share link (league/friendly.js) + `m=`
  *   practiceMembers(view)             the members of a guild page view ({ player } rows) as link members: only his own players, pitchers other than SP are RP, at most MEMBERS_MAX
- *   practiceLink({ members, base, opp, sp, seed, commit, page })   the link of a guild's practice game: the guild is the HOME side on team index `base`, `opp` is the NPC team, `sp` the guild's starter place 0..4; { link } or { problem }
+ *   practiceLink({ members, base, opp, sp, bo, seed, commit, page })   the link of a guild's practice game: the guild is the HOME side on team index `base`, `opp` is the NPC team, `sp` the guild's starter place 0..4, `bo` its saved batting order (optional); { link } or { problem }
  *   guildPlay(x, m, base, n)          for play.html: { status: 'none' (no m) | 'invalid' | 'ok', reason, rosters, team, teams } (rosters = guildRosters; team = the side's team index to patch into the viewer's ENGINE.ROSTERS; n = the other guild's members, optional, teams = every patched team index)
- *   versusLink({ mine, theirs, baseMine, baseTheirs, spMine, seed, commit, page })   #918 part 9: the link of 開打, a guild against another guild's published members: mine = HOME on team `baseMine` (m=), theirs = AWAY on `baseTheirs` (n=); two guilds on one base team cannot meet
+ *   versusLink({ mine, theirs, baseMine, baseTheirs, spMine, spTheirs, boMine, boTheirs, seed, commit, page })   #918 part 9: the link of 開打, a guild against another guild's published members: mine = HOME on team `baseMine` (m=), theirs = AWAY on `baseTheirs` (n=); two guilds on one base team cannot meet
  *   guildOpening(s, m, engine, base)  friendlyOpening with the guild's rosters: { status, reason, opening, names } (names = members who found a seat) */
 import { friendlyShare, friendlyProblem, parseFriendly, friendlyOpening } from './friendly.js';
-import { guildRoster } from './guild_roster.js';
+import { guildRoster, isOrder } from './guild_roster.js';
 
 export const MEMBERS_MAX = 9;
+export const BAT_SLOTS = 9;   /* lineup spots of a team, as guild_versus.js / guild_night.js */
+const ORDER_RE = /^o\.([0-8]{9})$/;
+const IDENTITY = Array.from({ length: BAT_SLOTS }, (_, i) => i).join('');
+/* the order item of a link, or '' (no order, a bad one or the base order) */
+const orderItem = bo => (isOrder(bo, BAT_SLOTS) && bo.join('') !== IDENTITY ? `o.${bo.join('')}` : '');
 const NAME_RE = /^[^.~\u0000-\u001f<>&"'\\]{1,12}$/u;
 const POS_BAT = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'], POS_PIT = ['SP', 'RP'];
 
@@ -42,12 +49,14 @@ export function guildProblem(g) {
 export function memberParam(g) {
   const why = guildProblem(g);
   if (why) throw new Error(why);
-  return [g.side, ...g.members.map(m => `${m.player.kind === 'pit' ? 'p' : 'b'}.${m.player.pos}.${m.player.ovr}.${m.player.name}`)].join('~');
+  const o = orderItem(g.batting);
+  return [g.side, ...g.members.map(m => `${m.player.kind === 'pit' ? 'p' : 'b'}.${m.player.pos}.${m.player.ovr}.${m.player.name}`), ...(o ? [o] : [])].join('~');
 }
 
 export function parseMembers(s) {
   if (typeof s !== 'string') return null;
-  const f = s.split('~');
+  const f = s.split('~'), om = f.length > 2 ? ORDER_RE.exec(f[f.length - 1]) : null;
+  if (om) f.pop();
   if (!/^[01]$/.test(f[0]) || f.length < 2 || f.length > MEMBERS_MAX + 1) return null;
   const members = [];
   for (const t of f.slice(1)) {
@@ -56,6 +65,7 @@ export function parseMembers(s) {
     members.push({ player: { name: m[4], kind: m[1] === 'p' ? 'pit' : 'bat', pos: m[2], ovr: Number(m[3]) } });
   }
   const g = { side: Number(f[0]), members };
+  if (om) { const bo = [...om[1]].map(Number); if (!isOrder(bo, BAT_SLOTS)) return null; g.batting = bo; }
   return guildProblem(g) ? null : g;
 }
 
@@ -71,8 +81,8 @@ export function practiceMembers(view) {
   return out;
 }
 
-export function practiceLink({ members, base, opp, sp = 0, seed, commit, page = 'play.html' }) {
-  const a = { away: opp, home: base, sp: [0, sp], seed }, g = { side: 1, members };
+export function practiceLink({ members, base, opp, sp = 0, bo, seed, commit, page = 'play.html' }) {
+  const a = { away: opp, home: base, sp: [0, sp], seed }, g = { side: 1, members, batting: bo };
   const why = friendlyProblem(a) || guildProblem(g);
   if (why) return { problem: why };
   return { link: guildShare(a, g, commit, page) };
@@ -83,7 +93,7 @@ export const guildTeam = (g, a) => (g.side === 0 ? a.away : a.home);
 export function guildRosters(g, a, base) {
   const t = guildTeam(g, a);
   if (!base[t]) throw new Error(`no team ${t}`);
-  const { roster, names } = guildRoster({ id: `practice-${t}`, members: g.members }, base[t]);
+  const { roster, names } = guildRoster({ id: `practice-${t}`, members: g.members, batting: g.batting }, base[t]);
   const out = base.map((r, i) => (i === t ? roster : r));
   out.names = names;
   return out;
@@ -123,8 +133,8 @@ export function guildPlay(x, m, base, n) {
 }
 
 /* #918 part 9: 開打, my guild (home, the saved starter) against another guild's published members (away, starter 1). Both sides are frozen into the link: m= mine, n= theirs. */
-export function versusLink({ mine, theirs, baseMine, baseTheirs, spMine = 0, spTheirs = 0, seed, commit, page = 'play.html' }) {
-  const a = { away: baseTheirs, home: baseMine, sp: [spTheirs, spMine], seed }, g = { side: 1, members: mine }, h = { side: 0, members: theirs };
+export function versusLink({ mine, theirs, baseMine, baseTheirs, spMine = 0, spTheirs = 0, boMine, boTheirs, seed, commit, page = 'play.html' }) {
+  const a = { away: baseTheirs, home: baseMine, sp: [spTheirs, spMine], seed }, g = { side: 1, members: mine, batting: boMine }, h = { side: 0, members: theirs, batting: boTheirs };
   const why = friendlyProblem(a) || guildProblem(g) || guildProblem(h);
   if (why) return { problem: why };
   return { link: `${guildShare(a, g, commit, page)}&n=${encodeURIComponent(memberParam(h))}` };
