@@ -5,7 +5,7 @@
  *   gameAgents(rosters, sides)           one game's simGame opts.agents from both sides' seated members (null = factory game)
  *   makeNightPlay(engine, players, tier?)   { play, rosterOf }; engine = { simGame, boxFromStream, TEAMS }, players = league/site/players.json */
 import { guildRoster } from './guild_roster.js';
-import { siteRoster } from './site_roster.js';
+import { baseFor } from './guild_base.js';
 
 const TEAM_ONE = 1;   /* tier 1 = 一軍 */
 
@@ -18,9 +18,8 @@ export function gameAgents(rosters, sides) {
 
 export function makeNightPlay({ simGame, boxFromStream, TEAMS }, players, tier = TEAM_ONE) {
   const ids = TEAMS.map(t => t.id), sets = new WeakMap();
-  const rosterOf = g => {
-    if (ids.indexOf(g.base) < 0) throw new Error(`guild ${g.id}: unknown base team ${g.base}`);
-    const { roster, agents } = guildRoster(g, siteRoster(players, g.base, tier));
+  const rosterOf = (g, seed = '') => {
+    const { roster, agents } = guildRoster(g, baseFor(g, { players, tier, teamIds: ids, seed }));
     sets.set(roster, agents);
     return roster;
   };

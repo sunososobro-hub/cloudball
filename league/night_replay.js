@@ -42,7 +42,7 @@ export function replayNight({ lockText, beacon, pairs, night, play, rosterOf }) 
   for (const { home, away } of list) if (!byGuild[home] || !byGuild[away]) throw new Error(`replayNight: ${away} v ${home} is not in the lock`);
   const seedOf = (home, away, n) => kickoffSeed({ beacon: hex, lockHash: lh, commit: lock.commit, home, away, replay: n });
   const games = list.map(({ home, away }) => {
-    const { seed, replays, r } = playGame({ home, away, byGuild, seedOf, play, rosterOf });
+    const { seed, replays, r } = playGame({ home, away, byGuild, seedOf, play, rosterOf, standinSeed: lh });
     return { home, away, seed, replays, score: r.score.slice(), r };
   });
   if (!night) return { state: 'ok', games };

@@ -25,7 +25,7 @@ import { execSync } from 'node:child_process';
 import { simGame, boxFromStream, TEAMS } from '../../engine/index.js';
 import { guildNight, lockFile, splitPublish, GUILD_DIR, LINE_SHARDS } from '../guild_night.js';
 import { guildRoster } from '../guild_roster.js';
-import { siteRoster } from '../site_roster.js';
+import { baseFor } from '../guild_base.js';
 import { guildPower } from '../guild_power.js';
 import { nightPlan } from '../guild_schedule.js';
 import { stayingMembers, leaversOf, marksFrom, destinations, movesFrom, avoidFor, seatMoved } from '../npc_leave.js';
@@ -60,10 +60,8 @@ export { gameAgents };
 /* the engine as the core's `play` and `rosterOf`: the two rosters sit at team slots 0 (away) and 1 (home), so two guilds of one base team still differ */
 export function makePlay(players) {
   const ids = TEAMS.map(t => t.id), names = new WeakMap(), sets = new WeakMap();
-  const rosterOf = g => {
-    const ix = ids.indexOf(g.base);
-    if (ix < 0) throw new Error(`guild ${g.id}: unknown base team ${g.base}`);
-    const { roster, names: who, agents } = guildRoster(g, siteRoster(players, g.base, TEAM_ONE));
+  const rosterOf = (g, seed = '') => {
+    const { roster, names: who, agents } = guildRoster(g, baseFor(g, { players, tier: TEAM_ONE, teamIds: ids, seed }));
     names.set(roster, who);
     sets.set(roster, agents);
     return roster;
@@ -83,7 +81,7 @@ export function makePlay(players) {
  * season (prev.standings.rank), ids it does not know last in the power order the plan already gives. */
 export function planFor({ exp, night, prev = {}, players }) {
   const guilds = exp.guilds.map(g => ({
-    id: g.id, power: guildPower(g, siteRoster(players, g.base, TEAM_ONE)).all,
+    id: g.id, power: guildPower(g, baseFor(g, { players, tier: TEAM_ONE, teamIds: TEAMS.map(t => t.id), seed: `plan|${night}` })).all,
     rest: g.rest === true || !!(g.settings && g.settings.rest === true), idleDays: Number.isFinite(g.idleDays) ? g.idleDays : undefined,
   }));
   const order = ((prev.standings && prev.standings.rank) || []).map(r => r.id);
