@@ -2115,16 +2115,16 @@ function say(who,text,urgent){if(sayOn)VOICE.say(WHO[who]||who,text,{urgent:!!ur
 const scriptP=new Map(),loadScript=seed=>{if(window.FARM||window.LEDGER_GAME||window.FRIENDLY||window.TRIAL_GAME)return Promise.reject(new Error('replayed record: no commentary script (silent, feed only, #600 #592 #751 #743)'));if(!scriptP.has(seed))scriptP.set(seed,window.COMMENTARY.loadScript(seed).catch(err=>{scriptP.delete(seed);throw err}));return scriptP.get(seed)};
 if(window.FARM_NOTE)window.READY.then(()=>note(window.FARM_NOTE));
 if(window.OPENING)loadScript(window.OPENING.seed).catch(()=>{});/* fetched while the park compiles, not after the click */
-function makeBooth(script){const g=game;return window.COMMENTARY.createBooth({stream:g.stream,seed:g.seed,bank:window.COMMENTARY_BANK,script,teams:g.teams.map(i=>TEAMS[i]),describe:x=>g.ev[x.f].desc})}
+function makeBooth(script,manifest){const g=game;return window.COMMENTARY.createBooth({stream:g.stream,seed:g.seed,bank:window.COMMENTARY_BANK,script,manifest,teams:g.teams.map(i=>TEAMS[i]),describe:x=>g.ev[x.f].desc})}
 function showAiTag(){const v=!(sayOn&&booth&&booth.recorded);if(aiTag.hidden!==v)aiTag.hidden=v}
 /* lines: [[who,text],...] said by the browser voice only if this game turns out to have no recorded voice */
 function sayHello(lines){if(boothFor===game&&booth){if(!booth.recorded)for(const [w,t] of lines)say(w,t)}else hello=lines}
 function setBooth(b,T0){booth=b;VOICE.setRecorded(b.recorded);b.due(T0-BOOTH_PRIME);showAiTag();
   const h=hello;hello=null;if(h&&!b.recorded)for(const [w,t] of h)say(w,t)}
 function commentary(T){if(!sayOn||!window.COMMENTARY_BANK)return;
-  if(boothFor!==game){const g=boothFor=game;booth=null;VOICE.setRecorded(false);loadScript(g.seed).then(sc=>{if(boothFor===g)setBooth(makeBooth(sc),T)},()=>{})}
+  if(boothFor!==game){const g=boothFor=game;booth=null;VOICE.setRecorded(false);Promise.all([loadScript(g.seed),window.COMMENTARY.loadBankManifest()]).then(([sc,mf])=>{if(boothFor===g)setBooth(makeBooth(sc,mf),T)},()=>{})}
   if(!booth)return;showAiTag();
-  for(const l of booth.due(T,{fast:mode!=='live'&&speed>1}))if(seekGame!==game||l.at>=seekFloor)VOICE.say(l.speaker,l.text,{urgent:l.priority>=2&&l.speaker==='pbp',audio:l.audio,cast:l.cast,aside:l.aside})}
+  for(const l of booth.due(T,{fast:mode!=='live'&&speed>1}))if(seekGame!==game||l.at>=seekFloor)VOICE.say(l.speaker,l.text,{urgent:l.priority>=2&&l.speaker==='pbp',audio:l.audio,clipFiles:l.clipFiles,cast:l.cast,aside:l.aside})}
 const sayBtn=$('say');
 /* "AI 語音" licence note (#26): shown while recorded voice can play. Styled here; a ui/ stylesheet rule for .ai-voice overrides it. */
 const aiTag=document.createElement('span');aiTag.className='ai-voice';aiTag.textContent='AI 語音';aiTag.hidden=true;

@@ -5,8 +5,8 @@
  *   - planning a prefix of the stream never reads past it, and agrees with the full plan up to the first line whose next call is still unknown
  *   - the look-ahead fetches at most BANK_LOOKAHEAD lines' clips and never the whole bank (rules 10, 11, 15) */
 import { simGame, TEAMS } from '../engine/index.js';
-import { draftFromBank, planRecorded } from './player.js';
-import { bankVoice, prefetchFiles, BANK_CLIP_GAP, BANK_LOOKAHEAD } from './bankplay.js';
+import { draftFromBank, planRecorded, createBooth } from './player.js';
+import { bankVoice, prefetchFiles, playClipSeq, BANK_CLIP_GAP, BANK_LOOKAHEAD } from './bankplay.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +57,39 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     if (files.length > max) bad(`seed ${seed}: prefetch ${files.length} files > the next ${BANK_LOOKAHEAD} lines' ${max}`);
     if (kept.length > BANK_LOOKAHEAD + 2 && files.length >= Object.keys(manifest).length) bad('prefetch fetched the whole bank');
   }
+}
+/* clips back to back (#605 part 2): fake player and timer, no real audio */
+function seqRun(files, { failAt = -1, stopAfter = -1 } = {}) {
+  const log = []; let pending = null, handle = null, ended = 0;
+  const start = (f, cb) => { log.push('play ' + f); pending = () => cb(files.indexOf(f) !== failAt); return { stop: () => log.push('stop ' + f) }; };
+  const delay = (fn, s) => { log.push('gap ' + s); let live = true; handle = () => live && fn(); return () => { live = false; log.push('cancel gap'); }; };
+  const c = playClipSeq(files, { start, delay, done: () => ended++ });
+  for (let i = 0; i < 20 && pending; i++) { if (stopAfter === i) { c.stop(); break; } const p = pending; pending = null; p(); if (handle) { const h = handle; handle = null; h(); } }
+  return { log, ended };
+}
+{
+  const f = ['a.mp3', 'b.mp3', 'c.mp3'], ok = seqRun(f);
+  if (ok.log.join(',') !== `play a.mp3,gap ${BANK_CLIP_GAP},play b.mp3,gap ${BANK_CLIP_GAP},play c.mp3` || ok.ended !== 1) bad('clips are not played back to back with one gap each: ' + ok.log.join(','));
+  const fail = seqRun(f, { failAt: 1 });
+  if (fail.log.some(x => x === 'play c.mp3') || fail.ended !== 1) bad('a failed clip must end the line, not play on: ' + fail.log.join(','));
+  const stopped = seqRun(f, { stopAfter: 1 });
+  if (stopped.ended !== 0 || stopped.log.includes('play c.mp3')) bad('stop must end the line without done: ' + stopped.log.join(','));
+  if (seqRun(['x.mp3']).log.some(x => x.startsWith('gap'))) bad('one clip needs no gap');
+}
+/* the booth: a manifest voices a game with no script; none = silent as before; the stream stays untouched */
+{
+  const g = simGame(2, {}), teams = g.teams.map(i => TEAMS[i]), describe = x => g.ev[x.f].desc, before = JSON.stringify(g.stream);
+  const d = draftFromBank(g.stream, bank, { seed: 2, teams, describe }), man = {};
+  for (const l of d) for (const id of l.clips || []) man[id] = { dur: 0.5 };
+  const mk = manifest => createBooth({ stream: g.stream, seed: 2, bank, script: null, teams, describe, manifest });
+  const whole = d.find(l => l.clips && l.clips.length === 1), multi = d.find(l => l.clips && l.clips.length > 1 && !l.clips.every(id => whole.clips.includes(id)));
+  const one = { [whole.clips[0]]: { dur: 0.5 }, [multi.clips[0]]: { dur: 0.5 } }, on = mk(man), off = mk(null), partial = mk(one);
+  if (!on.recorded || !on.lines.length || on.lines.some(l => !l.clipFiles || !l.bank)) bad('booth with a full manifest must hold only bank lines');
+  if (off.recorded) bad('booth without a manifest must not claim recorded voice');
+  if (off.lines.some(l => l.clipFiles || l.audio)) bad('booth without a manifest gave a line audio');
+  if (!partial.recorded || !partial.lines.length) bad('one playable line must make a bank game');
+  if (partial.lines.some(l => !(l.clips || []).every(id => id in one) || !l.clipFiles)) bad('booth played a half line');
+  if (JSON.stringify(g.stream) !== before) bad('the booth changed the stream');
 }
 if (!playable || !silent) bad(`fixture did not exercise both cases (playable ${playable}, silent ${silent})`);
 if (!prefixChecked) bad('no prefix line was compared');
