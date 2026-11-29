@@ -1,4 +1,4 @@
-/* Look B 清爽白底 (#1025), index.html only: light page, navy + red league colours, navy broadcast score bug, condensed digits (Barlow Condensed).
+/* Front-page look 清爽白底 (#1025, owner picked B of three on 2026-11-29), index.html only: light page, navy + red league colours, navy broadcast score bug, condensed digits (Barlow Condensed).
  * Re-colours the shared vars of ui/guide.css and turns the dark-only hairlines of the shared styles light. Inspired by MLB/ESPN layouts, nothing copied. */
 :root{color-scheme:light;--bg:#f4f6f9;--panel:#fff;--glass:#fff;--ink:#0d1b2a;--muted:#5d6878;--soft:#364152;--line:#dde2e9;--line2:#e9edf2;--gold:#bf0d3e;--accent:#0b2a5b;--on-accent:#fff;--r:10px;
   --hero-bg:linear-gradient(#bf0d3e,#bf0d3e) top/100% 4px no-repeat,#fff;
@@ -17,7 +17,7 @@ h1 small{font-size:12px;letter-spacing:.05em;font-weight:700;color:#fff;backgrou
 .sb .rc{color:#aab6c9}.eyebrow .fin{border-color:var(--line)}
 .sb-row.win{box-shadow:inset 4px 0 0 var(--gold)}
 .btn.go{background:var(--gold)}
-.flt a{border-radius:99px;color:var(--soft)}.flt a[aria-current="true"],.tc[aria-expanded="true"]{border-color:var(--accent);background:var(--accent);color:#fff}
+.flt a{border-radius:99px;color:var(--soft)}.flt a[aria-current="true"]{border-color:var(--accent);background:var(--accent);color:#fff}.tc[aria-expanded="true"]{border-color:var(--accent);background:#eaf0f9;box-shadow:inset 0 0 0 1px var(--accent)}
 .pc,.tc{border-color:var(--line);background:var(--panel)}.pc.open{border-color:var(--accent)}
 .dt tbody tr,.tbl tr.row,table.box tbody tr{border-top-color:var(--line2)}.dt thead th{border-bottom-color:var(--line)}.dt a{color:#0b5cad}
 .dt td.ov,.st .rk{color:var(--gold)}
