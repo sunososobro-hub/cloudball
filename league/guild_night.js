@@ -20,6 +20,7 @@
  *   gamesOf(ids, night, plan?)              the night's games: the plan's (guild_schedule.nightPlan, #917 part 3) or the old round robin
  *   guildNight({ exp, date, commit, season, night, prev, plan?, play, rosterOf, beacon?, round? })   the four kinds of file above
  *   lockFile({ exp, date, commit, round? })  { path, text } of the lock alone: the only file public before kickoff (#917 part 3)
+ *   playGame({ home, away, byGuild, seedOf, play, rosterOf })   one game with its tie replays -> { seed, replays, r } (#979 part 2, shared with night_replay.js)
  *   splitPublish(files)                     { before, after }: the lock goes out before the games; night, standings and lines only after the last game
  *   #917 part 7: with `plan` the night file also carries `marks` = { <guild id>: npc_leave.markOf } of every locked guild (play / rest / dormant / bye /
  *   off), the public night history the NPC leave rule reads back (npc_leave.marksFrom); no plan = no key, so an old night file stays byte for byte
@@ -101,6 +102,17 @@ export function splitPublish(files) {
   return { before, after };
 }
 
+/* #979 part 2: one game of a night, tie replays included; guildNight and the browser replay (league/night_replay.js) both call it, so the
+ * same lock + beacon give the same seed, replays and score. `seedOf(home, away, n)` = the seed of replay n. -> { seed, replays, r } */
+export function playGame({ home, away, byGuild, seedOf, play, rosterOf }) {
+  for (let n = 0; n <= TIE_REPLAYS; n++) {
+    const seed = seedOf(home, away, n);
+    const r = play(seed, { home: rosterOf(byGuild[home]), away: rosterOf(byGuild[away]), teams: [byGuild[away], byGuild[home]] });
+    if (r.score[0] !== r.score[1]) return { seed, replays: n, r };
+  }
+  throw new Error(`guildNight: ${away} v ${home} still tied after ${TIE_REPLAYS} replays`);
+}
+
 export function guildNight({ exp, date, commit, season, night, prev = {}, plan, play, rosterOf, beacon, round }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('guildNight: date must be YYYY-MM-DD');
   if (!Number.isInteger(season) || !Number.isInteger(night) || night < 0) throw new Error('guildNight: season and night must be whole numbers');
@@ -116,14 +128,7 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, plan, 
   const games = [], shards = {};
   const shardRows = i => shards[i] || (shards[i] = structuredClone((prev.lines && prev.lines[i]) || {}));
   for (const { home, away } of gamesOf(ids, night, plan)) {
-    let done = null;
-    for (let n = 0; n <= TIE_REPLAYS && !done; n++) {
-      const seed = seedOf(home, away, n);
-      const r = play(seed, { home: rosterOf(byGuild[home]), away: rosterOf(byGuild[away]), teams: [byGuild[away], byGuild[home]] });
-      if (r.score[0] !== r.score[1]) done = { seed, replays: n, r };
-    }
-    if (!done) throw new Error(`guildNight: ${away} v ${home} still tied after ${TIE_REPLAYS} replays`);
-    const { r } = done, lines = {};
+    const done = playGame({ home, away, byGuild, seedOf, play, rosterOf }), { r } = done, lines = {};
     [away, home].forEach((gid, k) => {
       for (const [name, v] of Object.entries((r.pitchers && r.pitchers[k]) || {})) {
         const key = `${gid}:${name}`, row = PIT_COLS.map((c, i) => v[i] | 0), sh = shardRows(shardOf(key));
