@@ -67,6 +67,7 @@ Merging is automatic (rules W9): the dev ruleset merges a PR once the check runs
   `gh api repos/$R/commits/<sha> --jq .commit.committer.date`) older than 60 min -> `status:todo`, comment `orphan claim
   released`; if that branch holds only its claim commit (`claim #N …` message, parent on dev), delete it.
 - `claim/*` branches older than 60 min: delete.
+- Issues with `status:review` and no open PR linking them (`Closes/Refs #N`): `status:todo`, comment `review without PR: freed`. Also `status:blocked` tickets whose dependency PR merged: `status:todo`.
 
 ## C. Triage (up to 10 issues per run, lowest number first)
 - Issues with no `status:*` label and no `needs-owner`. Read body and all comments; owner comments win. Pick one:
