@@ -135,6 +135,24 @@ const real = {}; let any = false;
 for (const [k, f] of Object.entries(DATA_FILES)) if (existsSync(path.join(ROOT, f))) { real[k] = JSON.parse(readFileSync(path.join(ROOT, f), 'utf8')); any = true; }
 if (any) { const d = combine(real); for (const [tab] of TABS) { const h = render(tab, d, Object.keys(d.players)[0]); if (/undefined|NaN|\[object/.test(h)) bad(`real data/${tab}: bad output`); } }
 
+/* #379 part 15: rivalries from season.json `rivals`, only of a finished season (no spoiler of nights not revealed yet) */
+{ const g = { home: 'pheasants', away: 'owls', score: [1, 2] };
+  const trial = { trial: true, start: '2026-11-01', seasons: [{ n: 1, rivals: { nemesis: { pheasants: 'owls', owls: 'gone' }, top: { a1: [{ id: 'a3', points: 1.5 }, { id: 'ghost', points: 1 }] } } }, { n: 2, rivals: { nemesis: { owls: 'pheasants' }, top: { a1: [{ id: 'a2', points: 9 }] } } }],
+    nights: [{ season: 1, day: 0, phase: 'season', games: [g] }, { season: 2, day: 1, phase: 'season', games: [g] }] };
+  const at = today => ({ ...full, trial, today }), riv = h => [...h.matchAll(/<p class="riv">([\s\S]*?)<\/p>/g)].map(m => m[1]), nem = h => [...h.matchAll(/<p class="nem">([^<]*)<\/p>/g)].map(m => m[1]);
+  const open = d => render('teams', d, '', 'pheasants', 'all', 'a1');
+  const on = open(at('2026-11-02'));
+  if (riv(on).length !== 1 || !riv(on)[0].includes('第 1 季') || !riv(on)[0].includes('陳自由') || !riv(on)[0].includes('1.5') || riv(on)[0].includes('ghost') || riv(on)[0].includes('李二軍')) bad(`rivals: the open card shows last season's top grudges, site players only (got ${riv(on)})`);
+  if (nem(on).join() !== '宿敵：新竹爆肝貓頭鷹') bad(`rivals: the 宿敵 line is the team card's, opponent on the site only (got ${nem(on)})`);
+  if (riv(render('teams', at('2026-11-02'), '', 'pheasants')).length) bad('rivals: a closed card shows no grudge line');
+  const first = open(at('2026-11-01'));
+  if (riv(first).length || nem(first).length) bad('rivals: the first season (not finished) shows nothing');
+  const over = open(at('2026-11-05'));
+  if (!riv(over)[0] || !riv(over)[0].includes('第 2 季') || !riv(over)[0].includes('李二軍') || nem(over).join() !== '宿敵：台北房貸帝雉') bad(`rivals: after the run the last season is shown (got ${riv(over)} / ${nem(over)})`);
+  if (riv(open(full)).length || nem(open(full)).length || riv(open({ ...full, trial: { ...trial, seasons: [{ n: 1 }, { n: 2 }] }, today: '2026-11-02' })).length) bad('rivals: no file, no date or no rivals key -> no line');
+  for (const tab of ['minors', 'fa']) { const id = tab === 'minors' ? 'a2' : 'a3', d = { ...at('2026-11-02'), trial: { ...trial, seasons: [{ n: 1, rivals: { nemesis: {}, top: { [id]: [{ id: 'a1', points: 2 }] } } }, { n: 2 }] } };
+    if (!(riv(render(tab, d, '', 'all', id))[0] || '').includes('&lt;b&gt;王大明')) bad(`rivals: the ${tab} open card shows its grudge line, names escaped`); }
+}
 const html = readFileSync(path.join(ROOT, 'index.html'), 'utf8'), page = readFileSync(path.join(ROOT, 'ui/site-page.js'), 'utf8');
 if (!/ui\/site-page\.js/.test(html)) bad('index.html must load ui/site-page.js');
 if (!/href="play\.html"/.test(html) || !existsSync(path.join(ROOT, 'play.html'))) bad('the data site must link to the game (play.html)');
