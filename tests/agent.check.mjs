@@ -61,7 +61,7 @@ const PIT = { kind: 'pit', role: 'SP', throws: 'R', build: 'power', look, points
 const is = (what, r, status, why) => { if (r.status !== status || (why && r.body?.why !== why)) bad(`${what}: expected ${status}${why ? ' ' + why : ''}, got ${r.status} ${JSON.stringify(r.body)}`); };
 
 /* closed: no binding, and a production host with a binding */
-const ROUTES = [[lib.register, 'POST'], [lib.draw, 'GET'], [lib.mine, 'GET'], [lib.create, 'POST'], [lib.list, 'GET'], [lib.release, 'POST'], [lib.reclaim, 'POST'], [lib.place, 'POST']];
+const ROUTES = [[lib.register, 'POST'], [lib.draw, 'GET'], [lib.mine, 'GET'], [lib.create, 'POST'], [lib.list, 'GET'], [lib.release, 'POST'], [lib.reclaim, 'POST'], [lib.place, 'POST'], [lib.claim, 'POST']];
 for (const [h, method] of ROUTES) {
   const none = await call(h, {}, { method, k: key() });
   if (none.status !== 503 || JSON.stringify(none.body) !== '{"ok":false,"why":"closed"}') bad(`no DB binding: expected 503 closed, got ${none.status} ${JSON.stringify(none.body)}`);
@@ -168,6 +168,29 @@ is('create with a taken name', await call(lib.create, env, { method: 'POST', k: 
   rdb.sql.prepare('UPDATE players SET agent_id = ? WHERE pid = ?').run('c'.repeat(64), sw.id);
   is('reclaim after another agent took him', await post(lib.reclaim, ka, { id: sw.id }), 409, 'taken');
   const kc = rdb.sql.prepare('SELECT COUNT(*) n FROM players WHERE agent_id = ?').get('c'.repeat(64)).n; if (kc !== 1) bad('the other agent lost the player he took'); }
+
+/* #627 part 2 claim: a 系統 二軍 filler becomes the fan's; refusals are named; one holder, one player per fan, nothing else changes */
+{ const cdb = makeDb(), cenv = { DB: cdb }, ka = key(), kb = key(), kc = key(), post = (k, body) => call(lib.claim, cenv, { method: 'POST', k, body });
+  for (const [k, ip] of [[ka, '6.6.6.1'], [kb, '6.6.6.2'], [kc, '6.6.6.3']]) await call(lib.register, cenv, { method: 'POST', k, ip });
+  const fill = cdb.sql.prepare("SELECT pid, name, ratings, ovr FROM players WHERE agent_id LIKE 'sys:%' ORDER BY pid").all();
+  if (fill.length < 3) bad('claim: need three 系統 fillers, have ' + fill.length);
+  else {
+    const [f1, f2, f3] = fill;
+    is('claim without a key', await call(lib.claim, cenv, { method: 'POST', body: { id: f1.pid } }), 401, 'key');
+    is('claim without an id', await post(ka, {}), 400, 'invalid');
+    is('claim of an unknown player', await post(ka, { id: 'nobody' }), 404, 'unknown');
+    is('claim a filler', await post(ka, { id: f1.pid }), 200);
+    const row = cdb.sql.prepare('SELECT agent_id, name, ratings, ovr, player FROM players WHERE pid = ?').get(f1.pid);
+    if (row.agent_id === 'sys:' + f1.pid || row.name !== f1.name || row.ratings !== f1.ratings || row.ovr !== f1.ovr || JSON.parse(row.player).system) bad('a claim must keep name and ratings, move the holder and drop `system`');
+    if ((await call(lib.mine, cenv, { k: ka })).body?.player?.id !== f1.pid) bad('after the claim the filler is his player');
+    is('a second claim by the same fan', await post(ka, { id: f2.pid }), 409, 'owned');
+    is('a claim of a player another fan holds', await post(kb, { id: f1.pid }), 409, 'taken');
+    cdb.sql.prepare("UPDATE players SET agent_id = 'free:' || pid WHERE pid = ?").run(f3.pid);
+    is('a released player is not a 系統 filler', await post(kb, { id: f3.pid }), 409);
+    if (cdb.sql.prepare('SELECT agent_id FROM players WHERE pid = ?').get(f2.pid).agent_id !== 'sys:' + f2.pid) bad('an untouched filler must stay a filler');
+    await call(lib.create, cenv, { method: 'POST', k: kc, body: BAT });
+    is('claim by a fan who created a player first', await post(kc, { id: f2.pid }), 409, 'owned');
+  } }
 
 /* the list */
 const lister = makeDb(), lenv = { DB: lister }, keys = [];
