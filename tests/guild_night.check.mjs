@@ -72,6 +72,16 @@ for (const ids of [['a', 'b', 'c'], ['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd', '
   if (seen.size !== ids.length * (ids.length - 1) / 2) bad(`${ids.length} guilds: a cycle met ${seen.size} pairs`);
 }
 if (G.fixtures(['a'], 0).length) bad('one guild has no game');
+/* #917 part 3: a plan decides the games; no plan = the old round robin; unknown guilds and self-games are dropped */
+{ const ids = ['a', 'b', 'c', 'd'], plan = { divisions: [{ ids: ['a', 'b'], games: [{ home: 'b', away: 'a' }] }, { ids: ['c', 'd', 'z'], games: [{ home: 'c', away: 'z' }, { home: 'd', away: 'd' }, { home: 'd', away: 'c' }] }] };
+  if (JSON.stringify(G.gamesOf(ids, 3)) !== JSON.stringify(G.fixtures(ids, 3))) bad('no plan must give fixtures()');
+  const g = G.gamesOf(ids, 3, plan).map(x => x.home + x.away).join();
+  if (g !== 'ba,dc') bad(`plan games wrong: ${g}`);
+  if (G.gamesOf(ids, 0, { divisions: [] }).length) bad('an empty plan has no games');
+  const e3 = { guilds: [guild('a', 1), guild('b', 2), guild('c', 3)] };
+  const f = G.guildNight({ exp: e3, date: '2026-12-01', commit: 'abc1234', season: 1, night: 0, plan: { divisions: [{ ids: ['a', 'c'], games: [{ home: 'a', away: 'c' }] }] }, play, rosterOf });
+  const n = JSON.parse(f[`${G.GUILD_DIR}/night-2026-12-01.json`]);
+  if (n.games.length !== 1 || n.games[0].home !== 'a' || n.games[0].away !== 'c') bad(`guildNight ignored the plan: ${JSON.stringify(n.games.map(x => x.home + x.away))}`); }
 
 if (problems.length) { console.log('FAIL guild_night:\n- ' + problems.join('\n- ')); process.exit(1); }
 console.log(`ok guild_night: 30 nights, ${keys.length} files, ${lineFiles} lines files of ${G.LINE_SHARDS} shards, byte-identical twice`);
