@@ -27,6 +27,18 @@ const call = async (handler, env, { method = 'POST', k, body } = {}) => {
   return { status: res.status, body: await res.json().catch(() => null) };
 };
 const is = (what, r, status, why) => { if (r.status !== status || (why && r.body?.why !== why)) bad(`${what}: expected ${status}${why ? ' ' + why : ''}, got ${r.status} ${JSON.stringify(r.body)}`); };
+/* #999: every fan's seed is random, so the first name he draws can equal a filler's, another fan's or a snapshot player's (409 name, or a later
+ * snapshot claim answering 'taken'). Pick the first draw whose name is free in the store AND in the snapshot (as the page's name picker does), so the create is 201 on every run. */
+import { drawName } from '../league/freeagents.js';
+import { readFileSync as readSnap } from 'node:fs';
+const SNAP_NAMES = new Set(Object.values(JSON.parse(readSnap(new URL('../league/site/players.json', import.meta.url), 'utf8'))).map(q => q.name));
+const sha = async k => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const make = async (env, k) => {
+  const seed = db.sql.prepare('SELECT seed FROM agents WHERE id = ?').get(await sha(k)).seed >>> 0;
+  const used = new Set(db.sql.prepare('SELECT name FROM players').all().map(r => r.name));
+  let draw = 0; while (draw < 20 && (used.has(drawName(seed, draw)) || SNAP_NAMES.has(drawName(seed, draw)))) draw++;
+  return call(lib.create, env, { k, body: { ...BAT, nameDraw: draw } });
+};
 const look = { head: 3, skin: 2, hair: 5 };
 const BAT = { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: 0 };
 
@@ -57,7 +69,7 @@ if (mineRes.body?.player?.id !== f1.pid) bad('GET /api/player does not show the 
 is('a second claim by the same fan', await call(lib.claim, env, { k: ka, body: { id: f2.pid } }), 409, 'owned');
 is('the same filler by another fan', await call(lib.claim, env, { k: kb, body: { id: f1.pid } }), 409, 'taken');
 is('a claim of a fan-held player (not 系統)', await call(lib.claim, env, { k: kb, body: { id: f1.pid } }), 409);
-const c = await call(lib.create, env, { k: kb, body: BAT }); is('create', c, 201);
+const c = await make(env, kb); is('create', c, 201);
 is('a claim after creating a player', await call(lib.claim, env, { k: kb, body: { id: f2.pid } }), 409, 'owned');
 is('a claim of a created player', await call(lib.claim, env, { k: kc, body: { id: c.body.player.id } }), 409);
 is('release', await call(lib.release, env, { k: kb }), 200);
@@ -112,7 +124,7 @@ else {
   is('claim a snapshot 自由市場 pitcher', rp, 200);
   const rowP = db.sql.prepare('SELECT * FROM players WHERE pid = ?').get(mktP), wp = SNAP[mktP];
   if (rowP && (rowP.kind !== 'pit' || JSON.parse(rowP.player).role !== wp.pos || Math.abs(JSON.parse(rowP.ratings).stuff - wp.abilities.stuff) > 1)) bad('the claimed snapshot pitcher changed kind, role or stuff');
-  const c4 = await call(lib.create, env, { k: k3, body: BAT }); is('create (snapshot check)', c4, 201);
+  const c4 = await make(env, k3); is('create (snapshot check)', c4, 201);
   const other = freeIds.find(i => i !== mkt && i !== mktP);
   is('a snapshot claim after creating a player', await call(lib.claim, env, { k: k3, body: { id: other } }), 409, 'owned');
   const k5 = key(); await call(lib.register, env, { k: k5 });
