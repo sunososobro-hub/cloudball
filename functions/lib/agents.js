@@ -12,7 +12,7 @@ import { SYSTEM_GUILDS } from '../../league/system_guild.js';
 import { refusal as claimRefusal, claimPlayer, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
 import { sitePlayer } from '../../league/site_roster.js';
 import { ratingsOf } from '../../league/ratings.js';
-import SNAPSHOT from '../../league/site/players.json' with { type: 'json' };
+import SNAPSHOT from '../../league/site/players_snapshot.js';   /* #1021: no import attribute (the Cloudflare bundler cannot parse it); generated from players.json */
 
 export const DRAW_CAP = 20;               /* name draws 0 .. DRAW_CAP (the first one plus this many redraws) */
 export const AGENTS_PER_DAY = 300;        /* new agents per UTC day, in total */
