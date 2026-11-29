@@ -6,8 +6,7 @@
  *     power = bigger arm pump and more lean; heavy = shorter, choppier stride, upright;
  *   - the id adds a small personal spread (SPREAD) so two men of one build still differ.
  * Speed stays the engine's (rule 10): only how the legs move over the same ground changes, never where he is.
- * Part 6: game.js animate() applies cadence, leg and arm (lean not yet).
- * (left: the forward lean, f.rig.up.rotation.x += g.lean*min(1, sp/6), where no other pose owns the torso).
+ * Part 6: game.js animate() applies cadence, leg and arm. Part 7: it adds the forward lean on top of the torso pose (leanTorso).
  * Check: tests/gait.check.mjs. */
 import { hashId, playerKey } from './stance.js';
 
@@ -39,6 +38,20 @@ export function gaitFor(key, body, ht) {
     for (const f of Object.keys(g)) g[f] += D[f] * w; }
   for (const f of Object.keys(g)) g[f] = clamp(g[f] + (unit(k, f) * 2 - 1) * SPREAD, LIMITS[f]);
   return g;
+}
+
+export const RUN_FULL_SPEED = 6;  /* m/s at which the stride (and the lean) are full in game.js animate */
+
+/* runLean(g, sp) -> forward lean (rad) at speed sp m/s: 0 standing, g.lean from RUN_FULL_SPEED up. */
+export const runLean = (g, sp) => num(g && g.lean) * Math.min(1, Math.max(0, num(sp)) / RUN_FULL_SPEED);
+
+/* leanTorso(x, mem, lean) -> { x, mem }: the run lean rides on whatever pose owns the torso (rig.up.rotation.x) this frame.
+ * mem = { w, l } from the last call: the torso value written and the lean inside it. If the torso still holds w, no pose
+ * re-set it, so the old lean comes out before the new one goes in (no build-up frame after frame); otherwise x is a fresh
+ * pose and the lean is added to it. Lean 0 gives the pose back exactly. Pure. */
+export function leanTorso(x, mem, lean) {
+  const l = num(lean), base = mem && mem.w === x ? x - mem.l : x, w = base + l;
+  return { x: w, mem: { w, l } };
 }
 
 /* metres covered per full leg cycle (two steps) for a gait: longer for a lower cadence */

@@ -27,5 +27,15 @@ if(!(lPow>lHeavy))bad.push(`power lean ${lPow.toFixed(3)} not more than heavy ${
 /* bad inputs fall back, never NaN */
 for(const [b,h] of [[null,undefined],[{slim:'x'},'tall'],[{heavy:5},-1]]){const g=gaitFor('z',b,h);for(const f of Object.keys(LIMITS))if(!Number.isFinite(g[f]))bad.push(`gaitFor(z,${j(b)},${h}).${f} not finite`)}
 if(M.playerKey({id:'a'})!=='a')bad.push('playerKey not re-exported');
+/* part 7: the run lean rides on the torso pose: no build-up over frames, back to the pose exactly when he stops, a re-posed torso is the new base */
+{const {leanTorso,runLean,RUN_FULL_SPEED}=M,g=gaitFor('team-p1',B.power.body,HT_MID),near=(a,b)=>Math.abs(a-b)<1e-12;
+  if(runLean(g,0)!==0)bad.push('runLean at rest is not 0');
+  if(!near(runLean(g,RUN_FULL_SPEED*2),g.lean)||!near(runLean(g,RUN_FULL_SPEED/2),g.lean/2))bad.push('runLean does not ramp to g.lean at RUN_FULL_SPEED');
+  if(!Number.isFinite(runLean(null,5))||!Number.isFinite(runLean(g,NaN)))bad.push('runLean not finite on bad input');
+  let x=.2,mem;for(let i=0;i<120;i++){const r=leanTorso(x,mem,runLean(g,8));x=r.x;mem=r.mem}
+  if(!near(x,.2+g.lean))bad.push(`lean builds up over frames: ${x} vs ${.2+g.lean}`);
+  const r0=leanTorso(x,mem,0);if(!near(r0.x,.2))bad.push(`stopping does not give the pose back: ${r0.x}`);
+  const r1=leanTorso(-.5,mem,runLean(g,8));if(!near(r1.x,-.5+g.lean))bad.push(`a re-posed torso is not the new base: ${r1.x}`);
+  if(j(leanTorso(.1,undefined,.05))!==j(leanTorso(.1,undefined,.05)))bad.push('leanTorso is not pure')}
 if(bad.length){console.error('gait.check FAIL\n - '+bad.join('\n - '));process.exit(1)}
 console.log(`gait.check ok (${sig.size} distinct of ${ids.length}; stride tall ${sTall.toFixed(2)} / short ${sShort.toFixed(2)} m, slim ${sSlim.toFixed(2)} / heavy ${sHeavy.toFixed(2)} m)`);
