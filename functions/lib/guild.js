@@ -241,19 +241,30 @@ export const coach = guarded(async ({ request, db, agent }) => {
  * Public data only (the shape league/guild_night.js reads): no agent id, no member ref. Keyset paging by guild id, EXPORT_PAGE guilds a page; `next` is the
  * last id of a full page (pass it as ?after=), null on the last one. Two reads per page, no write. `settings` stays null until the settings store exists (#795). `sp` = the guild's saved starter slot (#918 part 10). */
 export const EXPORT_PAGE = 50;
+export const EXPORT_DAY_MS = 86400000;
+/* #978: `idleDays` = whole days since any fan member made a keyed call (agent_seen); a fan with no row counts from the day he joined. Absent for a 系統工會 (never dormant)
+ * and for a guild with no fan member, so guild_schedule.isDormant (needs a finite number) skips neither. */
+export const idleOf = (g, mem, today) => {
+  if (isSystemId(g.id)) return {};
+  const days = mem.filter(r => r.guild_id === g.id && !/^sys:/.test(r.agent_id)).map(r => (Number.isFinite(r.seen) ? r.seen : Math.floor(r.joined_at / EXPORT_DAY_MS)));
+  return days.length ? { idleDays: Math.max(0, today - Math.max(...days)) } : {};
+};
 export const exportPage = guarded(async ({ request, db }) => {
   const after = new URL(request.url).searchParams.get('after') || '';
   if (after && !/^([0-9a-f]{12}|sys-[a-z]+)$/.test(after)) return fail(400, 'invalid', { reasons: ['after is a guild id'] });
   const gs = (await db.prepare('SELECT g.id, g.name, g.base, g.leader, g.coach, l.batting, l.sp FROM guilds g LEFT JOIN guild_lineups l ON l.guild_id = g.id WHERE g.id > ?1 ORDER BY g.id LIMIT ?2').bind(after, EXPORT_PAGE).all()).results;
-  const mem = gs.length ? (await db.prepare(`SELECT m.guild_id, m.agent_id, p.pid, p.name, p.kind, p.ovr, p.player, s.agentset FROM guild_members m LEFT JOIN players p ON p.agent_id = m.agent_id
-    LEFT JOIN guild_saves s ON s.agent_id = m.agent_id WHERE m.guild_id IN (${gs.map((_, i) => '?' + (i + 1)).join(',')}) ORDER BY m.guild_id, m.joined_at, m.agent_id`).bind(...gs.map(g => g.id)).all()).results : [];
-  const guilds = gs.map(g => ({ id: g.id, name: g.name, base: g.base, settings: null, sp: lineupAtLock(g).sp, ...(lineupAtLock(g).saved ? { bo: lineupAtLock(g).batting } : {}),   /* #918 part 10: the saved starter (rotation slot), 0 when nothing is saved */
+  const mem = gs.length ? (await db.prepare(`SELECT m.guild_id, m.agent_id, m.joined_at, p.pid, p.name, p.kind, p.ovr, p.player, s.agentset, a.day AS seen FROM guild_members m LEFT JOIN players p ON p.agent_id = m.agent_id
+    LEFT JOIN guild_saves s ON s.agent_id = m.agent_id LEFT JOIN agent_seen a ON a.agent_id = m.agent_id WHERE m.guild_id IN (${gs.map((_, i) => '?' + (i + 1)).join(',')}) ORDER BY m.guild_id, m.joined_at, m.agent_id`).bind(...gs.map(g => g.id)).all()).results : [];
+  const today = Math.floor(Date.now() / EXPORT_DAY_MS);
+  const guilds = gs.map(g => ({ id: g.id, name: g.name, base: g.base, settings: null, ...idleOf(g, mem, today), sp: lineupAtLock(g).sp, ...(lineupAtLock(g).saved ? { bo: lineupAtLock(g).batting } : {}),   /* #918 part 10: the saved starter (rotation slot), 0 when nothing is saved */
     members: mem.filter(r => r.guild_id === g.id).map(r => {
       let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
       /* #795 part 4b: his stored 經紀人 set (canonical, functions/lib/agentset_store.js) rides along as `tactics`, only when it is not all-neutral,
        * so the nightly lock freezes it into his games (league/guild_night.js freeze) and a fan without a set exports exactly as before */
       const set = r.name ? storedSet(r.agentset, r.pid, r.kind) : null, tactics = set && !isNeutral(set) ? { tactics: set } : {};
-      return { leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos, ...tactics } : null };
+      /* #978: `npc` marks a seat held by a code-generated player (agent 'sys:<pid>' / player.system), `joined` = the UTC day (days since 1970) he took the seat */
+      const npc = /^sys:/.test(r.agent_id) || /"system":\s*true/.test(r.player || '') ? { npc: true } : {};
+      return { leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos, ...npc, joined: Math.floor(r.joined_at / EXPORT_DAY_MS), ...tactics } : null };
     }) }));
   return json(200, { ok: true, guilds, next: gs.length === EXPORT_PAGE ? gs[gs.length - 1].id : null });
 });
