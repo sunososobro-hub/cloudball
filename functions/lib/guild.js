@@ -3,7 +3,7 @@
  * (rule 10). An old guild plays on the roster of one league team (`base`); a member replaces the NPC at his position (part 2).
  * #1001 (owner 2026-11-29): a new guild has no base team (`base` = ''); its empty seats are stand-ins at the lock (league/guild_base.js).
  * One guild per fan: guilds.leader and guild_members.agent_id are unique. */
-import { guarded, json, fail, readBody, methodNotAllowed, sha256 } from './agents.js';
+import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers } from './agents.js';
 import { moveStep, limited } from './caps.js';
 import { TEAMS } from '../../league/teams.js';
 import { storedSet } from './agentset_store.js';
@@ -313,8 +313,11 @@ const leaderGuild = async (db, agent) => {
 };
 /* the players ({ kind, player }) a guild already has, and every 系統 filler in no guild: what autofillPicks reads (autofill and an auto create) */
 const playersOf = async (db, sql, arg) => (await db.prepare(sql).bind(arg).all()).results;
-const freeFillers = db => playersOf(db, `SELECT p.agent_id, p.kind, p.ovr, p.player FROM players p WHERE p.agent_id LIKE ?1
+const freeFillers = async db => {
+  const free = await playersOf(db, `SELECT p.agent_id, p.kind, p.ovr, p.player FROM players p WHERE p.agent_id LIKE ?1
     AND NOT EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = p.agent_id)`, FILLER_PREFIX + '%');
+  return [...free, ...await refillFillers(db, free)];   /* #1048: the pool tops itself up, so every guild (autofill, 自動招募 create) can reach a full roster */
+};
 const seatsTaken = async (db, gid) => (await db.prepare('SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = ?1').bind(gid).first()).n;
 
 /* POST /api/guild/sign { pid }: the 領隊 signs one player nobody holds: a free 系統 filler (agent 'sys:<pid>', #1040) or a 自由市場 player

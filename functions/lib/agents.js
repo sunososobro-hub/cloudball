@@ -8,6 +8,7 @@
 import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, isPlace } from '../../league/freeagents.js';
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league/growth.js';
+import { PITCHER_GROUPS } from '../../league/guild_seats.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
 import { refusal as claimRefusal, claimPlayer, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
 import { sitePlayer } from '../../league/site_roster.js';
@@ -20,6 +21,9 @@ export const AGENTS_PER_ADDRESS_PER_DAY = 3;  /* new agents per UTC day from one
 export const PAGE_SIZE = 20;
 export const MAX_PAGE = 0;                /* #806: the list has no page numbers any more (OFFSET reads every skipped row); `page` must be 0, later pages use `after` */
 export const SYSTEM_PER_KIND = 10;        /* 系統 fillers kept per kind until real fans take their places (#437) */
+export const FILLER_FLOOR_PER_KIND = 13;  /* #1048: free 系統 fillers kept per kind (13 batters + 13 pitchers = one full 26 roster); below it the pool refills */
+export const FILLER_REFILL_CAP = 40;      /* #1048: fillers made by one request at most */
+export const FILLER_FIELD = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];  /* positions a refilled pool must still offer (as guild.js FIELD_POSITIONS) */
 export const SYSTEM_SEED = 437000;        /* filler i of a kind uses seed SYSTEM_SEED + i (+ 500 for pitchers) */
 const BODY_MAX = 1000;                    /* characters of a request body */
 const PAGES_HOST = 'cloudball-3uy.pages.dev';
@@ -91,6 +95,57 @@ export const systemChoice = (kind, i) => {
   const points = Object.fromEntries(keys.map(k => [k, per])); points[keys[0]] += CREATE.budget[kind] - per * keys.length;
   return kind === 'bat' ? { kind, pos: CREATE.positions[i % CREATE.positions.length], bats: 'R', build: 'normal', look, points }
     : { kind, role: CREATE.roles[i % CREATE.roles.length], throws: 'R', build: 'normal', look, points };
+};
+/* #1048 pure: which fillers to make so the free pool ({ kind, player } rows) holds FILLER_FLOOR_PER_KIND of each kind and every fielding position.
+ * `next` = { bat, pit }: the next unused index of each kind (the seed index, as systemChoice). At most FILLER_REFILL_CAP; [] when the pool is enough. */
+export const refillPlan = (free, next) => {
+  const posOf = r => { try { const p = JSON.parse(r.player || 'null'); return (p && (p.pos || p.role)) || ''; } catch (e) { return ''; } };
+  const have = { bat: 0, pit: 0 }, covered = new Set(), inGroup = PITCHER_GROUPS.map(() => 0), idx = { ...next }, out = [];
+  const groupOf = role => PITCHER_GROUPS.findIndex(g => g.roles.includes(role));
+  const add = (kind, role) => { have[kind]++; if (kind === 'bat') covered.add(role); else if (groupOf(role) >= 0) inGroup[groupOf(role)]++; };
+  for (const r of free) if (r.kind in have) add(r.kind, posOf(r));
+  const pitHole = () => PITCHER_GROUPS.some((g, k) => inGroup[k] < g.seats);   /* a free pool must hold a whole rotation / bullpen / closer, not just 13 arms */
+  while (out.length < FILLER_REFILL_CAP) {
+    const kind = have.bat < FILLER_FLOOR_PER_KIND || FILLER_FIELD.some(p => !covered.has(p)) ? 'bat' : have.pit < FILLER_FLOOR_PER_KIND || pitHole() ? 'pit' : null;
+    if (!kind) break;
+    const i = idx[kind]++, ch = systemChoice(kind, i);
+    add(kind, kind === 'bat' ? ch.pos : ch.role);
+    out.push({ kind, i });
+  }
+  return out;
+};
+/* #1048: tops the free pool up with the seeded maker (same seeds as seedSystem, indexes counted on in `meta`); ids / names are deterministic, a second
+ * request making the same filler is ignored (INSERT OR IGNORE on the agent id). `free` = the free filler rows the caller read; returns the new rows. */
+export const refillFillers = async (db, free) => {
+  const keys = ['system_next_bat', 'system_next_pit'];
+  const metas = await Promise.all(keys.map(k => db.prepare('SELECT v FROM meta WHERE k = ?1').bind(k).first()));
+  const next = { bat: Math.max(SYSTEM_PER_KIND, Number(metas[0]?.v) || 0), pit: Math.max(SYSTEM_PER_KIND, Number(metas[1]?.v) || 0) };
+  const plan = refillPlan(free, next);
+  if (!plan.length) return [];
+  const now = Date.now(), steps = [], rows = [], used = new Set();
+  /* players.name is UNIQUE and INSERT OR IGNORE would drop a filler whose drawn name is taken (the roster then seats a ghost): draw the next name instead */
+  const freeDraw = async seed => {
+    for (let d = 0; d <= CREATE.maxNameDraw; d++) {
+      const name = drawName(seed, d);
+      if (!used.has(name) && !(await db.prepare('SELECT 1 AS x FROM players WHERE name = ?1').bind(name).first())) return d;
+    }
+    return 0;
+  };
+  for (const [n, { kind, i }] of plan.entries()) {
+    const seed = SYSTEM_SEED + (kind === 'pit' ? 500 : 0) + i, nameDraw = await freeDraw(seed);
+    const { player, ratings } = makePlayer(seed, { ...systemChoice(kind, i), nameDraw });
+    used.add(player.name);
+    const json = JSON.stringify({ ...player, system: true });
+    steps.push(db.prepare(`INSERT OR IGNORE INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at, ${ABILS.map(k => `a_${k}`)}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${ABILS.map((k, j) => `?${j + 9}`)})`)
+      .bind('sys:' + player.id, player.id, player.name, kind, ratings.ovr, json, JSON.stringify(ratings), now - n, ...abilsOf(ratings)));
+    rows.push({ agent_id: 'sys:' + player.id, kind, ovr: ratings.ovr, player: json });
+  }
+  for (const kind of ['bat', 'pit']) {
+    const top = Math.max(next[kind], ...plan.filter(x => x.kind === kind).map(x => x.i + 1));
+    steps.push(db.prepare('INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = MAX(CAST(v AS INTEGER), CAST(?2 AS INTEGER))').bind('system_next_' + kind, String(top)));
+  }
+  await db.batch(steps);
+  return rows;
 };
 const seedSystem = async db => {
   if (await db.prepare("SELECT 1 AS x FROM meta WHERE k = 'system_seeded'").first()) return;

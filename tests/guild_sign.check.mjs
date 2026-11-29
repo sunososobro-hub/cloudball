@@ -152,7 +152,8 @@ if (!(gone.body?.guild?.members || []).some(m => m.npc && m.player === null) || 
   if (after?.ready !== (seats(gm?.id) === guild.GUILD_SEATS)) bad(`ready must follow members == GUILD_SEATS (${seats(gm?.id)} seated, ready ${after?.ready})`);
   const left = Number(db2.sql.prepare("SELECT COUNT(*) AS n FROM players p WHERE agent_id LIKE 'sys:%' AND NOT EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = p.agent_id)").get().n);
   const thin = (await found(ko, { name: '缺人團', recruit: guild.RECRUIT_AUTO })).body?.guild;
-  if (left >= guild.GUILD_SEATS - 1 || !thin || thin.members.length !== 1 + left || thin.ready !== false) bad(`自動招募 with too few free fillers must seat every one left (${left}) and not be ready, got ${thin?.members.length}`);
+  /* #1048: a thin pool tops itself up, so 自動招募 still reaches a full, ready roster */
+  if (left >= guild.GUILD_SEATS - 1 || !thin || thin.members.length !== guild.GUILD_SEATS || thin.ready !== true) bad(`自動招募 with too few free fillers (${left}) must refill the pool and reach ${guild.GUILD_SEATS} ready, got ${thin?.members.length}`);
   const pool = db2.sql.prepare("SELECT agent_id, kind, ovr, player FROM players WHERE agent_id LIKE 'sys:%'").all(), pits = pool.filter(r => r.kind === 'pit').slice(0, guild.PITCHER_SEATS);
   if (guild.autofillPicks(pool.filter(r => !pits.includes(r)), pits, guild.GUILD_SEATS).some(r => r.kind === 'pit')) bad('autofill must add no pitcher to a guild that has PITCHER_SEATS of them');
   const short = guild.entryRefusal(guild.GUILD_SEATS - 1), full = guild.entryRefusal(guild.GUILD_SEATS);
