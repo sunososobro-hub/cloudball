@@ -28,7 +28,7 @@ import { guildRoster } from '../guild_roster.js';
 import { siteRoster } from '../site_roster.js';
 import { guildPower } from '../guild_power.js';
 import { nightPlan } from '../guild_schedule.js';
-import { stayingMembers } from '../npc_leave.js';
+import { stayingMembers, leaversOf, marksFrom, destinations } from '../npc_leave.js';
 import { pitchingFromStream } from './player_stats.mjs';
 
 export const SITE_DIR = fileURLToPath(new URL('../site/', import.meta.url));
@@ -104,7 +104,33 @@ export function readNights(dir, season) {
 }
 
 /* #917 part 7: the export with the NPC members who have left by `night` taken out */
-export const withoutLeavers = (exp, nights, night) => ({ ...exp, guilds: exp.guilds.map(g => stayingMembers(g, nights, night)) });
+export const withoutLeavers = (exp, nights, night, date) => ({ ...exp, guilds: exp.guilds.map(g => stayingMembers(nightJoined(g, night, date), nights, night)) });
+
+/* #978 part 2: the export's `player.joined` is a UTC day (days since 1970), the leave rule wants a night index. With the night's `date` (YYYY-MM-DD, one night
+ * a day) a member who joined d days before it joined at night `night - d`; before the season's first night = 0. No (valid) date = the guild as it is. */
+export const DAY_MS = 86400000;
+export const nightJoined = (g, night, date) => {
+  const today = Math.floor(Date.parse(date) / DAY_MS);
+  if (!Number.isFinite(today)) return g;
+  return { ...g, members: (g.members || []).map(m => (m && m.player && m.player.npc === true && Number.isInteger(m.player.joined)
+    ? { ...m, player: { ...m.player, joined: Math.max(0, night - (today - m.player.joined)) } } : m)) };
+};
+
+/* #978 part 2: where this night's NPC leavers go: a 系統工會 (id `sys-...`) seat that is short after they left (seats = `seats` per guild minus its members),
+ * else the 自由市場. -> [{ guild, id, to }] in guild id order; `to` = a 系統工會 id or 'free'. Report only: the run writes no seat (the server applies it). */
+export function leaverMoves(exp, nights, night, date, seats = 10) {
+  const guilds = exp.guilds.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(g => nightJoined(g, night, date));
+  const left = [];
+  for (const g of guilds) {
+    const members = (g.members || []).flatMap(m => (m && m.player && m.player.npc === true && Number.isInteger(m.player.joined)
+      ? [{ id: m.player.name, name: m.player.name, npc: true, joined: m.player.joined, ovr: m.player.ovr }] : []));
+    for (const l of leaversOf({ members, marks: marksFrom(nights, g.id, night) })) if (l.night === night) left.push({ guild: g.id, id: l.id, name: l.name });
+  }
+  const gone = new Set(left.map(l => l.guild + '/' + l.id));
+  const open = guilds.filter(g => /^sys-/.test(g.id)).map(g => ({ id: g.id, open: Math.max(0, seats - (g.members || []).filter(m => !(m && m.player && gone.has(g.id + '/' + m.player.name))).length) }));
+  const to = destinations(left, open);
+  return left.map((l, i) => ({ guild: l.guild, id: l.id, to: to[i].to }));
+}
 
 /* #917 part 5: the files one run writes. round only = before kickoff (lock alone, `play` never called); round + beacon = after kickoff (all files,
  * `published` = the lock text already public, or null); neither = the old public-seed night. */
@@ -130,7 +156,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const lockAt = path.join(out, `${GUILD_DIR.replace(/^league\/site\//, '')}/lock-${date}.json`);
   const published = round !== undefined && beacon !== undefined && existsSync(lockAt) ? readFileSync(lockAt, 'utf8') : null;
   const plain = readExport(readFileSync(file, 'utf8')), prev = readPrev(out, season);
-  const exp = a.includes('--plan') ? withoutLeavers(plain, readNights(out, season), night) : plain;
+  const exp = a.includes('--plan') ? withoutLeavers(plain, readNights(out, season), night, date) : plain;
+  if (a.includes('--plan')) for (const m of leaverMoves(plain, readNights(out, season), night, date)) console.log(`leaver ${m.guild} ${m.id} -> ${m.to}`);
   const plan = a.includes('--plan') ? planFor({ exp, night, prev, players }) : undefined;
   const files = nightFiles({ exp, date, commit, season, night, prev, plan, play, rosterOf, round, beacon, published });
   for (const [p, text] of Object.entries(files)) {
