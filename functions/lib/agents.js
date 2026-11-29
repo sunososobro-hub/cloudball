@@ -9,7 +9,7 @@ import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, is
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, CKPT_EVERY } from '../../league/growth.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
-import { refusal as claimRefusal, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
+import { refusal as claimRefusal, claimPlayer, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
 import { sitePlayer } from '../../league/site_roster.js';
 import { ratingsOf } from '../../league/ratings.js';
 import SNAPSHOT from '../../league/site/players.json' with { type: 'json' };
@@ -398,7 +398,13 @@ export const claim = guarded(async ({ request, db, agent }) => {
     || (snap && snap.tier !== CLAIM_TIER.FREE ? 'first' : null);   /* a snapshot 二軍 player has no seat row to take: only the 自由市場 is claimed this way */
   if (why) return fail(CLAIM_STATUS[why] || 409, why, { reason: CLAIM_REFUSED[why] });
   if (snap) {
-    const player = { ...sitePlayer(pid, snap), place: 'free' }, ratings = ratingsOf(player);
+    /* #627 part 6: an optional `team` puts the claimed 自由市場 player into that team's 二軍 when a seat of his position is open (league/claim.js claimPlayer);
+     * a 系統 二軍 filler of his position (else kind) is the seat he takes (`replaces`: the site export drops it). Without `team` he stays on the 自由市場. */
+    const team = body.team == null ? null : typeof body.team === 'string' && body.team.length <= 32 && Object.values(SNAPSHOT).some(q => q.team === body.team) ? body.team : false;
+    if (team === false) return fail(400, 'team', { reason: CLAIM_REFUSED.team });
+    const seat = team ? claimPlayer(SNAPSHOT, { fan: agent.id, playerId: pid, team, owns: !!own }) : null;
+    if (seat && seat.reason) return fail(CLAIM_STATUS[seat.reason] || 409, seat.reason, { reason: CLAIM_REFUSED[seat.reason] });
+    const player = { ...sitePlayer(pid, snap), ...(seat ? { place: 'second', team, ...(seat.replaced ? { replaces: seat.replaced } : {}) } : { place: 'free' }) }, ratings = ratingsOf(player);
     try {
       await db.prepare(`INSERT INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at, ${ABILS.map(k => `a_${k}`)}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${ABILS.map((k, i) => `?${i + 9}`)})`)
         .bind(agent.id, pid, player.name, snap.role === 'P' ? 'pit' : 'bat', ratings.ovr, JSON.stringify(player), JSON.stringify(ratings), Date.now(), ...abilsOf(ratings)).run();
