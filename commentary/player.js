@@ -20,6 +20,8 @@ const RESPONSE_DELAY = 0.1;
 const HIT_RESULTS = new Set(['single', 'double', 'triple', 'home_run', 'infield_single', 'bunt_single']);
 const NOT_AT_BAT = new Set(['walk', 'intentional_walk', 'hit_by_pitch', 'catcher_interference', 'sac_bunt', 'sac_fly']);
 const FAN_DELAY = 0.2;                             /* each line of a fan moment follows the previous one by this much */
+const GOLDEN = (Math.sqrt(5) - 1) / 2;   /* #607 fan pick: Weyl step */
+const FAN_BLOCK = 64;                    /* #607 fan pick: room per pool for one game's picks before the next seed's block (repeat.check: 16 and 1000 repeat more) */
 /* The fan guest only talks once a play is over: never during a live at-bat or a live running play. */
 export const FAN_TRIGGERS = new Set(['game_start', 'run_scores', 'pitching_change', 'half_end', 'walkoff', 'game_end', 'strikeout', 'walk', 'intentional_walk', 'hit_by_pitch',
   'single', 'infield_single', 'bunt_single', 'double', 'triple', 'home_run', 'groundout', 'flyout', 'lineout', 'popout', 'double_play', 'fielders_choice', 'sac_bunt', 'sac_fly', 'error']);
@@ -211,7 +213,7 @@ export function draftFromBank(stream, bank, { seed = 0, teams, describe = () => 
   const turns = new Map();   /* how often each exchange was said: its response and "alt" wordings are said in turn */
   /* the fan guest has his own random stream, so his picks never shift what the other two pick */
   const colorRng = mulberry32((seed ^ 0xc0102) >>> 0);   /* the colour voice's own stream too (#607): rules.colorChance never shifts the other picks */
-  const fanRng = mulberry32((seed ^ 0xfa11) >>> 0), guest = guestOf(bank, teams[1] && teams[1].id), fanRecent = [], fanUses = new Map();
+  const fanRng = mulberry32((seed ^ 0xfa11) >>> 0), guest = guestOf(bank, teams[1] && teams[1].id), fanRecent = [], fanUses = new Map(), fanTurns = new Map();
   const v2 = bank.version === 2;
   /* v2: what a line says for this game state, { text, clips } or null (a value outside its closed set); v1: the filled text */
   const say = (line, slots, speaker, emotion) => v2 ? speak(line, slots, speaker, guest ? guest.id : undefined, emotion) : { text: fill(line, slots) };
@@ -256,13 +258,19 @@ export function draftFromBank(stream, bank, { seed = 0, teams, describe = () => 
     const side = homeSide(name, x), chance = T.fanChance !== undefined ? T.fanChance : (rules.fanChance || 0);
     if (fanRoll >= chance) continue;
     const fanSlots = { ...slots, guest: guest.nick };
-    const ok = (bank.fan || []).filter(e => e.on.includes(name) && (e.side === 'any' || e.side === side) && (!e.guest || e.guest === guest.id)
-      && matches(e.when, fanSlots) && (!v2 || e.lines.every(([sp, t]) => say(t, fanSlots, sp))) && !fanRecent.includes(e) && (fanUses.get(e) || 0) < (e.once ? 1 : rules.fanMaxUses || 2));
-    if (!ok.length) continue;
-    /* his own signature lines get a fixed share of his moments; the rest are drawn from everything that fits */
-    const own = ok.filter(e => e.guest), share = own.length ? (rules.fanOwnShare || 0) : 0, mine = fanPick < share;
-    const fanPool = mine ? own : ok, u = mine ? fanPick / share : (fanPick - share) / (1 - share);
-    const fe = fanPool[Math.min(fanPool.length - 1, Math.floor(u * fanPool.length))];
+    const fanFits = (bank.fan || []).filter(e => e.on.includes(name) && (e.side === 'any' || e.side === side) && (!e.guest || e.guest === guest.id)
+      && matches(e.when, fanSlots) && (!v2 || e.lines.every(([sp, t]) => say(t, fanSlots, sp))));
+    const free = e => !fanRecent.includes(e) && (fanUses.get(e) || 0) < (e.once ? 1 : rules.fanMaxUses || 2);
+    if (!fanFits.some(free)) continue;
+    /* his own signature lines get a fixed share of his moments; the rest are drawn from everything that fanFits */
+    const own = fanFits.filter(e => e.guest), share = own.some(free) ? (rules.fanOwnShare || 0) : 0, mine = fanPick < share;
+    /* #607: which line is a Weyl step per pool, not a fresh draw: inside a game the pool is walked evenly, and the
+     * games of a season (consecutive seeds) take consecutive blocks of one sequence, so no line comes up far more often than the rest */
+    const fanPool = mine ? own : fanFits, key = `${mine}|${side}|${fanPool.length}`, t = fanTurns.get(key) || 0;
+    fanTurns.set(key, t + 1);
+    const u = ((seed >>> 0) * FAN_BLOCK + t) * GOLDEN % 1, start = Math.floor(u * fanPool.length);
+    let fe = fanPool[start];
+    for (let k = 1; !free(fe); k++) fe = fanPool[(start + k) % fanPool.length];
     fanRecent.push(fe); if (fanRecent.length > (rules.fanNoRepeatWindow || 8)) fanRecent.shift();
     fanUses.set(fe, (fanUses.get(fe) || 0) + 1);
     let d = delay + RESPONSE_DELAY;

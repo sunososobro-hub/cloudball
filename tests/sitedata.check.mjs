@@ -117,11 +117,17 @@ if (!/ui\/site\/teams\.css/.test(css)) bad('index.html must load ui/site/teams.c
 if (safeUrl('data:text/html,x') || safeUrl('JavaScript:x') || !safeUrl('https://a.b/c') || !safeUrl('replay/1.json')) bad('safeUrl');
 
 /* the real files, when the league window has published them */
-/* 首頁 (#358): hero = newest finished game, 看重播 link, highlight button only when the data has one, standings share a rank on equal wins, blocks without data are left out */
+/* 首頁 (#358, #1025): hero = newest finished game, 進球場 button, highlight button only when the data has one, standings share a rank on equal wins, blocks without data are left out */
 {
   const h = render('home', full), tie = combine({ teams: { teams: [{ id: 'a', name: 'A隊', record: { w: 2, l: 0 } }, { id: 'b', name: 'B隊', record: { w: 1, l: 1 } }, { id: 'c', name: 'C隊', record: { w: 1, l: 1 } }, { id: 'd', name: 'D隊', record: { w: 0, l: 2 } }] } });
   const ranks = x => [...render('home', x).matchAll(/class="num rk">(\d+)</g)].map(m => m[1]).join();
-  if (!h.includes('class="hero"') || !/最新一場・2026-11-22/.test(h) || !render('home', combine({ teams: { teams: teamList }, games: [games[0]] })).includes('href="play.html">看重播<') || h.includes('>看重播<') || h.includes('看重點影片') || !h.includes('href="agent.html"') || !h.includes('建立我的球員')) bad('home: hero shows the newest game, 看重播 (only with a safe link) and the join card; no highlight button without a highlight');
+  if (!h.includes('class="hero"') || !/最新一場・2026-11-22/.test(h) || !render('home', combine({ teams: { teams: teamList }, games: [games[0]] })).includes('href="play.html">進球場<') || !h.includes('href="play.html">進球場<') || h.includes('看重點影片') || !h.includes('href="agent.html"') || !h.includes('建立我的球員')) bad('home: hero shows the newest game, 進球場 (the game page when the replay link is unsafe) and the join card; no highlight link without a highlight');
+  /* #1025: one primary button on the front page, 進球場, first in the page; every other link comes after it */
+  for (const [x, nm] of [[h, 'full'], [render('home', none), 'no data'], [render('home', noTier), 'no games']]) {
+    const prim = [...x.matchAll(/<a class="btn( go)?"[^>]*>([^<]*)</g)];
+    if (prim.length !== 1 || !prim[0][1] || prim[0][2] !== '進球場') bad(`home (${nm}): exactly one primary button, 進球場 (got ${prim.map(m => m[2]).join() || 'none'})`);
+    else if (x.indexOf('<a ') !== x.indexOf('<a class="btn go"')) bad(`home (${nm}): 進球場 must be the first link on the page`);
+  }
   if (!render('home', combine({ teams: { teams: teamList }, games: [{ ...games[0], highlight: 'https://x.y/h.mp4' }] })).includes('>看重點影片<')) bad('home: 看重點影片 appears when the game has a highlight');
   if (ranks(tie) !== '1,2,2,4') bad(`home: standings by wins, equal wins share a rank (got ${ranks(tie)})`);
   if ((h.match(/class="hc"/g) || []).length !== 2 || !h.includes('href="#teams/pheasants"') || !/class="vid"|class="vid" /.test(h) || !h.includes('href="#games"')) bad('home: team cards link to the team page, videos link to 比賽影片');

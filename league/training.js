@@ -27,7 +27,7 @@
  *   gain of the day = min(DAILY_CAP, BASE_GAIN * ageFactor(age) * jitter + bonus), jitter uniform in 1 +- JITTER;
  *   potential caps the OVERALL, not each ability (#374): the gain is multiplied by roomFactor, which falls in a straight
  *   line over the last POT_SLOW_BAND overall points below the potential, so growth slows near the ceiling and stops at
- *   it; a day that would lift the overall past the potential gains nothing. Each ability takes its split share of the
+ *   it; a day that would lift the overall past the potential gains nothing (checked per DAY_STEPS step). Each ability takes its split share of the
  *   gain (the split decides which abilities grow) up to ABIL_MAX, the top of the display scale; the share it cannot use
  *   is lost (the fan chose the split).
  *   Decline (#433): after the peak every ability loses DECLINE_PER_SEASON * declineFactor(age) * DECLINE_RATE[key] display
@@ -45,13 +45,21 @@ import { ratingsOf, BAT_WEIGHTS, PIT_WEIGHTS } from './ratings.js';
 import { PITCH_TYPES } from '../engine/constants.js';
 
 export const SPLIT_TOTAL = 100;
-/* display points a 20-year-old gains per day over all his abilities, before jitter. Starting value, not tuned:
- * 0.5 a day is 90 points over a season, about 18 per batting ability, the step from a created 61 to a factory star. */
-export const BASE_GAIN = 0.5;
+/* training days in one season (= one year of age). Owner 2026-11-29 (#1027): one season = one year = about 14 days
+ * (#165 season 0 is 14 days; a career of about 15 seasons is about 7 months). Was 180: the per-day amounts below are
+ * written per season and divided by it, so a season gives the same growth as before, only in 14 days. */
+export const DAYS_PER_SEASON = 14;
+/* display points a 20-year-old gains in one season over all his abilities, before jitter. Starting value, not tuned
+ * (#369: 0.5 a day over 180 days): about 18 per batting ability, the step from a created 61 to a factory star. */
+export const SEASON_GAIN = 90;
+export const BASE_GAIN = SEASON_GAIN / DAYS_PER_SEASON;   /* the same, per day */
 export const JITTER = 0.5;              /* a day gives between 50 % and 150 % of the base */
-export const DAILY_CAP = 1.5;           /* the most a player can gain in one day, mini-game bonus included */
-export const ACTIVE_BONUS = 0.5;        /* train_sim's active fan: a full-tier mini-game (#332) every day, as a plain number */
-export const DAYS_PER_SEASON = 180;     /* training days in one season (= one year of age) */
+export const CAP_OVER_BASE = 3;         /* the most a player can gain in one day, mini-game bonus included, in BASE_GAIN days (#369: 1.5 at 0.5) */
+export const DAILY_CAP = CAP_OVER_BASE * BASE_GAIN;
+export const ACTIVE_BONUS = BASE_GAIN;  /* train_sim's active fan: a full-tier mini-game (#332) every day, as a plain number (#369: 0.5 at 0.5) */
+/* growth steps in one day (#1027): the 180-day model of #369 over a 14-day season, 180 / 14 rounded, so roomFactor and the
+ * potential stop act on steps of the old one-day size */
+export const DAY_STEPS = 13;
 export const POT_SLOW_BAND = 5;         /* overall points below the potential where growth slows down to zero */
 export const ABIL_MAX = 99;             /* an ability stops at the top of the display scale (league/ratings.js knee rounds to 99) */
 /* [age, multiplier]: young players grow fastest, nobody grows from 34 */
@@ -88,8 +96,8 @@ export const ROLE_SPLIT = {
  * five-pitch pitcher at 60 % on his abilities. */
 export const PITCH_SHARE = 8;
 /* learning a new pitch (#378 part 5). First guesses, not tuned: LEARN_AT is the creation floor (league/freeagents.js
- * CREATE.floor), the weakest pitch a created pitcher can throw; LEARN_SPEED 4 at LEARN_SHARE 15 % is about 135 days
- * (most of a season) for a 20-year-old hands-off, a fan who puts more on it learns sooner (train_sim prints both). */
+ * CREATE.floor), the weakest pitch a created pitcher can throw; LEARN_SPEED 4 at LEARN_SHARE 15 % is about three quarters
+ * of a season for a 20-year-old hands-off (it scales with BASE_GAIN), a fan who puts more on it learns sooner (train_sim prints both). */
 export const PITCH_NAMES = PITCH_TYPES.map(t => t[0]);
 export const LEARN_AT = 40;
 export const LEARN_SPEED = 4;
@@ -151,31 +159,37 @@ export const ageOn = s => s.age0 + Math.floor(s.day / DAYS_PER_SEASON);
 export const roomFactor = (ovr, pot) => Math.min(1, Math.max(0, (pot - ovr) / POT_SLOW_BAND));
 
 export function trainDay(s, r, bonus = 0) {
-  const jitter = r(), age = ageOn(s), room = roomFactor(overallOf(s), s.pot);
+  const jitter = r(), age = ageOn(s);
   s.day++;
-  const g = Math.min(DAILY_CAP, BASE_GAIN * ageFactor(age) * (1 - JITTER + 2 * JITTER * jitter) + bonus);
-  /* a pitch still being learned does not count in the overall, so the potential never holds it back */
-  const grow = keep => {
-    const next = {};
-    let used = 0;
-    for (const [k, pct] of Object.entries(s.split)) {
-      const v = s.abil[k], learning = isPitch(k) && v < LEARN_AT;
-      if (!keep(learning)) continue;
-      const add = Math.max(0, Math.min(g * (learning ? LEARN_SPEED : room) * pct / SPLIT_TOTAL, ABIL_MAX - v));
-      next[k] = v + add; used += add;
-    }
-    return { next, used };
-  };
-  let day = grow(() => true);
-  if (overallOf({ ...s, abil: { ...s.abil, ...day.next } }) > s.pot) day = grow(learning => learning);
-  Object.assign(s.abil, day.next);
+  const g = Math.min(DAILY_CAP, BASE_GAIN * ageFactor(age) * (1 - JITTER + 2 * JITTER * jitter) + bonus) / DAY_STEPS;
+  /* the day's gain goes in DAY_STEPS equal steps (#1027), each with its own roomFactor and potential stop, so the
+   * potential slows and stops growth as finely as the one-step days of the 180-day model (#369); one RNG draw a day */
+  let used = 0;
+  for (let step = 0; step < DAY_STEPS; step++) {
+    const room = roomFactor(overallOf(s), s.pot);
+    /* a pitch still being learned does not count in the overall, so the potential never holds it back */
+    const grow = keep => {
+      const next = {};
+      let got = 0;
+      for (const [k, pct] of Object.entries(s.split)) {
+        const v = s.abil[k], learning = isPitch(k) && v < LEARN_AT;
+        if (!keep(learning)) continue;
+        const add = Math.max(0, Math.min(g * (learning ? LEARN_SPEED : room) * pct / SPLIT_TOTAL, ABIL_MAX - v));
+        next[k] = v + add; got += add;
+      }
+      return { next, got };
+    };
+    let part = grow(() => true);
+    if (overallOf({ ...s, abil: { ...s.abil, ...part.next } }) > s.pot) part = grow(learning => learning);
+    Object.assign(s.abil, part.next); used += part.got;
+  }
   const f = declineFactor(age);
   if (f > 0) for (const k of Object.keys(s.abil)) {
     const v = s.abil[k];
     if ((isPitch(k) && v < LEARN_AT) || v <= DECLINE_FLOOR) continue;
     s.abil[k] = Math.max(DECLINE_FLOOR, v - declineDay(age, k));
   }
-  return day.used;
+  return used;
 }
 
 export function overallOf(s) {
