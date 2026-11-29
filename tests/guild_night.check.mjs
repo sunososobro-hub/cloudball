@@ -13,6 +13,9 @@ const problems = [], bad = m => problems.push(m);
 const guild = (id, n) => ({ id, name: `隊${id}`, base: 'x', agent: 'SECRET-' + id, settings: { shift: n },
   members: Array.from({ length: 4 }, (_, i) => ({ leader: i === 0, coach: i === 0, agent_id: 'SECRET-' + id + i, player: { name: `${id}-p${i}`, kind: 'bat', ovr: 50 + i, pos: 'C' } })) });
 const exp = { guilds: [guild('b', 1), guild('c', 2), guild('a', 3)] };
+/* #918 part 10: the saved starter rides in the lock when valid, never otherwise (an old lock stays byte for byte) */
+{ const fz = G.freeze({ guilds: [{ ...guild('s', 1), sp: 2 }, { ...guild('t', 1), sp: 7 }, { ...guild('u', 1), sp: '1' }, guild('v', 1)] }, '2026-12-01', 'abc1234').guilds;
+  if (fz[0].sp !== 2 || fz.slice(1).some(g => 'sp' in g)) bad(`the lock keeps a valid sp only, got ${JSON.stringify(fz.map(g => g.sp))}`); }
 /* a fake engine: score and lines are a pure function of the seed, so the check needs no engine */
 const play = (seed, { teams }) => {
   const a = seed % 7, h = (seed >>> 3) % 7;
