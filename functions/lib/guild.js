@@ -247,7 +247,7 @@ export const exportPage = guarded(async ({ request, db }) => {
   const gs = (await db.prepare('SELECT g.id, g.name, g.base, g.leader, g.coach, l.batting, l.sp FROM guilds g LEFT JOIN guild_lineups l ON l.guild_id = g.id WHERE g.id > ?1 ORDER BY g.id LIMIT ?2').bind(after, EXPORT_PAGE).all()).results;
   const mem = gs.length ? (await db.prepare(`SELECT m.guild_id, m.agent_id, p.pid, p.name, p.kind, p.ovr, p.player, s.agentset FROM guild_members m LEFT JOIN players p ON p.agent_id = m.agent_id
     LEFT JOIN guild_saves s ON s.agent_id = m.agent_id WHERE m.guild_id IN (${gs.map((_, i) => '?' + (i + 1)).join(',')}) ORDER BY m.guild_id, m.joined_at, m.agent_id`).bind(...gs.map(g => g.id)).all()).results : [];
-  const guilds = gs.map(g => ({ id: g.id, name: g.name, base: g.base, settings: null, sp: lineupAtLock(g).sp,   /* #918 part 10: the saved starter (rotation slot), 0 when nothing is saved */
+  const guilds = gs.map(g => ({ id: g.id, name: g.name, base: g.base, settings: null, sp: lineupAtLock(g).sp, ...(lineupAtLock(g).saved ? { bo: lineupAtLock(g).batting } : {}),   /* #918 part 10: the saved starter (rotation slot), 0 when nothing is saved */
     members: mem.filter(r => r.guild_id === g.id).map(r => {
       let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
       /* #795 part 4b: his stored 經紀人 set (canonical, functions/lib/agentset_store.js) rides along as `tactics`, only when it is not all-neutral,
