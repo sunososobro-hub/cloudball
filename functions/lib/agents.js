@@ -8,6 +8,7 @@
 import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, isPlace } from '../../league/freeagents.js';
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, CKPT_EVERY } from '../../league/growth.js';
+import { SYSTEM_GUILDS } from '../../league/system_guild.js';
 
 export const DRAW_CAP = 20;               /* name draws 0 .. DRAW_CAP (the first one plus this many redraws) */
 export const AGENTS_PER_DAY = 300;        /* new agents per UTC day, in total */
@@ -97,6 +98,10 @@ const seedSystem = async db => {
   steps.push(db.prepare("INSERT OR IGNORE INTO meta (k, v) VALUES ('system_seeded', '1')"));
   await db.batch(steps);
 };
+/* #916 (#800 part 5): one 系統工會 row per league team (league/system_guild.js), leader / coach 'npc:<team>'. INSERT OR IGNORE keeps an existing row;
+ * if a fan guild already holds the team's name, the second statement gives the 系統工會 the name with a （系統） mark instead */
+const seedSystemGuilds = db => db.batch(SYSTEM_GUILDS.flatMap(g => [g.name, `${g.name}（系統）`].map(name =>
+  db.prepare('INSERT OR IGNORE INTO guilds (id, name, base, leader, coach, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 0)').bind(g.id, name, g.base, g.leader, g.coach))));
 const ready = new WeakMap();
 /* #806 migration, once per database (meta 'abil_cols'): a table made before has no a_* columns: add them, fill them from the stored ratings, then index */
 const migrateAbils = async db => {
@@ -119,7 +124,7 @@ const migrateGuildColor = async db => {
   const have = new Set(((await db.prepare("SELECT name FROM pragma_table_info('guilds')").all()).results || []).map(r => r.name));
   if (!have.has('color')) await db.prepare('ALTER TABLE guilds ADD COLUMN color TEXT').run();
 };
-const ensure = db => { if (!ready.has(db)) ready.set(db, db.batch(SCHEMA.map(s => db.prepare(s))).then(() => migrateAbils(db)).then(() => migrateSaves(db)).then(() => migrateGuildColor(db)).then(() => seedSystem(db)).catch(e => { ready.delete(db); throw e; })); return ready.get(db); };
+const ensure = db => { if (!ready.has(db)) ready.set(db, db.batch(SCHEMA.map(s => db.prepare(s))).then(() => migrateAbils(db)).then(() => migrateSaves(db)).then(() => migrateGuildColor(db)).then(() => seedSystem(db)).then(() => seedSystemGuilds(db)).catch(e => { ready.delete(db); throw e; })); return ready.get(db); };
 
 /* every handler: closed unless the binding exists on a dev host; one small catch so nothing ever breaks the page */
 export const guarded = (handler, { needKey = false } = {}) => async ctx => {
