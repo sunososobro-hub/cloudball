@@ -12,9 +12,17 @@ import { guildRecord, recordText, STANDINGS_URL } from '../league/guild_record.j
 import { lockUrl, versusOpponents, versusTeams } from '../league/guild_versus.js';
 import { recruitRows, inviteText } from '../league/guild_recruit.js';
 import { guildRoles } from '../league/system_guild.js';
+import { GUILD_SEATS } from '../league/guild_seats.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
 const WHY = { already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位不是系統球員，請用複製邀請。', limit: '今天換太多次了，明天再試。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
+/* #1046: 創團 choices (the server's RECRUIT_AUTO / RECRUIT_MANUAL, functions/lib/guild.js), the form's default first */
+const RECRUIT_AUTO = 'auto', RECRUIT_MANUAL = 'manual';
+const RECRUIT = [[RECRUIT_AUTO, '自動招募', '創團時馬上用系統球員補滿所有空位（先補守備位置，再補投手）。'], [RECRUIT_MANUAL, '手動招募', '空位先留著，之後自己簽系統球員、複製邀請或按自動補滿。']];
+/* #1046: 開打 (and any future 報名) only with every seat taken; `ready` comes from the server, the count is the fallback */
+const isReady = (g, seats) => (typeof g.ready === 'boolean' ? g.ready : g.members.length >= seats);
+const countText = (g, seats) => `${g.members.length}／${seats}`;
+const entryText = (g, seats) => `滿 ${seats} 人才能報名（目前 ${countText(g, seats)}）。`;
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const say = (text, err) => { const s = $('status'); s.textContent = text; s.hidden = !text; s.classList.toggle('err', !!err); };
@@ -63,12 +71,12 @@ async function recordBox(parent, g) {
 }
 
 let palette = [];   /* the colour choices the server sent with the last GET */
-function showGuild(g, seats = 10) {
+function showGuild(g, seats = g.seats || GUILD_SEATS) {
   const iAmLeader = g.members.some(m => m.leader && m.me), iAmCoach = g.members.some(m => m.coach && m.me);
   const s = $('mine'); s.replaceChildren(el('h2', null, g.name));
   if (g.color && /^#[0-9a-f]{6}$/.test(g.color)) s.firstChild.style.borderLeft = `8px solid ${g.color}`;
   s.appendChild(el('p', 'left', g.base ? `基地球隊：${g.base.name}（球團用這支球隊的名單，隊員加入後取代他的位置）`
-    : '新球團：一開始每個位置都空著，隊員從自由市場招募；晚上的公會賽空位由替補球員上場。'));
+    : '新球團：沒有基地球隊，隊員從自由市場招募；晚上的公會賽空位由替補球員上場。'));
   const roles = el('dl', 'r');
   const nameOf = m => (m && m.player ? m.player.name : '你');
   const rl = guildRoles(g, nameOf);   /* a 系統工會 has an NPC 領隊 / 總教練 (#916): never read as "你" */
@@ -78,7 +86,7 @@ function showGuild(g, seats = 10) {
   if (iAmLeader) { styleBox(s, g); restBox(s, g); }
   powerBox(s, g);
   recordBox(s, g);
-  s.appendChild(el('h3', null, '隊員'));
+  s.appendChild(el('h3', null, `隊員・球團 ${countText(g, seats)} 人`));
   const ul = el('ul', 'roster');
   for (const m of g.members) {
     const li = el('li', 'p'), p = m.player;
@@ -101,7 +109,7 @@ function showGuild(g, seats = 10) {
   s.appendChild(el('p', 'left', g.base ? `其他位置由電腦球員補上（最多 ${seats} 位隊員）。` : `空著的位置比賽時由替補球員上場（最多 ${seats} 位隊員）。`));
   lineupBox(s, g, iAmCoach);
   practiceBox(s, g);
-  versusBox(s, g);
+  versusBox(s, g, seats);
   if (iAmLeader) recruitBox(s, g, seats);
   const link = el('input'); link.type = 'text'; link.readOnly = true; link.value = inviteUrl(g); link.setAttribute('aria-label', '邀請連結');
   const copy = el('button', 'btn', '複製邀請連結'); copy.type = 'button';
@@ -118,7 +126,7 @@ function showGuild(g, seats = 10) {
 /* #800 part 8 (#918): the 領隊 recruiting view. Browse the public player list (one GET of /api/freeagents, best overall first).
  * #1040: a 系統 filler row has 「簽下」 (POST /api/guild/sign, he takes a seat at once); a fan's player has 「複製邀請」 (a LINE text with the invite link,
  * the line under the row says it was copied, or shows the text when the clipboard is blocked); 「自動補滿」 fills every open seat (POST /api/guild/autofill). */
-function recruitBox(parent, g, seats = 10) {
+function recruitBox(parent, g, seats = GUILD_SEATS) {
   const box = el('div', 'recruit'); parent.append(el('h3', null, '招募球員'), box);
   const open = seats - g.members.length, gone = new Set();
   let kind = '', players = null;
@@ -128,7 +136,7 @@ function recruitBox(parent, g, seats = 10) {
     if (open > 0) {
       const auto = el('button', 'btn', '自動補滿'); auto.type = 'button';
       auto.onclick = async () => { auto.disabled = true; const r = await api('POST', {}, '/autofill'); if (signed(r)) say(r.body.signed ? `已簽下 ${r.body.signed} 位系統球員，先補沒人守的位置。` : '沒有可簽的系統球員了。'); else auto.disabled = false; };
-      box.append(auto, el('p', 'left', '自動補滿：先每個守備位置補一位，再補投手，其餘挑綜合最高的系統球員。'));
+      box.append(auto, el('p', 'left', '自動補滿：先每個守備位置補一位，再補先發、中繼、終結投手，其餘挑綜合最高的系統球員。'));
     }
     const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '招募類型');
     for (const [k, t] of [['', '全部'], ['bat', '打者'], ['pit', '投手']]) { const x = el('button', null, t); x.type = 'button'; x.setAttribute('aria-pressed', String(k === kind)); x.onclick = () => { kind = k; draw(); }; seg.appendChild(x); }
@@ -232,9 +240,10 @@ async function practiceBox(parent, g) {
 
 /* 開打 (#918 part 9): a friendly against another guild's published members (last nightly lock), computed in the browser like 練習賽: zero server calls, never counted (rule 24),
  * the same daily limit. The other guild's starter is its saved one (`sp` in the lock). */
-async function versusBox(parent, g) {
+async function versusBox(parent, g, seats) {
   const box = el('div', 'practice versus'), teamIds = TEAMS.map(t => t.id);
   parent.append(el('h3', null, '開打（對別的公會）'), box);
+  if (!isReady(g, seats)) { box.append(el('p', 'left', entryText(g, seats)), el('p', 'left', '練習賽不受影響：空位由替補球員上場。')); return; }
   box.appendChild(el('p', 'left', '讀取對手…'));
   /* #1001 part 9: a guild with no base team (mine or theirs) plays on stand-ins around the 一軍 median of players.json, frozen into the link */
   const url = lockUrl(await getJson(STANDINGS_URL)), opps = url ? versusOpponents(await getJson(url), g) : [];
@@ -308,12 +317,19 @@ function buildMaker(nameMax, system = []) {
   const label = el('label', null, `團名（最多 ${nameMax} 個字）`), input = el('input'); input.type = 'text'; input.maxLength = nameMax; input.autocomplete = 'off';
   label.appendChild(input); m.appendChild(label);
   /* #1001: no base team; every seat starts empty and players come from the 自由市場 */
-  m.appendChild(el('p', 'left', '新球團一開始每個位置都空著：你是領隊也是總教練（之後可以交棒），隊員從自由市場招募。'));
+  m.appendChild(el('p', 'left', '你是領隊也是總教練（之後可以交棒）。'));
+  let recruit = RECRUIT_AUTO;
+  const seg = el('div', 'seg'), note = el('p', 'left'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '招募方式');
+  const drawRecruit = () => {
+    seg.replaceChildren();
+    for (const [k, t, why] of RECRUIT) { const x = el('button', null, t); x.type = 'button'; x.setAttribute('aria-pressed', String(k === recruit)); x.onclick = () => { recruit = k; drawRecruit(); }; seg.appendChild(x); if (k === recruit) note.textContent = why; }
+  };
+  drawRecruit(); m.append(seg, note);
   const go = el('button', 'btn', '創團'); go.type = 'button';
   go.onclick = async () => {
     const name = input.value.trim(); if (!name) { say('先取一個團名。', true); return; }
-    go.disabled = true; const r = await api('POST', { name });
-    if (r.body && r.body.ok) { say(''); showGuild(r.body.guild, r.body.seats); return; }
+    go.disabled = true; const r = await api('POST', { name, recruit });
+    if (r.body && r.body.ok) { const g = r.body.guild, n = r.body.seats || GUILD_SEATS; say(recruit === RECRUIT_AUTO ? `球團成立，已用系統球員補到 ${countText(g, n)} 人。` : ''); showGuild(g, n); return; }
     go.disabled = false; say(isClosed(r) ? '還沒開放。' : (WHY[r.body.why] || '創團失敗，等一下再試。'), true);
   };
   m.appendChild(go); if (system.length) m.append(...systemPicker(system)); m.hidden = false;
