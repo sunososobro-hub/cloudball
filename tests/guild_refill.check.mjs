@@ -37,7 +37,7 @@ const none = agents.refillPlan([], { bat: agents.SYSTEM_PER_KIND, pit: agents.SY
 if (none.filter(x => x.kind === 'bat').length < F || none.filter(x => x.kind === 'pit').length < F) bad(`an empty pool must refill to ${F} + ${F}, got ${none.length}`);
 if (none.length > agents.FILLER_REFILL_CAP) bad(`a refill is capped at ${agents.FILLER_REFILL_CAP}, got ${none.length}`);
 if (agents.FILLER_FIELD.some(p => !none.some(x => x.kind === 'bat' && agents.systemChoice('bat', x.i).pos === p))) bad('an empty pool must refill every fielding position');
-const full = [...Array(F)].map((_, i) => ({ kind: 'bat', player: JSON.stringify({ pos: agents.FILLER_FIELD[i % 8] }) })).concat([...Array(F)].map(() => ({ kind: 'pit', player: '{}' })));
+const full = [...Array(F)].map((_, i) => ({ kind: 'bat', player: JSON.stringify({ pos: agents.FILLER_FIELD[i % 8] }) })).concat(['SP', 'SP', 'SP', 'SP', 'SP', 'MR', 'MR', 'MR', 'RP', 'RP', 'RP', 'RP', 'CL'].map(role => ({ kind: 'pit', player: JSON.stringify({ role }) })));
 if (agents.refillPlan(full, { bat: 50, pit: 50 }).length) bad('a full pool must not be refilled');
 const hole = full.map(r => (r.kind === 'bat' && posOf(r) === 'SS' ? { ...r, player: JSON.stringify({ pos: 'C' }) } : r));
 const fix = agents.refillPlan(hole, { bat: 50, pit: 50 });
@@ -63,6 +63,7 @@ for (const [i, k] of ks.entries()) {
   if (miss.length) bad(`guild ${i}: no filler at ${miss.join(' ')}`);
 }
 if (!(n("SELECT COUNT(*) AS n FROM players WHERE agent_id LIKE 'sys:%'") > seeded)) bad('the pool must have grown past the seeded fillers');
+if (n("SELECT COUNT(*) AS n FROM guild_members m WHERE m.agent_id LIKE 'sys:%' AND NOT EXISTS (SELECT 1 FROM players p WHERE p.agent_id = m.agent_id)")) bad('a seated filler has no player row (players.name is UNIQUE: a refilled name must not collide)');
 if (n('SELECT COUNT(*) AS n FROM (SELECT agent_id FROM guild_members GROUP BY agent_id HAVING COUNT(*) > 1)')) bad('a filler sits in two guilds');
 if (n("SELECT COUNT(*) AS n FROM (SELECT pid FROM players GROUP BY pid HAVING COUNT(*) > 1)")) bad('a filler id was made twice');
 if (n("SELECT COUNT(*) AS n FROM players WHERE agent_id LIKE 'sys:%'") - seeded > agents.FILLER_REFILL_CAP * GUILDS) bad('refills are over the cap');

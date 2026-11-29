@@ -8,6 +8,7 @@
 import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, isPlace } from '../../league/freeagents.js';
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league/growth.js';
+import { PITCHER_GROUPS } from '../../league/guild_seats.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
 import { refusal as claimRefusal, claimPlayer, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
 import { sitePlayer } from '../../league/site_roster.js';
@@ -98,15 +99,17 @@ export const systemChoice = (kind, i) => {
 /* #1048 pure: which fillers to make so the free pool ({ kind, player } rows) holds FILLER_FLOOR_PER_KIND of each kind and every fielding position.
  * `next` = { bat, pit }: the next unused index of each kind (the seed index, as systemChoice). At most FILLER_REFILL_CAP; [] when the pool is enough. */
 export const refillPlan = (free, next) => {
-  const posOf = r => { try { const p = JSON.parse(r.player || 'null'); return (p && p.pos) || ''; } catch (e) { return ''; } };
-  const have = { bat: 0, pit: 0 }, covered = new Set(), idx = { ...next }, out = [];
-  for (const r of free) if (r.kind in have) { have[r.kind]++; if (r.kind === 'bat') covered.add(posOf(r)); }
+  const posOf = r => { try { const p = JSON.parse(r.player || 'null'); return (p && (p.pos || p.role)) || ''; } catch (e) { return ''; } };
+  const have = { bat: 0, pit: 0 }, covered = new Set(), inGroup = PITCHER_GROUPS.map(() => 0), idx = { ...next }, out = [];
+  const groupOf = role => PITCHER_GROUPS.findIndex(g => g.roles.includes(role));
+  const add = (kind, role) => { have[kind]++; if (kind === 'bat') covered.add(role); else if (groupOf(role) >= 0) inGroup[groupOf(role)]++; };
+  for (const r of free) if (r.kind in have) add(r.kind, posOf(r));
+  const pitHole = () => PITCHER_GROUPS.some((g, k) => inGroup[k] < g.seats);   /* a free pool must hold a whole rotation / bullpen / closer, not just 13 arms */
   while (out.length < FILLER_REFILL_CAP) {
-    const hole = FILLER_FIELD.some(p => !covered.has(p));
-    const kind = have.bat < FILLER_FLOOR_PER_KIND || hole ? 'bat' : have.pit < FILLER_FLOOR_PER_KIND ? 'pit' : null;
+    const kind = have.bat < FILLER_FLOOR_PER_KIND || FILLER_FIELD.some(p => !covered.has(p)) ? 'bat' : have.pit < FILLER_FLOOR_PER_KIND || pitHole() ? 'pit' : null;
     if (!kind) break;
     const i = idx[kind]++, ch = systemChoice(kind, i);
-    have[kind]++; if (kind === 'bat') covered.add(ch.pos);
+    add(kind, kind === 'bat' ? ch.pos : ch.role);
     out.push({ kind, i });
   }
   return out;
@@ -119,14 +122,24 @@ export const refillFillers = async (db, free) => {
   const next = { bat: Math.max(SYSTEM_PER_KIND, Number(metas[0]?.v) || 0), pit: Math.max(SYSTEM_PER_KIND, Number(metas[1]?.v) || 0) };
   const plan = refillPlan(free, next);
   if (!plan.length) return [];
-  const now = Date.now(), steps = [], rows = [];
-  plan.forEach(({ kind, i }, n) => {
-    const { player, ratings } = makePlayer(SYSTEM_SEED + (kind === 'pit' ? 500 : 0) + i, { ...systemChoice(kind, i), nameDraw: 0 });
+  const now = Date.now(), steps = [], rows = [], used = new Set();
+  /* players.name is UNIQUE and INSERT OR IGNORE would drop a filler whose drawn name is taken (the roster then seats a ghost): draw the next name instead */
+  const freeDraw = async seed => {
+    for (let d = 0; d <= CREATE.maxNameDraw; d++) {
+      const name = drawName(seed, d);
+      if (!used.has(name) && !(await db.prepare('SELECT 1 AS x FROM players WHERE name = ?1').bind(name).first())) return d;
+    }
+    return 0;
+  };
+  for (const [n, { kind, i }] of plan.entries()) {
+    const seed = SYSTEM_SEED + (kind === 'pit' ? 500 : 0) + i, nameDraw = await freeDraw(seed);
+    const { player, ratings } = makePlayer(seed, { ...systemChoice(kind, i), nameDraw });
+    used.add(player.name);
     const json = JSON.stringify({ ...player, system: true });
     steps.push(db.prepare(`INSERT OR IGNORE INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at, ${ABILS.map(k => `a_${k}`)}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${ABILS.map((k, j) => `?${j + 9}`)})`)
       .bind('sys:' + player.id, player.id, player.name, kind, ratings.ovr, json, JSON.stringify(ratings), now - n, ...abilsOf(ratings)));
     rows.push({ agent_id: 'sys:' + player.id, kind, ovr: ratings.ovr, player: json });
-  });
+  }
   for (const kind of ['bat', 'pit']) {
     const top = Math.max(next[kind], ...plan.filter(x => x.kind === kind).map(x => x.i + 1));
     steps.push(db.prepare('INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = MAX(CAST(v AS INTEGER), CAST(?2 AS INTEGER))').bind('system_next_' + kind, String(top)));
@@ -348,7 +361,9 @@ export const list = guarded(async ({ request, db }) => {
   const cols = sort === 'ovr' ? ['ovr', 'created_at', 'pid'] : sort === 'new' ? ['created_at', 'pid'] : [`a_${sort}`, 'ovr', 'created_at', 'pid'];
   const raw = q.get('after'), parts = raw == null ? null : raw.split('~');
   if (parts && (parts.length !== cols.length || !parts.slice(0, -1).every(x => /^-?\d{1,16}$/.test(x)) || !CURSOR_PID.test(parts[parts.length - 1]))) return fail(400, 'after');
-  const where = parts ? `WHERE (${cols.join(', ')}) < (${cols.map((c, i) => `?${i + 2}`).join(', ')})` : '';
+  /* #1001 item 5: a 自由市場 player a guild has signed (his 'free:<pid>' is a guild_members key) is off the list until he is let go */
+  const notHeld = "not (agent_id like 'free:%' and exists (select 1 from guild_members gm where gm.agent_id = players.agent_id))";
+  const where = `WHERE ${parts ? `(${cols.join(', ')}) < (${cols.map((c, i) => `?${i + 2}`).join(', ')}) AND ` : ''}${notHeld}`;
   const args = parts ? parts.map((x, i) => i < parts.length - 1 ? Number(x) : x) : [];
   const saves = [], now = Date.now();
   const rows = (await db.prepare(`SELECT pid, name, kind, ovr, player, ratings, created_at, (agent_id LIKE 'free:%') AS free, (agent_id LIKE 'sys:%' AND EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = players.agent_id)) AS seated, ${cols.filter(c => c !== 'pid').join(', ')} FROM players ${where} ORDER BY ${cols.map(c => c + ' DESC').join(', ')} LIMIT ?1`)
@@ -382,7 +397,7 @@ export const reclaim = guarded(async ({ request, db, agent }) => {
   const rel = await db.prepare('SELECT former, released_at FROM releases WHERE pid = ?1').bind(pid).first();
   if (!rel || !canClaim({ tier: FREE_TIER, former: rel.former, releasedOn: Math.floor(rel.released_at / DAY_MS) }, agent.id, Math.floor(Date.now() / DAY_MS))) return fail(403, 'notyours');
   const cur = await db.prepare('SELECT pid FROM players WHERE agent_id = ?1').bind(agent.id).first();
-  if (!(await db.prepare('SELECT 1 AS x FROM players WHERE pid = ?1 AND agent_id = ?2').bind(pid, FREE(pid)).first())) return fail(409, 'taken');
+  if (!(await db.prepare('SELECT 1 AS x FROM players WHERE pid = ?1 AND agent_id = ?2 AND NOT EXISTS (SELECT 1 FROM guild_members WHERE agent_id = ?2)').bind(pid, FREE(pid)).first())) return fail(409, 'taken');   /* a guild holds him (#1001) */
   /* one batch: release the current player (if any), take the old one back, drop the release note */
   const steps = [];
   if (cur) steps.push(db.prepare('UPDATE players SET agent_id = ?2 WHERE agent_id = ?1').bind(agent.id, FREE(cur.pid)),
@@ -455,6 +470,7 @@ export const claim = guarded(async ({ request, db, agent }) => {
   /* the row as claim.js sees it: a 系統 filler is a 二軍 player with system:true; a row an agent holds, or a released one, is a fan's (`fan`) */
   const p = row ? JSON.parse(row.player) : null;
   const known = snap ? snap : row && (row.agent_id.startsWith('sys:') ? { ...p, tier: CLAIM_TIER.SECOND, system: true } : { ...p, tier: CLAIM_TIER.FREE, fan: row.agent_id });
+  if (row && await db.prepare('SELECT 1 AS x FROM guild_members WHERE agent_id = ?1').bind(row.agent_id).first()) return fail(409, 'taken', { reason: CLAIM_REFUSED.taken });   /* a guild holds him (#1001 item 5) */
   const why = claimRefusal(known ? { [pid]: known } : {}, { fan: agent.id, playerId: pid, owns: !!own })
     || (snap && snap.tier !== CLAIM_TIER.FREE ? 'first' : null);   /* a snapshot 二軍 player has no seat row to take: only the 自由市場 is claimed this way */
   if (why) return fail(CLAIM_STATUS[why] || 409, why, { reason: CLAIM_REFUSED[why] });

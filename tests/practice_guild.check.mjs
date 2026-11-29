@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import * as engine from '../engine/index.js';
 import { ROSTERS } from '../league/players.js';
-import { friendlyParam } from '../league/friendly.js';
+import { friendlyParam, parseFriendly } from '../league/friendly.js';
 import { guildRoster } from '../league/guild_roster.js';
 import { MEMBERS_MAX, memberParam, parseMembers, guildProblem, guildRosters, guildShare, guildOpening, practiceMembers, practiceLink, guildPlay, versusLink } from '../league/practice_guild.js';
 
@@ -74,9 +74,9 @@ for (const [what, x, mm] of [['bad x', 'zz', m], ['bad m', friendlyParam(A), '9~
 /* the guild page's button (#800 part 7 screen): view members -> link members -> a game that plays */
 const view = { members: [{ leader: true, me: true, player: { name: '阿傑', kind: 'bat', pos: 'SS', ovr: 99 } }, { ref: 'x', player: null }, { player: { name: '大雄', kind: 'pit', pos: 'MR', ovr: 80 } }, { player: { name: '壞.名', kind: 'bat', pos: 'C', ovr: 50 } }, { player: { name: '老王', kind: 'pit', pos: 'SP', ovr: 70 } }] };
 const pm = practiceMembers(view);
-if (pm.map(x => x.player.name).join() !== '阿傑,大雄,老王') fail(`practiceMembers kept ${pm.map(x => x.player.name).join()}`);
-if (pm[1].player.pos !== 'RP' || pm[2].player.pos !== 'SP') fail('practiceMembers did not map pitcher positions');
-if (practiceMembers({ members: Array(20).fill(view.members[0]) }).length !== MEMBERS_MAX) fail('practiceMembers is not capped');
+if (pm.map(x => x.player.name).join() !== '阿傑,老王,大雄') fail(`practiceMembers kept ${pm.map(x => x.player.name).join()}`);
+if (pm[2].player.pos !== 'RP' || pm[1].player.pos !== 'SP') fail('practiceMembers did not map pitcher positions');
+if (practiceMembers({ members: Array(40).fill(view.members[0]) }).length !== MEMBERS_MAX) fail('practiceMembers is not capped');
 const pl = practiceLink({ members: pm, base: 0, opp: 2, sp: 1, seed: 77, commit: 'abcdef1' });
 if (!pl.link) fail(`practiceLink: ${pl.problem}`);
 else {
@@ -160,3 +160,48 @@ if (/Math\.random|Date\b|fetch\(|XMLHttpRequest|sendBeacon|ledger|farm_games|loc
 
 if (bad.length) { console.log(`practice_guild FAIL (${bad.length})`); for (const b of bad) console.log(' - ' + b); process.exit(1); }
 console.log('practice_guild ok: members in the link, same link = same game, 0 calls, members play');
+
+/* #1049: the whole 26-man roster in one link: 9 batters (8 positions + DH), 4 bench, 5 SP, 7 RP, 1 CL; guild relievers pitch before stand-ins; an old 9-member link is unchanged */
+{
+  const P = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'], mem = [];
+  P.forEach((pos, i) => mem.push({ player: { name: `打${i}`, kind: 'bat', pos, ovr: 60 + i } }));
+  ['C', 'SS', '1B', 'CF'].forEach((pos, i) => mem.push({ player: { name: `板${i}`, kind: 'bat', pos, ovr: 40 + i } }));
+  for (let i = 0; i < 5; i++) mem.push({ player: { name: `先${i}`, kind: 'pit', pos: 'SP', ovr: 70 - i } });
+  for (let i = 0; i < 7; i++) mem.push({ player: { name: `中${i}`, kind: 'pit', pos: 'MR', ovr: 65 - i } });
+  mem.push({ player: { name: '救援', kind: 'pit', pos: 'CL', ovr: 75 } });
+  if (mem.length !== MEMBERS_MAX || MEMBERS_MAX !== 26) fail(`full roster is ${mem.length}, MEMBERS_MAX ${MEMBERS_MAX}`);
+  const pm26 = practiceMembers({ members: mem.slice().reverse() }), pl26 = practiceLink({ members: pm26, base: 0, opp: 1, sp: 0, seed: 5, commit: 'abcdef1' });
+  if (pm26.length !== 26 || !pl26.link) fail(`26-man link: ${pm26.length} ${pl26.problem}`);
+  else {
+    const q = new URL(pl26.link, 'https://example.test/').searchParams, back = parseMembers(q.get('m'));
+    if (!back || back.members.length !== 26 || back.members.filter(x => x.player.pos === 'CL').length !== 1) fail('26-man link does not round-trip');
+    const r = guildOpening(q.get('x'), q.get('m'), engine, ROSTERS);
+    if (r.status !== 'ok' || r.names.length !== 26) fail(`26-man link: ${r.status} ${r.reason} names ${r.names.length}`);
+    const ros = guildRosters(back, parseFriendly(q.get('x')), ROSTERS), gr = ros[back.side === 0 ? parseFriendly(q.get('x')).away : parseFriendly(q.get('x')).home];
+    const pen = gr.pit.filter(p => p.role !== 'SP'), starters = gr.pit.filter(p => p.role === 'SP');
+    if (gr.bench.filter(p => p.name.startsWith('板')).length !== 4) fail('the four bench batters are not on the bench');
+    if (gr.pit.length !== 13 || starters.length !== 5 || pen.slice(0, 8).some(p => !/^(中|救)/.test(p.name))) fail(`guild relievers do not pitch before stand-ins: ${pen.map(p => p.name).join()}`);
+    const bad = mem.slice(); bad.push({ player: { name: '多', kind: 'bat', pos: 'C', ovr: 1 } });
+    if (practiceMembers({ members: bad }).length !== 26) fail('practiceMembers must cap at 26');
+    if (parseMembers(`1~${Array(27).fill('b.SS.50.a').join('~')}`) !== null) fail('27 members accepted');
+  }
+  const old = memberParam(G);
+  if (guildRosters(parseMembers(old), A, ROSTERS).names === undefined) fail('old link no longer loads');
+}
+
+/* #1049: a practice game from a full guild uses at least one guild reliever (checked on 10 seeds, a fixed set) */
+{
+  const mem = [];
+  ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'].forEach((pos, i) => mem.push({ player: { name: `打${i}`, kind: 'bat', pos, ovr: 60 } }));
+  for (let i = 0; i < 5; i++) mem.push({ player: { name: `先${i}`, kind: 'pit', pos: 'SP', ovr: 50 } });
+  for (let i = 0; i < 7; i++) mem.push({ player: { name: `中${i}`, kind: 'pit', pos: 'MR', ovr: 50 } });
+  mem.push({ player: { name: '救援', kind: 'pit', pos: 'CL', ovr: 50 } });
+  let used = 0;
+  for (let seed = 1; seed <= 10; seed++) {
+    const q = new URL(practiceLink({ members: practiceMembers({ members: mem }), base: 0, opp: 1, sp: 0, seed, commit: 'abcdef1' }).link, 'https://example.test/').searchParams;
+    const r = guildOpening(q.get('x'), q.get('m'), engine, ROSTERS), g = r.opening && r.opening.game;
+    if (!g) { fail(`full guild seed ${seed} does not play: ${r.reason}`); continue; }
+    if ((g.stream || []).some(e => e.pitcher && /^(中|救)/.test(e.pitcher))) used++;
+  }
+  if (used < 10) fail(`a full guild used its relievers in ${used} of 10 games`);
+}

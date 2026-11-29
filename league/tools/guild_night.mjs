@@ -31,6 +31,7 @@ import { nightPlan } from '../guild_schedule.js';
 import { stayingMembers, leaversOf, marksFrom, destinations, movesFrom, avoidFor, seatMoved } from '../npc_leave.js';
 import { pitchingFromStream } from './player_stats.mjs';
 import { gameAgents } from '../night_play.js';
+import { GUILD_SEATS } from '../guild_seats.js';
 
 export const SITE_DIR = fileURLToPath(new URL('../site/', import.meta.url));
 const TEAM_ONE = 1;   /* tier 1 = 一軍 */
@@ -115,7 +116,7 @@ export const nightJoined = (g, night, date) => {
 
 /* #978 part 2: where this night's NPC leavers go: a 系統工會 (id `sys-...`) seat that is short after they left (seats = `seats` per guild minus its members),
  * else the 自由市場. -> [{ guild, id, to }] in guild id order; `to` = a 系統工會 id or 'free'. Report only: the run writes no seat (the server applies it). */
-export function leaverMoves(exp, nights, night, date, seats = 10) {
+export function leaverMoves(exp, nights, night, date, seats = GUILD_SEATS) {
   const guilds = exp.guilds.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(g => nightJoined(g, night, date));
   const left = [];
   for (const g of guilds) {

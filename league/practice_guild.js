@@ -5,7 +5,7 @@
  * frozen into the share link, so a friend needs no account and no server row, and the same link plays the same game (rule 11):
  *   play.html?x=<away>-<home>-<awaySP>-<homeSP>-<seed>&e=<engine commit>&m=<side>~<member>~<member>...
  *   side    which side the guild is: 0 away, 1 home (the base team index is that side's team of `x`)
- *   member  <kind>.<pos>.<ovr>.<name>   kind b|p, pos 1B..DH or SP|RP, ovr 1..100 (display), name 1..12 plain characters
+ *   member  <kind>.<pos>.<ovr>.<name>   kind b|p, pos 1B..DH or SP|RP|CL (#1049: CL = the closer; up to MEMBERS_MAX = 26 members, starters first, then bench, relievers, closer; a link of up to 9 is the old one), ovr 1..100 (display), name 1..12 plain characters
  *   order   optional last item `o.<nine digits>` (#918 part 12): the saved batting order, lineup spots 0..8 each once (league/guild_roster.js `batting`);
  *           only written when it is not the base order 012345678, so a link without a saved order stays byte for byte
  *   stand-in optional first item after the side `s.<median>` (#1001 part 7): the guild has no base team; its side plays on generated stand-ins
@@ -25,8 +25,10 @@
 import { friendlyShare, friendlyProblem, parseFriendly, friendlyOpening } from './friendly.js';
 import { guildRoster, isOrder } from './guild_roster.js';
 import { standinBase } from './guild_standin.js';
+import { GUILD_SEATS } from './guild_seats.js';
 
-export const MEMBERS_MAX = 9;
+export const LEGACY_MEMBERS = 9;      /* the old link: a lineup of nine, seated as before */
+export const MEMBERS_MAX = GUILD_SEATS;   /* #1049: the whole 26-man roster: 9 batters, 4 bench, 5 SP, 7 relievers, 1 closer */
 export const BAT_SLOTS = 9;   /* lineup spots of a team, as guild_versus.js / guild_night.js */
 const ORDER_RE = /^o\.([0-8]{9})$/, STANDIN_RE = /^s\.([0-9]{1,3})$/;
 const isMedian = n => Number.isInteger(n) && n >= 1 && n <= 100;
@@ -34,7 +36,7 @@ const IDENTITY = Array.from({ length: BAT_SLOTS }, (_, i) => i).join('');
 /* the order item of a link, or '' (no order, a bad one or the base order) */
 const orderItem = bo => (isOrder(bo, BAT_SLOTS) && bo.join('') !== IDENTITY ? `o.${bo.join('')}` : '');
 const NAME_RE = /^[^.~\u0000-\u001f<>&"'\\]{1,12}$/u;
-const POS_BAT = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'], POS_PIT = ['SP', 'RP'];
+const POS_BAT = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'], POS_PIT = ['SP', 'RP', 'CL'];
 
 export function guildProblem(g) {
   if (!g || typeof g !== 'object') return 'no guild';
@@ -79,16 +81,20 @@ export function parseMembers(s) {
   return guildProblem(g) ? null : g;
 }
 
+/* #1049: members in seating order: the best batter of each position (the lineup), SP by overall, relievers by overall, the closer, then the other batters (bench) by overall */
 export function practiceMembers(view) {
-  const out = [];
+  const all = [];
   for (const m of (view && view.members) || []) {
     const p = m && m.player;
-    if (!p || out.length >= MEMBERS_MAX) continue;
-    const pos = p.kind === 'pit' ? (p.pos === 'SP' ? 'SP' : 'RP') : p.pos;
+    if (!p) continue;
+    const pos = p.kind === 'pit' ? (p.pos === 'SP' || p.pos === 'CL' ? p.pos : 'RP') : p.pos;
     const one = { player: { name: p.name, kind: p.kind, pos, ovr: p.ovr } };
-    if (!guildProblem({ side: 1, members: [one] })) out.push(one);
+    if (!guildProblem({ side: 1, members: [one] })) all.push(one);
   }
-  return out;
+  const byOvr = (a, b) => b.player.ovr - a.player.ovr, bats = all.filter(m => m.player.kind === 'bat').sort(byOvr), pits = all.filter(m => m.player.kind === 'pit');
+  const seen = new Set(), starters = bats.filter(m => !seen.has(m.player.pos) && seen.add(m.player.pos)), bench = bats.filter(m => !starters.includes(m));
+  const pen = pos => pits.filter(m => m.player.pos === pos).sort(byOvr);
+  return [...starters, ...pen('SP'), ...pen('RP'), ...pen('CL'), ...bench].slice(0, MEMBERS_MAX);
 }
 
 /* `standin` (optional, #1001 part 7): the median overall of a guild with no base team; `base` is then only the team index that names the home side */
@@ -106,7 +112,7 @@ export function guildRosters(g, a, base) {
   const t = guildTeam(g, a);
   if (!base[t]) throw new Error(`no team ${t}`);
   const on = g.standin === undefined ? base[t] : standinBase({ guildId: `practice-${t}`, seed: String(a.seed), median: g.standin });
-  const { roster, names } = guildRoster({ id: `practice-${t}`, members: g.members, batting: g.batting }, on);
+  const { roster, names } = guildRoster({ id: `practice-${t}`, members: g.members, batting: g.batting, full: g.members.length > LEGACY_MEMBERS }, on);
   const out = base.map((r, i) => (i === t ? roster : r));
   out.names = names;
   return out;
