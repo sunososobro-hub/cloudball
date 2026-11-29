@@ -6,7 +6,8 @@
  *
  *   node league/tools/site.mjs           print what would be written (no file is written)
  *   node league/tools/site.mjs --write   write the three files
- *   node league/tools/site.mjs --fans fans.json [--write]   real fans [{ team, player }] replace 系統 二軍 players (#437 part 5)
+ *   node league/tools/site.mjs --fans fans.json [--write]   real fans [{ team, player }] replace 系統 二軍 players (#437 part 5);
+ *                 a fan who claimed a snapshot player moves that row to his team's 二軍 and drops `player.replaces` (#627 part 8)
  *
  * Export only: it reads the league modules and the recorded games and never changes an ability or a result
  * (rules 10, 11). No randomness, no clock: two runs give the same bytes. tests/leaguesite.check.mjs keeps the files
@@ -152,6 +153,29 @@ export function placeFans(second, fans = []) {
   return Object.fromEntries(Object.entries(out).map(([id, list]) => [id, list.map(x => x.player)]));
 }
 
+/* #627 part 8: fans who claimed a player of the day-1 snapshot (POST /api/player/claim with a team) keep that player's row: his id is already in
+ * players.json, so he is moved, not added. claims: [{ team, player: { id, replaces? } }] in the fans.json format. Each claimed row goes to `team`'s
+ * 二軍 (tier 2, no system flag); `player.replaces` (the 系統 二軍 filler whose seat he took, chosen by league/claim.js claimPlayer on the server)
+ * is dropped. Refused (an error, the export stops): an unknown team, an id not in players, a 一軍 player, a `replaces` that is not a 系統 二軍
+ * filler of that team. Pure: returns new { id: row } players; no claims = the same bytes. */
+export function placeClaims(players, claims = [], teams = TEAMS) {
+  const out = { ...players }, teamIds = new Set(teams.map(t => t.id));
+  for (const c of claims) {
+    const id = c && c.player && c.player.id, row = id && Object.hasOwn(out, id) ? out[id] : null, gone = c && c.player && c.player.replaces;
+    if (!c || !teamIds.has(c.team)) throw new Error(`claim ${JSON.stringify(id)}: team ${c && c.team} does not exist`);
+    if (!row) throw new Error(`claim ${JSON.stringify(id)}: not a player of the snapshot`);
+    if (row.tier === TIER.FIRST) throw new Error(`claim ${id}: a 一軍 player is never claimed`);
+    if (gone != null) {
+      const r = Object.hasOwn(out, gone) ? out[gone] : null;
+      if (!r || r.system !== true || r.team !== c.team || r.tier !== TIER.SECOND) throw new Error(`claim ${id}: replaces ${gone}, which is not a 系統 二軍 filler of ${c.team}`);
+      delete out[gone];
+    }
+    const { system, ...rest } = row;
+    out[id] = { ...rest, team: c.team, tier: TIER.SECOND };
+  }
+  return out;
+}
+
 /* The factory league as players.json rows (no snapshot): what `turnover_sim.mjs` starts from. */
 export const factoryPlayers = () => buildSite({ second: systemSecond() }).players;
 
@@ -201,12 +225,19 @@ export function validateSite({ teams, players, games }) {
   return bad;
 }
 
-/* The three files as text, exactly as written. */
-export function siteFiles(root = path.resolve(LEAGUE, '..'), fans = []) {
+/* The three files as text, exactly as written. A fan whose player id is a row of `snapshot` (the committed players.json the server claims
+ * against, #627) is a claim (placeClaims, after the day-1 run); every other fan is a created player (placeFans, before it). */
+export function siteFiles(root = path.resolve(LEAGUE, '..'), fans = [], snapshot = fans.length ? committedPlayers(root) : {}) {
+  const isClaim = f => !!(f && f.player && typeof f.player.id === 'string' && Object.hasOwn(snapshot, f.player.id));
   const games = RECORDED_GAMES.map(g => ({ ...g, rec: parseRecording(readFileSync(path.join(root, g.file), 'utf8')) }));
-  const site = day1(buildSite({ games, second: placeFans(fullSecond(), fans) }));
-  site.players = topUpSecond(site.players);
+  const site = day1(buildSite({ games, second: placeFans(fullSecond(), fans.filter(f => !isClaim(f))) }));
+  site.players = placeClaims(topUpSecond(site.players), fans.filter(isClaim));
   return Object.fromEntries(Object.entries(site).map(([k, v]) => [`${k}.json`, JSON.stringify(v, null, 2) + '\n']));
+}
+
+/* the committed league/site/players.json under `root` ({} when there is none) */
+function committedPlayers(root) {
+  try { return JSON.parse(readFileSync(path.join(root, 'league', 'site', 'players.json'), 'utf8')); } catch { return {}; }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
