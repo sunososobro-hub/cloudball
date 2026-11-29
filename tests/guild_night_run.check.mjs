@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { guildRoster } from '../league/guild_roster.js';
 import { siteRoster } from '../league/site_roster.js';
-import { readExport, readPrev, makePlay } from '../league/tools/guild_night.mjs';
+import { readExport, readPrev, makePlay, planFor } from '../league/tools/guild_night.mjs';
 import { guildNight, GUILD_DIR, freeze } from '../league/guild_night.js';
 import { gameAgents } from '../league/tools/guild_night.mjs';
 import { freezeSet } from '../league/agentset.js';
@@ -113,6 +113,21 @@ const r0 = runs(plain, g1), rN = runs(tp, neutralG), rT = runs(tp, tg), rT2 = ru
 if (rN.join() !== r0.join()) bad('a neutral set changed a game');
 if (rT.every((x, i) => x === r0[i])) bad('a non-neutral set changed none of 8 games (not read by the engine?)');
 if (rT.join() !== rT2.join()) bad('the same sets gave different games');
+
+/* #917 part 6: planFor feeds guild_schedule from the export: 休賽 and a dormant guild sit out, the rest play, same input = same plan */
+const gq = (id, over = {}) => ({ ...crowd, id, name: id, members: [m(`Q${id}`, 'bat', 70, 'DH')], ...over });
+const pex = { guilds: [gq('qqqqqqqqqqq1'), gq('qqqqqqqqqqq2'), gq('qqqqqqqqqqq3', { rest: true }), gq('qqqqqqqqqqq4', { idleDays: 99 }), gq('qqqqqqqqqqq5', { settings: { rest: true } }), gq('qqqqqqqqqqq6', { idleDays: 1 })] };
+const pl1 = planFor({ exp: pex, night: 0, prev: {}, players }), pl2 = planFor({ exp: pex, night: 0, prev: {}, players });
+if (JSON.stringify(pl1) !== JSON.stringify(pl2)) bad('planFor is not deterministic');
+if (pl1.rest.join() !== ['qqqqqqqqqqq3', 'qqqqqqqqqqq5'].join()) bad(`planFor rest = ${pl1.rest}`);
+if (pl1.dormant.join() !== 'qqqqqqqqqqq4') bad(`planFor dormant = ${pl1.dormant}`);
+const played = new Set(pl1.divisions.flatMap(d => d.games.flatMap(g => [g.home, g.away])));
+if (played.size !== 2 || ['qqqqqqqqqqq3', 'qqqqqqqqqqq4', 'qqqqqqqqqqq5'].some(id => played.has(id))) bad('planFor: a resting or dormant guild plays');
+const pn = guildNight({ exp: pex, date: '2026-12-11', commit: 'abc1234', season: 1, night: 0, prev: {}, plan: pl1, play, rosterOf });
+const pg = JSON.parse(pn[`${GUILD_DIR}/night-2026-12-11.json`]).games;
+if (pg.length !== 1 || pg.some(g => !played.has(g.home) || !played.has(g.away))) bad('the planned night did not play exactly the plan');
+const fin = planFor({ exp: { guilds: pex.guilds.slice(0, 2) }, night: 1, prev: { standings: { rank: [{ id: 'qqqqqqqqqqq2' }, { id: 'qqqqqqqqqqq1' }] } }, players });
+if (fin.divisions[0].kind !== 'final' || fin.divisions[0].games[0].home !== 'qqqqqqqqqqq2') bad('the final did not use the standings order');
 
 if (problems.length) { console.log('FAIL guild_night_run:\n- ' + problems.join('\n- ')); process.exit(1); }
 console.log(`ok guild_night_run: ${nightFile.games.length} games a night, ${Object.keys(a).length} files, byte-identical twice, night 2 continues night 1`);
