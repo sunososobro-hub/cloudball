@@ -1,7 +1,8 @@
-/* 首頁 tab (#358): the league front page. Pure: data in, HTML string out. Real data only; a block with no data is left out, nothing is invented.
- * Order: latest game (hero) + join card, 戰績, four team cards, latest game videos. Records and strength are display summaries of the published files (rule 10). */
+/* 首頁 tab (#358, layout #1025): the league front page. Pure: data in, HTML string out. Real data only; a block with no data is left out, nothing is invented.
+ * Order: scoreboard hero (latest game) with the one primary button 進球場, 試跑 panel, 戰績, four team cards, latest game videos, join card.
+ * Every other link sits below the hero (owner #1025). Records and strength are display summaries of the published files (rule 10). */
 import { esc, safeUrl, empty, teamOf, teamName, teamCss, tierOneRows, meanOverall, bestOf, logoImg } from './shared.js';
-import { replayLink } from './games.js';
+import { replayLink, GAME_PAGE } from './games.js';
 import { AGENT_PAGE } from './me.js';
 import { seasonAt, health } from '../../league/season_site.js';
 import { farmGameOn, farmUrl } from '../../league/farm.js';
@@ -20,13 +21,17 @@ export function standings(d) {
   return rows;
 }
 
+/* the one primary button on the page (#1025): the replay target of the newest game, else the game page */
+const goButton = g => `<p class="acts"><a class="btn go" href="${esc((g && replayLink(g.replay)) || GAME_PAGE)}">進球場</a></p>`;
+/* scoreboard hero (#1025): two rows like a broadcast score bug, away on top; the winner's row is marked */
 function hero(d, g) {
-  const [h, a] = g.score, home = teamOf(d, g.home), away = teamOf(d, g.away), link = replayLink(g.replay), hl = safeUrl(g.highlight);
-  const side = (id, t, score) => `<div class="sd">${logoImg(id, 128, 'lg', teamName(d, id), true)}<b class="tn">${esc(teamName(d, id))}</b><span class="rc">${recText(t) || '&nbsp;'}</span><b class="sc num">${esc(score)}</b></div>`;
-  const buttons = (link ? `<a class="btn" href="${esc(link)}">看重播</a>` : '') + (hl ? `<a class="btn ghost" href="${esc(hl)}">看重點影片</a>` : '');
-  return `<section class="hero" aria-label="最新一場"><p class="eyebrow">最新一場${g.date ? `・${esc(g.date)}` : ''}</p><div class="vs">${side(g.away, away, a)}<span class="at">對</span>${side(g.home, home, h)}</div>${buttons ? `<p class="acts">${buttons}</p>` : ''}</section>`;
+  const [h, a] = g.score, win = Number(h) > Number(a) ? g.home : Number(a) > Number(h) ? g.away : '';
+  const row = (id, score) => `<div class="sb-row${id === win ? ' win' : ''}">${logoImg(id, 128, 'lg', teamName(d, id), true)}<span class="sd"><b class="tn">${esc(teamName(d, id))}</b><span class="rc">${recText(teamOf(d, id)) || '&nbsp;'}</span></span><b class="sc num">${esc(score)}</b></div>`;
+  return `<section class="hero" aria-label="最新一場"><p class="eyebrow">最新一場${g.date ? `・${esc(g.date)}` : ''}<span class="fin">終場</span></p><div class="sb">${row(g.away, a)}${row(g.home, h)}</div>${goButton(g)}</section>`;
 }
-const joinCard = () => `<section class="join" aria-label="加入聯盟"><h2>捏一個你的球員，看他上場</h2><p>每人一位球員：你決定名字和能力，比賽怎麼打由引擎決定。</p><p class="acts"><a class="btn" href="${esc(AGENT_PAGE)}">建立我的球員</a></p></section>`;
+/* no finished game yet: the hero still carries 進球場 */
+const stage = () => `<section class="stage" aria-label="進球場"><p class="eyebrow">雲端職棒</p><h2>球場開門了</h2>${goButton(null)}</section>`;
+const joinCard = () => `<section class="join" aria-label="加入聯盟"><h2>捏一個你的球員，看他上場</h2><p>每人一位球員：你決定名字和能力，比賽怎麼打由引擎決定。</p><p class="acts"><a class="btn ghost" href="${esc(AGENT_PAGE)}">建立我的球員</a></p></section>`;
 
 function table(d) {
   const rows = standings(d).map(({ t, w, l, rank }) => `<tr><td class="num rk">${rank}</td><td><a class="tl" href="#teams/${encodeURIComponent(t.id)}">${logoImg(t.id, 128, 'lg', t.name)}${esc(t.name)}</a></td><td class="num">${w}</td><td class="num">${l}</td><td class="num">${esc(strengthOf(d, t) ?? '—')}</td></tr>`).join('');
@@ -37,18 +42,20 @@ const person = (rows, role) => { const p = bestOf(rows, role); return p ? `${esc
 function teamCards(d) {
   const cards = d.teams.map(t => {
     const rows = tierOneRows(d, t);
-    return `<a class="hc" href="#teams/${encodeURIComponent(t.id)}"><span class="blk" style="--tc:${teamCss(t.id)}">${logoImg(t.id, 512, 'lg', t.name)}<b>${esc(t.name)}</b></span><dl><div><dt>王牌</dt><dd>${person(rows, 'P')}</dd></div><div><dt>主砲</dt><dd>${person(rows, 'B')}</dd></div></dl></a>`;
+    const st = strengthOf(d, t);
+    return `<a class="hc" href="#teams/${encodeURIComponent(t.id)}"><span class="blk" style="--tc:${teamCss(t.id)}">${logoImg(t.id, 512, 'lg', t.name)}<b>${esc(t.name)}</b>${st ? `<span class="pw"><small>戰力</small><b class="num">${esc(st)}</b></span>` : ''}</span><span class="rec num">${recText(t)}</span><dl><div><dt>王牌</dt><dd>${person(rows, 'P')}</dd></div><div><dt>主砲</dt><dd>${person(rows, 'B')}</dd></div></dl></a>`;
   }).join('');
   return `<section aria-label="四個球團"><h2 class="sec">四個球團</h2><div class="hcards">${cards}</div></section>`;
 }
 
 function videos(d, list) {
+  const hl = safeUrl(list[0].highlight), more = (hl ? `<a class="more" href="${esc(hl)}">看重點影片</a>` : '') + `<a class="more" href="#games">全部影片</a>`;
   const items = list.slice(0, 3).map(g => {
     const link = replayLink(g.replay), [h, a] = g.score, cs = id => teamCss(id);
     const inner = `<span class="thumb" style="--a:${cs(g.away)};--h:${cs(g.home)}"><b class="num">${esc(a)} : ${esc(h)}</b></span><span class="vt"><b>${esc(teamName(d, g.away))} 對 ${esc(teamName(d, g.home))}</b><small class="num">${esc(g.date || '')}</small></span>`;
     return link ? `<a class="vid" href="${esc(link)}">${inner}</a>` : `<div class="vid">${inner}</div>`;
   }).join('');
-  return `<section aria-label="比賽影片"><h2 class="sec">比賽影片<a class="more" href="#games">全部影片</a></h2><div class="vids">${items}</div></section>`;
+  return `<section aria-label="比賽影片"><h2 class="sec">比賽影片<span class="mores">${more}</span></h2><div class="vids">${items}</div></section>`;
 }
 
 /* 試跑 season panel (#743 part 1): day N, tonight's pairings with starters (二軍 mirrors them), last night's scores,
@@ -78,12 +85,11 @@ export function trialPanel(d) {
 }
 
 export function view(d) {
-  const list = newestFirst(d.games), top = [];
-  if (list.length) top.push(hero(d, list[0]));
-  top.push(joinCard());
-  const blocks = [`<div class="top2">${top.join('')}</div>`, trialPanel(d)];
+  const list = newestFirst(d.games);
+  const blocks = [list.length ? hero(d, list[0]) : stage(), trialPanel(d)];
   if (d.teams.length) blocks.push(table(d), teamCards(d));
   if (list.length) blocks.push(videos(d, list));
   if (!d.teams.length && !list.length) blocks.push(empty('聯盟資料還沒發布。'));
+  blocks.push(joinCard());
   return `<div class="home">${blocks.join('')}</div>`;
 }
