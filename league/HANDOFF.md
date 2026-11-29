@@ -37,6 +37,7 @@
 
 - #916 part 1 (#800 part 5): `system_guild.js` (pure) = one 系統工會 per league team (`sys-<team>`, NPC 領隊 / 總教練 `npc:<team>`, `TOP_DIVISION`), `placeFan` (most open seats, FNV tie); D1 seeds the rows (`agents.js` `seedSystemGuilds`); GET /api/guild places a fan with a player, no guild and no guild_fans row; a placed fan can found / join (his row moves) / leave; team names reserved. `tests/system_guild.check.mjs`. Left: guild page text for a 系統工會, league NPC players as its lineup in guild_night (`guild_roster` base team already does it).
 - #916 part 2: joining a 系統工會 by choice: `join` takes `sys-<team>` (`isGuildId`; same seat-checked INSERT / row move; his own one = 409 already), `?join=sys-<team>` previews it, GET returns `systemGuilds` (name, base, seats, taken; all for a guildless fan, the others for a placed one, [] in a fan guild); guild.html maker lists them (full = disabled). `tests/system_guild.check.mjs`.
+- #916 part 3: `guildRoles(g, nameOf)` in `system_guild.js` = the guild page's 領隊 / 總教練 lines + note; a 系統工會 (view `system: true`) shows 電腦領隊 / 電腦總教練 and the note instead of reading its missing NPC rows as "你" (`ui/guild.js`). `tests/system_guild.check.mjs`. Left: nothing of #916 but the 390px look on a device (沒驗到).
 
 ## Known traps
 - The engine looks players up by `name`: full names must stay unique per team or games change.
