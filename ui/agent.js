@@ -6,6 +6,7 @@ import { CREATE, validateCreate, pointKeys, budgetOf, positionFit, presetBody, p
 import { makePreview } from './agent-preview.js';
 import { agentSetBox } from './agentset-box.js';
 import { claimBox } from './claimbox.js';
+import { TEAMS } from '../league/teams.js';
 import { ratingRow } from './bars.js';
 import { attachCompare } from './compare.js';
 import { specOfChoice, specOfRow, LOOK_CHIPS, LOOK_LEGEND } from './preview-spec.js';
@@ -121,16 +122,40 @@ function showMine(row) {
 /* #438: 目前在 二軍 / 自由市場, and one button to move him to the other place (POST /api/player/place; nothing else changes) */
 function placeBox(row) {
   const box = el('div', 'place-now'), line = el('p', 'left'), move = el('button', 'btn ghost'), note = el('p', 'status'); move.type = 'button'; note.setAttribute('role', 'status');
-  let now = placeOf(row.player);
+  let now = placeOf(row.player); const picker = teamPicker(row, () => now);
   const draw = () => { const to = PLACES.find(p => p !== now); line.textContent = `目前在${placeLabel(now)}`; move.textContent = `改去${placeLabel(to)}`; move.dataset.to = to; };
   move.onclick = async () => {
     const key = store.get(), to = move.dataset.to; move.disabled = true; note.textContent = ''; note.classList.remove('err');
     const r = await api('/api/player/place', { method: 'POST', key, body: { place: to } });
     move.disabled = false;
-    if (r.body && r.body.ok) { now = r.body.place; row.player.place = now; draw(); return; }
+    if (r.body && r.body.ok) { now = r.body.place; row.player.place = now; if (now === 'free') delete row.player.team; draw(); if (picker.refresh) picker.refresh(); return; }
     note.classList.add('err'); note.textContent = isClosed(r) ? '還沒開放。' : '換不過去，等一下再試。';
   };
-  draw(); box.append(line, move, note); return box;
+  draw(); box.append(line, move, note, picker); return box;
+}
+
+/* #627 part 11: a created player in 二軍 with no team yet picks one of the league teams (POST /api/player/place {place:'second', team});
+ * the server seats him in that team's 二軍 and /api/fans/export lists him. One tap per team (44px), the picked team is shown, no picker after. */
+function teamPicker(row, placeNow) {
+  const box = el('div', 'team-pick'), line = el('p', 'left'), btns = el('div', 'chips'), note = el('p', 'status'); note.setAttribute('role', 'status');
+  const draw = () => {
+    const t = row.player.team != null ? TEAMS.find(q => q.id === row.player.team) : null;
+    box.hidden = placeNow() !== 'second';
+    if (t) { line.textContent = `二軍球隊：${t.name}`; btns.hidden = true; } else { line.textContent = '想去哪一隊的二軍？'; btns.hidden = false; }
+  };
+  for (const t of TEAMS) {
+    const b = el('button', 'chip', t.short); b.type = 'button'; b.dataset.team = t.id;
+    b.onclick = async () => {
+      const key = store.get(); for (const x of btns.children) x.disabled = true; note.textContent = ''; note.classList.remove('err');
+      const r = await api('/api/player/place', { method: 'POST', key, body: { place: 'second', team: t.id } });
+      for (const x of btns.children) x.disabled = false;
+      if (r.body && r.body.ok) { row.player.team = r.body.team || t.id; draw(); return; }
+      note.classList.add('err'); note.textContent = isClosed(r) ? '還沒開放。' : '選不了這隊，等一下再試。';
+    };
+    btns.appendChild(b);
+  }
+  box.append(line, btns, note); box.refresh = draw; draw();
+  return box;
 }
 
 /* ---- the maker ---- */
