@@ -5,7 +5,8 @@
  *   replayNight({ lockText, beacon, pairs?, night?, play, rosterOf })
  *       lockText = the bytes of league/site/guilds/lock-<date>.json (public before kickoff, carries `round`);
  *       beacon   = a beacon.fetchBeacon result ({ state, beacon }) or a 64-hex string;
- *       pairs    = [{ home, away }] to play; default = the games of `night` (the published night file, parsed), if given.
+ *       pairs    = [{ home, away }] to play; default = the lock's own `pairs` (guild_night.lockFile with a plan, #979 part 4), else the games of
+ *                  `night` (the published night file, parsed), if given. With both the lock's pairs and `night`, the night file must list the same games.
  *     -> { state: 'delayed', label: 延播, reason, games: [] }   no beacon yet / relays down or disagree: nothing is guessed, nothing is played
  *        { state: 'ok', games }                               every game played from kickoffSeed(beacon, lockHash, commit, ...) (guild_night.playGame);
  *                                                             with `night` every seed, replay count and score equals the published one
@@ -36,7 +37,7 @@ export function replayNight({ lockText, beacon, pairs, night, play, rosterOf }) 
   if (!hex) return delayed((beacon && beacon.reason) || 'no beacon');
   if (typeof play !== 'function' || typeof rosterOf !== 'function') throw new Error('replayNight: pass the engine play and rosterOf');
   const lh = lockHash(lockText), byGuild = Object.fromEntries(lock.guilds.map(g => [g.id, g]));
-  const list = pairs || (night && Array.isArray(night.games) ? night.games : null);
+  const list = pairs || (Array.isArray(lock.pairs) ? lock.pairs : null) || (night && Array.isArray(night.games) ? night.games : null);
   if (!list) throw new Error('replayNight: pass pairs or the night file');
   for (const { home, away } of list) if (!byGuild[home] || !byGuild[away]) throw new Error(`replayNight: ${away} v ${home} is not in the lock`);
   const seedOf = (home, away, n) => kickoffSeed({ beacon: hex, lockHash: lh, commit: lock.commit, home, away, replay: n });
@@ -45,9 +46,10 @@ export function replayNight({ lockText, beacon, pairs, night, play, rosterOf }) 
     return { home, away, seed, replays, score: r.score.slice(), r };
   });
   if (!night) return { state: 'ok', games };
-  const head = night.round !== lock.round ? 'round differs from the lock' : night.lockHash !== lh ? 'lockHash differs from the lock bytes'
+  const same = list.length === night.games.length && list.every((g, i) => g.home === night.games[i].home && g.away === night.games[i].away);
+  const head = night.round !== lock.round ? 'round differs from the lock' : !same ? 'pairings differ from the night file' : night.lockHash !== lh ? 'lockHash differs from the lock bytes'
     : night.beacon !== hex ? 'beacon differs from the relays' : null;
-  games.forEach((g, i) => { const p = night.games[i]; g.ok = p.seed === g.seed && p.replays === g.replays && JSON.stringify(p.score) === JSON.stringify(g.score); });
+  games.forEach((g, i) => { const p = night.games[i] || {}; g.ok = p.seed === g.seed && p.replays === g.replays && JSON.stringify(p.score) === JSON.stringify(g.score); });
   const off = games.filter(g => !g.ok).map(g => `${g.away} v ${g.home}`);
   if (head || off.length) return { state: 'mismatch', reason: head || `games differ: ${off.join(', ')}`, games };
   return { state: 'ok', games };

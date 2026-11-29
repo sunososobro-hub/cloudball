@@ -19,7 +19,10 @@
  *   shardOf(key)                            0..LINE_SHARDS-1 (FNV-1a of the key)
  *   gamesOf(ids, night, plan?)              the night's games: the plan's (guild_schedule.nightPlan, #917 part 3) or the old round robin
  *   guildNight({ exp, date, commit, season, night, prev, plan?, moves?, play, rosterOf, beacon?, round? })   the four kinds of file above
- *   lockFile({ exp, date, commit, round? })  { path, text } of the lock alone: the only file public before kickoff (#917 part 3)
+ *   lockFile({ exp, date, commit, round?, night?, plan? })  { path, text } of the lock alone: the only file public before kickoff (#917 part 3);
+ *     with `plan` (and `night`) it also carries `pairs` = [ { home, away } ], the night's games in gamesOf order (#979 part 4): who plays whom is not a seed,
+ *     score or box line, and the lock bytes (hashed into every seed) then fix the pairings too, so a browser can replay before the night file exists;
+ *     no plan = no key, an old lock stays byte for byte
  *   playGame({ home, away, byGuild, seedOf, play, rosterOf })   one game with its tie replays -> { seed, replays, r } (#979 part 2, shared with night_replay.js)
  *   splitPublish(files)                     { before, after }: the lock goes out before the games; night, standings and lines only after the last game
  *   #917 part 7: with `plan` the night file also carries `marks` = { <guild id>: npc_leave.markOf } of every locked guild (play / rest / dormant / bye /
@@ -93,9 +96,14 @@ export function gamesOf(ids, night, plan) {
 const lockText = lock => JSON.stringify(lock) + '\n';
 const withRound = (lock, round) => (round === undefined ? lock : { ...lock, round });
 
-export function lockFile({ exp, date, commit, round }) {
+export function lockFile({ exp, date, commit, round, night, plan }) {
   if (round !== undefined && !(Number.isInteger(round) && round > 0)) throw new Error('lockFile: round must be a whole number > 0');
-  return { path: `${GUILD_DIR}/lock-${date}.json`, text: lockText(withRound(freeze(exp, date, commit), round)) };
+  const lock = withRound(freeze(exp, date, commit), round);
+  if (plan !== undefined) {
+    if (!Number.isInteger(night) || night < 0) throw new Error('lockFile: a plan needs the night as a whole number');
+    lock.pairs = gamesOf(lock.guilds.map(g => g.id), night, plan).map(({ home, away }) => ({ home, away }));
+  }
+  return { path: `${GUILD_DIR}/lock-${date}.json`, text: lockText(lock) };
 }
 
 export function splitPublish(files) {
@@ -119,7 +127,7 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, plan, 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('guildNight: date must be YYYY-MM-DD');
   if (!Number.isInteger(season) || !Number.isInteger(night) || night < 0) throw new Error('guildNight: season and night must be whole numbers');
   if (beacon !== undefined && (!isBeacon(beacon) || round === undefined)) throw new Error('guildNight: beacon must be 64 hex digits and come with its round');
-  const lf = lockFile({ exp, date, commit, round }), lh = beacon === undefined ? null : lockHash(lf.text);
+  const lf = lockFile({ exp, date, commit, round, night, plan }), lh = beacon === undefined ? null : lockHash(lf.text);
   const seedOf = (home, away, n) => (lh ? kickoffSeed({ beacon, lockHash: lh, commit, home, away, replay: n }) : (fnv(`${date}|${home}|${away}`) + n * 7919) >>> 0);
   const lock = freeze(exp, date, commit), ids = lock.guilds.map(g => g.id), byGuild = Object.fromEntries(lock.guilds.map(g => [g.id, g]));
   const table = prev.standings && prev.standings.season === season
