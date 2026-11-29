@@ -9,6 +9,7 @@ import { practiceMembers, practiceLink } from '../league/practice_guild.js';
 import { gamesLeft, takeGame, PRACTICE_PER_DAY } from './practice_limit.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL } from '../league/guild_record.js';
+import { recruitRows, inviteText } from '../league/guild_recruit.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
 const WHY = { already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', limit: '今天換太多次了，明天再試。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
@@ -95,6 +96,7 @@ function showGuild(g, seats = 10) {
   s.appendChild(el('p', 'left', `其他位置由電腦球員補上（最多 ${seats} 位隊員）。`));
   lineupBox(s, g, iAmCoach);
   practiceBox(s, g);
+  if (iAmLeader) recruitBox(s, g);
   const link = el('input'); link.type = 'text'; link.readOnly = true; link.value = inviteUrl(g); link.setAttribute('aria-label', '邀請連結');
   const copy = el('button', 'btn', '複製邀請連結'); copy.type = 'button';
   copy.onclick = async () => { link.select(); try { await navigator.clipboard.writeText(link.value); say('已複製，貼到 LINE 給隊友。'); } catch (e) { say('長按連結複製。'); } };
@@ -105,6 +107,32 @@ function showGuild(g, seats = 10) {
     s.appendChild(out);
   }
   s.hidden = false; $('maker').hidden = true;
+}
+
+/* #800 part 8 (#918): the 領隊 recruiting view. Browse the public player list (one GET of /api/freeagents, best overall first), "邀請" copies a LINE message with the
+ * invite link; the player's fan taps it and joins. No chat, no server write; the server judges the join again. */
+function recruitBox(parent, g) {
+  const box = el('div', 'recruit'); parent.append(el('h3', null, '招募球員'), box);
+  let kind = '', players = null;
+  const draw = () => {
+    box.replaceChildren();
+    const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '招募類型');
+    for (const [k, t] of [['', '全部'], ['bat', '打者'], ['pit', '投手']]) { const x = el('button', null, t); x.type = 'button'; x.setAttribute('aria-pressed', String(k === kind)); x.onclick = () => { kind = k; draw(); }; seg.appendChild(x); }
+    box.appendChild(seg);
+    if (!players) { box.appendChild(el('p', 'left', '讀取球員名單…')); return; }
+    const rows = recruitRows(players, g, kind);
+    if (!rows.length) { box.appendChild(el('p', 'left', '現在沒有可招募的球員。')); return; }
+    const ul = el('ul', 'roster');
+    for (const r of rows) {
+      const li = el('li', 'p'); li.appendChild(el('b', null, `${r.name}（${POS[r.pos] || r.pos || (r.kind === 'pit' ? '投手' : '打者')}・綜合 ${r.ovr}${r.free ? '・自由球員' : ''}）`));
+      const inv = el('button', 'btn', '邀請'); inv.type = 'button';
+      inv.onclick = async () => { const t = inviteText(g, r, inviteUrl(g)); try { await navigator.clipboard.writeText(t); say(`已複製給 ${r.name} 的邀請，貼到 LINE。`); } catch (e) { say(t); } };
+      li.appendChild(inv); ul.appendChild(li);
+    }
+    box.append(ul, el('p', 'left', '邀請只是一段文字，對方用自己的帳號點連結加入；沒有聊天、不花錢。'));
+  };
+  draw();
+  getJson('/api/freeagents?sort=ovr').then(j => { players = j && j.ok && Array.isArray(j.players) ? j.players : []; draw(); });
 }
 
 /* #800 part 8: the 領隊 renames the guild and picks its colour (a fixed palette from the server); one explicit save button, counted as a daily save */
