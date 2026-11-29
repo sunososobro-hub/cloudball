@@ -9,9 +9,11 @@ import { TEAMS } from '../../league/teams.js';
 import { storedSet } from './agentset_store.js';
 import { isNeutral } from '../../league/agentset.js';
 import { SYSTEM_GUILDS, isSystemId, isSystemName, placeFan } from '../../league/system_guild.js';
+import { GUILD_SEATS, FIELDER_SEATS, PITCHER_SEATS, PITCHER_GROUPS } from '../../league/guild_seats.js';
 
 export const NAME_MAX = 12;                       /* characters (code points) of a guild name */
-export const GUILD_SEATS = 10;                  /* members per guild (the rest of the lineup is NPC fill): limited roster seats, owner 2026-11-28 */
+/* members per guild (empty seats are stand-ins): 26 since #1046 (owner 2026-11-29), 13 fielders + 13 pitchers, league/guild_seats.js */
+export { GUILD_SEATS, FIELDER_SEATS, PITCHER_SEATS, PITCHER_GROUPS };
 export const REF_LEN = 10;
 /* the lineup is by slot number, so it stays valid when members come and go: batting slots 0..8 are the nine lineup spots of the base team,
  * rotation slots 0..4 its five starters (the engine's ROTATION_SIZE); a member sits in the slot of the NPC he replaced (part 2 / 5) */
@@ -50,13 +52,20 @@ const viewOf = async (db, g, viewer) => {
   const lineup = lineupAtLock(await db.prepare('SELECT batting, sp FROM guild_lineups WHERE guild_id = ?1').bind(g.id).first());
   /* a member's ref names him to the 領隊 for a removal without showing his agent id */
   const refs = await Promise.all(rows.map(async r => (await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN)));
-  return { id: g.id, name: g.name, system: isSystemId(g.id), color: GUILD_COLORS.includes(g.color) ? g.color : null, rest: g.rest === 1 || g.rest === true, base: baseView(g.base), created: g.created_at, lineup,
+  return { id: g.id, name: g.name, system: isSystemId(g.id), seats: GUILD_SEATS, ready: isReady(rows.length), color: GUILD_COLORS.includes(g.color) ? g.color : null, rest: g.rest === 1 || g.rest === true, base: baseView(g.base), created: g.created_at, lineup,
     /* agent ids never leave the server: roles are flags on the member rows */
     members: rows.map((r, i) => {
       let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
-      return { ref: refs[i], me: r.agent_id === viewer, leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos } : null };
+      /* #1040: `npc` = a signed 系統 filler (agent 'sys:<pid>', the same mark exportPage reads); his player is null once the filler row is gone */
+      return { ref: refs[i], me: r.agent_id === viewer, leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, ...(isHeldSeat(r.agent_id) ? { npc: true } : {}), player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos } : null };
     }) };
 };
+/* #1040: a 系統 filler's agent id is FILLER_PREFIX + pid (functions/lib/agents.js seedSystem); nobody holds it, so the 領隊 signs him (sign / autofill) */
+export const FILLER_PREFIX = 'sys:';
+const isFiller = id => typeof id === 'string' && id.startsWith(FILLER_PREFIX);
+/* #1001 item 5: a 自由市場 player's agent id is FREE_PREFIX + pid (functions/lib/agents.js FREE); a guild holding him is a code-held seat like a filler */
+export const FREE_PREFIX = 'free:';
+const isHeldSeat = id => isFiller(id) || (typeof id === 'string' && id.startsWith(FREE_PREFIX));
 const myGuild = (db, agent) => db.prepare('SELECT g.* FROM guilds g JOIN guild_members m ON m.guild_id = g.id WHERE m.agent_id = ?1').bind(agent.id).first();
 /* fans seated per 系統工會: { <guild id>: n } (none seated = absent) */
 const systemTaken = async db => {
@@ -77,6 +86,12 @@ const placeInSystem = async (db, agent) => {
   return done.meta.changes ? myGuild(db, agent) : null;
 };
 
+/* #1046 (owner 2026-11-29): a guild enters 開打 (games against other guilds) only with every seat taken; 練習賽 stays open (stand-ins fill empty spots).
+ * `ready` in the guild view; a future 報名 route answers `entryRefusal(<members>)` when it is not null (409 notfull with have / need). */
+export const NOT_FULL = 'notfull';
+export const isReady = members => members >= GUILD_SEATS;
+export const entryRefusal = members => (isReady(members) ? null : fail(409, NOT_FULL, { have: members, need: GUILD_SEATS }));
+
 /* a guild id: a fan guild's 12 hex, or a 系統工會 id (#916: joining one by choice uses the same join path as an invite) */
 export const isGuildId = id => typeof id === 'string' && (/^[0-9a-f]{12}$/.test(id) || isSystemId(id));
 const systemList = async (db, except) => {
@@ -96,32 +111,40 @@ export const mine = guarded(async ({ request, db, agent }) => {
   return json(200, { ok: true, guild: g ? await viewOf(db, g, agent.id) : null, invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
 }, { needKey: true });
 
-/* POST /api/guild { name }: found a guild; the founder is 領隊 and 總教練 and the first member. No base team (#1001): every other seat starts empty,
- * a `base` in the body is ignored, and the row stores '' (the column is NOT NULL for the old guilds). */
+/* POST /api/guild { name, recruit? }: found a guild; the founder is 領隊 and 總教練 and the first member. No base team (#1001): a `base` in the body is ignored,
+ * and the row stores '' (the column is NOT NULL for the old guilds). #1046: recruit RECRUIT_AUTO fills every other seat with free 系統 fillers in the same
+ * batch (the autofill picks, no counted move); RECRUIT_MANUAL (also when `recruit` is absent, as old clients send) leaves them empty. The form defaults to auto. */
 export const NO_BASE = '';
+export const RECRUIT_AUTO = 'auto';
+export const RECRUIT_MANUAL = 'manual';
+export const RECRUIT_MODES = [RECRUIT_AUTO, RECRUIT_MANUAL];
 export const create = guarded(async ({ request, db, agent }) => {
   const body = await readBody(request);
   if (!body) return fail(400, 'invalid', { reasons: ['no choice given'] });
   const reasons = [], bad = nameProblem(body.name);
   if (bad) reasons.push(bad);
+  const recruit = body.recruit === undefined ? RECRUIT_MANUAL : body.recruit;
+  if (!RECRUIT_MODES.includes(recruit)) reasons.push(`recruit must be one of ${RECRUIT_MODES.join(', ')}`);
   if (reasons.length) return fail(400, 'invalid', { reasons });
   if (isSystemName(body.name)) return fail(409, 'name');
   /* a fan placed in a 系統工會 may found his own: his seat there is given up in the same batch (#916) */
   const cur = await myGuild(db, agent);
   if (cur && !isSystemId(cur.id)) return fail(409, 'already');
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 12), name = body.name.trim(), now = Date.now();
+  const picks = recruit === RECRUIT_AUTO ? autofillPicks(await freeFillers(db), await playersOf(db, 'SELECT kind, player FROM players WHERE agent_id = ?1', agent.id), GUILD_SEATS - 1) : [];
   try {
     await db.batch([
       ...(cur ? [db.prepare('DELETE FROM guild_members WHERE agent_id = ?1 AND guild_id = ?2').bind(agent.id, cur.id)] : []),
       db.prepare('INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES (?1, ?2, ?3, ?4, ?4, ?5)').bind(id, name, NO_BASE, agent.id, now),
       db.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, ?2, ?3)').bind(agent.id, id, now),
+      ...picks.map(r => seatStep(db, id, r.agent_id, now)),
     ]);
   } catch (e) {
     /* a unique key said no: this fan already founded one (a second tap), or the name is taken */
     const now2 = await myGuild(db, agent);
     return fail(409, now2 && !isSystemId(now2.id) ? 'already' : 'name');
   }
-  return json(201, { ok: true, guild: await viewOf(db, { id, name, base: NO_BASE, leader: agent.id, coach: agent.id, created_at: now }, agent.id) });
+  return json(201, { ok: true, seats: GUILD_SEATS, guild: await viewOf(db, { id, name, base: NO_BASE, leader: agent.id, coach: agent.id, created_at: now }, agent.id) });
 }, { needKey: true });
 
 /* one counted move of this fan (join / leave / remove / hand-over): the first one makes his counter row, then the capped UPDATE. false = over the cap */
@@ -182,27 +205,6 @@ export const remove = guarded(async ({ request, db, agent }) => {
     db.prepare('UPDATE guilds SET coach = leader WHERE id = ?1 AND coach = ?2').bind(g.id, target),
     db.prepare('DELETE FROM guild_members WHERE agent_id = ?1 AND guild_id = ?2').bind(target, g.id),
   ]);
-  return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });
-}, { needKey: true });
-
-/* POST /api/guild/sign { id }: the 領隊 signs a player of the 自由市場 (#1001 item 5): a players row whose agent_id is 'free:<pid>' (released, or a leaver that was stored).
- * No draw, no price: first come first served. The member row is keyed by that agent_id ('free:<pid>', the same way a 系統 filler is 'sys:<pid>'), so the table's key lets
- * exactly one guild have him (409 taken) and the seat check is part of the INSERT (409 full). Counted as a guild move (#808). The player leaves the free list while he is held;
- * `remove` (or his guild going away) puts him back. */
-export const SIGN_ID = /^[A-Za-z0-9_-]{1,64}$/;
-export const sign = guarded(async ({ request, db, agent }) => {
-  const body = await readBody(request);
-  if (!body || typeof body.id !== 'string' || !SIGN_ID.test(body.id)) return fail(400, 'invalid', { reasons: ['id must be a player id'] });
-  const g = await myGuild(db, agent);
-  if (!g) return fail(404, 'none');
-  if (g.leader !== agent.id) return fail(403, 'leader');
-  const who = 'free:' + body.id;
-  if (!(await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(who).first())) return fail(404, 'player');
-  if (!(await countMove(db, agent))) return limited();
-  const done = await db.prepare(`INSERT INTO guild_members (agent_id, guild_id, joined_at) SELECT ?1, ?2, ?3
-    WHERE (SELECT COUNT(*) FROM guild_members WHERE guild_id = ?2) < ?4`).bind(who, g.id, Date.now(), GUILD_SEATS).run().catch(() => null);
-  if (!done) return fail(409, 'taken');   /* the key: another guild (or this one) already holds him */
-  if (!done.meta.changes) return fail(409, 'full');
   return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });
 }, { needKey: true });
 
@@ -272,12 +274,80 @@ export const coach = guarded(async ({ request, db, agent }) => {
   const rows = (await db.prepare('SELECT agent_id FROM guild_members WHERE guild_id = ?1').bind(g.id).all()).results;
   let target = null;
   for (const r of rows) if ((await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN) === body.ref) target = r.agent_id;
-  if (!target) return fail(404, 'member');
+  if (!target || isHeldSeat(target)) return fail(404, 'member');   /* #1040: a 系統 filler (or a signed 自由市場 player) never takes the 總教練 seat */
   if (target !== g.coach) {
     if (!(await countMove(db, agent))) return limited();
     await db.prepare('UPDATE guilds SET coach = ?2 WHERE id = ?1').bind(g.id, target).run();
   }
   return json(200, { ok: true, guild: await viewOf(db, { ...g, coach: target }, agent.id) });
+}, { needKey: true });
+
+/* #1040: the 領隊 fills his own guild's seats with 系統 fillers (agent 'sys:<pid>') nobody can invite. A filler sits in one guild at most
+ * (guild_members.agent_id is the key) and the seat check is part of each INSERT, like `join`. sign = one filler, one counted move; autofill = every open
+ * seat in one batch, one counted move. #1046 (26-man roster): first one filler per fielding position nobody covers, then pitchers per role group
+ * (PITCHER_GROUPS: SP, relief, CL, members' own counted), then best overall while his kind has room (FIELDER_SEATS batters, PITCHER_SEATS pitchers). */
+export const PID_MAX = 64;                         /* characters of a player id in a request */
+export const FIELD_POSITIONS = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+const seatStep = (db, gid, aid, now) => db.prepare(`INSERT OR IGNORE INTO guild_members (agent_id, guild_id, joined_at) SELECT ?1, ?2, ?3
+  WHERE (SELECT COUNT(*) FROM guild_members WHERE guild_id = ?2) < ?4`).bind(aid, gid, now, GUILD_SEATS);
+const posOf = row => { try { const p = JSON.parse(row.player || 'null'); return (p && (p.pos || p.role)) || ''; } catch (e) { return ''; } };
+/* pure: which free fillers ({ agent_id, kind, ovr, player }) fill `open` seats of a guild whose members' players are `have` ({ kind, player }) */
+export const autofillPicks = (free, have, open) => {
+  const pool = [...free].sort((a, b) => b.ovr - a.ovr || String(a.agent_id).localeCompare(String(b.agent_id))), out = [];
+  const take = test => { const i = pool.findIndex(test); if (i < 0 || out.length >= open) return false; out.push(pool.splice(i, 1)[0]); return true; };
+  const covered = new Set(have.filter(m => m.kind === 'bat').map(posOf)), room = { bat: FIELDER_SEATS, pit: PITCHER_SEATS };
+  for (const m of have) if (room[m.kind] !== undefined) room[m.kind]--;
+  const takeKind = test => take(r => room[r.kind] > 0 && test(r)) && room[out[out.length - 1].kind]--;
+  for (const pos of FIELD_POSITIONS) if (!covered.has(pos)) takeKind(r => r.kind === 'bat' && posOf(r) === pos);
+  for (const { roles, seats } of PITCHER_GROUPS) {
+    const inGroup = r => r.kind === 'pit' && roles.includes(posOf(r));
+    for (let n = have.filter(inGroup).length; n < seats && takeKind(inGroup); n++);
+  }
+  while (takeKind(() => true));
+  return out;
+};
+const leaderGuild = async (db, agent) => {
+  const g = await myGuild(db, agent);
+  if (!g) return { no: fail(404, 'none') };
+  return g.leader !== agent.id || isSystemId(g.id) ? { no: fail(403, 'leader') } : { g };
+};
+/* the players ({ kind, player }) a guild already has, and every 系統 filler in no guild: what autofillPicks reads (autofill and an auto create) */
+const playersOf = async (db, sql, arg) => (await db.prepare(sql).bind(arg).all()).results;
+const freeFillers = db => playersOf(db, `SELECT p.agent_id, p.kind, p.ovr, p.player FROM players p WHERE p.agent_id LIKE ?1
+    AND NOT EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = p.agent_id)`, FILLER_PREFIX + '%');
+const seatsTaken = async (db, gid) => (await db.prepare('SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = ?1').bind(gid).first()).n;
+
+/* POST /api/guild/sign { pid }: the 領隊 signs one player nobody holds: a free 系統 filler (agent 'sys:<pid>', #1040) or a 自由市場 player
+ * (agent 'free:<pid>': released, or a stored leaver; #1001 item 5). No draw, no price: first come first served. The member row is keyed by that agent id,
+ * so exactly one guild has him (409 taken) and the seat check is part of the INSERT (409 full); 409 notsys = neither kind. One counted move (#808).
+ * A signed 自由市場 player leaves GET /api/freeagents while he is held; `remove` (or his guild going away) puts him back. */
+export const sign = guarded(async ({ request, db, agent }) => {
+  const body = await readBody(request), pid = body && typeof body.pid === 'string' && body.pid && body.pid.length <= PID_MAX ? body.pid : null;
+  if (!pid) return fail(400, 'invalid', { reasons: ['pid must be a player id'] });
+  const { g, no } = await leaderGuild(db, agent);
+  if (no) return no;
+  const row = await db.prepare('SELECT agent_id FROM players WHERE agent_id IN (?1, ?2)').bind(FILLER_PREFIX + pid, FREE_PREFIX + pid).first();
+  if (!row) return fail(409, 'notsys');
+  const aid = row.agent_id;
+  if (await db.prepare('SELECT 1 AS x FROM guild_members WHERE agent_id = ?1').bind(aid).first()) return fail(409, 'taken');
+  if ((await seatsTaken(db, g.id)) >= GUILD_SEATS) return fail(409, 'full');
+  if (!(await countMove(db, agent))) return limited();
+  if (!(await seatStep(db, g.id, aid, Date.now()).run()).meta.changes) return fail(409, (await db.prepare('SELECT 1 AS x FROM guild_members WHERE agent_id = ?1').bind(aid).first()) ? 'taken' : 'full');
+  return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });
+}, { needKey: true });
+
+/* POST /api/guild/autofill: the 領隊 fills every open seat (up to GUILD_SEATS) with free 系統 fillers; a full guild writes nothing. `signed` = seats filled */
+export const autofill = guarded(async ({ db, agent }) => {
+  const { g, no } = await leaderGuild(db, agent);
+  if (no) return no;
+  const open = GUILD_SEATS - (await seatsTaken(db, g.id));
+  if (open <= 0) return json(200, { ok: true, signed: 0, guild: await viewOf(db, g, agent.id) });
+  const have = await playersOf(db, 'SELECT p.kind, p.player FROM guild_members m JOIN players p ON p.agent_id = m.agent_id WHERE m.guild_id = ?1', g.id);
+  const picks = autofillPicks(await freeFillers(db), have, open);
+  if (!picks.length) return json(200, { ok: true, signed: 0, guild: await viewOf(db, g, agent.id) });
+  if (!(await countMove(db, agent))) return limited();
+  const now = Date.now(), done = await db.batch(picks.map(r => seatStep(db, g.id, r.agent_id, now)));
+  return json(200, { ok: true, signed: done.reduce((n, d) => n + (d.meta.changes || 0), 0), guild: await viewOf(db, g, agent.id) });
 }, { needKey: true });
 
 /* GET /api/guilds/export[?after=<guild id>]: every guild with its members and saved settings for the nightly Node run (#809 part 2), one page at a time.

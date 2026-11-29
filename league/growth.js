@@ -26,6 +26,9 @@ export function growTo(player, ratings, days, ckpt = null) {
   while (s.day < days && ageOn(s) < RETIRE_AGE) trainDay(s, dayRng(player.id, s.day), bonusOn(player, s.day));
   return s;
 }
+/* #1035: an NPC / 系統 player has no daily growth yet (#923) but ages on the same 14-day season clock as a created one:
+ * the age after `days` whole days is ageOn's, stopped at RETIRE_AGE like growTo. Display only. */
+export const npcAgeAt = (age0, days) => Math.min(RETIRE_AGE, ageOn({ age0, day: Math.max(0, days) }));
 export const checkpointOf = s => ({ day: s.day, abil: { ...s.abil } });
 
 export function viewOf(player, ratings, s) {

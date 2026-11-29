@@ -7,7 +7,7 @@
  * Who counts: the owner's word in #179. Game outcomes are never touched here (rule 10): a created player is a row. */
 import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, isPlace } from '../../league/freeagents.js';
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
-import { growTo, viewOf, checkpointOf, CKPT_EVERY } from '../../league/growth.js';
+import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league/growth.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
 import { refusal as claimRefusal, claimPlayer, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
 import { sitePlayer } from '../../league/site_roster.js';
@@ -199,10 +199,11 @@ const SORTS = new Set(['ovr', 'new', 'con', 'pow', 'eye', 'spd', 'arm', 'stuff',
 const FREE = pid => 'free:' + pid;        /* players.agent_id of a released player nobody has picked up */
 /* #564: a created player grows lazily. `ratings` in the row stay his creation ratings (the replay base); each read advances them by
  * one training day per whole day since created_at (league/growth.js, seeded from his id and the day, so the same day is the same numbers).
- * player.ckpt = { day, abil } is a checkpoint written back at most every CKPT_EVERY days; it never leaves the server. 系統 fillers do not grow. */
+ * player.ckpt = { day, abil } is a checkpoint written back at most every CKPT_EVERY days; it never leaves the server. 系統 fillers do not grow but their age follows the same clock (#1035). */
 const grow = (r, now) => {
   const player = JSON.parse(r.player), ratings = JSON.parse(r.ratings);
-  if (player.system || !player.train) return { player, ratings, save: null };
+  if (player.system) return { player: { ...player, age: npcAgeAt(player.age, Math.floor((now - r.created_at) / DAY_MS)) }, ratings, save: null };   /* #1035: ages, does not grow */
+  if (!player.train) return { player, ratings, save: null };
   const ckpt = player.ckpt || null, s = growTo(player, ratings, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
   const view = viewOf(player, ratings, s), { ckpt: hidden, ...shown } = view.player;
   /* write back: the day count moved CKPT_EVERY past the stored checkpoint; ovr (the sort column) follows */
@@ -213,7 +214,7 @@ const grow = (r, now) => {
 const saveStep = (db, x) => db.prepare(`UPDATE players SET player = ?2, ovr = ?3, ${ACOL_SET} WHERE pid = ?1 AND json_extract(player, '$.ckpt.day') IS ?${ABILS.length + 4}`).bind(x.pid, x.player, x.ovr, ...x.abils, x.was);
 const publicRow = (r, now = Date.now(), saves = []) => {
   const g = grow(r, now); if (g.save) saves.push(g.save);
-  return { id: r.pid, name: r.name, kind: r.kind, ovr: g.ratings.ovr, player: g.player, ratings: g.ratings, created: r.created_at, free: !!r.free };
+  return { id: r.pid, name: r.name, kind: r.kind, ovr: g.ratings.ovr, player: g.player, ratings: g.ratings, created: r.created_at, free: !!r.free, ...(r.seated ? { seated: true } : {}) };   /* #1040: seated = a 系統 filler already signed by a guild */
 };
 
 /* #628 part 2 / #807: the daily sweep of inactive fans. Every fan player whose agent made no keyed call for INACTIVE_DAYS (no row in agent_seen:
@@ -310,7 +311,7 @@ export const list = guarded(async ({ request, db }) => {
   const where = `WHERE ${parts ? `(${cols.join(', ')}) < (${cols.map((c, i) => `?${i + 2}`).join(', ')}) AND ` : ''}${notHeld}`;
   const args = parts ? parts.map((x, i) => i < parts.length - 1 ? Number(x) : x) : [];
   const saves = [], now = Date.now();
-  const rows = (await db.prepare(`SELECT pid, name, kind, ovr, player, ratings, created_at, (agent_id LIKE 'free:%') AS free, ${cols.filter(c => c !== 'pid').join(', ')} FROM players ${where} ORDER BY ${cols.map(c => c + ' DESC').join(', ')} LIMIT ?1`)
+  const rows = (await db.prepare(`SELECT pid, name, kind, ovr, player, ratings, created_at, (agent_id LIKE 'free:%') AS free, (agent_id LIKE 'sys:%' AND EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = players.agent_id)) AS seated, ${cols.filter(c => c !== 'pid').join(', ')} FROM players ${where} ORDER BY ${cols.map(c => c + ' DESC').join(', ')} LIMIT ?1`)
     .bind(PAGE_SIZE + 1, ...args).all()).results;
   const shown = rows.slice(0, PAGE_SIZE), players = shown.map(r => publicRow(r, now, saves));
   if (saves.length) await db.batch(saves.map(x => saveStep(db, x)));

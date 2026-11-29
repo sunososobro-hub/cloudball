@@ -2,9 +2,10 @@
  * The 領隊 browses the public player list (GET /api/freeagents, the same answer the free-agent page reads) and "invites" by copying a LINE
  * message that carries the guild's invite link; the player's own fan then taps the link and joins (POST /api/guild/join judges it again).
  *   RECRUIT_SHOW                 the most rows shown
- *   recruitRows(players, g, kind, opts) RECRUIT_SHOW rows { id, name, kind, ovr, pos, free } of players not yet in guild `g`, best overall first;
- *                                kind 'bat' | 'pit' | anything else = both; bad rows are skipped. opts (#1001 item 5): `pos` keeps one position,
- *                                `page` (0 = the first RECRUIT_SHOW) walks the rest. `free` rows are on the 自由市場 and can be signed at once (簽下).
+ *   recruitRows(players, g, kind, opts) RECRUIT_SHOW rows { id, name, kind, ovr, pos, free, sys } of players not yet in guild `g`, best overall first;
+ *                                kind 'bat' | 'pit' | anything else = both; bad rows and 系統 fillers already in a guild (`seated`) are skipped.
+ *                                opts (#1001 item 5): `pos` keeps one position, `page` (0 = the first RECRUIT_SHOW) walks the rest.
+ *                                free = on the 自由市場, sys = a 系統 filler (player.system): the 領隊 signs either (POST /api/guild/sign, 簽下); nobody invites them
  *   recruitPages(players, g, kind, pos)  how many pages recruitRows has for that filter (0 when nothing is left)
  *   positionsOf(players)         the positions the loaded list holds, sorted (for the position filter)
  *   inviteText(g, row, url)      the message to paste in LINE */
@@ -19,8 +20,8 @@ const keep = (players, g, kind, pos) => {
     if (!r || typeof r !== 'object' || typeof r.name !== 'string' || !r.name || !Number.isFinite(r.ovr)) continue;
     if (r.kind !== 'bat' && r.kind !== 'pit') continue;
     if (kind && (kind === 'bat' || kind === 'pit') && r.kind !== kind) continue;
-    if (taken.has(r.name)) continue;
-    const row = { id: String(r.id == null ? r.name : r.id), name: r.name, kind: r.kind, ovr: r.ovr, pos: POS_OF(r.player), free: !!r.free };
+    if (taken.has(r.name) || r.seated) continue;
+    const row = { id: String(r.id == null ? r.name : r.id), name: r.name, kind: r.kind, ovr: r.ovr, pos: POS_OF(r.player), free: !!r.free, sys: !!(r.player && r.player.system) };
     if (pos && row.pos !== pos) continue;
     rows.push(row);
   }
