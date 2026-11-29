@@ -12,6 +12,7 @@
 import { mulberry32 } from '../engine/rng.js';
 import { staffOf, crewFor, umpire } from '../league/staff.js';
 import { validateLine, speak, partsOf } from './clips.js';
+import { bankVoice } from './bankplay.js';
 
 export const SPEAKERS = ['pbp', 'color', 'fan'];   /* play-by-play voice, colour voice, the home team's fan guest */
 const SEEK_GAP = 6;                                /* a jump in playback time longer than this is a seek, not playback */
@@ -54,7 +55,7 @@ function createMemory(teams, seed = 0) {
   const batter = n => m.batters[n] || (m.batters[n] = { pa: 0, ab: 0, h: 0, k: 0, hr: 0, prev: null });
   const pitcher = n => m.pitchers[n] || (m.pitchers[n] = { k: 0, pitches: 0 });
   m.apply = x => {
-    if (x.f !== m.frame) { m.frame = x.f; m.frameRuns = 0; }
+    if (x.f !== m.frame) { m.frame = x.f; m.frameRuns = 0; m.doubledOff = 0; }
     if (x.type === 'half_start') { m.inning = x.inning; m.half = x.half; m.outs = 0; m.halfRuns[x.team][x.inning - 1] = 0; m.runners = [null, null, null, null]; }
     else if (x.type === 'runner_placed') m.runners[x.base] = x.runner;
     else if (x.type === 'substitution') { if (x.role === 'pinch_runner' && m.runners[x.base] === x.out) m.runners[x.base] = x.in; }
@@ -63,7 +64,7 @@ function createMemory(teams, seed = 0) {
     else if (x.type === 'pitch') { pitcher(x.pitcher).pitches++; m.strikes = x.count[1]; m.balls = x.count[0]; m.last = { batter: x.batter, pitcher: x.pitcher, team: x.team }; m.pitchType = x.pitchType; }
     else if (x.type === 'contact') m.pos = x.fielder;
     else if (x.type === 'call') { m.balls = x.count[0]; m.strikes = x.count[1]; }
-    else if (x.type === 'out') { m.outs = x.outs; if (x.from >= 1 && x.from <= 3 && m.runners[x.from] === x.runner) m.runners[x.from] = null; }
+    else if (x.type === 'out') { m.outs = x.outs; if (x.reason === 'doubled_off') m.doubledOff++; if (x.from >= 1 && x.from <= 3 && m.runners[x.from] === x.runner) m.runners[x.from] = null; }
     else if (x.type === 'run_scored') { m.score[x.team]++; m.frameRuns++; m.halfRuns[x.team][m.inning - 1] = (m.halfRuns[x.team][m.inning - 1] || 0) + 1; }
     else if (x.type === 'pa_end') {
       const b = batter(x.batter); b.pa++; b.prev = b.now || null; b.now = x.result;
@@ -110,14 +111,21 @@ function triggerOf(x, m) {
   switch (x.type) {
     case 'game_start': return 'game_start';
     case 'pitch': return x.count[0] === 0 && x.count[1] === 0 ? 'batter_up' : null;
-    case 'call': if (x.count[0] === 3 && x.count[1] === 2 && x.call !== 'foul') return 'full_count'; return x.count[1] === 2 && x.call !== 'foul' && x.call !== 'ball' ? 'two_strikes' : null;
+    case 'call': if (x.count[0] === 3 && x.count[1] === 2 && x.call !== 'foul') return 'full_count';
+      if (x.call === 'ball' && x.count[0] === 3 && x.count[1] < 2) return 'three_balls';   /* #606 part 6: 3-0 / 3-1 after a ball, the count is spoken */
+      return x.count[1] === 2 && x.call !== 'foul' && x.call !== 'ball' ? 'two_strikes' : null;
+    case 'half_start': return 'half_start';   /* #606 part 6: inning, half and the batting team (outs and bases are always 0 / empty here; the extra-inning runner is `runner_placed`) */
     case 'runner_advance': return x.how === 'steal' ? 'stolen_base' : x.how === 'wild_pitch' ? 'wild_pitch' : x.how === 'passed_ball' ? 'passed_ball' : null;   /* balk: its own event below */
     case 'balk': return 'balk';
     case 'pickoff': return x.safe ? 'pickoff_safe' : x.rundown ? 'pickoff_rundown' : 'pickoff_out';
     case 'mound_visit': return x.staff === 'catcher' ? 'catcher_visit' : null;
     case 'out': return x.steal ? 'caught_stealing' : null;
-    case 'pa_end': if (m.frameRuns > 0 && x.result !== 'home_run') return 'run_scores'; return x.result;
-    case 'substitution': return x.role === 'pitcher' ? 'pitching_change' : null;   /* #436: a pinch hitter / runner is not a pitching change; the feed shows its line */
+    case 'pa_end': if (x.result === 'lineout' && m.doubledOff === 1) return 'line_double_play';   /* #606 part 5: a line drive caught and one runner doubled off (a triple play is its own result) */
+      if (x.obstruction) return 'obstruction';   /* #606 part 8: single, the batter awarded second (pa_end.obstruction) */
+      if (x.groundRule) return 'ground_rule_double';   /* #606 part 8: pa_end.groundRule, every runner moves two bases */
+      if (m.frameRuns > 0 && x.result !== 'home_run') return 'run_scores'; return x.result;
+    case 'substitution': return x.role === 'pitcher' ? 'pitching_change' : x.role === 'pinch_hitter' ? 'pinch_hitter' : x.role === 'pinch_runner' ? 'pinch_runner' : x.role === 'defensive' ? 'defensive_sub' : null;   /* #436: a pinch hitter / runner is not a pitching change; #606 part 4: each has its own name-free call */
+    case 'runner_placed': return 'runner_placed';
     case 'decision': return x.pending ? null : 'fan_decision';
     case 'half_end': return 'half_end';
     case 'game_end': return x.walkoff ? 'walkoff' : 'game_end';
@@ -199,6 +207,7 @@ export function validateBank(bank) {
 export function draftFromBank(stream, bank, { seed = 0, teams, describe = () => '' }) {
   const rng = mulberry32((seed ^ 0xc0ffee) >>> 0), mem = createMemory(teams, seed), rules = bank.rules || {}, lines = [], recent = [];
   const gags = { chosen: null, flags: new Set(), used: new Set() };   /* the one running gag of this game and how far it has got */
+  const colorSaid = new Map();   /* colour wordings said so far this game (#607 cap) */
   const turns = new Map();   /* how often each exchange was said: its response and "alt" wordings are said in turn */
   /* the fan guest has his own random stream, so his picks never shift what the other two pick */
   const colorRng = mulberry32((seed ^ 0xc0102) >>> 0);   /* the colour voice's own stream too (#607): rules.colorChance never shifts the other picks */
@@ -232,7 +241,15 @@ export function draftFromBank(stream, bank, { seed = 0, teams, describe = () => 
     turns.set(ex, turn + 1);
     /* #607: the colour voice answers only some calls; a gag line keeps its response, it is the set-up or the payoff */
     const colorChance = T.colorChance !== undefined ? T.colorChance : rules.colorChance !== undefined ? rules.colorChance : 1;
-    if (ex.response && (ex.gag || ex.needs || colorRoll < colorChance)) lines.push(at(x, 'color', say(wordings[turn % wordings.length], slots, 'color'), { delay: delay + RESPONSE_DELAY, priority }));
+    if (ex.response && (ex.gag || ex.needs || colorRoll < colorChance)) {
+      /* #607: a wording already said twice this game is skipped for the next one of the same exchange (the turn still advances, so no RNG is drawn) */
+      let w = wordings[turn % wordings.length];
+      for (let k = 1; k < wordings.length && (colorSaid.get(w) || 0) >= 2; k++) w = wordings[(turn + k) % wordings.length];
+      if ((colorSaid.get(w) || 0) < 2) {   /* every wording of this exchange is used up: the call stands alone */
+        lines.push(at(x, 'color', say(w, slots, 'color'), { delay: delay + RESPONSE_DELAY, priority }));
+        colorSaid.set(w, (colorSaid.get(w) || 0) + 1);
+      }
+    }
     quietUntil = x.t + (rules.minGapSec || 0);
     /* the fan guest, after the two professionals, only on moments where the play is over */
     if (!guest || !FAN_TRIGGERS.has(name)) continue;
@@ -355,11 +372,13 @@ export function planRecorded(lines, stream) {
 }
 
 /* The booth for one game. due(T) returns the lines whose moment has come since the last call. */
-export function createBooth({ stream, seed, bank, script, teams, describe }) {
-  const usable = script && validateScript(script, stream).length === 0, recorded = usable && isRecorded(script);
+export function createBooth({ stream, seed, bank, script, teams, describe, manifest = null }) {
+  const usable = script && validateScript(script, stream).length === 0;
   const guest = guestOf(bank, (usable && script.guest) || (teams && teams[1] && teams[1].id));
-  const all = (usable ? script.lines : draftFromBank(stream, bank, { seed, teams, describe }))
+  const mapped = (usable ? script.lines : draftFromBank(stream, bank, { seed, teams, describe }))
     .map(l => ({ ...l, ...(l.speaker === 'fan' && guest && guest.cast && !l.cast ? { cast: guest.cast } : {}), time: stream[l.at].t + (l.delay || 0) }));
+  /* #605: a game without its own recorded script is voiced from the shared clip bank when a manifest is given (a line with a missing clip stays silent) */
+  const all = !usable && manifest ? bankVoice(mapped, manifest) : mapped, recorded = usable ? isRecorded(script) : !!manifest && all.some(l => l.bank);
   const plan = recorded ? planRecorded(all, stream) : null;
   const lines = plan ? plan.filter(l => !l.drop).sort((a, b) => a.time - b.time) : all;
   let cursor = 0, lastT = null;

@@ -49,6 +49,15 @@ for (const [what, html] of [['no player', myPlayerView(full, '')], ['unknown id'
   { const t = mergeCreated(full, [{ ...rows[0], player: { ...rows[0].player, temper: '溫和' } }, { ...rows[1], player: { ...rows[1].player, temper: 'angry' } }]).players;
     if (t['fa-1'].temper !== '溫和' || 'temper' in t['fa-2'] || 'temper' in d.players['fa-1']) bad('#379: a created player keeps a valid chosen temperament only'); }
   if (render('fa', mergeCreated(missing, rows)).includes('目前沒有人') || !/目前沒有人/.test(render('fa', mergeCreated(missing, null)))) bad('#399: no API rows = the old empty state; rows alone fill an empty site'); }
+/* #438: a created player placed in 二軍 sits in the 二軍 tab only, one placed in 自由市場 in the 自由市場 tab only; 我的球員 names the place and offers the move */
+{ const mk = (id, name, place) => ({ id, kind: 'bat', player: { id, name, num: 5, pos: 'SS', hand: 'R', age: 21, ...(place ? { place } : {}) }, ratings: { ovr: 55, con: 60, pow: 50, eye: 50, spd: 50, arm: 50 } });
+  const d = mergeCreated(full, [mk('pl-s', '二軍新人', 'second'), mk('pl-f', '市場新人', 'free'), mk('pl-o', '舊球員', null)]);
+  const mi = render('minors', d), fa = render('fa', d), cnt = (h, n) => h.split(n).length - 1;
+  if (cnt(mi, '二軍新人') !== 1 || mi.includes('市場新人') || mi.includes('舊球員')) bad('#438: 二軍 tab lists the 二軍-placed player once and nobody else');
+  if (cnt(fa, '市場新人') !== 1 || cnt(fa, '舊球員') !== 1 || fa.includes('二軍新人')) bad('#438: 自由市場 tab lists free / unplaced players once, not the 二軍 one');
+  const a = myPlayerView(d, 'pl-s'), b = myPlayerView(d, 'pl-f');
+  if (!a.includes('目前在二軍') || !a.includes('data-place="free"') || !b.includes('目前在自由市場') || !b.includes('data-place="second"')) bad('#438: 我的球員 shows the place and a button to the other one');
+  if (myPlayerView(d, 'a1').includes('data-place')) bad('#438: a published player gets no move button'); }
 const ag = readFileSync(path.join(ROOT, 'ui/agent.js'), 'utf8');
 if (/Object\.entries\(LOOK\)|外觀：/.test(ag)) bad('agent.js: the look chips (head, skin, hair) stay hidden until #151 (#341)');
 if (seasonLabel(full) !== '熱身賽' || seasonLabel(plain) !== '' || seasonLabel(combine({ teams: { season: '1', teams: [] } })) !== '第 1 季') bad('season label comes from teams.json season only: 0 reads 熱身賽 (#343), later seasons 第 N 季');
@@ -126,6 +135,24 @@ const real = {}; let any = false;
 for (const [k, f] of Object.entries(DATA_FILES)) if (existsSync(path.join(ROOT, f))) { real[k] = JSON.parse(readFileSync(path.join(ROOT, f), 'utf8')); any = true; }
 if (any) { const d = combine(real); for (const [tab] of TABS) { const h = render(tab, d, Object.keys(d.players)[0]); if (/undefined|NaN|\[object/.test(h)) bad(`real data/${tab}: bad output`); } }
 
+/* #379 part 15: rivalries from season.json `rivals`, only of a finished season (no spoiler of nights not revealed yet) */
+{ const g = { home: 'pheasants', away: 'owls', score: [1, 2] };
+  const trial = { trial: true, start: '2026-11-01', seasons: [{ n: 1, rivals: { nemesis: { pheasants: 'owls', owls: 'gone' }, top: { a1: [{ id: 'a3', points: 1.5 }, { id: 'ghost', points: 1 }] } } }, { n: 2, rivals: { nemesis: { owls: 'pheasants' }, top: { a1: [{ id: 'a2', points: 9 }] } } }],
+    nights: [{ season: 1, day: 0, phase: 'season', games: [g] }, { season: 2, day: 1, phase: 'season', games: [g] }] };
+  const at = today => ({ ...full, trial, today }), riv = h => [...h.matchAll(/<p class="riv">([\s\S]*?)<\/p>/g)].map(m => m[1]), nem = h => [...h.matchAll(/<p class="nem">([^<]*)<\/p>/g)].map(m => m[1]);
+  const open = d => render('teams', d, '', 'pheasants', 'all', 'a1');
+  const on = open(at('2026-11-02'));
+  if (riv(on).length !== 1 || !riv(on)[0].includes('第 1 季') || !riv(on)[0].includes('陳自由') || !riv(on)[0].includes('1.5') || riv(on)[0].includes('ghost') || riv(on)[0].includes('李二軍')) bad(`rivals: the open card shows last season's top grudges, site players only (got ${riv(on)})`);
+  if (nem(on).join() !== '宿敵：新竹爆肝貓頭鷹') bad(`rivals: the 宿敵 line is the team card's, opponent on the site only (got ${nem(on)})`);
+  if (riv(render('teams', at('2026-11-02'), '', 'pheasants')).length) bad('rivals: a closed card shows no grudge line');
+  const first = open(at('2026-11-01'));
+  if (riv(first).length || nem(first).length) bad('rivals: the first season (not finished) shows nothing');
+  const over = open(at('2026-11-05'));
+  if (!riv(over)[0] || !riv(over)[0].includes('第 2 季') || !riv(over)[0].includes('李二軍') || nem(over).join() !== '宿敵：台北房貸帝雉') bad(`rivals: after the run the last season is shown (got ${riv(over)} / ${nem(over)})`);
+  if (riv(open(full)).length || nem(open(full)).length || riv(open({ ...full, trial: { ...trial, seasons: [{ n: 1 }, { n: 2 }] }, today: '2026-11-02' })).length) bad('rivals: no file, no date or no rivals key -> no line');
+  for (const tab of ['minors', 'fa']) { const id = tab === 'minors' ? 'a2' : 'a3', d = { ...at('2026-11-02'), trial: { ...trial, seasons: [{ n: 1, rivals: { nemesis: {}, top: { [id]: [{ id: 'a1', points: 2 }] } } }, { n: 2 }] } };
+    if (!(riv(render(tab, d, '', 'all', id))[0] || '').includes('&lt;b&gt;王大明')) bad(`rivals: the ${tab} open card shows its grudge line, names escaped`); }
+}
 const html = readFileSync(path.join(ROOT, 'index.html'), 'utf8'), page = readFileSync(path.join(ROOT, 'ui/site-page.js'), 'utf8');
 if (!/ui\/site-page\.js/.test(html)) bad('index.html must load ui/site-page.js');
 if (!/href="play\.html"/.test(html) || !existsSync(path.join(ROOT, 'play.html'))) bad('the data site must link to the game (play.html)');
