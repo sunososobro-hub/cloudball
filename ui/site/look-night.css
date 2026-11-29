@@ -1,0 +1,22 @@
+/* Look A 夜間球場 (#1025), index.html only: navy-black night sky, warm floodlight yellow, LED score digits (Bebas Neue).
+ * Re-colours the shared vars of ui/guide.css, so every tab follows; ui/site/home.css reads the hero vars. Inspired by broadcast score bugs, nothing copied. */
+:root{color-scheme:dark;--bg:#060a14;--panel:#0c1322;--glass:#0c1322;--ink:#f2f4f8;--muted:#8b96ab;--soft:#b6bfce;--line:#1d2943;--line2:#141d31;--gold:#ffc94d;--accent:#ffc94d;--on-accent:#1a1300;--r:12px;
+  --hero-bg:radial-gradient(90% 70% at 18% -25%,rgba(255,214,120,.28),transparent 60%),radial-gradient(90% 70% at 82% -25%,rgba(255,214,120,.22),transparent 60%),#0a1120;
+  --sb-bg:#03060c;--sb-line:#1f2b45;--sb-ink:#f2f4f8;--win:#ffd76a;--nf:'Bebas Neue','Noto Sans TC',sans-serif;--hf:'Noto Sans TC',sans-serif}
+html{background:radial-gradient(120% 60% at 50% -10%,#0f1a33,var(--bg) 55%) fixed;font-family:'Noto Sans TC',system-ui,sans-serif}
+h1{font:700 22px/1.2 'Noto Sans TC',sans-serif;letter-spacing:.18em;margin:0;color:#fff}
+h1 small{font-size:12px;letter-spacing:.05em;font-weight:600;color:var(--gold);margin-left:10px;padding:2px 8px;border:1px solid rgba(255,201,77,.45);border-radius:4px}
+.num,.num *{font-family:var(--nf);font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;padding-top:max(14px,env(safe-area-inset-top))}.top h1{flex:none}
+#tabs{flex:1 1 100%;gap:4px;padding:6px 0 10px;border-bottom:1px solid var(--line2)}
+#tabs a{border:0;border-radius:0;color:var(--muted);font-weight:600;border-bottom:2px solid transparent}
+#tabs a:hover{color:var(--ink)}#tabs a[aria-selected="true"]{background:none;color:var(--gold);border-bottom-color:var(--gold)}
+@media (min-width:900px){#tabs{flex:1 1 auto;border:0;padding:0;justify-content:flex-end}}
+.sb-row.win .sc{text-shadow:0 0 18px rgba(255,201,77,.55)}
+.btn.go{box-shadow:0 0 0 1px rgba(255,201,77,.5),0 8px 30px rgba(255,190,60,.28)}
+.flt a{border-radius:8px}.flt a[aria-current="true"],.tc[aria-expanded="true"]{border-color:var(--gold);background:rgba(255,201,77,.12);color:var(--gold)}
+.pc,.tc{border-color:var(--line);background:var(--panel)}.pc.open{border-color:var(--gold)}
+.ab .bar{background:#18223a}.dt tbody tr{border-top-color:var(--line2)}.dt thead th{border-bottom-color:var(--line)}
+.agent-entry a{border-color:var(--gold);background:var(--gold);color:var(--on-accent)}
+.empty{border-color:var(--line);border-radius:var(--r)}
+footer{color:var(--muted)}footer a{color:var(--gold)}
