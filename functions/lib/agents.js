@@ -213,7 +213,7 @@ const grow = (r, now) => {
 const saveStep = (db, x) => db.prepare(`UPDATE players SET player = ?2, ovr = ?3, ${ACOL_SET} WHERE pid = ?1 AND json_extract(player, '$.ckpt.day') IS ?${ABILS.length + 4}`).bind(x.pid, x.player, x.ovr, ...x.abils, x.was);
 const publicRow = (r, now = Date.now(), saves = []) => {
   const g = grow(r, now); if (g.save) saves.push(g.save);
-  return { id: r.pid, name: r.name, kind: r.kind, ovr: g.ratings.ovr, player: g.player, ratings: g.ratings, created: r.created_at, free: !!r.free };
+  return { id: r.pid, name: r.name, kind: r.kind, ovr: g.ratings.ovr, player: g.player, ratings: g.ratings, created: r.created_at, free: !!r.free, ...(r.seated ? { seated: true } : {}) };   /* #1040: seated = a 系統 filler already signed by a guild */
 };
 
 /* #628 part 2 / #807: the daily sweep of inactive fans. Every fan player whose agent made no keyed call for INACTIVE_DAYS (no row in agent_seen:
@@ -308,7 +308,7 @@ export const list = guarded(async ({ request, db }) => {
   const where = parts ? `WHERE (${cols.join(', ')}) < (${cols.map((c, i) => `?${i + 2}`).join(', ')})` : '';
   const args = parts ? parts.map((x, i) => i < parts.length - 1 ? Number(x) : x) : [];
   const saves = [], now = Date.now();
-  const rows = (await db.prepare(`SELECT pid, name, kind, ovr, player, ratings, created_at, (agent_id LIKE 'free:%') AS free, ${cols.filter(c => c !== 'pid').join(', ')} FROM players ${where} ORDER BY ${cols.map(c => c + ' DESC').join(', ')} LIMIT ?1`)
+  const rows = (await db.prepare(`SELECT pid, name, kind, ovr, player, ratings, created_at, (agent_id LIKE 'free:%') AS free, (agent_id LIKE 'sys:%' AND EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = players.agent_id)) AS seated, ${cols.filter(c => c !== 'pid').join(', ')} FROM players ${where} ORDER BY ${cols.map(c => c + ' DESC').join(', ')} LIMIT ?1`)
     .bind(PAGE_SIZE + 1, ...args).all()).results;
   const shown = rows.slice(0, PAGE_SIZE), players = shown.map(r => publicRow(r, now, saves));
   if (saves.length) await db.batch(saves.map(x => saveStep(db, x)));
