@@ -43,6 +43,12 @@ const two = { guilds: [{ id: 'a', name: 'a', base: 'TPE', members: [npc('Ai', 90
 const nights2 = nights.map(n => ({ ...n, marks: { ...n.marks, c: 'dormant' } }));
 const mv3 = leaverMoves(two, nights2, NIGHT, DATE);
 if (mv3.map(m => m.to).join() !== 'sys-x,free') bad(`one seat, two leavers -> ${mv3.map(m => m.to)}`);
+/* a 系統工會 NPC who leaves for being benched does not bounce back into the seat he just freed (cooldown) */
+const sysExp = { guilds: [{ id: 'sys-a', name: 'a', base: 'TPE', members: [npc('Za', 90, day('2026-12-01'))] }, { id: 'sys-b', name: 'b', base: 'TPE', members: Array.from({ length: 10 }, (_, i) => npc('U' + i, 50, day('2026-12-01'))) }] };
+const nightsA = nights.map(n => ({ ...n, marks: { 'sys-a': 'dormant', 'sys-b': 'play' } }));
+const mv4 = leaverMoves(sysExp, nightsA, NIGHT, DATE);
+if (mv4.length !== 1 || mv4[0].to !== 'free') bad(`a leaver bounced back to his own guild or sys-b is full: ${JSON.stringify(mv4)}`);
+if (L.destinations([{ id: 'Z', from: 'sys-a' }], [{ id: 'sys-a', open: 1 }, { id: 'sys-b', open: 1 }])[0].to !== 'sys-b') bad('destinations must skip the guild he left');
 /* 3. withoutLeavers(date) takes the leaver out of the lock export, fans stay */
 const names = withoutLeavers(exp, nights, NIGHT, DATE).guilds[0].members.map(m => m.player.name);
 if (names.includes('Ai') || !names.includes('Late') || !names.includes('Fan')) bad(`lock members = ${names}`);
