@@ -23,3 +23,9 @@ export const placeFan = (taken, seats, who) => {
   }
   return best;
 };
+
+/* the guild page text of a 系統工會 (#916 part 3): the roles are the NPC leader / coach (no member holds them), and what a member may not do. Pure text. */
+export const SYSTEM_ROLE_NAME = '電腦（系統）';
+export const systemGuildNote = '系統工會：領隊和總教練都是電腦，沒有人能改團名、移除隊員或排打序，打序由電腦自動排。你是一般隊員，隨時可以離團。';
+/* name shown beside 領隊 / 總教練: a member holding the role, else the NPC (system guild) or the viewer himself (his own new guild has no player yet) */
+export const roleName = (m, system, meName = '你') => (m ? (m.player ? m.player.name : meName) : (system ? SYSTEM_ROLE_NAME : meName));

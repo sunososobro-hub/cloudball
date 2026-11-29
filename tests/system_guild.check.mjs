@@ -7,13 +7,14 @@
  *   - a placed fan can save the lineup, rename, remove or hand over (the NPC 總教練 keeps the automatic lineup), or cannot leave, found his own guild or join by invite;
  *   - a 系統工會 is placed past GUILD_SEATS, or an answer shows an agent id;
  *   - a guildless fan cannot see the 系統工會 list, preview one or join one by choice, a placed fan cannot switch to another, a fan guild member sees the list,
- *     or a join by choice takes a full 系統工會, an unknown sys- id, or the one he is already in.
+ *     or a join by choice takes a full 系統工會, an unknown sys- id, or the one he is already in;
+ *   - the guild page names the NPC 領隊 / 總教練 of a 系統工會 (never 「你」) or its note is missing (#916 part 3, `roleName`, `systemGuildNote`).
  * Usage: node tests/system_guild.check.mjs */
 import { createRequire } from 'node:module';
 import * as agents from '../functions/lib/agents.js';
 import * as guild from '../functions/lib/guild.js';
 import { TEAMS } from '../league/teams.js';
-import { SYSTEM_GUILDS, TOP_DIVISION, placeFan, isSystemId, isSystemName } from '../league/system_guild.js';
+import { SYSTEM_GUILDS, TOP_DIVISION, placeFan, isSystemId, isSystemName, roleName, systemGuildNote, SYSTEM_ROLE_NAME } from '../league/system_guild.js';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = (process.removeAllListeners('warning'), require('node:sqlite'));
@@ -126,6 +127,16 @@ const [kp, gp] = placed[0];
 if (!gp?.system) bad('the first of the seat run must be placed');
 is('placed fan leaves', await call(guild.leave, env, { method: 'POST', k: kp }), 200);
 if ((await call(guild.mine, env, { k: kp })).body?.guild !== null) bad('a placed fan who left must stay guildless');
+
+/* #916 part 3: the page text of a 系統工會 */
+{
+  const view = gp; /* a placed fan's view of his 系統工會: nobody holds the roles */
+  if (view.members.some(m => m.leader || m.coach)) bad('no member of a 系統工會 may hold 領隊 or 總教練');
+  const who = role => view.members.find(m => m[role]);
+  for (const role of ['leader', 'coach']) if (roleName(who(role), view.system) !== SYSTEM_ROLE_NAME) bad(`a 系統工會 ${role} must show ${SYSTEM_ROLE_NAME}, got ${roleName(who(role), view.system)}`);
+  if (roleName({ player: { name: 'X' } }, false) !== 'X' || roleName({ me: true }, false) !== '你' || roleName(undefined, false) !== '你') bad('a fan guild must keep showing the member name / 你');
+  if (!/領隊和總教練都是電腦/.test(systemGuildNote) || !/離團/.test(systemGuildNote)) bad('the 系統工會 note must say the roles are the computer and that he may leave');
+}
 
 if (problems.length) { console.error(`FAILED: ${problems.length} problem(s)`); for (const p of problems) console.error('  ' + p); process.exit(1); }
 console.log(`OK system_guild: ${TEAMS.length} 系統工會 (NPC 領隊 + 總教練, top division), placement by open seats up to ${guild.GUILD_SEATS}, placed fans can found / join / leave, a 系統工會 can be picked, team names reserved.`);
