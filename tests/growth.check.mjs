@@ -8,7 +8,7 @@
  * Usage: node tests/growth.check.mjs */
 import { createRequire } from 'node:module';
 import { CREATE, makePlayer } from '../league/freeagents.js';
-import { growTo, viewOf, checkpointOf, CKPT_EVERY } from '../league/growth.js';
+import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../league/growth.js';
 import { ABIL_MAX, DAYS_PER_SEASON, ACTIVE_BONUS, overallOf } from '../league/training.js';
 import { RETIRE_AGE } from '../league/callup.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
@@ -20,6 +20,15 @@ const r = rng(564), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const EDGE = Math.floor(DAYS_PER_SEASON / 3);   /* a third of a season of the mini-game bonus (#1027; was 60 of 180), rounded down */
 const DAYS = [1, 7, 29, 30, 31, 100, DAYS_PER_SEASON, 400];
 
+/* #1035: an NPC ages like a created player of the same age: same age after N * DAYS_PER_SEASON days, N = 1..3 (own rng: the loop below keeps its draws) */
+{ const made = makePlayer(1035, choiceOf(0, rng(1035))), p = made.player;
+  for (let n = 1; n <= 3; n++) {
+    const created = viewOf(p, made.ratings, growTo(p, made.ratings, n * DAYS_PER_SEASON)).player.age, npc = npcAgeAt(p.age, n * DAYS_PER_SEASON);
+    if (created !== npc || npc !== p.age + n) bad(`NPC age after ${n} seasons ${npc}, created ${created}, want ${p.age + n}`);
+  }
+  if (npcAgeAt(p.age, DAYS_PER_SEASON - 1) !== p.age) bad('NPC aged before a full season');
+  if (npcAgeAt(p.age, 100000) !== RETIRE_AGE) bad('NPC age passes RETIRE_AGE');
+}
 for (let i = 0; i < 40; i++) {
   const made = makePlayer(1000 + i * 7, choiceOf(i, r)), { player: p, ratings: R } = made, tag = `${p.id} (${p.role ? 'pit' : 'bat'})`;
   const v0 = viewOf(p, R, growTo(p, R, 0));
