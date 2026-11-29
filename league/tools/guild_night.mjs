@@ -28,7 +28,7 @@ import { guildRoster } from '../guild_roster.js';
 import { siteRoster } from '../site_roster.js';
 import { guildPower } from '../guild_power.js';
 import { nightPlan } from '../guild_schedule.js';
-import { stayingMembers, leaversOf, marksFrom, destinations } from '../npc_leave.js';
+import { stayingMembers, leaversOf, marksFrom, destinations, movesFrom, avoidFor, seatMoved } from '../npc_leave.js';
 import { pitchingFromStream } from './player_stats.mjs';
 import { gameAgents } from '../night_play.js';
 
@@ -100,7 +100,10 @@ export function readNights(dir, season) {
 }
 
 /* #917 part 7: the export with the NPC members who have left by `night` taken out */
-export const withoutLeavers = (exp, nights, night, date) => ({ ...exp, guilds: exp.guilds.map(g => stayingMembers(nightJoined(g, night, date), nights, night)) });
+export const withoutLeavers = (exp, nights, night, date) => {
+  const left = { ...exp, guilds: exp.guilds.map(g => stayingMembers(nightJoined(g, night, date), nights, night)) };
+  return seatMoved(left, movesFrom(nights, night));   /* #978 part 5: leavers of earlier nights sit in their 系統工會 */
+};
 
 /* #978 part 2: the export's `player.joined` is a UTC day (days since 1970), the leave rule wants a night index. With the night's `date` (YYYY-MM-DD, one night
  * a day) a member who joined d days before it joined at night `night - d`; before the season's first night = 0. No (valid) date = the guild as it is. */
@@ -122,10 +125,22 @@ export function leaverMoves(exp, nights, night, date, seats = 10) {
       ? [{ id: m.player.name, name: m.player.name, npc: true, joined: m.player.joined, ovr: m.player.ovr }] : []));
     for (const l of leaversOf({ members, marks: marksFrom(nights, g.id, night) })) if (l.night === night) left.push({ guild: g.id, id: l.id, name: l.name });
   }
+  const history = movesFrom(nights, night);
   const gone = new Set(left.map(l => l.guild + '/' + l.id));
   const open = guilds.filter(g => /^sys-/.test(g.id)).map(g => ({ id: g.id, open: Math.max(0, seats - (g.members || []).filter(m => !(m && m.player && gone.has(g.id + '/' + m.player.name))).length) }));
-  const to = destinations(left.map(l => ({ ...l, from: l.guild })), open);
+  const to = destinations(left.map(l => ({ ...l, from: l.guild, avoid: avoidFor(history, l.id, night) })), open);
   return left.map((l, i) => ({ guild: l.guild, id: l.id, to: to[i].to }));
+}
+
+/* #978 part 5: the night's moves as the night file records them: { guild, id, to, night, player }, `player` = the leaver's export entry so a later night can seat
+ * him in the 系統工會 (seatMoved) without asking the server; `exp` = the export the moves were computed on (the plain one, with the leavers still in) */
+export function moveRecords(exp, moves, night) {
+  const by = new Map(exp.guilds.map(g => [g.id, g]));
+  return moves.map(m => {
+    const seat = ((by.get(m.guild) || {}).members || []).find(x => x && x.player && x.player.name === m.id);
+    const { joined, ...player } = (seat && seat.player) || {};
+    return { guild: m.guild, id: m.id, to: m.to, night, ...(seat ? { player } : {}) };
+  });
 }
 
 /* #917 part 5: the files one run writes. round only = before kickoff (lock alone, `play` never called); round + beacon = after kickoff (all files,
@@ -153,9 +168,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const published = round !== undefined && beacon !== undefined && existsSync(lockAt) ? readFileSync(lockAt, 'utf8') : null;
   const plain = readExport(readFileSync(file, 'utf8')), prev = readPrev(out, season);
   const exp = a.includes('--plan') ? withoutLeavers(plain, readNights(out, season), night, date) : plain;
-  if (a.includes('--plan')) for (const m of leaverMoves(plain, readNights(out, season), night, date)) console.log(`leaver ${m.guild} ${m.id} -> ${m.to}`);
+  const moves = a.includes('--plan') ? leaverMoves(seatMoved(plain, movesFrom(readNights(out, season), night)), readNights(out, season), night, date) : [];
+  for (const m of moves) console.log(`leaver ${m.guild} ${m.id} -> ${m.to}`);
   const plan = a.includes('--plan') ? planFor({ exp, night, prev, players }) : undefined;
-  const files = nightFiles({ exp, date, commit, season, night, prev, plan, play, rosterOf, round, beacon, published });
+  const files = nightFiles({ exp, date, commit, season, night, prev, plan, moves: moveRecords(plain, moves, night), play, rosterOf, round, beacon, published });
   for (const [p, text] of Object.entries(files)) {
     const rel = p.replace(/^league\/site\//, ''), dest = path.join(out, rel);
     if (a.includes('--write')) { mkdirSync(path.dirname(dest), { recursive: true }); writeFileSync(dest, text); }
