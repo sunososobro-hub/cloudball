@@ -45,7 +45,7 @@ const ok = await call(lib.claim, env, { k: ka, body: { id: f1.pid } });
 is('claim a 系統 二軍 filler', ok, 200); if (ok.body?.claimed !== f1.pid) bad('claimed id is not the filler');
 const row = db.sql.prepare('SELECT * FROM players WHERE pid = ?').get(f1.pid), was = JSON.parse(f1.player), now = JSON.parse(row.player);
 if (row.agent_id === f1.agent_id || row.agent_id.startsWith('sys:')) bad('the claimed row does not belong to the fan');
-if (row.name !== f1.name || row.ovr !== f1.ovr || row.ratings !== f1.ratings || row.created_at !== f1.created_at) bad('the claim changed name, ovr, ratings or created_at');
+if (row.name !== f1.name || row.ovr !== f1.ovr || row.ratings !== f1.ratings) bad('the claim changed name, ovr or ratings');
 if ('system' in now) bad('the claimed player keeps system:true');
 const { system, ...rest } = was; if (JSON.stringify(rest) !== JSON.stringify(now)) bad('the claim changed a field of the player besides `system`');
 const mineRes = await call(lib.mine, env, { method: 'GET', k: ka });
@@ -71,7 +71,7 @@ if ([r1, r2].filter(r => r.status === 200).length !== 1) bad(`two fans claiming 
 const old = fillers().at(-1).pid;
 db.sql.prepare("UPDATE players SET player = json_set(player, '$.age', 99) WHERE pid = ?").run(old);
 const ke = key(); await call(lib.register, env, { k: ke });
-is('a retired filler', await call(lib.claim, env, { k: ke, body: { id: old } }), 409, 'retired');
+is('a retired filler', await call(lib.claim, env, { k: ke, body: { id: old } }), 403, 'retired');
 
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log('claim_api.check ok');

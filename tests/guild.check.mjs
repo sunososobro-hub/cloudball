@@ -199,6 +199,8 @@ if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the max
   if (/[0-9a-f]{64}|agent|ref/.test(JSON.stringify(seen.map(x => ({ ...x, id: 0 }))))) bad('the export must show no agent id or member ref');
   /* #918 part 10: every guild exports its saved starter slot (0 = nothing saved); the saved one (above, sp 1) shows up */
   if (seen.some(x => !Number.isInteger(x.sp) || x.sp < 0 || x.sp >= guild.ROTATION_SLOTS)) bad('every exported guild must carry sp 0..ROTATION_SLOTS-1');
+  { const lr = db.sql.prepare('SELECT guild_id, batting FROM guild_lineups').all();   /* #918 part 11: a saved batting order exports as bo, an unsaved one has no bo */
+    for (const x of seen) { const r = lr.find(y => y.guild_id === x.id); if (r ? JSON.stringify(x.bo) !== r.batting : 'bo' in x) bad(`guild ${x.id}: bo must be the saved batting order only`); } }
   const spRows = db.sql.prepare('SELECT guild_id, sp FROM guild_lineups').all();
   for (const r of spRows) if (seen.find(x => x.id === r.guild_id)?.sp !== r.sp) bad('a saved starter must export as the guild sp');
   const mine = seen.find(x => x.id === INV);

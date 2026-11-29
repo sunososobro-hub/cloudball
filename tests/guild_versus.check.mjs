@@ -36,6 +36,10 @@ const mine = { id: 'aaaaaaaaaaaa', base: { id: 'a' } };
 const opps = versusOpponents(lock, mine);
 if (opps.map(o => o.id).join() !== 'ffffffffffff,bbbbbbbbbbbb') fail(`opponents ${opps.map(o => o.id)}`);
 if (opps[1] && opps[1].sp !== 3) fail('the saved starter must ride along'); if (opps[0] && opps[0].sp !== 0) fail('no sp in the lock must read slot 0');
+if (opps[1] && opps[1].bo.join() !== '0,1,2,3,4,5,6,7,8') fail('no bo in the lock must read the automatic order');
+{ const bo = [2, 0, 1, 3, 4, 5, 6, 7, 8], o = versusOpponents({ guilds: [{ ...lock.guilds[1], bo }] }, mine)[0];
+  if (o.bo.join() !== bo.join() || o.bo === bo) fail('the saved batting order must ride along (a copy)');
+  for (const x of [[0], [0, 0, 2, 3, 4, 5, 6, 7, 8], 'x', null]) if (versusOpponents({ guilds: [{ ...lock.guilds[1], bo: x }] }, mine)[0].bo.join() !== '0,1,2,3,4,5,6,7,8') fail(`bad bo ${JSON.stringify(x)} must read the automatic order`); }
 for (const sp of [-1, 5, 1.5, '2', null]) if (versusOpponents({ guilds: [{ ...lock.guilds[1], sp }] }, mine)[0].sp !== 0) fail(`bad sp ${sp} must read slot 0`);
 if (opps[1] && opps[1].members.length !== 2) fail('a member with no player stays in the list');
 if (opps[0] && opps[0].members[0].player.pos !== 'RP') fail('a non-SP pitcher is not RP');

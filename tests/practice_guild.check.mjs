@@ -12,7 +12,8 @@ import path from 'node:path';
 import * as engine from '../engine/index.js';
 import { ROSTERS } from '../league/players.js';
 import { friendlyParam } from '../league/friendly.js';
-import { MEMBERS_MAX, memberParam, parseMembers, guildProblem, guildRosters, guildShare, guildOpening, practiceMembers, practiceLink, guildPlay } from '../league/practice_guild.js';
+import { guildRoster } from '../league/guild_roster.js';
+import { MEMBERS_MAX, memberParam, parseMembers, guildProblem, guildRosters, guildShare, guildOpening, practiceMembers, practiceLink, guildPlay, versusLink } from '../league/practice_guild.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bad = [], fail = m => bad.push(m);
@@ -104,6 +105,29 @@ for (const [what, o] of [['same team', { base: 0, opp: 0 }], ['no members', { me
     if (r.status !== 'invalid' || !r.reason || r.rosters) fail(`guildPlay ${what}: ${r.status}`);
   }
 }
+/* #918 part 11: a saved batting order plays the lineup in that order (each seat keeps its position); a bad order changes nothing */
+{ const base = ROSTERS[0], rev = [8, 7, 6, 5, 4, 3, 2, 1, 0], mem = [G.members[0]];
+  const plain = guildRoster({ id: 'bo', members: mem }, base).roster.bat, ordered = guildRoster({ id: 'bo', members: mem, batting: rev }, base).roster.bat;
+  if (ordered.map(b => b.name).join() !== rev.map(i => plain[i].name).join()) fail('the batting order must reorder the lineup');
+  if (ordered.length !== plain.length || new Set(ordered.map(b => b.name)).size !== plain.length) fail('a batting order must keep all nine batters once');
+  for (const bo of [[0, 1, 2], [0, 0, 1, 2, 3, 4, 5, 6, 7], [9, 1, 2, 3, 4, 5, 6, 7, 8], 'x', null]) if (guildRoster({ id: 'bo', members: mem, batting: bo }, base).roster.bat.map(b => b.name).join() !== plain.map(b => b.name).join()) fail(`bad order ${JSON.stringify(bo)} must leave the lineup alone`);
+  if (!ordered.some(b => b.name === '阿傑')) fail('the member must still play after the reorder'); }
+/* #918 part 12: the saved order rides the link (m= and n=) and guildPlay plays it; the base order and no order write no item (old links stay byte for byte) */
+{ const rev = [8, 7, 6, 5, 4, 3, 2, 1, 0], GO = { ...G, batting: rev }, mo = memberParam(GO), back3 = parseMembers(mo);
+  if (!mo.endsWith('~o.876543210') || !back3 || JSON.stringify(back3.batting) !== JSON.stringify(rev) || back3.members.length !== G.members.length) fail(`order does not round-trip: ${mo}`);
+  if (memberParam({ ...G, batting: [0, 1, 2, 3, 4, 5, 6, 7, 8] }) !== m || memberParam({ ...G, batting: [1, 1, 2, 3, 4, 5, 6, 7, 8] }) !== m) fail('the base order or a bad order must write no link item');
+  for (const s of [`${m}~o.012345677`, `${m}~o.01234567`, `${m}~o.012345678~o.012345678`, '1~o.876543210']) if (parseMembers(s) !== null) fail(`bad order item accepted: ${s}`);
+  const x = friendlyParam(A), gp = guildPlay(x, mo, ROSTERS), g1 = guildPlay(x, m, ROSTERS);
+  if (gp.status !== 'ok' || gp.rosters[A.home].bat.map(b => b.name).join() !== rev.map(i => g1.rosters[A.home].bat[i].name).join()) fail(`guildPlay does not play the saved order: ${gp.status} ${gp.reason}`);
+  const vl = versusLink({ mine: G.members, theirs: G.members, baseMine: 0, baseTheirs: 2, boMine: rev, boTheirs: [1, 0, 2, 3, 4, 5, 6, 7, 8], seed: 5, commit: 'abcdef1' });
+  const q = vl.link ? new URL(vl.link, 'https://example.test/').searchParams : null;
+  if (!q || !q.get('m').endsWith('~o.876543210') || !q.get('n').endsWith('~o.102345678')) fail(`versusLink does not carry both orders: ${vl.link || vl.problem}`);
+  else { const v = guildPlay(q.get('x'), q.get('m'), ROSTERS, q.get('n')), vp = guildPlay(q.get('x'), memberParam({ side: 1, members: G.members }), ROSTERS, memberParam({ side: 0, members: G.members }));
+    if (v.status !== 'ok' || v.rosters[2].bat[0].name !== vp.rosters[2].bat[1].name || v.rosters[0].bat[0].name !== vp.rosters[0].bat[8].name) fail('開打 link does not play both saved orders'); }
+  const pl2 = practiceLink({ members: G.members, base: 0, opp: 2, bo: rev, seed: 77, commit: 'abcdef1' });
+  if (!pl2.link || !new URL(pl2.link, 'https://example.test/').searchParams.get('m').endsWith('~o.876543210')) fail('practiceLink does not carry the saved order');
+  const o1 = guildOpening(friendlyParam(A), mo, engine, ROSTERS), o2 = guildOpening(friendlyParam(A), mo, engine, ROSTERS);
+  if (o1.status !== 'ok' || JSON.stringify(o1.opening.game.stream) !== JSON.stringify(o2.opening.game.stream)) fail('an ordered link does not replay the same game'); }
 if (digest() !== before) fail('a guild practice game changed an official file (rule 24)');
 const src = readFileSync(path.join(ROOT, 'league/practice_guild.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 if (/Math\.random|Date\b|fetch\(|XMLHttpRequest|sendBeacon|ledger|farm_games|localStorage|sessionStorage/.test(src)) fail('league/practice_guild.js uses a clock, randomness, the network, storage or the ledger by name');

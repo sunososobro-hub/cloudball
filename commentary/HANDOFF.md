@@ -23,6 +23,8 @@
 
 - #607 part 9: 53 guest-own fan exchanges (owls / pheasants / macaques / muntjacs: out-up, some out-down, hit-up), because the tiny own pools (1 line per guest on out-up) carried `fanOwnShare` 0.3 and one wording was heard 26x. Fan max 26x -> 15x, wordings > 3x fan 70 -> 68, colour 58 -> 57 (40.3 lines/game, fan 43.7); `bank.tts.json` regenerated (1557 clips). Next: more colour wordings on every trigger and the shared fan pool, then the ceilings (<= 3x a season).
 - #605 part 1: `bankplay.js` (`bankVoice`: a line gets `audio`/`clipFiles`/summed `dur` only when ALL its clips are in the manifest `{id:{dur}}`, else silent; recorded script audio wins; `prefetchFiles` look-ahead `BANK_LOOKAHEAD`) + `bankplay.check.mjs`. Left: `voice.js` playing `clipFiles` back to back (`BANK_CLIP_GAP`), fetching the manifest, "AI 語音" label, `createBooth` using `bankVoice`; `synth.mjs` writes no `dur` yet (manifest needs it).
+- #605 part 3: `tools/manifest-dur.mjs` `fillDur`; `synth.mjs` writes each kept clip's `dur` into `manifest.json` (a clip already there gets it on its next skip); `audio.check.mjs` section 4 checks it and the booth. Left in #605: the clips themselves (owner runs #604), a browser look with a real manifest (沒驗到).
+- #605 part 4: `prefetchFiles` is wired: `render/game.js` calls `VOICE.prefetch` (voice.js, `PREFETCH_KEEP` 24 clips held) when a bank booth starts and after each due line; `playClips` takes a preloaded Audio; `bankplay.check.mjs` checks the cap and the reuse with a fake Audio. Left: the clips (owner #604), a browser look with a real manifest (沒驗到).
 
 ## Next (board order, #68 queue wins)
 1. #68 line is empty after #82 part 2: report 「沒單可做」 unless the manager adds an issue.

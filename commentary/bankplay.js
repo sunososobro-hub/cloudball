@@ -25,3 +25,20 @@ export function prefetchFiles(lines, T) {
   for (const l of lines) { if (!l.bank || l.time < T) continue; if (n++ >= BANK_LOOKAHEAD) break; for (const f of l.clipFiles) out.add(f); }
   return [...out];
 }
+
+export const BANK_DIR = 'audio/bank/';     /* clip files and manifest.json live here, next to commentary/ (the owner runs #604) */
+/* Play a line's clips back to back (#605 part 2). Pure sequencing: `start(file, cb)` plays one file and calls cb(true) when it ended,
+ * cb(false) when it failed, and returns { stop }; `delay(fn, seconds)` returns a cancel function. A failed clip ends the line there
+ * (never the browser voice in its place). Returns { stop } and calls done() once, unless stopped. */
+export function playClipSeq(files, { start, delay, done, gap = BANK_CLIP_GAP }) {
+  let k = 0, over = false, cur = null, cancel = null;
+  const finish = () => { if (!over) { over = true; if (done) done(); } };
+  const step = () => {
+    cancel = null;
+    if (over) return;
+    if (k >= files.length) return finish();
+    cur = start(files[k++], ok => { cur = null; if (over) return; if (!ok || k >= files.length) return finish(); cancel = delay(step, gap); });
+  };
+  step();
+  return { stop() { over = true; if (cancel) cancel(); if (cur && cur.stop) cur.stop(); cancel = cur = null; } };
+}

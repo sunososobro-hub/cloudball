@@ -8,13 +8,17 @@
  *   - a pitcher with `pos` SP takes the next free starter seat, any other pitcher the next free bullpen seat (then any free seat); he keeps that seat's role;
  *   - a member who finds no free seat sits out (his lines are empty);
  *   - his abilities: every ability is his overall (a flat profile; the export has no split), age AGE, pot POT, bats / throws R, a number from 90 up;
- *   - a name that is already on the roster gets `·<n>` (lines are keyed by name).
+ *   - a name that is already on the roster gets `·<n>` (lines are keyed by name);
+ *   - `guild.batting` (optional, #918 part 11) = the saved batting order: nine lineup spot numbers, each once; the lineup is played in that order (a seat keeps its position).
  * guildRoster(guild, base) -> { roster, names, agents }: the new roster, the member names that play (the ones whose lines count), and
  *   agents = { <roster name>: tactics } of the seated members whose player carries `tactics` (#795 part 4b: his frozen 經紀人 set, for simGame opts.agents). */
 import { sitePlayer } from './site_roster.js';
 
 export const MEMBER_AGE = 26, MEMBER_POT = 50, MEMBER_NUM_FROM = 90;
 const clampOvr = n => Math.min(100, Math.max(1, Math.round(Number(n) || 1)));
+
+/* a batting order is each lineup spot 0..n-1 exactly once */
+export const isOrder = (o, n) => Array.isArray(o) && o.length === n && new Set(o).size === n && o.every(x => Number.isInteger(x) && x >= 0 && x < n);
 
 export function guildRoster(guild, base) {
   const bat = base.bat.slice(), pit = base.pit.slice(), taken = new Set(), names = [], agents = {};
@@ -49,5 +53,7 @@ export function guildRoster(guild, base) {
       if (p.tactics) agents[name] = p.tactics;
     }
   });
-  return { roster: { ...base, bat, pit }, names, agents };
+  /* #918 part 11: the saved batting order (lineup spots by number, each once) reorders the lineup after seating; no valid order = the base team's own */
+  const bo = guild.batting, order = isOrder(bo, bat.length) ? bo.map(i => bat[i]) : bat;
+  return { roster: { ...base, bat: order, pit }, names, agents };
 }

@@ -12,6 +12,7 @@
 import { mulberry32 } from '../engine/rng.js';
 import { staffOf, crewFor, umpire } from '../league/staff.js';
 import { validateLine, speak, partsOf } from './clips.js';
+import { bankVoice } from './bankplay.js';
 
 export const SPEAKERS = ['pbp', 'color', 'fan'];   /* play-by-play voice, colour voice, the home team's fan guest */
 const SEEK_GAP = 6;                                /* a jump in playback time longer than this is a seek, not playback */
@@ -371,11 +372,13 @@ export function planRecorded(lines, stream) {
 }
 
 /* The booth for one game. due(T) returns the lines whose moment has come since the last call. */
-export function createBooth({ stream, seed, bank, script, teams, describe }) {
-  const usable = script && validateScript(script, stream).length === 0, recorded = usable && isRecorded(script);
+export function createBooth({ stream, seed, bank, script, teams, describe, manifest = null }) {
+  const usable = script && validateScript(script, stream).length === 0;
   const guest = guestOf(bank, (usable && script.guest) || (teams && teams[1] && teams[1].id));
-  const all = (usable ? script.lines : draftFromBank(stream, bank, { seed, teams, describe }))
+  const mapped = (usable ? script.lines : draftFromBank(stream, bank, { seed, teams, describe }))
     .map(l => ({ ...l, ...(l.speaker === 'fan' && guest && guest.cast && !l.cast ? { cast: guest.cast } : {}), time: stream[l.at].t + (l.delay || 0) }));
+  /* #605: a game without its own recorded script is voiced from the shared clip bank when a manifest is given (a line with a missing clip stays silent) */
+  const all = !usable && manifest ? bankVoice(mapped, manifest) : mapped, recorded = usable ? isRecorded(script) : !!manifest && all.some(l => l.bank);
   const plan = recorded ? planRecorded(all, stream) : null;
   const lines = plan ? plan.filter(l => !l.drop).sort((a, b) => a.time - b.time) : all;
   let cursor = 0, lastT = null;

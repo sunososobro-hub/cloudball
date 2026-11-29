@@ -17,9 +17,17 @@
  *   freeze(exp, date, commit)               the lock snapshot (sorted by id; only public fields)
  *   fixtures(ids, night)                    the pairings of a night: circle method over the sorted ids, a bye when the count is odd
  *   shardOf(key)                            0..LINE_SHARDS-1 (FNV-1a of the key)
- *   guildNight({ exp, date, commit, season, night, prev, play, rosterOf })   the four kinds of file above */
+ *   guildNight({ exp, date, commit, season, night, prev, play, rosterOf, beacon?, round? })   the four kinds of file above
+ *   lockFile({ exp, date, commit, round? })  { path, text } of the lock alone: the only file public before kickoff (#917 part 3)
+ *   splitPublish(files)                     { before, after }: the lock goes out before the games; night, standings and lines only after the last game
+ *
+ * #917 part 3 (comment A): with `beacon` (the drand randomness of `round`, the round at kickoff, league/kickoff_seed.js) a game seed is
+ * kickoffSeed(beacon, sha256 of the lock bytes, commit, home, away, replay), unknown to anyone before kickoff; the lock then carries `round`
+ * (public before the game) and not the beacon. Without `beacon` the old public seed fnv(date|home|away) is kept for the existing tools and
+ * checks; no guild night goes live on it. */
 import * as S from './season.js';
 import { validateSet, freezeSet, isNeutral } from './agentset.js';
+import { kickoffSeed, lockHash, isBeacon } from './kickoff_seed.js';
 
 export const LINE_SHARDS = 256;
 export const TIE_REPLAYS = 8;
@@ -41,11 +49,14 @@ const tacticsOf = p => {
 
 /* #918 part 10: the guild's saved starter (rotation slot 0..SP_SLOTS-1) rides in the lock so another guild's 開打 can use it; no valid `sp` = no key (an old lock stays byte for byte) */
 const SP_SLOTS = 5;
+const BAT_SLOTS = 9;
 const spOf = g => (Number.isInteger(g.sp) && g.sp >= 0 && g.sp < SP_SLOTS ? { sp: g.sp } : {});
+/* #918 part 11: the saved batting order rides in the lock too (nine spots, each once); not valid or not saved = no key */
+const boOf = g => (Array.isArray(g.bo) && g.bo.length === BAT_SLOTS && new Set(g.bo).size === BAT_SLOTS && g.bo.every(x => Number.isInteger(x) && x >= 0 && x < BAT_SLOTS) ? { bo: g.bo.slice() } : {});
 
 export function freeze(exp, date, commit) {
   const guilds = (exp && Array.isArray(exp.guilds) ? exp.guilds : []).map(g => ({
-    id: g.id, name: g.name, base: g.base, settings: g.settings === undefined ? null : g.settings, ...spOf(g),
+    id: g.id, name: g.name, base: g.base, settings: g.settings === undefined ? null : g.settings, ...spOf(g), ...boOf(g),
     members: (g.members || []).map(m => ({ leader: !!m.leader, coach: !!m.coach, player: m.player ? { name: m.player.name, kind: m.player.kind, ovr: m.player.ovr, pos: m.player.pos ?? null, ...tacticsOf(m.player) } : null })),
   })).sort(byId);
   return { date, commit, guilds };
@@ -64,9 +75,26 @@ export function fixtures(ids, night) {
   return out;
 }
 
-export function guildNight({ exp, date, commit, season, night, prev = {}, play, rosterOf }) {
+const lockText = lock => JSON.stringify(lock) + '\n';
+const withRound = (lock, round) => (round === undefined ? lock : { ...lock, round });
+
+export function lockFile({ exp, date, commit, round }) {
+  if (round !== undefined && !(Number.isInteger(round) && round > 0)) throw new Error('lockFile: round must be a whole number > 0');
+  return { path: `${GUILD_DIR}/lock-${date}.json`, text: lockText(withRound(freeze(exp, date, commit), round)) };
+}
+
+export function splitPublish(files) {
+  const before = {}, after = {};
+  for (const [p, t] of Object.entries(files)) (/\/lock-\d{4}-\d{2}-\d{2}\.json$/.test(p) ? before : after)[p] = t;
+  return { before, after };
+}
+
+export function guildNight({ exp, date, commit, season, night, prev = {}, play, rosterOf, beacon, round }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('guildNight: date must be YYYY-MM-DD');
   if (!Number.isInteger(season) || !Number.isInteger(night) || night < 0) throw new Error('guildNight: season and night must be whole numbers');
+  if (beacon !== undefined && (!isBeacon(beacon) || round === undefined)) throw new Error('guildNight: beacon must be 64 hex digits and come with its round');
+  const lf = lockFile({ exp, date, commit, round }), lh = beacon === undefined ? null : lockHash(lf.text);
+  const seedOf = (home, away, n) => (lh ? kickoffSeed({ beacon, lockHash: lh, commit, home, away, replay: n }) : (fnv(`${date}|${home}|${away}`) + n * 7919) >>> 0);
   const lock = freeze(exp, date, commit), ids = lock.guilds.map(g => g.id), byGuild = Object.fromEntries(lock.guilds.map(g => [g.id, g]));
   const table = prev.standings && prev.standings.season === season
     ? { teams: structuredClone(prev.standings.teams), order: ids.slice(), games: structuredClone(prev.standings.games || []) }
@@ -78,7 +106,7 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, play, 
   for (const { home, away } of fixtures(ids, night)) {
     let done = null;
     for (let n = 0; n <= TIE_REPLAYS && !done; n++) {
-      const seed = (fnv(`${date}|${home}|${away}`) + n * 7919) >>> 0;
+      const seed = seedOf(home, away, n);
       const r = play(seed, { home: rosterOf(byGuild[home]), away: rosterOf(byGuild[away]), teams: [byGuild[away], byGuild[home]] });
       if (r.score[0] !== r.score[1]) done = { seed, replays: n, r };
     }
@@ -102,8 +130,8 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, play, 
   }
   const files = {};
   const put = (path, v) => { files[path] = JSON.stringify(v) + '\n'; };
-  put(`${GUILD_DIR}/lock-${date}.json`, lock);
-  put(`${GUILD_DIR}/night-${date}.json`, { date, commit, season, night, games });
+  files[lf.path] = lf.text;
+  put(`${GUILD_DIR}/night-${date}.json`, { date, commit, season, night, ...(lh ? { round, beacon, lockHash: lh } : {}), games });
   put(`${GUILD_DIR}/standings.json`, { season, night, date, commit, rank: S.rank(table).map(id => ({ id, ...table.teams[id] })), teams: table.teams, games: table.games });
   for (const i of Object.keys(shards).sort((a, b) => a - b)) put(`${GUILD_DIR}/lines/${season}/${String(i).padStart(3, '0')}.json`, sortKeys(shards[i]));
   return files;

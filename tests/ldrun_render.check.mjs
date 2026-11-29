@@ -3,6 +3,7 @@
  * line-drive double or triple play in the first GAMES seeds) and fails when
  *   - a runner of a triple play (both broke) is not at LEAD_PRIMARY until the pitch leaves the hand (RELEASE) and running out after it,
  *   - a runner's lead at the catch is not the engine's `off`, or the lead jumps (more than STEP_MAX m in STEP s),
+ *   - the fielder's `touch` on that base comes after he is back, or he is not turned and short of the bag at the touch (#791),
  *   - he is not back on the bag (lead 0) at the engine's runnerAt (the out record's time), or is still drawn long after it,
  *   - the second throw of a triple play (plan.ldTp) does not leave the holder of the first bag at ldTp.t0 and is not received by ldTp.key at ldTp.arrive.
  * Usage: node tests/ldrun_render.check.mjs */
@@ -43,6 +44,14 @@ const look = s => {
         if (!q) { bad(`${at}: gone at ${t.toFixed(2)} before the engine's runnerAt`); break; }
         if (Math.abs(q.d - prev.d) > STEP_MAX) { bad(`${at}: lead jumps ${prev.d.toFixed(2)} -> ${q.d.toFixed(2)} at ${t.toFixed(2)}`); break; }
         prev = q;
+      }
+      /* #791: the fielder holds the ball on the bag (action `touch` on that base) while the runner is still short of it */
+      const tch = P.actions.find(x => x.a === 'touch' && x.base === en.base);
+      if (!tch) bad(`${at}: no touch action on base ${en.base}`);
+      else {
+        if (tch.t > en.runnerAt + EPS) bad(`${at}: touch at ${tch.t.toFixed(2)} after the runner is back (${en.runnerAt.toFixed(2)})`);
+        const w = ldOff(P, en, K.ARRIVE + tch.t);
+        if (!w || w.run !== -1 || w.d <= 0) bad(`${at}: at the touch the runner is not turned and short of the bag (${w && w.d})`);
       }
       const home = ldOff(P, en, K.ARRIVE + en.runnerAt);
       if (!home || home.d > 0.05) bad(`${at}: ${home && home.d} m off the bag at the engine's runnerAt`);
