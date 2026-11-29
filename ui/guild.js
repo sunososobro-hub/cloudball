@@ -10,12 +10,12 @@ import { gamesLeft, takeGame, PRACTICE_PER_DAY } from './practice_limit.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL } from '../league/guild_record.js';
 import { lockUrl, versusOpponents, versusTeams } from '../league/guild_versus.js';
-import { recruitRows, inviteText } from '../league/guild_recruit.js';
+import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
 import { guildRoles } from '../league/system_guild.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
-const WHY = { already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位不是系統球員，請用複製邀請。', limit: '今天換太多次了，明天再試。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
+const WHY = { already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
 /* #1046: 創團 choices (the server's RECRUIT_AUTO / RECRUIT_MANUAL, functions/lib/guild.js), the form's default first */
 const RECRUIT_AUTO = 'auto', RECRUIT_MANUAL = 'manual';
 const RECRUIT = [[RECRUIT_AUTO, '自動招募', '創團時馬上用系統球員補滿所有空位（先補守備位置，再補投手）。'], [RECRUIT_MANUAL, '手動招募', '空位先留著，之後自己簽系統球員、複製邀請或按自動補滿。']];
@@ -123,13 +123,14 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
   s.hidden = false; $('maker').hidden = true;
 }
 
-/* #800 part 8 (#918): the 領隊 recruiting view. Browse the public player list (one GET of /api/freeagents, best overall first).
- * #1040: a 系統 filler row has 「簽下」 (POST /api/guild/sign, he takes a seat at once); a fan's player has 「複製邀請」 (a LINE text with the invite link,
- * the line under the row says it was copied, or shows the text when the clipboard is blocked); 「自動補滿」 fills every open seat (POST /api/guild/autofill). */
+/* #800 part 8 (#918): the 領隊 recruiting view. The public player list (GET /api/freeagents, best overall first, more pages on 載入更多) filtered by kind and
+ * position (#1001 item 5), RECRUIT_SHOW a page. A 系統 filler (#1040) or a 自由市場 player (#1001 item 5) has 「簽下」 (POST /api/guild/sign, he takes a seat at once,
+ * first come first served); a fan's player has 「複製邀請」 (a LINE text with the invite link, the line under the row says it was copied, or shows the text when
+ * the clipboard is blocked); 「自動補滿」 fills every open seat with 系統 fillers (POST /api/guild/autofill). */
 function recruitBox(parent, g, seats = GUILD_SEATS) {
   const box = el('div', 'recruit'); parent.append(el('h3', null, '招募球員'), box);
   const open = seats - g.members.length, gone = new Set();
-  let kind = '', players = null;
+  let kind = '', pos = '', page = 0, players = null, next = null;
   const signed = r => { if (r.body && r.body.ok) { showGuild(r.body.guild, seats); return true; } fail(r); return false; };
   const draw = () => {
     box.replaceChildren(el('p', 'left', open > 0 ? `還有 ${open} 個空位（${g.members.length} / ${seats}）。` : `位置已滿（${seats} / ${seats}），要簽人先移除一位隊員。`));
@@ -139,16 +140,20 @@ function recruitBox(parent, g, seats = GUILD_SEATS) {
       box.append(auto, el('p', 'left', '自動補滿：先每個守備位置補一位，再補先發、中繼、終結投手，其餘挑綜合最高的系統球員。'));
     }
     const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '招募類型');
-    for (const [k, t] of [['', '全部'], ['bat', '打者'], ['pit', '投手']]) { const x = el('button', null, t); x.type = 'button'; x.setAttribute('aria-pressed', String(k === kind)); x.onclick = () => { kind = k; draw(); }; seg.appendChild(x); }
+    for (const [k, t] of [['', '全部'], ['bat', '打者'], ['pit', '投手']]) { const x = el('button', null, t); x.type = 'button'; x.setAttribute('aria-pressed', String(k === kind)); x.onclick = () => { kind = k; page = 0; draw(); }; seg.appendChild(x); }
     box.appendChild(seg);
     if (!players) { box.appendChild(el('p', 'left', '讀取球員名單…')); return; }
-    const rows = recruitRows(players, g, kind).filter(r => !gone.has(r.id));
-    if (!rows.length) { box.appendChild(el('p', 'left', '現在沒有可招募的球員。')); return; }
+    const sel = el('select'); sel.setAttribute('aria-label', '位置');
+    for (const v of ['', ...positionsOf(players)]) { const o = el('option', null, v ? (POS[v] || v) : '所有位置'); o.value = v; o.selected = v === pos; sel.appendChild(o); }
+    sel.onchange = () => { pos = sel.value; page = 0; draw(); };
+    box.appendChild(sel);
+    const rows = recruitRows(players, g, kind, { pos, page }).filter(r => !gone.has(r.id)), pages = recruitPages(players, g, kind, pos);
+    if (!rows.length) box.appendChild(el('p', 'left', '現在沒有可招募的球員。'));
     const ul = el('ul', 'roster');
     for (const r of rows) {
-      const li = el('li', 'p'); li.appendChild(el('b', null, `${r.name}（${POS[r.pos] || r.pos || (r.kind === 'pit' ? '投手' : '打者')}・綜合 ${r.ovr}${r.sys ? '・系統球員' : r.free ? '・自由球員' : ''}）`));
+      const li = el('li', 'p'); li.appendChild(el('b', null, `${r.name}（${POS[r.pos] || r.pos || (r.kind === 'pit' ? '投手' : '打者')}・綜合 ${r.ovr}${r.sys ? '・系統球員' : r.free ? '・自由市場' : ''}）`));
       const note = el('p', 'left invite-note'); note.hidden = true;
-      if (r.sys) {
+      if (r.sys || r.free) {
         const b = el('button', 'btn', '簽下'); b.type = 'button'; b.disabled = open <= 0;
         b.onclick = async () => { b.disabled = true; const x = await api('POST', { pid: r.id }, '/sign'); if (signed(x)) say(`已簽下 ${r.name}。`); else { b.disabled = false; if (x.body && x.body.why === 'taken') { gone.add(r.id); draw(); } } };
         li.appendChild(b);
@@ -162,10 +167,17 @@ function recruitBox(parent, g, seats = GUILD_SEATS) {
       }
       li.appendChild(note); ul.appendChild(li);
     }
-    box.append(ul, el('p', 'left', '系統球員按「簽下」馬上入團；別人的球員按「複製邀請」，對方用自己的帳號點連結加入。沒有聊天、不花錢。'));
+    box.appendChild(ul);
+    const nav = el('div', 'seg');
+    if (page > 0) { const x = el('button', null, '上一頁'); x.type = 'button'; x.onclick = () => { page--; draw(); }; nav.appendChild(x); }
+    if (page + 1 < pages) { const x = el('button', null, '下一頁'); x.type = 'button'; x.onclick = () => { page++; draw(); }; nav.appendChild(x); }
+    else if (next) { const x = el('button', null, '載入更多球員'); x.type = 'button'; x.onclick = async () => { x.disabled = true; await more(); page++; draw(); }; nav.appendChild(x); }
+    if (nav.childNodes.length) box.appendChild(nav);
+    box.append(el('p', 'left', '系統球員和自由市場的球員按「簽下」馬上入團，先到先得；別人的球員按「複製邀請」，對方用自己的帳號點連結加入。沒有聊天、不花錢。'));
   };
+  const more = async () => { const j = await getJson(`/api/freeagents?sort=ovr${next ? `&after=${encodeURIComponent(next)}` : ''}`); const got = j && j.ok && Array.isArray(j.players) ? j.players : []; players = [...(players || []), ...got]; next = j && j.ok && j.more ? j.next : null; };
   draw();
-  getJson('/api/freeagents?sort=ovr').then(j => { players = j && j.ok && Array.isArray(j.players) ? j.players : []; draw(); });
+  more().then(draw);
 }
 
 /* #800 part 8: the 領隊 renames the guild and picks its colour (a fixed palette from the server); one explicit save button, counted as a daily save */

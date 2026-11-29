@@ -57,12 +57,15 @@ const viewOf = async (db, g, viewer) => {
     members: rows.map((r, i) => {
       let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
       /* #1040: `npc` = a signed 系統 filler (agent 'sys:<pid>', the same mark exportPage reads); his player is null once the filler row is gone */
-      return { ref: refs[i], me: r.agent_id === viewer, leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, ...(isFiller(r.agent_id) ? { npc: true } : {}), player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos } : null };
+      return { ref: refs[i], me: r.agent_id === viewer, leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, ...(isHeldSeat(r.agent_id) ? { npc: true } : {}), player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos } : null };
     }) };
 };
 /* #1040: a 系統 filler's agent id is FILLER_PREFIX + pid (functions/lib/agents.js seedSystem); nobody holds it, so the 領隊 signs him (sign / autofill) */
 export const FILLER_PREFIX = 'sys:';
 const isFiller = id => typeof id === 'string' && id.startsWith(FILLER_PREFIX);
+/* #1001 item 5: a 自由市場 player's agent id is FREE_PREFIX + pid (functions/lib/agents.js FREE); a guild holding him is a code-held seat like a filler */
+export const FREE_PREFIX = 'free:';
+const isHeldSeat = id => isFiller(id) || (typeof id === 'string' && id.startsWith(FREE_PREFIX));
 const myGuild = (db, agent) => db.prepare('SELECT g.* FROM guilds g JOIN guild_members m ON m.guild_id = g.id WHERE m.agent_id = ?1').bind(agent.id).first();
 /* fans seated per 系統工會: { <guild id>: n } (none seated = absent) */
 const systemTaken = async db => {
@@ -271,7 +274,7 @@ export const coach = guarded(async ({ request, db, agent }) => {
   const rows = (await db.prepare('SELECT agent_id FROM guild_members WHERE guild_id = ?1').bind(g.id).all()).results;
   let target = null;
   for (const r of rows) if ((await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN) === body.ref) target = r.agent_id;
-  if (!target || isFiller(target)) return fail(404, 'member');   /* #1040: a 系統 filler never takes the 總教練 seat */
+  if (!target || isHeldSeat(target)) return fail(404, 'member');   /* #1040: a 系統 filler (or a signed 自由市場 player) never takes the 總教練 seat */
   if (target !== g.coach) {
     if (!(await countMove(db, agent))) return limited();
     await db.prepare('UPDATE guilds SET coach = ?2 WHERE id = ?1').bind(g.id, target).run();
@@ -314,14 +317,18 @@ const freeFillers = db => playersOf(db, `SELECT p.agent_id, p.kind, p.ovr, p.pla
     AND NOT EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = p.agent_id)`, FILLER_PREFIX + '%');
 const seatsTaken = async (db, gid) => (await db.prepare('SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = ?1').bind(gid).first()).n;
 
-/* POST /api/guild/sign { pid }: the 領隊 signs one free 系統 filler. 409 notsys (not a filler), taken (in a guild), full (no seat) */
+/* POST /api/guild/sign { pid }: the 領隊 signs one player nobody holds: a free 系統 filler (agent 'sys:<pid>', #1040) or a 自由市場 player
+ * (agent 'free:<pid>': released, or a stored leaver; #1001 item 5). No draw, no price: first come first served. The member row is keyed by that agent id,
+ * so exactly one guild has him (409 taken) and the seat check is part of the INSERT (409 full); 409 notsys = neither kind. One counted move (#808).
+ * A signed 自由市場 player leaves GET /api/freeagents while he is held; `remove` (or his guild going away) puts him back. */
 export const sign = guarded(async ({ request, db, agent }) => {
   const body = await readBody(request), pid = body && typeof body.pid === 'string' && body.pid && body.pid.length <= PID_MAX ? body.pid : null;
   if (!pid) return fail(400, 'invalid', { reasons: ['pid must be a player id'] });
   const { g, no } = await leaderGuild(db, agent);
   if (no) return no;
-  const aid = FILLER_PREFIX + pid;
-  if (!(await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(aid).first())) return fail(409, 'notsys');
+  const row = await db.prepare('SELECT agent_id FROM players WHERE agent_id IN (?1, ?2)').bind(FILLER_PREFIX + pid, FREE_PREFIX + pid).first();
+  if (!row) return fail(409, 'notsys');
+  const aid = row.agent_id;
   if (await db.prepare('SELECT 1 AS x FROM guild_members WHERE agent_id = ?1').bind(aid).first()) return fail(409, 'taken');
   if ((await seatsTaken(db, g.id)) >= GUILD_SEATS) return fail(409, 'full');
   if (!(await countMove(db, agent))) return limited();
@@ -352,7 +359,7 @@ export const EXPORT_DAY_MS = 86400000;
  * and for a guild with no fan member, so guild_schedule.isDormant (needs a finite number) skips neither. */
 export const idleOf = (g, mem, today) => {
   if (isSystemId(g.id)) return {};
-  const days = mem.filter(r => r.guild_id === g.id && !/^sys:/.test(r.agent_id)).map(r => (Number.isFinite(r.seen) ? r.seen : Math.floor(r.joined_at / EXPORT_DAY_MS)));
+  const days = mem.filter(r => r.guild_id === g.id && !/^(sys|free):/.test(r.agent_id)).map(r => (Number.isFinite(r.seen) ? r.seen : Math.floor(r.joined_at / EXPORT_DAY_MS)));
   return days.length ? { idleDays: Math.max(0, today - Math.max(...days)) } : {};
 };
 export const exportPage = guarded(async ({ request, db }) => {
@@ -369,7 +376,7 @@ export const exportPage = guarded(async ({ request, db }) => {
        * so the nightly lock freezes it into his games (league/guild_night.js freeze) and a fan without a set exports exactly as before */
       const set = r.name ? storedSet(r.agentset, r.pid, r.kind) : null, tactics = set && !isNeutral(set) ? { tactics: set } : {};
       /* #978: `npc` marks a seat held by a code-generated player (agent 'sys:<pid>' / player.system), `joined` = the UTC day (days since 1970) he took the seat */
-      const npc = /^sys:/.test(r.agent_id) || /"system":\s*true/.test(r.player || '') ? { npc: true } : {};
+      const npc = /^(sys|free):/.test(r.agent_id) || /"system":\s*true/.test(r.player || '') ? { npc: true } : {};
       return { leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos, ...npc, joined: Math.floor(r.joined_at / EXPORT_DAY_MS), ...tactics } : null };
     }) }));
   return json(200, { ok: true, guilds, next: gs.length === EXPORT_PAGE ? gs[gs.length - 1].id : null });
