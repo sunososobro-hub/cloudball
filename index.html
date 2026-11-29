@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="ui/site/me.css">
 <link rel="stylesheet" id="look" href="ui/site/look-night.css">
 <script>/* #1025 preview only: ?look=night|white|retro picks one of the three front-page looks; removed once the owner picks */
-(function () { var m = /[?&]look=(night|white|retro)\b/.exec(location.search); if (m) document.getElementById('look').href = 'ui/site/look-' + m[1] + '.css'; })();</script>
+(function () { var m = /[?&]look=(night|white|retro)\b/.exec(location.search); var l = document.getElementById('look'); if (m) l.href = l.getAttribute('href').replace('night', m[1]); })();</script>
 <link rel="stylesheet" href="ui/site/home.css">
 </head>
 <body class="wide">
