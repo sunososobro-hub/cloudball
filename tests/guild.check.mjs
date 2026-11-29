@@ -245,6 +245,28 @@ if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the max
       if (/[0-9a-f]{64}|agent|ref/.test(JSON.stringify({ ...gm, id: 0 }))) bad('the export with tactics must still show no agent id or member ref');
     }
   }
+  /* #978: members carry joined (UTC day) and npc (only a code-generated seat), a guild carries idleDays (days since a fan member was seen; none for a 系統工會 / no fan) */
+  {
+    const GI = 'ee0000000001', today = Math.floor(Date.now() / guild.EXPORT_DAY_MS), DAY = guild.EXPORT_DAY_MS;
+    db.sql.prepare('INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES (?1, ?2, ?3, ?4, ?4, 1)').run(GI, 'IdleG', BASE, 'LIdle');
+    const seat = (aid, name, player, day) => {
+      db.sql.prepare("INSERT INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at) VALUES (?1, ?2, ?3, 'bat', 60, ?4, '{}', 1)").run(aid, 'p-' + aid, name, player);
+      db.sql.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, ?2, ?3)').run(aid, GI, 10 * DAY + 5);
+      if (day != null) db.sql.prepare('INSERT INTO agent_seen (agent_id, day) VALUES (?1, ?2)').run(aid, day);
+    };
+    seat('i1', '閒人一', '{}', today - 3); seat('i2', '閒人二', '{}', today - 9); seat('sys:i3', '電腦三', '{"system":true}', null);
+    const gi = (await exp('?after=ee0000000000')).body.guilds.find(x => x.id === GI), by = n => gi.members.find(m => m.player.name === n).player;
+    if (gi.idleDays !== 3) bad(`idleDays must be days since the most recent fan member was seen (3), got ${gi.idleDays}`);
+    if (by('電腦三').npc !== true || 'npc' in by('閒人一')) bad('only a code-generated seat is marked npc');
+    if (by('電腦三').joined !== 10 || by('閒人一').joined !== 10) bad('player.joined must be the UTC day he took the seat');
+    db.sql.prepare('DELETE FROM agent_seen WHERE agent_id = ?1').run('i1'); db.sql.prepare('DELETE FROM agent_seen WHERE agent_id = ?1').run('i2');
+    const gj = (await exp('?after=ee0000000000')).body.guilds.find(x => x.id === GI);
+    if (gj.idleDays !== today - 10) bad(`a fan never seen counts from the day he joined, got ${gj.idleDays}`);
+    const all = (await exp('')).body.guilds.filter(x => isSystemId(x.id));
+    if (all.some(x => 'idleDays' in x)) bad('a 系統工會 never exports idleDays (never dormant)');
+    db.sql.prepare('DELETE FROM guild_members WHERE guild_id = ?1').run(GI);
+    if ('idleDays' in (await exp('?after=ee0000000000')).body.guilds.find(x => x.id === GI)) bad('a guild with no member exports no idleDays');
+  }
   const w = db.sql.prepare('SELECT COUNT(*) AS n FROM guild_members').get().n;
   await exp(); if (db.sql.prepare('SELECT COUNT(*) AS n FROM guild_members').get().n !== w) bad('the export must write nothing');
 }
