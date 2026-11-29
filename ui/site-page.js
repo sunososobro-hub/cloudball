@@ -1,6 +1,8 @@
 /* Text-first data site (#335): tabs in the URL hash, data fetched from league/site/*.json, drawn by ui/site-data.js.
  * A missing or broken file is an empty list (the views have empty states), never an error screen. */
-import { DATA_FILES, MY_PLAYER_KEY, TABS, combine, mergeCreated, render, seasonLabel } from './site-data.js';
+import { DATA_FILES, MY_PLAYER_KEY, TABS, combine, mergeCreated, mergeLeavers, render, seasonLabel } from './site-data.js';
+import { lockPaths } from '../league/practice_lock.js';
+import { movesFrom, freeLeavers } from '../league/npc_leave.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
 const $ = id => document.getElementById(id);
 const get = async url => { try { const r = await fetch(url, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
@@ -52,4 +54,6 @@ async function created() { const rows = []; let after = ''; for (let pg = 0; pg 
 const KEYS = Object.keys(DATA_FILES); /* teams, players, games, farm (#600 part 3: 二軍 replays), trial (#743: 試跑 season) */
 /* today's date in Taipei (the league's night), for the 試跑 season panel */
 const taipeiDay = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE)]).then(r => { data = mergeCreated(combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]]))), r[KEYS.length]); data.today = taipeiDay(); data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; draw(); });
+/* #978 part 6: NPC leavers sent to the 自由市場, from the public night files of the last LOCK_LOOKBACK nights (static files, no D1 read); none = no rows */
+const leavers = () => Promise.all(lockPaths(taipeiDay()).map(p => get(p.replace('/lock-', '/night-')))).then(fs => freeLeavers(movesFrom(fs.filter(Boolean), Infinity))).catch(() => []);
+Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE), leavers()]).then(r => { data = mergeLeavers(mergeCreated(combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]]))), r[KEYS.length]), r[KEYS.length + 2]); data.today = taipeiDay(); data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; draw(); });
