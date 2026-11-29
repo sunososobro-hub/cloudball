@@ -464,7 +464,9 @@ function skyEnv(){if(skyEnvRT){skyEnvRT.dispose();skyEnvRT=null}scene.environmen
     scene.environment=skyEnvRT.texture;scene.environmentIntensity=MAX_IBL_I}catch(e){console.warn('sky env failed',e);scene.environment=null}}
 window.skyEnv=skyEnv;
 PP=gfxLow?null:setupPost();
-if(gfxMax)maxLoad().then(()=>{if(gfxMax&&typeof setTier==='function')setTier(0)});
+/* #236: the boot warm-up waits for these modules (see warmUp() at the end): compiling tier 0 first and then everything again for max (run 2)
+   made two full compiles on the owner's GPU, and the start button waited for the second one */
+const maxBoot=gfxMax?maxLoad().then(()=>{if(gfxMax&&typeof setTier==='function')setTier(0)}):null;
 const gfxText=()=>{$('gfx').innerHTML=(gfxLow?'畫面：順暢':gfxMax?'畫面：最高':'畫面：精緻')+'<small>卡卡的就選順暢</small>'};gfxText();
 $('gfx').onclick=()=>{
   /* dev: 精緻 -> 最高 (WebGPU only) -> 順暢 -> 精緻; production keeps the two steps */
@@ -2732,6 +2734,8 @@ renderer.setAnimationLoop(()=>{
   if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera);entryFrame(performance.now());if(warmFramesLeft>0)warmFramesLeft--;
   if(readyN<READY_FRAMES){++readyN;BOOT_MARK(`f${readyN}`);if(readyN===READY_FRAMES)readyNow()}
 });
-warmUp();
+/* #236: on max one boot warm-up, after maxBoot rebuilt the post for max (setTier before warmStarted compiles nothing); warming=true meanwhile so the loop
+   does not draw (a draw would build every shader on the frame) */
+if(maxBoot){warming=true;maxBoot.catch(e=>console.warn('max boot',e)).then(()=>warmUp())}else warmUp();
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
 }

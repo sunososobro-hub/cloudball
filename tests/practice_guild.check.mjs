@@ -128,6 +128,32 @@ for (const [what, o] of [['same team', { base: 0, opp: 0 }], ['no members', { me
   if (!pl2.link || !new URL(pl2.link, 'https://example.test/').searchParams.get('m').endsWith('~o.876543210')) fail('practiceLink does not carry the saved order');
   const o1 = guildOpening(friendlyParam(A), mo, engine, ROSTERS), o2 = guildOpening(friendlyParam(A), mo, engine, ROSTERS);
   if (o1.status !== 'ok' || JSON.stringify(o1.opening.game.stream) !== JSON.stringify(o2.opening.game.stream)) fail('an ordered link does not replay the same game'); }
+/* #1001 part 7: a guild with no base team plays its 練習賽 on generated stand-ins (`s.<median>` in m=): 0, 3 and 9 members all play a full game, the
+ * stand-ins never come from the named team, the same link replays byte for byte, and links without the item stay as they were */
+{ const NINE = [...['C', '1B', '2B', '3B', 'SS', 'LF', 'CF'].map((pos, i) => ({ player: { name: `員${i}`, kind: 'bat', pos, ovr: 60 } })), { player: { name: '投一', kind: 'pit', pos: 'SP', ovr: 70 } }, { player: { name: '投二', kind: 'pit', pos: 'RP', ovr: 65 } }];
+  const official = new Set(ROSTERS[0].bat.concat(ROSTERS[0].pit, ROSTERS[0].bench || []).map(p => p.name));
+  for (const mem of [[], G.members, NINE]) {
+    const pl = practiceLink({ members: mem, base: 0, opp: 2, sp: 0, seed: 4242, commit: 'abcdef1', standin: 52 });
+    if (!pl.link) { fail(`stand-in practiceLink with ${mem.length} members: ${pl.problem}`); continue; }
+    const q = new URL(pl.link, 'https://example.test/').searchParams, back = parseMembers(q.get('m'));
+    if (!back || back.standin !== 52 || back.members.length !== mem.length || !q.get('m').startsWith('1~s.52')) { fail(`stand-in members do not round-trip: ${q.get('m')}`); continue; }
+    const gp = guildPlay(q.get('x'), q.get('m'), ROSTERS);
+    if (gp.status !== 'ok') { fail(`stand-in guildPlay with ${mem.length} members: ${gp.reason}`); continue; }
+    const side = gp.rosters[0], all = side.bat.concat(side.pit);
+    if (side.bat.length !== 9 || side.pit.length < 5) fail(`stand-in side with ${mem.length} members has ${side.bat.length} batters / ${side.pit.length} pitchers`);
+    if (all.some(p => official.has(p.name))) fail(`a player of the named team plays for a base-less guild (${mem.length} members)`);
+    if (gp.rosters[2] !== ROSTERS[2]) fail('a stand-in link touched the other team');
+    for (const x of mem) if (!all.some(p => p.name === x.player.name)) fail(`member ${x.player.name} has no seat on the stand-in side`);
+    const o1 = guildOpening(q.get('x'), q.get('m'), engine, ROSTERS), o2 = guildOpening(q.get('x'), q.get('m'), engine, ROSTERS);
+    if (o1.status !== 'ok' || !o1.opening || JSON.stringify(o1.opening.game.stream) !== JSON.stringify(o2.opening.game.stream)) { fail(`stand-in game with ${mem.length} members does not play / replay: ${o1.status} ${o1.reason}`); continue; }
+    const st = o1.opening.game.stream, last = st[st.length - 1];
+    if (!st.some(e => e && /final|end/i.test(String(e.type || e.kind || ''))) && !(last && (last.final || /final|end/i.test(String(last.type))))) fail(`stand-in game with ${mem.length} members has no final event`);
+  }
+  if (memberParam(G) !== m) fail('a link without the stand-in item changed');
+  for (const s of ['1~s.0', '1~s.101', '1~s.5x', '1~b.SS.50.a~s.50', '1~s.50~s.50']) if (parseMembers(s) !== null) fail(`bad stand-in item accepted: ${s}`);
+  if (parseMembers('1') !== null) fail('no members and no stand-in item must stay invalid');
+  if (!parseMembers('1~b.C.50.捕手')) fail('a catcher member (one-letter position C) must survive the link');
+  if (!practiceLink({ members: G.members, base: 0, opp: 2, seed: 1, commit: 'abcdef1', standin: 0 }).problem) fail('stand-in overall 0 accepted'); }
 if (digest() !== before) fail('a guild practice game changed an official file (rule 24)');
 const src = readFileSync(path.join(ROOT, 'league/practice_guild.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 if (/Math\.random|Date\b|fetch\(|XMLHttpRequest|sendBeacon|ledger|farm_games|localStorage|sessionStorage/.test(src)) fail('league/practice_guild.js uses a clock, randomness, the network, storage or the ledger by name');

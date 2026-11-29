@@ -3,6 +3,7 @@
 import { seasonAt } from '../league/season_site.js';
 import { guildPower } from '../league/guild_power.js';
 import { siteRoster } from '../league/site_roster.js';
+import { tierMedian } from '../league/guild_base.js';
 import { TEAMS } from '../league/teams.js';
 import { ENGINE_PIN } from '../league/engine_pin.js';
 import { practiceMembers, practiceLink, versusLink } from '../league/practice_guild.js';
@@ -182,19 +183,26 @@ const savedOrder = g => (g.lineup && g.lineup.saved ? g.lineup.batting : undefin
 
 /* 練習賽 (#800 part 7, #810): any member plays his guild's lineup against an NPC team, computed in the browser by play.html from a link that carries the members.
  * Zero server calls, never counted (rule 24); the daily limit lives in this browser only (ui/practice_limit.js). The guild is the home side, its starter is the saved one. */
-function practiceBox(parent, g) {
-  const base = g.base ? TEAMS.findIndex(t => t.id === g.base.id) : -1, box = el('div', 'practice');
+/* #1001 part 7: a guild with no base team plays on stand-ins (median 一軍 overall from players.json, frozen into the link); the home team index only names the side */
+async function practiceBox(parent, g) {
+  const box = el('div', 'practice');
   parent.append(el('h3', null, '練習賽'), box);
-  if (!g.base) { box.appendChild(el('p', 'left', '新球團的練習賽之後開放。')); return; }
+  let base = g.base ? TEAMS.findIndex(t => t.id === g.base.id) : -1, standin;
+  if (!g.base) {
+    const players = await getJson('league/site/players.json');
+    if (!players) { box.appendChild(el('p', 'left', '練習賽：讀不到球員資料。')); return; }
+    standin = tierMedian(players, FIRST_TIER);
+  }
   let opp = TEAMS.findIndex((t, i) => i !== base);
   const draw = () => {
-    box.replaceChildren(el('p', 'left', '對手：電腦球隊。用你們現在的打序和先發，在這個瀏覽器裡馬上算出來，不算戰績、不花錢。'));
+    if (standin !== undefined) base = TEAMS.findIndex((t, i) => i !== opp);
+    box.replaceChildren(el('p', 'left', `對手：電腦球隊。用你們現在的打序和先發${standin !== undefined ? '（空位由替補球員上場）' : ''}，在這個瀏覽器裡馬上算出來，不算戰績、不花錢。`));
     const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '練習賽對手');
-    TEAMS.forEach((t, i) => { if (i === base) return; const x = el('button', null, t.short); x.type = 'button'; x.setAttribute('aria-pressed', String(i === opp)); x.onclick = () => { opp = i; draw(); }; seg.appendChild(x); });
+    TEAMS.forEach((t, i) => { if (standin === undefined && i === base) return; const x = el('button', null, t.short); x.type = 'button'; x.setAttribute('aria-pressed', String(i === opp)); x.onclick = () => { opp = i; draw(); }; seg.appendChild(x); });
     const left = gamesLeft(), go = el('button', 'btn', '開始練習賽'); go.type = 'button'; go.disabled = base < 0 || left <= 0;
     go.onclick = () => {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
-      const r = practiceLink({ members: practiceMembers(g), base, opp, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit });
+      const r = practiceLink({ members: practiceMembers(g), base, opp, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit, standin });
       if (!r.link) { say('這支球團放不進練習賽連結。', true); return; }
       if (!takeGame().ok) { draw(); return; }
       location.href = r.link;
