@@ -129,3 +129,13 @@ export function stayingMembers(guild, nights, night) {
   const gone = new Set(leaversOf({ members, marks: marksFrom(nights, guild.id, night) }).filter(l => l.night <= night).map(l => l.id));
   return gone.size ? { ...guild, members: guild.members.filter(m => !(m && m.player && m.player.npc === true && gone.has(m.player.name))) } : guild;
 }
+
+/* #978 part 6: the 自由市場 listing of leavers. history = movesFrom(...) (night order); a leaver whose LATEST recorded move went to 'free' and carries a
+ * `player` snapshot is listed once: { id, name, kind, ovr, pos, from, night }, newest night first, then name. A later move into a 系統工會 takes him off. */
+export function freeLeavers(history) {
+  const last = new Map();
+  for (const m of history || []) if (m && typeof m.id === 'string') last.set(m.id, m);
+  return [...last.values()].filter(m => m.to === 'free' && m.player && typeof m.player === 'object')
+    .map(m => ({ id: m.id, name: m.id, kind: m.player.kind === 'pit' ? 'pit' : 'bat', ovr: Number.isFinite(m.player.ovr) ? m.player.ovr : null, pos: typeof m.player.pos === 'string' ? m.player.pos : '', from: m.guild, night: m.night }))
+    .sort((a, b) => (b.night - a.night) || cmp(a.name, b.name));
+}

@@ -43,6 +43,18 @@ export function mergeCreated(d, rows) {
   }
   return { ...d, players };
 }
+/* #978 part 6: NPC leavers sent to the 自由市場 by the nightly run (league/npc_leave.js freeLeavers over the public night files) show as tier-3 系統 players,
+ * id `left:<name>`, after the created ones. A name already on the site is skipped (never two cards for one player). Display only (rule 10). */
+export function mergeLeavers(d, leavers) {
+  const players = { ...d.players }, names = new Set(Object.values(players).map(p => p && p.name));
+  for (const l of Array.isArray(leavers) ? leavers : []) {
+    if (!l || typeof l.name !== 'string' || !l.name || names.has(l.name)) continue;
+    const pit = l.kind === 'pit';
+    names.add(l.name);
+    players['left:' + l.name] = { name: l.name, role: pit ? 'P' : 'B', pos: pit ? (l.pos === 'SP' ? 'SP' : 'RP') : l.pos || null, overall: l.ovr, abilities: {}, team: null, tier: 3, system: true, left: l.from };
+  }
+  return { ...d, players };
+}
 
 export const empty = msg => `<p class="empty">${esc(msg)}</p>`;
 export const teamOf = (d, id) => d.teams.find(t => t.id === id);
