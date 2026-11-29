@@ -9,6 +9,7 @@ import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, is
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, CKPT_EVERY } from '../../league/growth.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
+import { refusal as claimRefusal, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
 
 export const DRAW_CAP = 20;               /* name draws 0 .. DRAW_CAP (the first one plus this many redraws) */
 export const AGENTS_PER_DAY = 300;        /* new agents per UTC day, in total */
@@ -349,4 +350,28 @@ export const place = guarded(async ({ request, db, agent }) => {
   const done = await db.prepare("UPDATE players SET player = json_set(player, '$.place', ?2) WHERE agent_id = ?1").bind(agent.id, to).run();
   if (!done.meta.changes) return fail(404, 'none');
   return json(200, { ok: true, place: to });
+}, { needKey: true });
+
+/* POST /api/player/claim {id}: #627 part 2, this agent takes an existing 系統 二軍 filler (agent_id 'sys:<pid>') as his one player instead of creating one.
+ * league/claim.js `refusal` judges it (one per fan, no retired player, nobody else holds him); the filler keeps his name, ratings, age and row, loses
+ * `system` and gets this agent. The update is the gate: two fans tapping at once, one finds the row already taken. A 自由市場 claim of the day-1 snapshot
+ * players (they are not rows here) is the next part. No ability or result changes (rule 10). */
+const CLAIM_STATUS = { unknown: 404, first: 403, retired: 409, taken: 409, owned: 409, team: 400, full: 409, fan: 401 };
+export const claim = guarded(async ({ request, db, agent }) => {
+  const body = await readBody(request), pid = body && typeof body.id === 'string' && body.id.length <= 64 ? body.id : null;
+  if (!pid) return fail(400, 'invalid', { reasons: ['id must be a player id'] });
+  const r = await db.prepare('SELECT pid, agent_id, player FROM players WHERE pid = ?1').bind(pid).first();
+  const player = r ? JSON.parse(r.player) : null;
+  /* only a 系統 filler is a claimable 二軍 row here; a fan's own or a free (released) player is not (a released one comes back by `reclaim`) */
+  const view = player && r.agent_id.startsWith('sys:') ? { ...player, tier: CLAIM_TIER.SECOND, system: true }
+    : player ? { ...player, tier: CLAIM_TIER.FIRST, fan: r.agent_id } : null;
+  const owns = !!(await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first());
+  const why = refusal => fail(CLAIM_STATUS[refusal] || 409, refusal, { reason: CLAIM_REFUSED[refusal] });
+  const no = claimRefusal(view ? { [pid]: view } : {}, { fan: agent.id, playerId: pid, owns });
+  if (no) return why(no === 'first' && r && !r.agent_id.startsWith('sys:') ? 'taken' : no);
+  let done;
+  try { done = await db.prepare("UPDATE players SET agent_id = ?2, player = json_remove(player, '$.system') WHERE pid = ?1 AND agent_id = ?3").bind(pid, agent.id, r.agent_id).run(); }
+  catch (e) { return why('owned'); }                      /* the agent_id key said no: he made or claimed a player a moment ago */
+  if (!done.meta.changes) return why('taken');
+  return json(200, { ok: true, claimed: pid });
 }, { needKey: true });
