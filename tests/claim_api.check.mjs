@@ -118,6 +118,22 @@ else {
   const k5 = key(); await call(lib.register, env, { k: k5 });
   const [s1, s2] = await Promise.all([call(lib.claim, env, { k: k4, body: { id: other } }), call(lib.claim, env, { k: k5, body: { id: other } })]);
   if ([s1, s2].filter(x => x.status === 200).length !== 1) bad(`two fans claiming one snapshot player: ${s1.status} + ${s2.status}, want exactly one 200`);
+  /* #627 part 6: `team` seats the claimed 自由市場 player in that team's 二軍 (claimPlayer decides; a 系統 filler of his position is replaced) */
+  const { claimPlayer } = await import('../league/claim.js');
+  const teams = [...new Set(Object.values(SNAP).map(q => q.team).filter(Boolean))].sort();
+  const seatFree = freeIds.filter(i => i !== mkt && i !== mktP && i !== other);
+  const [k6, k7] = [key(), key()]; for (const k of [k6, k7]) await call(lib.register, env, { k });
+  const sp = seatFree[0], spT = teams[0], want = claimPlayer(SNAP, { fan: 'x', playerId: sp, team: spT, owns: false });
+  const n1 = count();
+  is('a snapshot claim with an unknown team', await call(lib.claim, env, { k: k6, body: { id: sp, team: 'no-such-team' } }), 400, 'team');
+  if (count() !== n1) bad('a refused team claim made a row');
+  const rs = await call(lib.claim, env, { k: k6, body: { id: sp, team: spT } });
+  if (want.reason) is('a snapshot claim with a team, seat refused by claimPlayer', rs, 409, want.reason);
+  else {
+    is('a snapshot claim with a team', rs, 200);
+    const pl = JSON.parse(db.sql.prepare('SELECT player FROM players WHERE pid = ?').get(sp).player);
+    if (pl.place !== 'second' || pl.team !== spT || (pl.replaces || null) !== want.replaced) bad(`seat placement ${pl.place}/${pl.team}/${pl.replaces} differs from claimPlayer ${want.replaced}`);
+  }
   if (JSON.stringify(JSON.parse(readFileSync(new URL('../league/site/players.json', import.meta.url), 'utf8'))) !== JSON.stringify(SNAP)) bad('the snapshot changed');
 }
 

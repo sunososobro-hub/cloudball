@@ -772,7 +772,7 @@ function prewarmBodies(){if(!window.PL)return;const dummies=[PL.makePlayer({head
 const headIx=p=>OFF.has('faces')||!window.PL?0:PL.headOfPlayer(p);/* ?off=faces: one head shape for all */
 /* #941 part 6: running stride per player (render/gait.js, display only: cadence, leg and arm swing over the same ground). ?off=gait = the old uniform stride. */
 let GAIT=null;import(new URL('gait.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{GAIT=M}).catch(err=>console.warn('gait off',err));
-const GAIT_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='gait'}catch(err){return false}})(),GAIT_UNIT={cadence:1,leg:1,arm:1};
+const GAIT_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='gait'}catch(err){return false}})(),GAIT_UNIT={cadence:1,leg:1,arm:1,lean:0};
 function gaitOf(f){if(!GAIT||GAIT_OFF||!f.gp)return GAIT_UNIT;if(!f.gait)f.gait=GAIT.gaitFor(GAIT.playerKey(f.gp),f.gp.body,f.gp.ht);return f.gait}
 function dress(f,p){if(f.setName)f.setName(p&&p.name);/* #204: family name on the back */if(!p){f.setBuild('normal');return}f.setBuild(p.body?qBody(p.body):'normal',p.ht,headIx(p))}
 const fielders={};for(const k of FIELDER_KEYS){const f=figure(matDef,pants,true);f.home=spotXZ(...FIELD_SPOTS[k]);fielders[k]=f}
@@ -887,6 +887,11 @@ function hbpBall(e,u){const S=hbpSpot(e),t=u-ARRIVE,sg=S[0]>0?-1:1;/* he stands 
 /* #941: the batter's stance (render/stance.js, display only). Cached per batter key and hand. */
 let STANCE=null;import(new URL('stance.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{STANCE=M}).catch(err=>console.warn('stance off',err));
 const stanceCache=new Map(),STANCE_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='stance'}catch(err){return false}})();
+/* #941 part 7: the batter's idle habit before the load (render/habit.js, display only): the top hand leaves the bat for the helmet / sleeve / mouth. ?off=habit = none. */
+let HABIT=null;import(new URL('habit.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{HABIT=M}).catch(err=>console.warn('habit off',err));
+const HABIT_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='habit'}catch(err){return false}})(),habitCache=new Map();
+function batHabit(e,u){if(!HABIT||HABIT_OFF||!e.bat||u<=HABIT.HAB_AT)return null;const b=batOf(e);if(!b)return null;const key=HABIT.playerKey(b);let h=habitCache.get(key);if(!h){h=HABIT.habitFor(key);habitCache.set(key,h)}
+  const n=e.bat[1]*4+(e.c0?e.c0[0]+e.c0[1]:0);if(!HABIT.habitOn(key,n))return null;const r=HABIT.habitHand(h,u-HABIT.HAB_AT);return r.w>0?r:null}
 function batStance(e){if(!STANCE||!e.bat||STANCE_OFF)return null;const b=batOf(e);if(!b)return null;const key=STANCE.playerKey(b),h=b.hand==='L'?'L':'R',ck=key+'|'+h;
   let s=stanceCache.get(ck);if(!s){s=STANCE.stanceFor(key,h);stanceCache.set(ck,s)}return s}
 function poseBatter(e,u){
@@ -914,7 +919,8 @@ function poseBatter(e,u){
   const gap=lerp(BAT_HAND_GAP,BUNT.gap,bn);
   /* Hands apart on the bat: bottom hand (arms[1], a right-handed batter's left hand) on the handle, top hand (arms[0]) BAT_HAND_GAP toward the barrel */
   const tx=gx+_bv.x*gap,ty=gy+_bv.y*gap,tz=gz+_bv.z*gap;/* top hand on the bat, or (swinging K, oh) let go and hanging at his side */
-  aimArm(BR.a0,-BAT_SHOULDER_X,lerp(tx,BAT_FREE_HAND[0],oh),lerp(ty,BAT_FREE_HAND[1],oh),lerp(tz,BAT_FREE_HAND[2],oh));aimArm(BR.a1,BAT_SHOULDER_X,gx,gy,gz)}
+  const hb2=batHabit(e,u),hw=hb2?hb2.w*(1-ld)*(1-sw)*(1-bn):0,hp=hb2?hb2.p:BAT_FREE_HAND;
+  aimArm(BR.a0,-BAT_SHOULDER_X,lerp(lerp(tx,BAT_FREE_HAND[0],oh),hp[0],hw),lerp(lerp(ty,BAT_FREE_HAND[1],oh),hp[1],hw),lerp(lerp(tz,BAT_FREE_HAND[2],oh),hp[2],hw));aimArm(BR.a1,BAT_SHOULDER_X,gx,gy,gz)}
 /* #185 act 1: the real swing (CMU 124_07, assets/mocap) on the skinned batter, over the keyframes above. Clip time runs at real speed
    with the clip's contact frame (SW_CONTACT, set by hand: the clip's auto release frame is noise for a swing) exactly at ARRIVE, held
    between SW_START (stance) and SW_END (follow-through held). Blends in from the stance (SW_IN before the load starts) and out to the
@@ -1266,6 +1272,8 @@ function leadPose(r,u,ld,st0){const M=leadM;if(!M||!r)return;const b=M.breakW(u,
   if(b>=1){r.noAnim=true;r.px=x;r.pz=z}}
 function animate(f,dt){const x=f.g.position.x,z=f.g.position.z;if(f.still){f.px=x;f.pz=z;f.still=false}/* #687: the last frame did not animate him, so px / pz are old: no stride from them */const s=Math.hypot(x-f.px,z-f.pz)/Math.max(dt,1e-3);f.px=x;f.pz=z;
   const sp=Math.min(s,9),g=gaitOf(f);f.ph+=sp*dt*2.4*g.cadence;const sw=Math.sin(f.ph)*Math.min(1,sp/6)*.9*g.leg,sa=sw*.8*g.arm;f.legs[0].rotation.x=sw;f.legs[1].rotation.x=-sw;if(!f.armsHeld){f.arms[0].rotation.x=-sa;f.arms[1].rotation.x=sa}
+  /* #941 part 7: forward lean from the gait, only where no other pose owns the torso (x is 0 or still last frame's lean) */
+  if(GAIT&&!GAIT_OFF&&f.rig&&f.rig.up){const U=f.rig.up.rotation;if(U.x===0||U.x===f.leanSet){f.leanSet=GAIT.leanAt(g,sp);U.x=f.leanSet}else f.leanSet=undefined}
   /* f.mix: limb angles of the motion this run grows out of (the pitcher's follow-through), faded out by f.mix.k */
   const m=f.mix;if(m&&m.k>0){f.legs[0].rotation.x=lerp(sw,m.l0,m.k);f.legs[1].rotation.x=lerp(-sw,m.l1,m.k);f.arms[0].rotation.x=lerp(-sa,m.a0,m.k);f.arms[1].rotation.x=lerp(sa,m.a1,m.k)}return sp}
 /* Batter: before the first pitch of each plate appearance he walks from BAT_FROM (where the on-deck walk-up left him, just outside the
@@ -2654,7 +2662,7 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
     if(run===1){slow.sort((a,b)=>b[0]-a[0]);slow.slice(0,BOOT_SLOW_N).forEach(([ms,n],i)=>B.t[`s${i+1}`]=`${nm(n)}:${Math.round(ms)}`)}
     if(failed.length){B.t.pf=failed.length;[...new Set(failed)].slice(0,WARM_FAIL_N).forEach((n,i)=>B.t[`pf${i+1}`]=nm(n));console.warn('#236 pipelines refused by the GPU:',failed)}
     if(stalled){B.t.stall=[...t0.keys()].slice(0,WARM_FAIL_N).map(ro=>nm(roName(ro))).join('+')||'?';console.warn('#236 warm-up let go after',WARM_STALL_MS,'ms; still building:',B.t.stall)}}}
-  if(run!==warmRun)return;warming=false;if(run===1){BOOT_MARK(`w1/${nObj}`);bootCompiled()}entryNote(`w${Math.round(performance.now()-w0)}`);fpsAcc=fpsN=0;tierT0=performance.now()/* the compile is not a slow frame */}
+  if(run!==warmRun)return;warming=false;if(!bootReady){BOOT_MARK(`w1/${nObj}`+(run>1?`r${run}`:''));bootCompiled()}/* #236: the newest warm-up wakes the buttons: on max, maxLoad's setTier(0) starts run 2 during the boot and run 1 returns above */entryNote(`w${Math.round(performance.now()-w0)}`);fpsAcc=fpsN=0;tierT0=performance.now()/* the compile is not a slow frame */}
 let ftWin=null;/* #211 item 5: max-tier frame window (avg, worst, p95 ms), render/frametime.js */
 import(new URL('frametime.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{ftWin=M.frameWindow(FPS_WIN)}).catch(err=>console.warn('frame time off',err));
 function fpsTick(dtMs){const ftR=gfxMax&&ftWin?ftWin.push(dtMs):null;fpsAcc+=dtMs;fpsN++;if(fpsN<FPS_WIN)return;fpsAvg=1000/(fpsAcc/fpsN);const avg=fpsAcc/fpsN;fpsAcc=fpsN=0;

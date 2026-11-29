@@ -1,8 +1,8 @@
 /* #941 part 3: one idle habit per player (display only, rule 10; pure, no three.js, no DOM; same key = same habit, rule 11 spirit).
  * Four habits (glove tap, helmet touch, sleeve tug, spit) played at a low rate between pitches. `habitFor(key)` gives the player's habit
  * (kind, how often, how long, how big); `habitOn(key, n)` says whether he does it before his n-th pitch / plate appearance of the game,
- * so replays of one game show the same habits. This part is the pure function and its check only; game.js does not read it yet
- * (left: play the clip between pitches for fielders / the batter, using `dur` and `amp` on the arm or head bone).
+ * so replays of one game show the same habits. `habitHand(h, t)` is the clip itself: the top hand's target in the batter's up frame
+ * (aimArm units) and a 0..1 weight over `t` seconds. game.js plays it on the batter before the load (#941 part 7; fielders: left).
  * Check: tests/habit.check.mjs. */
 import { hashId, playerKey } from './stance.js';
 
@@ -31,3 +31,19 @@ export function habitFor(key) {
 
 /* does he do his habit before pitch n? Same (key, n) always gives the same answer. */
 export const habitOn = (key, n) => unit(String(key) + '|' + (n | 0), 'on') < habitFor(key).rate;
+
+/* Where the free hand goes for each habit, in the batter's up frame (shoulder at x -.3, y .57; arm length .6). */
+export const HAND = [
+  [-.05, .38, .3],   /* glove-tap: hand to the front, as if tapping the other glove / bat knob */
+  [-.12, .98, .12],  /* helmet-touch: fingers to the helmet brim */
+  [.16, .46, .18],   /* sleeve-tug: across to the far sleeve */
+  [-.06, .86, .16],  /* spit: hand to the mouth */
+];
+export const HAB_AT = .1;   /* the clip starts this many seconds into the pitch event (the load starts at 1.15 s, the clip must end before) */
+
+/* habitHand(h, t) -> { w, p }: weight 0..1 (a bell over h.dur, scaled by h.amp, never above 1) and the hand target. t = seconds since the clip start. */
+export function habitHand(h, t) {
+  const x = t / h.dur;
+  if (!(x > 0 && x < 1)) return { w: 0, p: HAND[h.variant] };
+  return { w: Math.min(1, Math.sin(Math.PI * x) * h.amp), p: HAND[h.variant] };
+}
