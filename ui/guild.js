@@ -1,4 +1,4 @@
-/* Guild page (guild.html, #800 part 1): found a guild (name + base team), see its page. Same account as agent.html: the random key kept in
+/* Guild page (guild.html, #800 part 1): found a guild (name; no base team since #1001), see its page. Same account as agent.html: the random key kept in
  * localStorage, sent as a Bearer header; the server judges every choice again (functions/lib/guild.js). No answer = 「還沒開放」. */
 import { seasonAt } from '../league/season_site.js';
 import { guildPower } from '../league/guild_power.js';
@@ -47,6 +47,7 @@ async function lineFor(g, name) {
 const FIRST_TIER = 1;
 async function powerBox(parent, g) {
   const box = el('p', 'left power', '戰力：…'); parent.appendChild(box);
+  if (!g.base) { box.textContent = '戰力：新球團還沒有戰力（空位由替補球員上場）。'; return; }
   const players = await getJson('league/site/players.json');
   if (!players) { box.textContent = '戰力：讀不到球員資料。'; return; }
   try {
@@ -67,7 +68,8 @@ function showGuild(g, seats = 10) {
   const iAmLeader = g.members.some(m => m.leader && m.me), iAmCoach = g.members.some(m => m.coach && m.me);
   const s = $('mine'); s.replaceChildren(el('h2', null, g.name));
   if (g.color && /^#[0-9a-f]{6}$/.test(g.color)) s.firstChild.style.borderLeft = `8px solid ${g.color}`;
-  s.appendChild(el('p', 'left', `基地球隊：${g.base.name}（球團用這支球隊的名單，隊員加入後取代他的位置）`));
+  s.appendChild(el('p', 'left', g.base ? `基地球隊：${g.base.name}（球團用這支球隊的名單，隊員加入後取代他的位置）`
+    : '新球團：一開始每個位置都空著，隊員從自由市場招募；晚上的公會賽空位由替補球員上場。'));
   const roles = el('dl', 'r');
   const nameOf = m => (m && m.player ? m.player.name : '你');
   const rl = guildRoles(g, nameOf);   /* a 系統工會 has an NPC 領隊 / 總教練 (#916): never read as "你" */
@@ -96,7 +98,7 @@ function showGuild(g, seats = 10) {
     ul.appendChild(li);
   }
   s.appendChild(ul);
-  s.appendChild(el('p', 'left', `其他位置由電腦球員補上（最多 ${seats} 位隊員）。`));
+  s.appendChild(el('p', 'left', g.base ? `其他位置由電腦球員補上（最多 ${seats} 位隊員）。` : `空著的位置比賽時由替補球員上場（最多 ${seats} 位隊員）。`));
   lineupBox(s, g, iAmCoach);
   practiceBox(s, g);
   versusBox(s, g);
@@ -181,8 +183,9 @@ const savedOrder = g => (g.lineup && g.lineup.saved ? g.lineup.batting : undefin
 /* 練習賽 (#800 part 7, #810): any member plays his guild's lineup against an NPC team, computed in the browser by play.html from a link that carries the members.
  * Zero server calls, never counted (rule 24); the daily limit lives in this browser only (ui/practice_limit.js). The guild is the home side, its starter is the saved one. */
 function practiceBox(parent, g) {
-  const base = TEAMS.findIndex(t => t.id === g.base.id), box = el('div', 'practice');
+  const base = g.base ? TEAMS.findIndex(t => t.id === g.base.id) : -1, box = el('div', 'practice');
   parent.append(el('h3', null, '練習賽'), box);
+  if (!g.base) { box.appendChild(el('p', 'left', '新球團的練習賽之後開放。')); return; }
   let opp = TEAMS.findIndex((t, i) => i !== base);
   const draw = () => {
     box.replaceChildren(el('p', 'left', '對手：電腦球隊。用你們現在的打序和先發，在這個瀏覽器裡馬上算出來，不算戰績、不花錢。'));
@@ -204,8 +207,9 @@ function practiceBox(parent, g) {
 /* 開打 (#918 part 9): a friendly against another guild's published members (last nightly lock), computed in the browser like 練習賽: zero server calls, never counted (rule 24),
  * the same daily limit. The other guild's starter is its saved one (`sp` in the lock). */
 async function versusBox(parent, g) {
-  const base = TEAMS.findIndex(t => t.id === g.base.id), box = el('div', 'practice versus');
+  const base = g.base ? TEAMS.findIndex(t => t.id === g.base.id) : -1, box = el('div', 'practice versus');
   parent.append(el('h3', null, '開打（對別的公會）'), box);
+  if (!g.base) { box.appendChild(el('p', 'left', '新球團的開打之後開放。')); return; }
   box.appendChild(el('p', 'left', '讀取對手…'));
   const url = lockUrl(await getJson(STANDINGS_URL)), opps = url ? versusOpponents(await getJson(url), g) : [];
   if (!opps.length) { box.replaceChildren(el('p', 'left', '還沒有可以挑戰的公會（要等晚上的公會賽跑過，而且對手的基地球隊要和你們不同）。')); return; }
@@ -266,18 +270,16 @@ function systemPicker(list) {
   return [el('h2', null, '或加入系統工會'), box];
 }
 
-function buildMaker(bases, nameMax, system = []) {
+function buildMaker(nameMax, system = []) {
   const m = $('maker'); m.replaceChildren(el('h2', null, '成立球團'));
   const label = el('label', null, `團名（最多 ${nameMax} 個字）`), input = el('input'); input.type = 'text'; input.maxLength = nameMax; input.autocomplete = 'off';
   label.appendChild(input); m.appendChild(label);
-  let base = bases[0].id;
-  const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '基地球隊');
-  const draw = () => { seg.replaceChildren(); for (const b of bases) { const x = el('button', null, b.name); x.type = 'button'; x.setAttribute('aria-pressed', String(b.id === base)); x.onclick = () => { base = b.id; draw(); }; seg.appendChild(x); } };
-  draw(); m.append(el('p', 'left', '基地球隊：球團先用這支球隊的名單。'), seg);
+  /* #1001: no base team; every seat starts empty and players come from the 自由市場 */
+  m.appendChild(el('p', 'left', '新球團一開始每個位置都空著：你是領隊也是總教練（之後可以交棒），隊員從自由市場招募。'));
   const go = el('button', 'btn', '創團'); go.type = 'button';
   go.onclick = async () => {
     const name = input.value.trim(); if (!name) { say('先取一個團名。', true); return; }
-    go.disabled = true; const r = await api('POST', { name, base });
+    go.disabled = true; const r = await api('POST', { name });
     if (r.body && r.body.ok) { say(''); showGuild(r.body.guild, r.body.seats); return; }
     go.disabled = false; say(isClosed(r) ? '還沒開放。' : (WHY[r.body.why] || '創團失敗，等一下再試。'), true);
   };
@@ -286,7 +288,7 @@ function buildMaker(bases, nameMax, system = []) {
 
 function buildJoin(inv) {
   const m = $('maker'); m.replaceChildren(el('h2', null, `加入「${inv.name}」`));
-  m.appendChild(el('p', 'left', `基地球隊：${inv.base}。目前 ${inv.taken} / ${inv.seats} 位隊員。加入後你的球員取代他那個位置的電腦球員。每人一次只能在一支球團，隨時可以離團。`));
+  m.appendChild(el('p', 'left', `${inv.base ? `基地球隊：${inv.base}。` : ''}目前 ${inv.taken} / ${inv.seats} 位隊員。${inv.base ? '加入後你的球員取代他那個位置的電腦球員。' : '加入後你的球員坐進一個空位。'}每人一次只能在一支球團，隨時可以離團。`));
   const go = el('button', 'btn', '加入'); go.type = 'button';
   go.onclick = async () => {
     go.disabled = true; const r = await api('POST', { guild: inv.id }, '/join');
@@ -302,6 +304,6 @@ async function start() {
   if (isClosed(r)) { say('還沒開放。'); return; }
   if (!r.body.ok) { say(WHY[r.body.why] || '讀不到你的球團，等一下再試。', true); return; }
   palette = Array.isArray(r.body.colors) ? r.body.colors : []; say(''); $('mine').hidden = true; $('maker').hidden = true;
-  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.bases, r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : []);
+  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : []);
 }
 start();

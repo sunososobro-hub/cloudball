@@ -61,19 +61,20 @@ is('POST without a key', await call(guild.create, env, { method: 'POST', body: {
 is('GET with an unknown key', await call(guild.mine, env, { k: key() }), 401, 'unknown');
 
 const none = await call(guild.mine, env, { k: ka }); is('GET before founding', none, 200);
-if (none.body.guild !== null || none.body.bases?.length !== TEAMS.length || none.body.nameMax !== guild.NAME_MAX) bad('GET before founding must give guild:null, the base teams and nameMax');
+if (none.body.guild !== null || 'bases' in none.body || none.body.nameMax !== guild.NAME_MAX) bad('GET before founding must give guild:null and nameMax, and no base teams to pick (#1001)');
 
 const post = (k, body) => call(guild.create, env, { method: 'POST', k, body });
 is('no body', await call(guild.create, env, { method: 'POST', k: ka }), 400, 'invalid');
 for (const name of ['', '   ', 'x'.repeat(guild.NAME_MAX + 1), '<b>', 'a&b', 'a"b', "a'b", 'tab\there', 7, null])
   is(`name ${JSON.stringify(name)}`, await post(ka, { name, base: BASE }), 400, 'invalid');
-for (const base of ['nobody', '', 3, undefined]) is(`base ${JSON.stringify(base)}`, await post(ka, { name: '雲端隊', base }), 400, 'invalid');
 if (db.sql.prepare("SELECT COUNT(*) AS n FROM guilds WHERE id NOT LIKE 'sys-%'").get().n) bad('a refused call must create nothing');
 
+/* #1001: a base in the body (a stale page) is ignored; the new guild has no base team and holds no league team's players */
 const made = await post(ka, { name: '  雲端隊  ', base: BASE }); is('found a guild', made, 201);
 const g = made.body?.guild;
 if (!g || g.name !== '雲端隊') bad('the name must be stored trimmed');
-if (g?.base.id !== BASE || g?.base.name !== TEAMS[0].name) bad('the base team is not shown');
+if (g?.base !== null) bad(`a new guild must have no base team, got ${JSON.stringify(g?.base)}`);
+if (db.sql.prepare("SELECT base FROM guilds WHERE name = '雲端隊'").get()?.base !== guild.NO_BASE) bad('a new guild must store an empty base');
 if (g?.members.length !== 1 || !g.members[0].leader || !g.members[0].coach || g.members[0].player !== null) bad('the founder must be the only member, 領隊 and 總教練, with no player yet');
 if ('leader' in (g || {}) || /[0-9a-f]{64}/.test(JSON.stringify(made.body))) bad('an agent id must never be in an answer');
 const again = await call(guild.mine, env, { k: ka });
