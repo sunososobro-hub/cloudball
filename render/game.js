@@ -880,10 +880,16 @@ function hbpBall(e,u){const S=hbpSpot(e),t=u-ARRIVE,sg=S[0]>0?-1:1;/* he stands 
   if(t<HBP_DROP_DUR)return arc(S,g1,HBP_DROP_PEAK,t/HBP_DROP_DUR);
   if(t<HBP_DROP_DUR+HBP_HOP_DUR)return arc(g1,g2,HBP_HOP_PEAK,(t-HBP_DROP_DUR)/HBP_HOP_DUR);
   return t<HBP_BALL_GONE?g2:null}
+/* #941: the batter's stance (render/stance.js, display only). Cached per batter key and hand. */
+let STANCE=null;import(new URL('stance.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{STANCE=M}).catch(err=>console.warn('stance off',err));
+const stanceCache=new Map(),STANCE_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='stance'}catch(err){return false}})();
+function batStance(e){if(!STANCE||!e.bat||STANCE_OFF)return null;const b=batOf(e);if(!b)return null;const key=STANCE.playerKey(b),h=b.hand==='L'?'L':'R',ck=key+'|'+h;
+  let s=stanceCache.get(ck);if(!s){s=STANCE.stanceFor(key,h);stanceCache.set(ck,s)}return s}
 function poseBatter(e,u){
   const bn=buntE(e)?ease(sat01((u-(ARRIVE-BUNT_SQUARE_LEAD))/BUNT_SQUARE_DUR))*bfbRel(e,u):0;
   const hs=chkHalf(e,u),ld=ease(sat01((u-(ARRIVE-BAT_LOAD_LEAD))/BAT_LOAD_DUR)),sw=hs&&!bn?Math.min(ease(sat01((u-(ARRIVE-BAT_SWING_LEAD))/BAT_SWING_DUR)),hs.cap)*(1-hs.back):e.swing&&!bn?ease(sat01((u-(ARRIVE-BAT_SWING_LEAD))/BAT_SWING_DUR)):0,ft=e.swing&&!bn&&!hs?ease(sat01((u-(ARRIVE+BAT_FT_DELAY))/BAT_FT_DUR)):0;
-  const K=(k,c)=>{const a=BK[k];let v=lerp(a[0],a[1],ld);v=lerp(v,c===undefined?a[2]:c,sw);return lerp(v,a[3],ft)};
+  const SD=batStance(e),wg=SD&&STANCE?STANCE.waggleAt(SD.waggle,u,(1-ld)*(1-sw)*(1-bn)):0;
+  const K=(k,c)=>{const a=BK[k],o=SD?SD.d[k]||0:0;let v=lerp(a[0]+o+(k==='bx'||k==='bz'?wg:0),a[1]+o,ld);v=lerp(v,c===undefined?a[2]:c,sw);return lerp(v,a[3],ft)};
   const stay=!(e.pa&&e.r!=='ibb'),kOut=batKOut(e),rw=kOut?ease(sat01((u-(ARRIVE+BAT_K_REST_AT[e.r==='sstr'?1:0]))/BAT_K_REST_DUR)):stay?Math.max(ease(sat01((u-(ARRIVE+BAT_REST_AT))/BAT_REST_DUR)),(e.c0[0]+e.c0[1]>0&&e.c0[0]+e.c0[1]!==undefined)?1-ease(sat01(u/BAT_UNREST_DUR)):0):0;
   const lk=kOut?batLookW(e,u):0,oh=kOut&&e.r==='sstr'?ease(sat01((u-(ARRIVE+BAT_ONE_AT))/BAT_ONE_DUR)):0;
   const yaw=lerp(lerp(K('yaw'),BAT_REST.yaw,rw),BAT_LOOK_YAW,lk),py=.45+e.zy*.75,dyC=Math.max(-.7,Math.min(.2,(py-1.33)/.85));
