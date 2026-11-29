@@ -5,7 +5,10 @@
  *   - two replays of the same lock + beacon differ (rule 11), or a replay without `night` (pairs only) differs from the night file;
  *   - no relay answers / the relays disagree / the round is not out yet: the state is not 'delayed' with the 延播 label, or any game is played;
  *   - a night file that does not follow from this lock + beacon (other beacon, edited score, other lock bytes) is not 'mismatch';
- *   - a lock without a kickoff round, or a pair not in the lock, is accepted.
+ *   - a lock without a kickoff round, or a pair not in the lock, is accepted;
+ *   - #979 part 4: a lock made with a plan does not carry the plan's pairs, or the replay from that lock alone (no night file, no pairs argument)
+ *     differs from the night file; a lock made without a plan gets a `pairs` key (old bytes change); a night file with other pairings than the
+ *     lock's is not 'mismatch'.
  * Usage: node tests/night_replay.check.mjs */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -70,6 +73,26 @@ for (const [what, per, nowSec] of [['none answers', ['down', 'down', 'down'], af
 { const other = lockText.replace('重播一', '重播五');
   const r = replayNight({ lockText: other, beacon: b1, night, play, rosterOf });
   if (r.state !== 'mismatch' || !/lockHash/.test(r.reason)) bad(`other lock bytes: ${r.state} ${r.reason}`); }
+
+/* #979 part 4: the pairings ride in the lock (made with a plan), so the browser replays before the night file exists */
+{ const ids = exp.guilds.map(x => x.id), g = (home, away) => ({ home, away });
+  const plan = { divisions: [{ ids, games: [g(ids[1], ids[0]), g(ids[3], ids[2])] }] };
+  const pbase = { ...base, plan }, pLockText = nightFiles({ ...pbase, round })[lockPath];
+  const pNight = JSON.parse(nightFiles({ ...pbase, round, beacon: b1, published: pLockText })[nightPath]);
+  const pLock = JSON.parse(pLockText);
+  if (JSON.stringify(pLock.pairs) !== JSON.stringify(plan.divisions[0].games)) bad(`the lock's pairs are ${JSON.stringify(pLock.pairs)}, not the plan's games`);
+  if (JSON.parse(lockText).pairs !== undefined) bad('a lock made without a plan carries `pairs` (an old lock must stay byte for byte)');
+  if (/seed|score|beacon/.test(JSON.stringify(pLock))) bad('the lock with pairs names a seed, score or beacon');
+  const alone = await replayFromLock({ lockText: pLockText, fetch: fakeFetch([b1, b1, 'down']), nowSec: after, relays, timeoutMs: 50, play, rosterOf });
+  if (alone.state !== 'ok' || JSON.stringify(alone.games.map(pick)) !== JSON.stringify(pNight.games.map(pick))) bad(`replay from the lock alone differs from the night file (${alone.state})`);
+  const checked = replayNight({ lockText: pLockText, beacon: b1, night: pNight, play, rosterOf });
+  if (checked.state !== 'ok') bad(`lock pairs + night file: ${checked.state} ${checked.reason}`);
+  const swapped = { ...pNight, games: pNight.games.slice().reverse() };
+  const r = replayNight({ lockText: pLockText, beacon: b1, night: swapped, play, rosterOf });
+  if (r.state !== 'mismatch' || !/pairings/.test(r.reason)) bad(`a night file with other pairings than the lock: ${r.state} ${r.reason}`);
+  calls = 0;
+  const gone = await replayFromLock({ lockText: pLockText, fetch: fakeFetch(['down', 'down', 'down']), nowSec: after, relays, timeoutMs: 50, play, rosterOf });
+  if (gone.state !== 'delayed' || calls) bad('the lock with pairs played games while 延播'); }
 
 const throws = (f, re, what) => { try { f(); bad(`${what} was accepted`); } catch (e) { if (!re.test(e.message)) bad(`${what}: ${e.message}`); } };
 const oldLock = nightFiles({ ...base })[lockPath];

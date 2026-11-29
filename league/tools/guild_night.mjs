@@ -147,7 +147,7 @@ export function moveRecords(exp, moves, night) {
  * `published` = the lock text already public, or null); neither = the old public-seed night. */
 export function nightFiles({ round, beacon, published = null, ...opts }) {
   if (beacon !== undefined && round === undefined) throw new Error('nightFiles: --beacon needs --round');
-  if (round !== undefined && beacon === undefined) { const lf = lockFile({ exp: opts.exp, date: opts.date, commit: opts.commit, round }); return { [lf.path]: lf.text }; }
+  if (round !== undefined && beacon === undefined) { const lf = lockFile({ exp: opts.exp, date: opts.date, commit: opts.commit, round, night: opts.night, plan: opts.plan }); return { [lf.path]: lf.text }; }
   const files = guildNight({ ...opts, ...(round !== undefined ? { round, beacon } : {}) });
   const lockPath = Object.keys(splitPublish(files).before)[0];
   if (published !== null && round !== undefined && files[lockPath] !== published) throw new Error(`nightFiles: ${lockPath} differs from the lock published before kickoff`);

@@ -17,8 +17,8 @@ async function run() {
   if (!playersText) { say('球員資料載入失敗，等一下再試。'); return; }
   const { play, rosterOf } = makeNightPlay(engine, JSON.parse(playersText));
   let night; try { night = nightText ? JSON.parse(nightText) : undefined; } catch (e) { night = undefined; }
-  /* the pairings go public with the night file (they depend on the plan, not on the lock): without it the beacon is still asked, nothing is played */
-  const pairs = night ? undefined : [];
+  /* the pairings ride in the lock when the run had a plan (#979 part 4), else they go public with the night file: with neither the beacon is still asked, nothing is played */
+  const pairs = night || Array.isArray(found.lock.pairs) ? undefined : [];
   let res;
   try { res = await replayFromLock({ lockText: found.text, night, pairs, fetch: (...a) => fetch(...a), nowSec: Math.floor(Date.now() / 1000), play, rosterOf }); }
   catch (e) { say('重播沒成功：' + ((e && e.message) || e)); return; }
