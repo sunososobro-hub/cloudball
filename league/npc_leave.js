@@ -1,0 +1,86 @@
+/* NPC players leave a guild that plays too few guild games (#917 part 2, #800 part 6, owner 2026-11-29, rule B of the Opus review on #917).
+ * Pure: no DOM, network, clock, randomness, storage or engine; never official (rule 24). Same inputs = same bytes (rule 11).
+ * Nothing is stored: membership at read time = stored members minus leaversOf(...) over the public night history (the offline run writes no D1).
+ * Real (fan-agent) players are never touched here: only members with `npc: true` are read; their seat is freed by the 30-day INACTIVE_DAYS rule.
+ *
+ *   marks = [mark, ...] one per night of the guild night index (0, 1, 2, ...; a season break is a run of 'off'):
+ *     'play' a game, 'rest' 休賽, 'dormant' skipped as dormant  -> offered (rest and dormant count against the guild, kept on purpose)
+ *     'bye', 'off' (season break / off-season), anything else    -> not offered (byes and finals the guild is not in count for nobody)
+ *   markOf(plan, id)               the mark of guild `id` in a guild_schedule.nightPlan result
+ *   demandOf(ovr)                  share of offered nights a player of that overall wants played (DEMAND_SHARE_BY_OVR, floor for weak players)
+ *   leaversOf({ members, marks, ovrAt? })
+ *     members = [{ id, name, npc, joined, ovr }]   joined = first night index he was a member; ovr = overall (ovrAt(m, night) wins when given,
+ *                                                   read at the start of each window)
+ *     -> [{ id, name, window, night }] in leave order: at the end of a short window, members with LEAVE_AFTER_WINDOWS short windows in a row
+ *        (windows with no offered night since he joined neither count nor break the run) leave from `night` = the next window's first night;
+ *        at most MAX_LEAVES_PER_GUILD_PER_WINDOW a window, strongest first (ovr, then name, then id); the others wait and stay due.
+ *     Only whole windows (WINDOW_NIGHTS nights, fixed: window w = nights [w*WINDOW_NIGHTS, (w+1)*WINDOW_NIGHTS)) are judged.
+ *   canRejoin(leaves, id, night)   false while `night` is inside the REJOIN_COOLDOWN_WINDOWS windows after he left (leaves = this guild's leaversOf)
+ *   destinations(leaves, seats)    each leaver (in the given order) takes the open 系統工會 seat of the lowest id (seats = [{ id, open }]),
+ *                                  else 'free' (自由市場): [{ id, to }]. Fill-in NPCs at lock (#798) are not members: never pass them in. */
+
+export const WINDOW_NIGHTS = 7;                  /* one window = one week of guild nights */
+export const DEMAND_SHARE_BY_OVR = [             /* [min overall, share of offered nights he wants played]; first guess, the owner can change it */
+  [85, 0.8],                                     /* stars: about 6 of 7 nights */
+  [75, 0.65],
+  [65, 0.5],
+  [0, 0.3],                                      /* floor: even a weak NPC wants about 2 of 7 */
+];
+export const LEAVE_AFTER_WINDOWS = 2;            /* short this many judged windows in a row -> leaves */
+export const MAX_LEAVES_PER_GUILD_PER_WINDOW = 1;
+export const REJOIN_COOLDOWN_WINDOWS = 2;
+
+const OFFERED = new Set(['play', 'rest', 'dormant']);
+
+export function markOf(plan, id) {
+  for (const d of plan.divisions || []) if (d.games.some(g => g.home === id || g.away === id)) return 'play';
+  if ((plan.rest || []).includes(id)) return 'rest';
+  if ((plan.dormant || []).includes(id)) return 'dormant';
+  return (plan.divisions || []).some(d => d.ids.includes(id)) ? 'bye' : 'off';
+}
+
+export function demandOf(ovr) {
+  for (const [min, share] of DEMAND_SHARE_BY_OVR) if (ovr >= min) return share;
+  return DEMAND_SHARE_BY_OVR[DEMAND_SHARE_BY_OVR.length - 1][1];
+}
+
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+export function leaversOf({ members, marks, ovrAt }) {
+  const npcs = members.filter(m => m && m.npc === true && Number.isInteger(m.joined) && m.joined >= 0);
+  const ovr = (m, night) => (ovrAt ? ovrAt(m, night) : m.ovr);
+  const left = new Set(), run = new Map(), out = [];
+  const windows = Math.floor(marks.length / WINDOW_NIGHTS);
+  for (let w = 0; w < windows; w++) {
+    const start = w * WINDOW_NIGHTS, end = start + WINDOW_NIGHTS, due = [];
+    for (const m of npcs) {
+      if (left.has(m.id) || m.joined >= end) continue;
+      let offered = 0, played = 0;
+      for (let n = Math.max(start, m.joined); n < end; n++) if (OFFERED.has(marks[n])) { offered++; if (marks[n] === 'play') played++; }
+      if (!offered) continue;                    /* nothing offered: the window is not judged, the run stays as it was */
+      const o = ovr(m, start), short = played < demandOf(o) * offered;
+      const r = short ? (run.get(m.id) || 0) + 1 : 0;
+      run.set(m.id, r);
+      if (r >= LEAVE_AFTER_WINDOWS) due.push({ m, o });
+    }
+    due.sort((a, b) => (b.o - a.o) || cmp(a.m.name, b.m.name) || cmp(a.m.id, b.m.id));
+    for (const { m } of due.slice(0, MAX_LEAVES_PER_GUILD_PER_WINDOW)) {
+      left.add(m.id);
+      out.push({ id: m.id, name: m.name, window: w, night: end });
+    }
+  }
+  return out;
+}
+
+export function canRejoin(leaves, id, night) {
+  return !leaves.some(l => l.id === id && night >= l.night && night < l.night + REJOIN_COOLDOWN_WINDOWS * WINDOW_NIGHTS);
+}
+
+export function destinations(leaves, seats) {
+  const open = (seats || []).map(s => ({ id: s.id, open: s.open })).sort((a, b) => cmp(a.id, b.id));
+  return leaves.map(l => {
+    const s = open.find(x => x.open > 0);
+    if (s) s.open--;
+    return { id: l.id, to: s ? s.id : 'free' };
+  });
+}
