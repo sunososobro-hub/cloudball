@@ -23,7 +23,7 @@
  *     with `plan` (and `night`) it also carries `pairs` = [ { home, away } ], the night's games in gamesOf order (#979 part 4): who plays whom is not a seed,
  *     score or box line, and the lock bytes (hashed into every seed) then fix the pairings too, so a browser can replay before the night file exists;
  *     no plan = no key, an old lock stays byte for byte
- *   playGame({ home, away, byGuild, seedOf, play, rosterOf })   one game with its tie replays -> { seed, replays, r } (#979 part 2, shared with night_replay.js)
+ *   playGame({ home, away, byGuild, seedOf, play, rosterOf, standinSeed? })   one game with its tie replays -> { seed, replays, r } (#979 part 2, shared with night_replay.js)
  *   splitPublish(files)                     { before, after }: the lock goes out before the games; night, standings and lines only after the last game
  *   #917 part 7: with `plan` the night file also carries `marks` = { <guild id>: npc_leave.markOf } of every locked guild (play / rest / dormant / bye /
  *   off), the public night history the NPC leave rule reads back (npc_leave.marksFrom); no plan = no key, so an old night file stays byte for byte
@@ -114,10 +114,10 @@ export function splitPublish(files) {
 
 /* #979 part 2: one game of a night, tie replays included; guildNight and the browser replay (league/night_replay.js) both call it, so the
  * same lock + beacon give the same seed, replays and score. `seedOf(home, away, n)` = the seed of replay n. -> { seed, replays, r } */
-export function playGame({ home, away, byGuild, seedOf, play, rosterOf }) {
+export function playGame({ home, away, byGuild, seedOf, play, rosterOf, standinSeed = '' }) {
   for (let n = 0; n <= TIE_REPLAYS; n++) {
     const seed = seedOf(home, away, n);
-    const r = play(seed, { home: rosterOf(byGuild[home]), away: rosterOf(byGuild[away]), teams: [byGuild[away], byGuild[home]] });
+    const r = play(seed, { home: rosterOf(byGuild[home], standinSeed), away: rosterOf(byGuild[away], standinSeed), teams: [byGuild[away], byGuild[home]] });
     if (r.score[0] !== r.score[1]) return { seed, replays: n, r };
   }
   throw new Error(`guildNight: ${away} v ${home} still tied after ${TIE_REPLAYS} replays`);
@@ -138,7 +138,7 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, plan, 
   const games = [], shards = {};
   const shardRows = i => shards[i] || (shards[i] = structuredClone((prev.lines && prev.lines[i]) || {}));
   for (const { home, away } of gamesOf(ids, night, plan)) {
-    const done = playGame({ home, away, byGuild, seedOf, play, rosterOf }), { r } = done, lines = {};
+    const done = playGame({ home, away, byGuild, seedOf, play, rosterOf, standinSeed: lh || `${date}` }), { r } = done, lines = {};
     [away, home].forEach((gid, k) => {
       for (const [name, v] of Object.entries((r.pitchers && r.pitchers[k]) || {})) {
         const key = `${gid}:${name}`, row = PIT_COLS.map((c, i) => v[i] | 0), sh = shardRows(shardOf(key));

@@ -351,14 +351,26 @@ export const reclaim = guarded(async ({ request, db, agent }) => {
   return json(200, { ok: true, reclaimed: pid, released: cur ? cur.pid : null });
 }, { needKey: true });
 
-/* POST /api/player/place {place}: #438, this agent moves his player between 二軍 and 自由市場 (either way, any time). Only
- * player.place changes: ratings, ovr, records and the growth checkpoint stay as they are (rule 10). */
+/* POST /api/player/place {place, team?}: #438, this agent moves his player between 二軍 and 自由市場 (either way, any time). Only
+ * player.place (and player.team) change: ratings, ovr, records and the growth checkpoint stay as they are (rule 10).
+ * #627 part 10: a created player going to 二軍 may name a league `team` (the same team test as POST /api/player/claim), so GET /api/fans/export
+ * can seat him in that team's 二軍 (site.mjs --fans placeFans). Going to 自由市場 drops the team. A claimed snapshot player keeps the seat
+ * claimPlayer gave him: a `team` for him is refused ('claimed'); his `team` is still dropped when he goes to 自由市場. */
+const isTeam = t => typeof t === 'string' && t.length <= 32 && Object.values(SNAPSHOT).some(q => q.team === t);
 export const place = guarded(async ({ request, db, agent }) => {
-  const body = await readBody(request), to = body ? body.place : undefined;
+  const body = await readBody(request), to = body ? body.place : undefined, team = body && body.team != null ? body.team : null;
   if (!isPlace(to)) return fail(400, 'invalid', { reasons: [`place must be one of ${PLACES.join(', ')}`] });
-  const done = await db.prepare("UPDATE players SET player = json_set(player, '$.place', ?2) WHERE agent_id = ?1").bind(agent.id, to).run();
+  if (team !== null && (to !== 'second' || !isTeam(team))) return fail(400, 'team', { reasons: ['team must be a league team id, with place second'] });
+  if (team !== null) {
+    const own = await db.prepare('SELECT pid FROM players WHERE agent_id = ?1').bind(agent.id).first();
+    if (!own) return fail(404, 'none');
+    if (Object.hasOwn(SNAPSHOT, own.pid)) return fail(409, 'claimed');
+  }
+  const done = to === 'free' ? await db.prepare("UPDATE players SET player = json_remove(json_set(player, '$.place', ?2), '$.team') WHERE agent_id = ?1").bind(agent.id, to).run()
+    : team !== null ? await db.prepare("UPDATE players SET player = json_set(player, '$.place', ?2, '$.team', ?3) WHERE agent_id = ?1").bind(agent.id, to, team).run()
+      : await db.prepare("UPDATE players SET player = json_set(player, '$.place', ?2) WHERE agent_id = ?1").bind(agent.id, to).run();
   if (!done.meta.changes) return fail(404, 'none');
-  return json(200, { ok: true, place: to });
+  return json(200, { ok: true, place: to, ...(team !== null ? { team } : {}) });
 }, { needKey: true });
 
 /* GET /api/player/claimable: #627 part 3a, the 系統 二軍 fillers a fan may claim, best first (public, no key; the UI list of the 我的球員 create page).
@@ -434,7 +446,8 @@ export const claim = guarded(async ({ request, db, agent }) => {
 }, { needKey: true });
 
 /* GET /api/fans/export (#627 part 9): the claimed players that have a team seat, as the `fans.json` rows of `league/tools/site.mjs --fans`
- * ([{ team, player: { id, place, team, replaces? } }]; claims only, `placeClaims` moves them). Public, no key, no agent id, no name, no ratings.
+ * ([{ team, player: { id, place, team, replaces? } }] for claims, `placeClaims` moves them; #627 part 10: a created player seated by POST /api/player/place
+ * is his stored player, `placeFans` adds him). Public, no key, no agent id; a claim row carries no name and no ratings (the site has them).
  * Keyset by pid on the pid index; at most FANS_SCAN rows are read per call (sparse matches still cost one bounded read), `next` = the last pid read
  * (null = the end), so the nightly tool pages with ?after=<next> until it is null. A 系統 filler or a released player is never listed. */
 export const FANS_SCAN = 200;
@@ -446,7 +459,10 @@ export const fansExport = guarded(async ({ request, db }) => {
   for (const r of rows) {
     if (/^(sys|free):/.test(r.agent_id)) continue;
     let p = null; try { p = JSON.parse(r.player); } catch (e) { /* a bad row is skipped */ }
-    if (p && p.place === 'second' && typeof p.team === 'string' && p.team) fans.push({ team: p.team, player: { id: r.pid, place: 'second', team: p.team, ...(typeof p.replaces === 'string' ? { replaces: p.replaces } : {}) } });
+    if (!(p && p.place === 'second' && typeof p.team === 'string' && p.team)) continue;
+    /* #627 part 10: a created player (his id is not a snapshot row) goes out as his stored player, the roster format placeFans adds; a claim as the bare seat */
+    if (!Object.hasOwn(SNAPSHOT, r.pid)) { const { replaces, ...own } = p; fans.push({ team: p.team, player: { ...own, id: r.pid, place: 'second', team: p.team } }); continue; }
+    fans.push({ team: p.team, player: { id: r.pid, place: 'second', team: p.team, ...(typeof p.replaces === 'string' ? { replaces: p.replaces } : {}) } });
   }
   return json(200, { ok: true, fans, next: rows.length === FANS_SCAN ? rows[rows.length - 1].pid : null }, { 'cache-control': 'public, max-age=10' });
 });
