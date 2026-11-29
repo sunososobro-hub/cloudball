@@ -42,7 +42,7 @@ if (opps[1] && opps[1].bo.join() !== '0,1,2,3,4,5,6,7,8') fail('no bo in the loc
   for (const x of [[0], [0, 0, 2, 3, 4, 5, 6, 7, 8], 'x', null]) if (versusOpponents({ guilds: [{ ...lock.guilds[1], bo: x }] }, mine)[0].bo.join() !== '0,1,2,3,4,5,6,7,8') fail(`bad bo ${JSON.stringify(x)} must read the automatic order`); }
 for (const sp of [-1, 5, 1.5, '2', null]) if (versusOpponents({ guilds: [{ ...lock.guilds[1], sp }] }, mine)[0].sp !== 0) fail(`bad sp ${sp} must read slot 0`);
 if (opps[1] && opps[1].members.length !== 2) fail('a member with no player stays in the list');
-if (opps[0] && opps[0].members[0].player.pos !== 'RP') fail('a non-SP pitcher is not RP');
+if (opps[0] && opps[0].members[0].player.pos !== 'CL') fail('a closer stays CL (#1049)');
 if (versusOpponents(null, mine).length || versusOpponents(lock, null).length || versusOpponents({ guilds: 5 }, mine).length) fail('bad lock gives rows');
 
 const MINE = [p('阿傑', 'bat', 'SS', 99), p('大雄', 'pit', 'SP', 99)], THEIRS = [p('阿乙', 'bat', 'CF', 95), p('小乙', 'pit', 'SP', 90)];
