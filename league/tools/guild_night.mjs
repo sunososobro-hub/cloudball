@@ -25,6 +25,8 @@ import { execSync } from 'node:child_process';
 import { simGame, boxFromStream, TEAMS } from '../../engine/index.js';
 import { guildNight, lockFile, splitPublish, GUILD_DIR, LINE_SHARDS } from '../guild_night.js';
 import { guildRoster } from '../guild_roster.js';
+import { gameAgents } from '../night_play.js';
+export { gameAgents };
 import { siteRoster } from '../site_roster.js';
 import { guildPower } from '../guild_power.js';
 import { nightPlan } from '../guild_schedule.js';
@@ -51,14 +53,6 @@ export function readPrev(dir, season) {
     for (const f of readdirSync(ld).sort()) { const m = /^(\d{3})\.json$/.exec(f); if (m && Number(m[1]) < LINE_SHARDS) prev.lines[Number(m[1])] = JSON.parse(readFileSync(path.join(ld, f), 'utf8')); }
   }
   return prev;
-}
-
-/* #795 part 4b: one game's simGame opts.agents ({ <name>: frozen 經紀人 set }) from both sides' seated members; the engine keys sets by name,
- * so a member name that also plays on the other side gets none (neutral) rather than lending his set to that player. null = no set (factory game). */
-export function gameAgents(rosters, sides) {
-  const onSide = rosters.map(r => new Set([...r.bat, ...r.pit, ...(r.bench || [])].map(p => p.name))), out = {};
-  (sides || []).forEach((a, k) => { for (const [name, set] of Object.entries(a || {})) if (!onSide[1 - k].has(name)) out[name] = set; });
-  return Object.keys(out).length ? out : null;
 }
 
 /* the engine as the core's `play` and `rosterOf`: the two rosters sit at team slots 0 (away) and 1 (home), so two guilds of one base team still differ */

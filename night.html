@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>公會夜賽・雲端職棒</title>
+<script src="ui/site.js"></script>
+<link rel="stylesheet" href="ui/guide.css">
+<link rel="stylesheet" href="ui/agent.css">
+</head>
+<body class="wide">
+<header class="top">
+  <a class="back" href="guild.html">← 創團</a>
+  <h1>公會夜賽</h1>
+  <p class="lead">開發版：晚上的公會賽，用公布的名單和開打時的公開亂數（drand）在你的瀏覽器裡重算一次。亂數還沒出來就顯示「延播」。非正式比賽、不花錢。</p>
+</header>
+<main>
+  <p id="status" class="status" role="status">載入中…</p>
+  <ol id="games" class="roster"></ol>
+</main>
+<footer><p>只讀公開檔案和公開亂數，沒有帳號、沒有伺服器呼叫。</p></footer>
+<script type="module" src="ui/night.js"></script>
+</body>
+</html>
