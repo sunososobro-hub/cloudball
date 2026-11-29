@@ -49,7 +49,7 @@ const viewOf = async (db, g, viewer) => {
   const lineup = lineupAtLock(await db.prepare('SELECT batting, sp FROM guild_lineups WHERE guild_id = ?1').bind(g.id).first());
   /* a member's ref names him to the 領隊 for a removal without showing his agent id */
   const refs = await Promise.all(rows.map(async r => (await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN)));
-  return { id: g.id, name: g.name, system: isSystemId(g.id), color: GUILD_COLORS.includes(g.color) ? g.color : null, base: { id: g.base, name: team ? team.name : g.base }, created: g.created_at, lineup,
+  return { id: g.id, name: g.name, system: isSystemId(g.id), color: GUILD_COLORS.includes(g.color) ? g.color : null, rest: g.rest === 1 || g.rest === true, base: { id: g.base, name: team ? team.name : g.base }, created: g.created_at, lineup,
     /* agent ids never leave the server: roles are flags on the member rows */
     members: rows.map((r, i) => {
       let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
@@ -219,6 +219,23 @@ export const style = guarded(async ({ request, db, agent }) => {
   return json(200, { ok: true, guild: await viewOf(db, { ...g, name, color }, agent.id) });
 }, { needKey: true });
 
+/* POST /api/guild/rest { rest: true | false } (#978 part 2): the 領隊 sets or clears 休賽 (the guild sits out the nightly games, the nightly run reads `rest` from the export).
+ * One explicit save, counted as a daily save (#808); setting the value it already has writes nothing. */
+export const rest = guarded(async ({ request, db, agent }) => {
+  const body = await readBody(request);
+  if (!body || typeof body.rest !== 'boolean') return fail(400, 'invalid', { reasons: ['rest must be true or false'] });
+  const g = await myGuild(db, agent);
+  if (!g) return fail(404, 'none');
+  if (g.leader !== agent.id) return fail(403, 'leader');
+  if (isSystemId(g.id)) return fail(403, 'system');
+  const now = body.rest ? 1 : 0;
+  if ((g.rest ? 1 : 0) === now) return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });   /* unchanged: writes nothing */
+  await db.prepare('INSERT OR IGNORE INTO guild_saves (agent_id) VALUES (?1)').bind(agent.id).run();
+  if (!((await moveStep(db, 'guild_saves', 'agent_id', agent.id, 'save').run()).meta.changes > 0)) return limited();
+  await db.prepare('UPDATE guilds SET rest = ?2 WHERE id = ?1').bind(g.id, now).run();
+  return json(200, { ok: true, guild: await viewOf(db, { ...g, rest: now }, agent.id) });
+}, { needKey: true });
+
 /* POST /api/guild/coach { ref }: the 領隊 hands the 總教練 seat to a member (the ref from the guild view; his own ref takes it back) */
 export const coach = guarded(async ({ request, db, agent }) => {
   const body = await readBody(request);
@@ -252,11 +269,11 @@ export const idleOf = (g, mem, today) => {
 export const exportPage = guarded(async ({ request, db }) => {
   const after = new URL(request.url).searchParams.get('after') || '';
   if (after && !/^([0-9a-f]{12}|sys-[a-z]+)$/.test(after)) return fail(400, 'invalid', { reasons: ['after is a guild id'] });
-  const gs = (await db.prepare('SELECT g.id, g.name, g.base, g.leader, g.coach, l.batting, l.sp FROM guilds g LEFT JOIN guild_lineups l ON l.guild_id = g.id WHERE g.id > ?1 ORDER BY g.id LIMIT ?2').bind(after, EXPORT_PAGE).all()).results;
+  const gs = (await db.prepare('SELECT g.id, g.name, g.base, g.leader, g.coach, g.rest, l.batting, l.sp FROM guilds g LEFT JOIN guild_lineups l ON l.guild_id = g.id WHERE g.id > ?1 ORDER BY g.id LIMIT ?2').bind(after, EXPORT_PAGE).all()).results;
   const mem = gs.length ? (await db.prepare(`SELECT m.guild_id, m.agent_id, m.joined_at, p.pid, p.name, p.kind, p.ovr, p.player, s.agentset, a.day AS seen FROM guild_members m LEFT JOIN players p ON p.agent_id = m.agent_id
     LEFT JOIN guild_saves s ON s.agent_id = m.agent_id LEFT JOIN agent_seen a ON a.agent_id = m.agent_id WHERE m.guild_id IN (${gs.map((_, i) => '?' + (i + 1)).join(',')}) ORDER BY m.guild_id, m.joined_at, m.agent_id`).bind(...gs.map(g => g.id)).all()).results : [];
   const today = Math.floor(Date.now() / EXPORT_DAY_MS);
-  const guilds = gs.map(g => ({ id: g.id, name: g.name, base: g.base, settings: null, ...idleOf(g, mem, today), sp: lineupAtLock(g).sp, ...(lineupAtLock(g).saved ? { bo: lineupAtLock(g).batting } : {}),   /* #918 part 10: the saved starter (rotation slot), 0 when nothing is saved */
+  const guilds = gs.map(g => ({ id: g.id, name: g.name, base: g.base, settings: null, ...(g.rest ? { rest: true } : {}), ...idleOf(g, mem, today), sp: lineupAtLock(g).sp, ...(lineupAtLock(g).saved ? { bo: lineupAtLock(g).batting } : {}),   /* #918 part 10: the saved starter (rotation slot), 0 when nothing is saved */
     members: mem.filter(r => r.guild_id === g.id).map(r => {
       let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
       /* #795 part 4b: his stored 經紀人 set (canonical, functions/lib/agentset_store.js) rides along as `tactics`, only when it is not all-neutral,

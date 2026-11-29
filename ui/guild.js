@@ -74,7 +74,7 @@ function showGuild(g, seats = 10) {
   roles.append(el('dt', null, '領隊'), el('dd', null, rl.leader), el('dt', null, '總教練'), el('dd', null, rl.coach));
   s.appendChild(roles);
   if (rl.note) s.appendChild(el('p', 'left', rl.note));
-  if (iAmLeader) styleBox(s, g);
+  if (iAmLeader) { styleBox(s, g); restBox(s, g); }
   powerBox(s, g);
   recordBox(s, g);
   s.appendChild(el('h3', null, '隊員'));
@@ -161,6 +161,18 @@ function styleBox(parent, g) {
     if (r.body && r.body.ok) { say('團名與顏色已儲存。'); showGuild(r.body.guild); } else { save.disabled = false; fail(r); }
   };
   box.append(input, seg, save);
+}
+
+/* #978 part 2: the 領隊 presses 休賽 (the guild sits out the nightly games until he turns it off); one explicit save, counted as a daily save */
+function restBox(parent, g) {
+  const box = el('div', 'rest'); parent.append(el('h3', null, '休賽'), box);
+  box.append(el('p', 'left', g.rest ? '目前休賽中：每晚的比賽不排你們。成員離開、球團太久沒人上線仍照原規則。' : '休賽時每晚的比賽不排你們，想打的時候再關掉。'));
+  const b = el('button', 'btn', g.rest ? '結束休賽' : '開始休賽'); b.type = 'button';
+  b.onclick = async () => {
+    b.disabled = true; const r = await api('POST', { rest: !g.rest }, '/rest');
+    if (r.body && r.body.ok) { say(r.body.guild.rest ? '已開始休賽。' : '已結束休賽。'); showGuild(r.body.guild); } else { b.disabled = false; fail(r); }
+  };
+  box.append(b);
 }
 
 /* #918 part 12: the saved batting order goes into the 練習賽 / 開打 link (nothing saved = the automatic order, no link item) */
