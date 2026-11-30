@@ -9,7 +9,7 @@
 import { createRequire } from 'node:module';
 import { makePlayer } from '../league/freeagents.js';
 import { growTo, checkpointOf } from '../league/growth.js';
-import { POT_START, ROLL_EVERY, ROLL_LAST_AGE, ROLL_P, ROLL_STEP_MAX, JACKPOT_STEP, JACKPOT_SHARE, ABIL_MAX, ACTIVE_BONUS, DAYS_PER_SEASON, rollK } from '../league/training.js';
+import { POT_START, ROLL_EVERY, ROLL_LAST_AGE, ROLL_P, ROLL_STEP_MAX, JACKPOT_STEP, JACKPOT_SHARE, ABIL_MAX, ACTIVE_BONUS, DAYS_PER_SEASON, rollK, rollName } from '../league/training.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
 import * as lib from '../functions/lib/agents.js';
 
@@ -79,7 +79,7 @@ const run = (secret, bonus, days, age = 20) => {
   };
   const k = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
   await call(lib.register, { method: 'POST', k });
-  const made = await call(lib.create, { method: 'POST', k, body: { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: 0 } });
+  let made; for (let nd = 0; nd < 40; nd++) { made = await call(lib.create, { method: 'POST', k, body: { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: nd } }); if (made.status !== 409) break; }   /* a name can collide with a filler's: try the next draw */
   if (made.status !== 201) bad(`create: ${made.status}`);
   const row = sql.prepare("SELECT player FROM players WHERE agent_id NOT LIKE 'sys:%'").get(), stored = JSON.parse(row.player), seed = sql.prepare('SELECT seed FROM agents').get().seed;
   if (!Number.isInteger(stored.rollSeed)) bad('no rollSeed on the stored row');
@@ -101,15 +101,23 @@ const run = (secret, bonus, days, age = 20) => {
   };
   const k = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
   await call(lib.register, { method: 'POST', k });
-  await call(lib.create, { method: 'POST', k, body: { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: 0 } });
+  let made; for (let nd = 0; nd < 40; nd++) { made = await call(lib.create, { method: 'POST', k, body: { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: nd } }); if (made.status !== 409) break; }   /* a name can collide with a filler's: try the next draw */
   const DAYS = 200, row = sql.prepare("SELECT pid, player FROM players WHERE agent_id NOT LIKE 'sys:%'").get(), pl = JSON.parse(row.player);
   delete pl.rollSeed; delete pl.ckpt; pl.bonus = Object.fromEntries(Array.from({ length: DAYS }, (_, d) => [d, ACTIVE_BONUS]));
   sql.prepare('UPDATE players SET player = ?2, created_at = ?3 WHERE pid = ?1').run(row.pid, JSON.stringify(pl), Date.now() - DAYS * 86400000 - 1000);
-  const first = JSON.stringify((await call(lib.mine, { k })).body), stored = JSON.parse(sql.prepare('SELECT player FROM players WHERE pid = ?1').get(row.pid).player), seed = sql.prepare('SELECT seed FROM agents').get().seed;
+  /* the secret is minted at random on the first read, so a legacy player can draw no win in 200 days (~1 in 15): reset and read again until he has one */
+  const pl0 = JSON.stringify(pl); let first, stored, seed, R, want;
+  for (let tries = 0; tries < 40; tries++) {
+    first = JSON.stringify((await call(lib.mine, { k })).body);
+    stored = JSON.parse(sql.prepare('SELECT player FROM players WHERE pid = ?1').get(row.pid).player), seed = sql.prepare('SELECT seed FROM agents').get().seed;
+    R = JSON.parse(sql.prepare('SELECT ratings FROM players WHERE pid = ?1').get(row.pid).ratings);
+    want = growTo({ ...pl, rollSeed: stored.rollSeed }, { ...R, pot: Math.max(R.pot, POT_START) }, DAYS);
+    if (want.wins >= 1) break;
+    sql.prepare('UPDATE players SET player = ?2 WHERE pid = ?1').run(row.pid, pl0);
+  }
   if (!Number.isInteger(stored.rollSeed)) bad('legacy player: no secret stored on first read');
   if (stored.rollSeed === seed) bad('legacy player: secret is agents.seed');
   if (!stored.ckpt || stored.ckpt.pot < POT_START) bad('legacy player: checkpoint lacks a potential of at least POT_START');
-  const R = JSON.parse(sql.prepare('SELECT ratings FROM players WHERE pid = ?1').get(row.pid).ratings), want = growTo({ ...pl, rollSeed: stored.rollSeed }, { ...R, pot: Math.max(R.pot, POT_START) }, DAYS);
   if (want.wins < 1) bad('legacy player: this test needs at least one roll (change the day count)');
   if (stored.ckpt && (stored.ckpt.pot !== want.pot || stored.ckpt.wins !== want.wins)) bad(`legacy player: stored pot/wins ${stored.ckpt.pot}/${stored.ckpt.wins}, rolls say ${want.pot}/${want.wins}`);
   if (first.includes('rollSeed') || first.includes(String(stored.rollSeed))) bad('legacy player: the secret leaks in mine');
@@ -118,5 +126,19 @@ const run = (secret, bonus, days, age = 20) => {
   if (after.rollSeed !== stored.rollSeed) bad('legacy player: the secret changed on a second read');
 }
 
+/* #1093 part 2: every win is recorded once as { k, won, jack, name }, the name is a key of the split with odds equal to the split, and the history survives a checkpoint */
+{ const c = choiceOf(5, rng(1)), made = makePlayer(100, c, 100), bonus = Object.fromEntries(Array.from({ length: 400 }, (_, d) => [d, ACTIVE_BONUS])), p = { ...made.player, bonus };
+  const full = growTo(p, made.ratings, 400), rolls = full.rolls || [], keys = Object.keys(p.train);
+  if (rolls.length !== full.wins || rolls.length < 3) bad(`roll log has ${rolls.length} entries, wins ${full.wins} (need >= 3 to test)`);
+  let pot = POT_START; for (const x of rolls) { const y = rollK(100, x.k, pot); if (y.won !== x.won || !!y.jack !== !!x.jack) bad(`log entry k=${x.k} differs from rollK`); pot = y.pot; if (!keys.includes(x.name)) bad(`log entry k=${x.k} named ${x.name}, not a split key`); }
+  if (new Set(rolls.map(x => x.k)).size !== rolls.length) bad('a roll is logged twice');
+  const half = growTo(p, made.ratings, 150), rest = growTo(p, made.ratings, 400, JSON.parse(JSON.stringify(checkpointOf(half))));
+  if (!same(rest.rolls, full.rolls)) bad('roll log from a checkpoint differs from one from creation');
+  const split = { con: 70, pow: 30 }, n = 20000, got = { con: 0, pow: 0 };
+  for (let k = 1; k <= n; k++) got[rollName(SECRET, k, split)]++;
+  if (Math.abs(got.pow / n - 0.3) > 0.015) bad(`name odds: pow ${got.pow / n}, want 0.3`);
+  if (rollName(SECRET, 9, split) !== rollName(SECRET, 9, split)) bad('rollName is not deterministic');
+}
+
 if (problems.length) { console.error(`roll check FAILED (${problems.length}):\n` + problems.slice(0, 30).map(x => '  - ' + x).join('\n')); process.exit(1); }
-console.log('roll check ok: start potential, deterministic seeded rolls, win / jackpot shares, effort and age gates, checkpoint replay, secret stored and never shown, legacy players get one on first read');
+console.log('roll check ok: start potential, deterministic seeded rolls, win / jackpot shares, effort and age gates, checkpoint replay, secret stored and never shown, legacy players get one on first read, win log named by the split');

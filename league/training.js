@@ -90,7 +90,16 @@ export function rollK(rollSeed, k, pot) {
   const r = mulberry32(rollHash(`${rollSeed}#roll${k}`)), win = r() < ROLL_P, jack = r() < JACKPOT_SHARE, step = 1 + Math.floor(r() * ROLL_STEP_MAX);
   if (!win) return { pot, won: 0 };
   const add = jack ? JACKPOT_STEP : step, next = Math.min(ABIL_MAX, pot + add);
-  return { pot: next, won: next - pot };
+  return { pot: next, won: next - pot, jack };
+}
+/* #1093 part 2: the ability a win is NAMED after (a label only, no per-ability model): one key of the split, picked with odds equal to the split
+ * percentages, from its own stream of the secret so roll k itself (rollK) keeps its draws. Same secret + k + split = same name. */
+export function rollName(rollSeed, k, split) {
+  const keys = Object.keys(split), total = keys.reduce((a, c) => a + split[c], 0);
+  if (!keys.length || total <= 0) return null;
+  let x = mulberry32(rollHash(`${rollSeed}#name${k}`))() * total;
+  for (const c of keys) { if (x < split[c]) return c; x -= split[c]; }
+  return keys[keys.length - 1];
 }
 export const POT_SLOW_BAND = 5;         /* overall points below the potential where growth slows down to zero */
 export const ABIL_MAX = 99;             /* an ability stops at the top of the display scale (league/ratings.js knee rounds to 99) */
@@ -198,7 +207,7 @@ export function trainDay(s, r, bonus = 0) {
   if (s.rollSeed !== undefined && s.rollSeed !== null && age < ROLL_LAST_AGE) {   /* #1092: 覺醒 rolls, one per ROLL_EVERY effort days */
     for (let k = Math.floor(e0 / ROLL_EVERY) + 1; k <= Math.floor(s.effort / ROLL_EVERY); k++) {
       const x = rollK(s.rollSeed, k, s.pot);
-      if (x.won) { s.pot = x.pot; s.wins = (s.wins || 0) + 1; }
+      if (x.won) { s.pot = x.pot; s.wins = (s.wins || 0) + 1; (s.rolls = s.rolls || []).push({ k, won: x.won, jack: x.jack, name: rollName(s.rollSeed, k, s.split) }); }   /* #1093: the history the 覺醒 reveal reads */
     }
   }
   const g = Math.min(DAILY_CAP, BASE_GAIN * ageFactor(age) * (1 - JITTER + 2 * JITTER * jitter) + bonus) / DAY_STEPS;
