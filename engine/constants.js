@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.46';
+export const ENGINE_VERSION = '0.4.47';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -649,3 +649,7 @@ export const AGENT_EDGE_CONTACT_MULT = [1.05, 1.025, 1, 0.97, 0.94];   /* contac
 export const AGENT_PICKOFF_MULT = [0, 0.5, 1, 1.5, 2];                  /* PO_P and POF_P (throw-overs) */
 export const AGENT_PICKOFF_HOLD_MULT = [1.3, 1.15, 1, 0.85, 0.7];       /* the runner on first's chance to go once a steal of second is considered */
 export const AGENT_PICKOFF_BALK_MULT = [0.5, 0.75, 1, 1.5, 2];          /* BK_P with runners on */
+
+/* #1100 part 8: bounds of the per-pitch stuff factor the league hands the engine (pitcher.pitchF); 1 = the pitcher's own stuff, so an untrained pitch plays as before */
+export const PITCH_F_MIN = 0.5;
+export const PITCH_F_MAX = 1.6;

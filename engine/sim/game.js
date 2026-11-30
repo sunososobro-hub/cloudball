@@ -152,7 +152,7 @@ export function simGame(seed, decisions, opts) {
     else if (e.po) add('pickoff', e.t + K.PO_THROW_AT, { ...who, pitcher: x.pitcher, runner: e.s0.b[0], base: 1, count: e.c0, safe: e.pof ? true : undefined, rundown: e.rd ? true : undefined, runnerAt: e.pof ? round3(e.t + e.plan.runnerAt) : undefined });
     else if (e.r === 'bk') add('balk', e.t + e.showAt, { ...who, pitcher: x.pitcher, count: e.c0 });
     else {
-      add('pitch', e.t + K.RELEASE, { ...who, pitcher: x.pitcher, pitchType: e.pt, kmh: e.kmh, inZone: e.inZ, count: e.c0, n: e.pc });
+      add('pitch', e.t + K.RELEASE, { ...who, pitcher: x.pitcher, pitchType: e.pt, kmh: e.kmh, ...(e.pf ? { pf: e.pf } : {}), inZone: e.inZ, count: e.c0, n: e.pc });
       if (e.swing) add('swing', e.t + K.ARRIVE, { ...who });
       if (e.r === 'inplay') add('contact', e.t + K.ARRIVE, { ...who, ball: e.play.type, bunt: !!e.play.bunt, spray: round3(e.play.spray), dist: round3(e.play.dist), hang: round3(e.play.hang), land: [round3(e.play.lx), round3(e.play.lz)], fielder: e.play.fielder, foul: e.play.foul ? true : undefined, infieldFly: e.play.infieldFly ? true : undefined, dropped: e.play.iffDrop ? true : undefined });
       else {
@@ -387,7 +387,9 @@ export function simGame(seed, decisions, opts) {
         const zy = inZ ? K.ZONE_Y_MIN + R() * K.ZONE_Y_SPAN : (R() < K.HALF ? K.MISS_LOW_Y - R() * K.MISS_LOW_SPAN : K.MISS_HIGH_Y + R() * K.MISS_HIGH_SPAN);
         const pq = look(), PT = fbMix(mixOf(pit0), K.AGENT_FASTBALL_SHARE_MULT[lvFb]).find(p => pq < p[1]);
         const kmh = Math.round(K.KMH_BASE + (pit.stuff - K.KMH_STUFF_REF) * K.KMH_PER_STUFF + PT[2] + (look() - K.HALF) * K.KMH_JITTER);
-        const e = { t, k: 'P', bat: [off, bi], pit: [def, pitIdx(def)], pc: st.pc[def], c0, inZ, zx, zy, line, pline, pt: PT[0], kmh, s0, swing: false };
+        /* #1100 part 8: a pitch rating the league turned into a factor (`pitchF` { name: factor }, exactly 1 or absent for an untrained pitch) scales the stuff the thrown pitch is hit against; no new draw, pt is drawn above */
+        const pf = clamp((pit0.pitchF && pit0.pitchF[PT[0]]) || 1, K.PITCH_F_MIN, K.PITCH_F_MAX), stuffP = pit.stuff * pf;
+        const e = { t, k: 'P', bat: [off, bi], pit: [def, pitIdx(def)], pc: st.pc[def], c0, inZ, zx, zy, line, pline, pt: PT[0], kmh, s0, swing: false, ...(pf !== 1 ? { pf } : {}) };
         let foulFly = false;
         /* #614 part 6: a check swing the catcher appeals to the base umpire on the batter's open side (first for a right-handed
          * batter, third for a left-handed one). A label drawn from the looks RNG on a ball or a swinging strike already decided,
@@ -417,7 +419,7 @@ export function simGame(seed, decisions, opts) {
           if (R() < Math.min(K.SWING_MAX, early === 1 ? sw : sw * early)) {
             e.swing = true;
             const contactM = K.AGENT_FASTBALL_CONTACT_MULT[lvFb] * (inZ ? K.AGENT_EDGE_CONTACT_MULT[lvEdge] : 1);   /* part 2b: corner strikes are hard to square up */
-            const contact = Math.min(K.CONTACT_MAX, (inZ ? K.CONTACT_IN_ZONE : K.CONTACT_CHASE) * bat.con / pit.stuff * contactM);
+            const contact = Math.min(K.CONTACT_MAX, (inZ ? K.CONTACT_IN_ZONE : K.CONTACT_CHASE) * bat.con / stuffP * contactM);
             /* #614 part 9: the bat clips the catcher's mitt: catcher's interference, the batter is awarded first (E2) */
             if (!going && rare() < K.CI_OF_SWING) e.r = 'ci';
             else if (R() > contact) { strikes++; e.r = 'sstr'; }
@@ -488,10 +490,10 @@ export function simGame(seed, decisions, opts) {
           } else {
             const tr = R(); type = tr < K.GB_SHARE ? 'GB' : tr < K.LD_SHARE_END ? 'LD' : (R() < K.POPUP_OF_AIR ? 'PU' : 'FB');
             spray = clamp((R() - K.HALF) * K.SPRAY_MAIN_DEG + (R() - K.HALF) * K.SPRAY_NOISE_DEG, -K.SPRAY_MAX_DEG, K.SPRAY_MAX_DEG);
-            const hrP = K.HR_P * bat.pow * bat.pow / pit.stuff;
+            const hrP = K.HR_P * bat.pow * bat.pow / stuffP;
             const dh = defFactor(def, type, K.DEF_HIT_WEIGHT);
-            if (type === 'GB') { if (R() < K.GB_HIT_P * bat.con / pit.stuff * dh) res = R() < K.GB_DOUBLE_P ? '2B' : '1B'; }
-            else if (type === 'LD') { if (R() < K.LD_HIT_P * bat.con / pit.stuff * dh) { const q = R(); res = q < K.LD_SINGLE_END ? '1B' : q < K.LD_DOUBLE_END ? '2B' : '3B'; } }
+            if (type === 'GB') { if (R() < K.GB_HIT_P * bat.con / stuffP * dh) res = R() < K.GB_DOUBLE_P ? '2B' : '1B'; }
+            else if (type === 'LD') { if (R() < K.LD_HIT_P * bat.con / stuffP * dh) { const q = R(); res = q < K.LD_SINGLE_END ? '1B' : q < K.LD_DOUBLE_END ? '2B' : '3B'; } }
             else if (type === 'FB') { if (R() < hrP) res = 'HR'; else if (R() < K.FB_HIT_P * dh) { const q = R(); res = q < K.FB_SINGLE_END ? '1B' : q < K.FB_DOUBLE_END ? '2B' : '3B'; } }
             else if (R() < K.PU_HIT_P * dh) res = '1B';
             if (res === 'out' && R() < K.ERROR_P * defFactor(def, type, K.DEF_ERR_WEIGHT)) res = 'E';
