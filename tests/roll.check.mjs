@@ -89,5 +89,34 @@ const run = (secret, bonus, days, age = 20) => {
   for (const [name, text] of [['create', JSON.stringify(made.body)], ['mine', mine], ['list', all]]) if (text.includes('rollSeed') || text.includes(String(stored.rollSeed))) bad(`the secret leaks in ${name}`);
 }
 
+/* part 2: a player made before the rolls (no rollSeed on the row) gets a stored secret on his first read, then rolls from his past effort */
+{ const { DatabaseSync } = (process.removeAllListeners('warning'), createRequire(import.meta.url)('node:sqlite')), sql = new DatabaseSync(':memory:');
+  const stmt = (text, args = []) => ({ bind: (...a) => stmt(text, a), first: async () => sql.prepare(text).get(...args) ?? null,
+    run: async () => ({ meta: { changes: Number(sql.prepare(text).run(...args).changes) } }), all: async () => ({ results: sql.prepare(text).all(...args) }) });
+  const db = { prepare: t => stmt(t), batch: async l => { const o = []; for (const s of l) o.push(await s.run()); return o; } }, env = { DB: db };
+  const call = async (h, { method = 'GET', url = '/api/x', k, body } = {}) => {
+    const headers = { 'CF-Connecting-IP': '1.1.1.1' }; if (k) headers.authorization = `Bearer ${k}`;
+    const res = await h({ request: new Request('https://dev.cloudball-3uy.pages.dev' + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  const k = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+  await call(lib.register, { method: 'POST', k });
+  await call(lib.create, { method: 'POST', k, body: { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: 0 } });
+  const DAYS = 200, row = sql.prepare("SELECT pid, player FROM players WHERE agent_id NOT LIKE 'sys:%'").get(), pl = JSON.parse(row.player);
+  delete pl.rollSeed; delete pl.ckpt; pl.bonus = Object.fromEntries(Array.from({ length: DAYS }, (_, d) => [d, ACTIVE_BONUS]));
+  sql.prepare('UPDATE players SET player = ?2, created_at = ?3 WHERE pid = ?1').run(row.pid, JSON.stringify(pl), Date.now() - DAYS * 86400000 - 1000);
+  const first = JSON.stringify((await call(lib.mine, { k })).body), stored = JSON.parse(sql.prepare('SELECT player FROM players WHERE pid = ?1').get(row.pid).player), seed = sql.prepare('SELECT seed FROM agents').get().seed;
+  if (!Number.isInteger(stored.rollSeed)) bad('legacy player: no secret stored on first read');
+  if (stored.rollSeed === seed) bad('legacy player: secret is agents.seed');
+  if (!stored.ckpt || stored.ckpt.pot < POT_START) bad('legacy player: checkpoint lacks a potential of at least POT_START');
+  const R = JSON.parse(sql.prepare('SELECT ratings FROM players WHERE pid = ?1').get(row.pid).ratings), want = growTo({ ...pl, rollSeed: stored.rollSeed }, { ...R, pot: Math.max(R.pot, POT_START) }, DAYS);
+  if (want.wins < 1) bad('legacy player: this test needs at least one roll (change the day count)');
+  if (stored.ckpt && (stored.ckpt.pot !== want.pot || stored.ckpt.wins !== want.wins)) bad(`legacy player: stored pot/wins ${stored.ckpt.pot}/${stored.ckpt.wins}, rolls say ${want.pot}/${want.wins}`);
+  if (first.includes('rollSeed') || first.includes(String(stored.rollSeed))) bad('legacy player: the secret leaks in mine');
+  const again = JSON.stringify((await call(lib.mine, { k })).body), after = JSON.parse(sql.prepare('SELECT player FROM players WHERE pid = ?1').get(row.pid).player);
+  if (again !== first) bad('legacy player: a second read differs from the first');
+  if (after.rollSeed !== stored.rollSeed) bad('legacy player: the secret changed on a second read');
+}
+
 if (problems.length) { console.error(`roll check FAILED (${problems.length}):\n` + problems.slice(0, 30).map(x => '  - ' + x).join('\n')); process.exit(1); }
-console.log('roll check ok: start potential, deterministic seeded rolls, win / jackpot shares, effort and age gates, checkpoint replay, secret stored and never shown');
+console.log('roll check ok: start potential, deterministic seeded rolls, win / jackpot shares, effort and age gates, checkpoint replay, secret stored and never shown, legacy players get one on first read');
