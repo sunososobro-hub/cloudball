@@ -106,8 +106,8 @@ is('the daily total over its cap', await call(lib.register, tiny, { method: 'POS
 const d0 = await call(lib.draw, env, { k: k1, url: '/api/agent/draw?n=0' }); is('draw 0', d0, 200);
 const seed = db.sql.prepare('SELECT seed FROM agents WHERE id = ?').get(hash).seed >>> 0;
 if (d0.body?.name !== drawName(seed, 0)) bad('draw 0 is not drawName(seed, 0) of the agent');
-is('draw at the cap', await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${lib.DRAW_CAP}` }), 200);
-is('draw past the cap', await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${lib.DRAW_CAP + 1}` }), 400, 'cap');
+is('draw at the end of the range', await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${CREATE.maxNameDraw}` }), 200);
+is('draw past the range', await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${CREATE.maxNameDraw + 1}` }), 400, 'cap');
 is('draw with junk', await call(lib.draw, env, { k: k1, url: '/api/agent/draw?n=-1' }), 400, 'cap');
 
 /* create */
@@ -115,10 +115,10 @@ is('player of a new agent', await call(lib.mine, env, { k: k1 }), 200);
 if ((await call(lib.mine, env, { k: k1 })).body?.player !== null) bad('a new agent has no player');
 is('create with free text', await call(lib.create, env, { method: 'POST', k: k1, body: { ...BAT, nickname: 'x' } }), 400, 'invalid');
 is('create over the budget', await call(lib.create, env, { method: 'POST', k: k1, body: { ...BAT, points: { ...BAT.points, pow: 70 } } }), 400, 'invalid');
-is('create past the draw cap', await call(lib.create, env, { method: 'POST', k: k1, body: { ...BAT, nameDraw: lib.DRAW_CAP + 1 } }), 400, 'invalid');
+is('create past the draw range', await call(lib.create, env, { method: 'POST', k: k1, body: { ...BAT, nameDraw: CREATE.maxNameDraw + 1 } }), 400, 'invalid');
 is('create without a body', await call(lib.create, env, { method: 'POST', k: k1 }), 400, 'invalid');
 /* the agent's seed is random and a 系統 filler may hold the first name drawn: use the first free draw, as the page does (#437) */
-let nd = 0; while (nd < lib.DRAW_CAP && (await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${nd}` })).body?.taken) nd++;
+let nd = 0; while (nd < CREATE.maxNameDraw && (await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${nd}` })).body?.taken) nd++;
 const ownBat = { ...BAT, nameDraw: nd };
 const made = await call(lib.create, env, { method: 'POST', k: k1, body: ownBat }); is('create', made, 201);
 if (made.body?.player?.name !== drawName(seed, nd)) bad('the created player does not carry the drawn name');
@@ -142,7 +142,7 @@ is('create with a taken name', await call(lib.create, env, { method: 'POST', k: 
 /* #435 release + reclaim: switch, reclaim, reclaim after another agent took him (refused), two rapid switches */
 { const rdb = makeDb(), renv = { DB: rdb }, ka = key(), kb = key(), post = (h, k, body) => call(h, renv, { method: 'POST', k, body });
   const mk = async (k, ip, c) => { const reg = await call(lib.register, renv, { method: 'POST', k, ip }); if (reg.status !== 201 && reg.status !== 200) bad('register ' + reg.status);
-    for (c.nameDraw = 0; c.nameDraw <= lib.DRAW_CAP; c.nameDraw++) { const r = await call(lib.create, renv, { method: 'POST', k, body: c }); if (r.status === 201) return r.body.player; } bad('no free name'); return null; };
+    for (c.nameDraw = 0; c.nameDraw <= CREATE.maxNameDraw; c.nameDraw++) { const r = await call(lib.create, renv, { method: 'POST', k, body: c }); if (r.status === 201) return r.body.player; } bad('no free name'); return null; };
   const pa = await mk(ka, '5.5.5.1', { ...BAT }), pb = await mk(kb, '5.5.5.2', { ...PIT });
   is('release without a key', await call(lib.release, renv, { method: 'POST' }), 401, 'key');
   is('release when a new agent has no player', await post(lib.release, key()), 401, 'unknown');
@@ -206,7 +206,7 @@ for (let i = 0; i < lib.PAGE_SIZE + 5; i++) {
   is(`register ${i}`, await call(lib.register, lenv, { method: 'POST', k, ip: `10.0.${i}.1` }), 201);
   const c = i % 2 ? { ...PIT, points: { stuff: 66 - (i % 5), ctrl: 62, arm: CREATE.budget.pit - 128 + (i % 5) } } : { ...BAT };
   /* names are drawn at random, so two of the sample can meet: redraw like a fan would */
-  for (c.nameDraw = 0; c.nameDraw <= lib.DRAW_CAP; c.nameDraw++) if ((await call(lib.create, lenv, { method: 'POST', k, body: c })).status !== 409) break;
+  for (c.nameDraw = 0; c.nameDraw <= CREATE.maxNameDraw; c.nameDraw++) if ((await call(lib.create, lenv, { method: 'POST', k, body: c })).status !== 409) break;
 }
 const p0 = await call(lib.list, lenv, { url: '/api/freeagents?page=0' }); is('list page 0', p0, 200);
 const p1 = await call(lib.list, lenv, { url: `/api/freeagents?after=${encodeURIComponent(p0.body?.next)}` }); is('list page 1 (cursor)', p1, 200);
@@ -283,7 +283,7 @@ if (/engine\//.test(src.replace(/\/\*[\s\S]*?\*\//g, ''))) bad('functions/lib/ag
 { const idb = makeDb(), ienv = { DB: idb }, ks = [key(), key(), key(), key()], D = INACTIVE_DAYS, DMS = 86400000, now = Date.now(), day = Math.floor(now / DMS);
   const post = (h, k, body) => call(h, ienv, { method: 'POST', k, body });
   const mk = async (k, i, c) => { await call(lib.register, ienv, { method: 'POST', k, ip: `7.7.7.${i}` });
-    for (c.nameDraw = 0; c.nameDraw <= lib.DRAW_CAP; c.nameDraw++) { const r = await call(lib.create, ienv, { method: 'POST', k, ip: `7.7.7.${i}`, body: c }); if (r.status === 201) return r.body.player; } bad('sweep: no free name'); return null; };
+    for (c.nameDraw = 0; c.nameDraw <= CREATE.maxNameDraw; c.nameDraw++) { const r = await call(lib.create, ienv, { method: 'POST', k, ip: `7.7.7.${i}`, body: c }); if (r.status === 201) return r.body.player; } bad('sweep: no free name'); return null; };
   const ps = [await mk(ks[0], 1, { ...BAT }), await mk(ks[1], 2, { ...PIT }), await mk(ks[2], 3, { ...BAT }), await mk(ks[3], 4, { ...PIT })];
   const hash = async k => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))].map(b => b.toString(16).padStart(2, '0')).join('');
   const ids = await Promise.all(ks.map(hash));
@@ -322,7 +322,7 @@ if (/engine\//.test(src.replace(/\/\*[\s\S]*?\*\//g, ''))) bad('functions/lib/ag
 { const pdb = makeDb(), penv = { DB: pdb };
   const post = (h, k, body) => call(h, penv, { method: 'POST', k, body });
   const [ka, kb] = [key(), key()]; is('register a', await post(lib.register, ka), 201); is('register b', await post(lib.register, kb), 201);
-  const mk = async (k, c) => { for (c.nameDraw = 0; c.nameDraw <= lib.DRAW_CAP; c.nameDraw++) { const r = await post(lib.create, k, c); if (r.status === 201) return r.body.player; } bad('no free name'); return null; };
+  const mk = async (k, c) => { for (c.nameDraw = 0; c.nameDraw <= CREATE.maxNameDraw; c.nameDraw++) { const r = await post(lib.create, k, c); if (r.status === 201) return r.body.player; } bad('no free name'); return null; };
   is('create with an unknown place', await post(lib.create, ka, { ...BAT, place: '一軍' }), 400, 'invalid');
   is('create with a place that is not text', await post(lib.create, ka, { ...BAT, place: 1 }), 400, 'invalid');
   const pa = await mk(ka, { ...BAT, place: 'free' }), pb = await mk(kb, { ...PIT, place: 'second' });

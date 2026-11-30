@@ -17,7 +17,6 @@ import { sitePlayer } from '../../league/site_roster.js';
 import { ratingsOf } from '../../league/ratings.js';
 import SNAPSHOT from '../../league/site/players_snapshot.js';   /* #1021: no import attribute (the Cloudflare bundler cannot parse it); generated from players.json */
 
-export const DRAW_CAP = 20;               /* name draws 0 .. DRAW_CAP (the first one plus this many redraws) */
 export const AGENTS_PER_DAY = 300;        /* new agents per UTC day, in total */
 export const AGENTS_PER_ADDRESS_PER_DAY = 3;  /* new agents per UTC day from one address */
 export const PAGE_SIZE = 20;
@@ -241,14 +240,14 @@ export const register = guarded(async ({ request, db }) => {
   return json(201, { ok: true, new: true });
 });
 
-/* GET /api/agent/draw?n=0..DRAW_CAP: the n-th name drawn for this agent's seed; `taken` when another created player has it */
+/* GET /api/agent/draw?n=0..CREATE.maxNameDraw (#1132: no redraw counter any more; n only walks past names already taken): the n-th name drawn for this agent's seed; `taken` when another created player has it */
 export const draw = guarded(async ({ request, db, agent }) => {
   const raw = new URL(request.url).searchParams.get('n') ?? '0';
   const n = /^\d{1,3}$/.test(raw) ? Number(raw) : -1;
-  if (n < 0 || n > DRAW_CAP) return fail(400, 'cap', { cap: DRAW_CAP });
+  if (n < 0 || n > CREATE.maxNameDraw) return fail(400, 'cap');
   const name = drawName(agent.seed >>> 0, n);
   const taken = !!(await db.prepare('SELECT 1 AS x FROM players WHERE name = ?1').bind(name).first());
-  return json(200, { ok: true, n, cap: DRAW_CAP, name, taken });
+  return json(200, { ok: true, n, name, taken });
 }, { needKey: true });
 
 /* sort keys of the free-agent list: overall, newest, and the ability keys of league/ratings.js (display numbers) */
@@ -327,7 +326,7 @@ export const mine = guarded(async ({ db, agent }) => {
   const r = await db.prepare('SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
   const saves = [], row = r ? publicRow(r, Date.now(), saves) : null;
   if (saves.length) await db.batch(saves.map(x => saveStep(db, x)));
-  return json(200, { ok: true, player: row, cap: DRAW_CAP });
+  return json(200, { ok: true, player: row });
 }, { needKey: true });
 
 /* POST /api/player: create the one player of this agent. The body is the choice of league/freeagents.js (kind, position or
@@ -339,7 +338,6 @@ export const create = guarded(async ({ request, db, agent }) => {
   const { place = DEFAULT_PLACE, ...choice } = body;
   const reasons = validateCreate(choice);
   if (!isPlace(place)) reasons.push(`place must be one of ${PLACES.join(', ')}`);
-  if (choice.nameDraw > DRAW_CAP) reasons.push(`nameDraw must be at most ${DRAW_CAP}`);
   if (reasons.length) return fail(400, 'invalid', { reasons });
   if (await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first()) return fail(409, 'already');
   const made = makePlayer(agent.seed >>> 0, choice, randomSeed()), ratings = made.ratings, player = { ...made.player, place };   /* #1092: own secret, not agents.seed (re-drawn on release) */
