@@ -74,6 +74,17 @@ for (const [name, list] of [['closed', { status: 404, body: { ok: false, why: 'c
   const { box } = await make({ list });
   if (!box.hidden) bad(`${name}: the box must stay hidden`);
 }
+/* 4b. #1093 part 3: each row shows 最多還剩 N 抽 = 30 - age (one roll a season at daily pace), 0 from age 30, never the potential */
+{
+  const { box } = await make();
+  const left = box.all(e => e.tag === 'span' && e.className === 'rolls-left').map(e => e.textContent);
+  if (JSON.stringify(left) !== JSON.stringify(['最多還剩 8 抽', '最多還剩 6 抽', '最多還剩 2 抽'])) bad(`rolls left for ages 22 / 24 / 28: saw ${JSON.stringify(left)}`);
+  if (/pot|潛力/i.test(box.textContent)) bad('the claim list mentions the potential');
+  const old = { id: 'sys:b9', kind: 'bat', ovr: 60, player: { name: '丁', num: 5, pos: 'C', hand: 'R', age: 31 } };
+  const { box: b2 } = await make({ list: { status: 200, body: { ok: true, players: [old] } } });
+  const l2 = b2.all(e => e.tag === 'span' && e.className === 'rolls-left').map(e => e.textContent);
+  if (JSON.stringify(l2) !== JSON.stringify(['最多還剩 0 抽'])) bad(`a 31-year-old must show 最多還剩 0 抽, saw ${JSON.stringify(l2)}`);
+}
 /* 5. pure helpers */
 if (claimMeta(rows[0]) !== '游擊手・左打' || claimMeta(rows[1]) !== '先發投手・右投') bad(`claimMeta: saw ${claimMeta(rows[0])} / ${claimMeta(rows[1])}`);
 /* 5b. #627 part 7: only a 自由市場 row has a team picker (留在自由市場 + the 4 teams); a chosen team rides on the POST, none = exactly {id}; a full team shows its reason */

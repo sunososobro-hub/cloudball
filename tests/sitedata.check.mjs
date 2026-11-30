@@ -181,5 +181,13 @@ if (/https?:\/\/(?!fonts\.|github\.com\/sunososobro)/.test(html + page)) bad('th
   if (/覺醒/.test(rr({}))) bad('me: a player without effort shows the roll line');
   if (/覺醒/.test(rr({ effort: 9, age: 30 }))) bad('me: the roll line must be hidden from age 30');
   if (/pot/i.test(rr({ effort: 9 }))) bad('me: the page mentions the potential'); }
+/* #1093 part 3: 最多還剩 N 抽 = 30 - age, shown honestly as 0 from 30, only with effort; never the potential */
+{ const base = { name: '汗', age: 22, role: 'B', pos: 'SS', overall: 60, abilities: {}, team: null, tier: 3, lift: 2 };
+  const rl = p => render('me', { teams: {}, teamList: [], players: { w1: { ...base, ...p } }, games: [] }, 'w1');
+  if (!/<dt>剩餘<\/dt><dd>最多還剩 8 抽<\/dd>/.test(rl({ effort: 9 }))) bad('me: 最多還剩 8 抽 missing at age 22');
+  if (!/最多還剩 0 抽/.test(rl({ effort: 9, age: 30 }))) bad('me: age 30 must show 最多還剩 0 抽');
+  if (!/最多還剩 0 抽/.test(rl({ effort: 9, age: 34 }))) bad('me: age 34 must show 最多還剩 0 抽, never a negative');
+  if (/最多還剩/.test(rl({}))) bad('me: a player without effort shows rolls left');
+  if (/pot/i.test(rl({ effort: 9 }))) bad('me: the page mentions the potential'); }
 console.log(problems.length ? problems.map(p => 'FAIL ' + p).join('\n') : `OK site data (${any ? 'real files + ' : ''}fixtures, empty lists, ${TABS.length} tabs)`);
 process.exit(problems.length ? 1 : 0);

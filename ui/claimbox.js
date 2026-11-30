@@ -4,6 +4,7 @@
  * claimed player keeps his name, ratings, age and seat (rule 10). Phone first: one column, 44 px taps. `claimMeta` / `claimWhy` are pure,
  * exported for tests/claimbox.check.mjs. A closed server (no D1, production, offline) leaves the box empty and hidden. */
 import { TEAMS } from '../league/teams.js';
+import { rollsLeft } from '../league/training.js';
 export const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊' };
 export const ROLE = { SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
 export const HAND = { L: '左', R: '右' };
@@ -12,6 +13,7 @@ export const CLAIM_WHY = {
   taken: '他剛被別人簽走了，換一位吧。', owned: '你已經有一位球員了。', first: '一軍球員不能認領，要靠表現被升上一軍。',
   retired: '他已經退休了，不能認領。', unknown: '找不到這位球員。', key: '帳號資料不對。', invalid: '選項有誤，請重新選。', full: '這支球隊的二軍位置滿了。', team: '球隊選擇有誤，請重新選。',
 };
+/* #1093 part 3: 最多還剩 N 抽 beside the age (league/training.js rollsLeft), so taking a 30+ player is a choice, not a discovery */
 export const claimWhy = body => (body && CLAIM_WHY[body.why]) || '認領失敗，等一下再試。';
 export const claimMeta = row => {
   const p = row.player || {}, pit = row.kind === 'pit';
@@ -42,7 +44,7 @@ export function claimBox({ api, key, isClosed, onClaimed, onPick }) {
       pick.onclick = ev => ev.stopPropagation();
     }
     take1.onclick = ev => { ev.stopPropagation(); return take(row, pick); };
-    who.append(el('b', null, p.name), el('span', 'no num', `#${p.num}`), el('span', null, claimMeta(row)), el('span', null, `${p.age} 歲`), ...(p.place === 'free' ? [el('span', 'tag', '自由市場')] : []), el('span', 'ovr num', `綜合 ${row.ovr}`), ...(pick ? [pick] : []), take1);
+    who.append(el('b', null, p.name), el('span', 'no num', `#${p.num}`), el('span', null, claimMeta(row)), el('span', null, `${p.age} 歲`), ...(rollsLeft(p.age) !== null ? [el('span', 'rolls-left', `最多還剩 ${rollsLeft(p.age)} 抽`)] : []), ...(p.place === 'free' ? [el('span', 'tag', '自由市場')] : []), el('span', 'ovr num', `綜合 ${row.ovr}`), ...(pick ? [pick] : []), take1);
     li.appendChild(who); if (onPick) li.onclick = () => onPick(row);
     return li;
   }

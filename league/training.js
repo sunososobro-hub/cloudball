@@ -80,6 +80,9 @@ export const capOf = (pot, effort) => {
 export const POT_START = 66;
 export const ROLL_EVERY = 14;
 export const ROLL_LAST_AGE = 30;
+/* #1093 part 3: the most 覺醒 rolls a player of this age can still get at daily pace: one per season (ROLL_EVERY effort days = one
+ * DAYS_PER_SEASON season when he trains every day) until ROLL_LAST_AGE; 0 from that age on, null without an age */
+export const rollsLeft = age => Number.isFinite(age) ? Math.max(0, ROLL_LAST_AGE - Math.floor(age)) : null;
 export const ROLL_P = 0.30;
 export const ROLL_STEP_MAX = 4;
 export const JACKPOT_SHARE = 0.06;
