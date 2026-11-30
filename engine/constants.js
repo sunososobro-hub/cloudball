@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.45';
+export const ENGINE_VERSION = '0.4.46';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -237,6 +237,8 @@ export const POW_DIST_W = 0.7;
 export const POW_BALL_W = 0.2;
 export const POW_BALL_MID = 0.91;
 export const POW_BALL_CAP = 0.5;
+/* #1100 part 6: the same factor scales a grounder's exit speed (GB_OUT_SPEED / GB_HIT_SPEED x it): a strong hitter's grounder arrives sooner, a weak one's
+ * later; distance unchanged, no new draw. The slow rollers (GB_SLOW_*, `rare`) keep their own speed. */
 export const FB_OUT_DIST = [65, 35];
 export const FB_HIT_DIST = [85, 25];
 export const FB_HANG = [3.4, 1.4];
