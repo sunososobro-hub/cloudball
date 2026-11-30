@@ -21,6 +21,6 @@ if (glb.length > 400e3) b(`glb ${glb.length} bytes > 400 KB`);
 const wp = readFileSync(new URL('park_b1_lm.webp', D));
 if (wp.toString('latin1', 0, 4) !== 'RIFF' || wp.toString('latin1', 8, 12) !== 'WEBP') b('lightmap is not a WebP');
 if (statSync(new URL('park_b1_lm.webp', D)).size > 300e3) b('lightmap > 300 KB');
-if (!(side.ref > 0) || side.res !== 1024 || !(side.coverage > .4)) b(`sidecar odd: ref ${side.ref}, res ${side.res}, coverage ${side.coverage}`);
+if (!(side.ref > 0) || side.res !== 1024 || !(side.coverage > .78)) b(`sidecar odd: ref ${side.ref}, res ${side.res}, coverage ${side.coverage} (want > .78: below that, faces wound into their solid bake to 0)`);
 if (bad.length) { console.error('park_bake check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
 console.log(`park_bake check OK: layout ${L.stands.length} stands, glb ${(glb.length / 1e3).toFixed(0)} KB, lightmap ${(wp.length / 1e3).toFixed(0)} KB`);
