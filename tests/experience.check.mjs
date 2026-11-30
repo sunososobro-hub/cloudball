@@ -7,7 +7,7 @@
 import { makePlayer } from '../league/freeagents.js';
 import { growTo } from '../league/growth.js';
 import { DAILY_CAP, DAYS_PER_SEASON } from '../league/training.js';
-import { experienceBonus, withExperience, EXP_BONUS } from '../league/experience.js';
+import { experienceBonus, withExperience, playedFromLines, EXP_BONUS } from '../league/experience.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
 
 const problems = [], bad = m => problems.push(m);
@@ -44,6 +44,24 @@ for (let i = 0; i < N; i++) {
   }
 }
 if (guildBeat < N * 0.5) bad(`guild beat the free market for only ${guildBeat} of ${N} players (those with room to grow must gain more)`);
+
+/* part 2: real box-line rows -> units per day */
+{
+  const shard = { 'g1:Ann': [[0, 5, 4, 2, 1, 0, 0, 1, 0, 0], [0, 4, 4, 1, 0, 0, 0, 0, 0, 0], [3, 3, 3, 0, 0, 0, 0, 0, 0, 0], [4, 'x', 1, 1, 1, 1, 1, 1, 1, 1], [-1, 9, 9, 9, 9, 9, 9, 9, 9, 9], [5, 1, 1]],
+    'g1:Bo': [[2, 21, 54, 5, 1, 4], [2, 3, 9, 1, 0, 0]], 'g1:Zero': [[1, 0, 0, 0, 0, 0, 0, 0, 0, 0]] };
+  const snap = JSON.stringify(shard);
+  const a = playedFromLines(shard, 'g1:Ann', 'bat'), b = playedFromLines(shard, 'g1:Bo', 'pit');
+  if (JSON.stringify(a) !== JSON.stringify({ 0: 9, 3: 3 })) bad(`bat rows: got ${JSON.stringify(a)}`);
+  if (JSON.stringify(b) !== JSON.stringify({ 2: 24 })) bad(`pit rows: got ${JSON.stringify(b)}`);
+  if (JSON.stringify(playedFromLines(shard, 'g1:Zero', 'bat')) !== '{}') bad('0 PA gives a day');
+  if (JSON.stringify(playedFromLines(shard, 'g1:Ann', 'pit')) !== '{}') bad('batter rows read as pitcher rows');
+  for (const bad1 of [null, undefined, [], 'x', {}, { 'g1:Ann': 5 }]) if (JSON.stringify(playedFromLines(bad1, 'g1:Ann', 'bat')) !== '{}') bad(`bad shard ${JSON.stringify(bad1)} gives units`);
+  if (JSON.stringify(playedFromLines(shard, 'g1:Ann', 'bat', n => n + 10)) !== JSON.stringify({ 10: 9, 13: 3 })) bad('dayOf is not applied');
+  if (JSON.stringify(shard) !== snap) bad('playedFromLines changed its input');
+  const { player: p } = makePlayer(1061999, choiceOf(0, r));
+  const w = withExperience(p, playedFromLines(shard, 'g1:Ann', p.role ? 'pit' : 'bat'));
+  if (!(Object.keys(w.bonus).length)) bad('rows did not reach player.bonus');
+}
 
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log(`experience: ok (${N} players, guild ahead for ${guildBeat})`);
