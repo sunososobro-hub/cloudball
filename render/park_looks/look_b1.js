@@ -19,7 +19,7 @@ const COL = { surround: 0x2f5a26, pad: '#1e4630', trim: 0xe6c440, seats: 0x3d6aa
 const SUN_DIR = [.45, .62, .64], SUN_C = 0xfff2dd, SUN_I = 3.6, HEMI_I = .35, ENV_I = .7, HAZE = .0011, EXPOSURE = .9;
 const MOW_W = 7.5, MOW_K = .055, MOW_VIEW = .5;       /* checkerboard cell m, stripe contrast, share of it that turns with the view */
 const DETAIL = { grass: [.25, .399], dirt: [.35, .419] }; /* CC0 detail: tiles per m, sRGB mean luma of the image (assets/tex, measured) */
-const LM_FLOOR = .3;   /* radiance floor: the 24 spp bake leaves shaded faces and uncovered texels at 0 (black roofs); real shade still gets sky light */
+const LM_FLOOR = .12;   /* radiance floor under the lightmap: after the winding fix only hidden faces (undersides, wall ends) bake to 0; real shade still gets some sky light */
 const BAKE = new URL('./bake/', import.meta.url).href, ROLE_C = { trim: COL.trim, roof: COL.roof, steel: COL.steel, board: COL.board };
 const TRACK_AO = [WALL_R - 6, WALL_R, .32];           /* stand-in for the baked AO: darken the track toward the wall foot */
 const TUFTS = PHONE ? [2000, 5000, 10000] : [4000, 14000, 30000], BLADES = 3, VPB = 6, BLADE_W = .012, TUFT_K = .45;  /* turf is short: tuft heights x TUFT_K */

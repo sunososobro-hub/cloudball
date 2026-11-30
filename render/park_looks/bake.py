@@ -36,7 +36,10 @@ def face(pts, role, M):               # pts: three.js-space points, M: three.js-
     f.material_index = mat_of[role]; return f
 def solid(role, M, quads):            # closed solid: faces given, then outward normals
     fs = [face(q, role, M) for q in quads]; fs = [f for f in fs if f]
-    bmesh.ops.recalc_face_normals(bm, faces=fs)
+    # weld the solid's corners first: face() makes fresh verts per quad, and recalc_face_normals only orients faces that share edges
+    # (unwelded, every quad kept its hand-written winding and about half faced into the solid: they baked to 0, hence the LM_FLOOR).
+    bmesh.ops.remove_doubles(bm, verts=list({v for f in fs if f.is_valid for v in f.verts}), dist=1e-4)
+    bmesh.ops.recalc_face_normals(bm, faces=[f for f in fs if f.is_valid])
 def box(role, M, sx, sy, sz):
     x, y, z = sx / 2, sy / 2, sz / 2; p = [(sx_, sy_, sz_) for sx_ in (-x, x) for sy_ in (-y, y) for sz_ in (-z, z)]
     q = lambda *i: [p[k] for k in i]
