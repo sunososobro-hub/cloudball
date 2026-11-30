@@ -4,7 +4,8 @@
  * #1001 (owner 2026-11-29): a new guild has no base team (`base` = ''); its empty seats are stand-ins at the lock (league/guild_base.js).
  * One guild per fan: guilds.leader and guild_members.agent_id are unique. */
 import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers } from './agents.js';
-import { moveStep, limited } from './caps.js';
+import { moveStep, limited, dayOf } from './caps.js';
+import { wantedBy, recommendFor, RECOMMEND_AFTER_DAYS } from '../../league/guild_wanted.js';
 import { TEAMS } from '../../league/teams.js';
 import { NAME_MAX as PLAYER_NAME_MAX, nameProblem as playerNameProblem } from '../../league/freeagents.js';
 import { storedSet } from './agentset_store.js';
@@ -93,6 +94,26 @@ const systemList = async (db, except) => {
   return SYSTEM_GUILDS.filter(g => g.id !== except).map(g => ({ id: g.id, name: g.name, base: baseView(g.base)?.name || null, seats: GUILD_SEATS, taken: taken[g.id] || 0 }));
 };
 
+/* #1062 part 2: a fan with a player and no guild is on the 自由市場 (a waiting room). `market` = the guilds with a seat for his position
+ * (league/guild_wanted.js wantedBy: 先發 / 板凳) and, after RECOMMEND_AFTER_DAYS whole days since his last guild move (guild_fans.moved_day, the
+ * day he left), the 推薦球團 (recommendFor: real fan guilds only, not full). Display only: a join is his own tap on POST /api/guild/join. */
+const playerPos = raw => { try { const p = JSON.parse(raw || 'null'); return (p && (p.pos || p.role)) || null; } catch (e) { return null; } };
+const marketOf = async (db, agent, now = Date.now()) => {
+  const me = await db.prepare('SELECT kind, player FROM players WHERE agent_id = ?1').bind(agent.id).first();
+  if (!me) return null;
+  const fan = await db.prepare('SELECT moved_day FROM guild_fans WHERE agent_id = ?1').bind(agent.id).first();
+  const days = fan && fan.moved_day > 0 ? Math.max(0, dayOf(now) - fan.moved_day) : 0;
+  const notFull = '(SELECT COUNT(*) FROM guild_members c WHERE c.guild_id = g.id) < ?1';
+  const open = (await db.prepare(`SELECT g.id, g.name, g.base FROM guilds g WHERE ${notFull}`).bind(GUILD_SEATS).all()).results;
+  const held = (await db.prepare(`SELECT m.guild_id, p.kind, p.player FROM guild_members m JOIN guilds g ON g.id = m.guild_id
+    LEFT JOIN players p ON p.agent_id = m.agent_id WHERE ${notFull}`).bind(GUILD_SEATS).all()).results;
+  const byId = new Map(open.map(g => [g.id, { id: g.id, name: g.name, base: baseView(g.base)?.name || null, system: isSystemId(g.id), members: [] }]));
+  for (const r of held) byId.get(r.guild_id)?.members.push({ kind: r.kind, pos: playerPos(r.player) });
+  const guilds = [...byId.values()], mine = { kind: me.kind, pos: playerPos(me.player) };
+  const view = list => list.map(({ guild, seat }) => ({ id: guild.id, name: guild.name, base: guild.base, system: guild.system, seat }));
+  return { days, after: RECOMMEND_AFTER_DAYS, wanted: view(wantedBy(guilds, mine)), recommend: view(recommendFor(guilds, mine, days)) };
+};
+
 /* GET /api/guild: this agent's guild, or null */
 export const mine = guarded(async ({ request, db, agent }) => {
   const g = (await myGuild(db, agent)) || (await placeInSystem(db, agent));
@@ -102,7 +123,7 @@ export const mine = guarded(async ({ request, db, agent }) => {
   const invite = inv ? { id: inv.id, name: inv.name, base: baseView(inv.base)?.name || null, seats: GUILD_SEATS, taken: inv.n } : null;
   /* #916: the 系統工會 a fan may join by choice (name, base, seats taken), when he has none of his own; a placed fan sees the others to switch to */
   const systemGuilds = g && !isSystemId(g.id) ? [] : await systemList(db, g && g.id);
-  return json(200, { ok: true, guild: g ? await viewOf(db, g, agent.id) : null, invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
+  return json(200, { ok: true, guild: g ? await viewOf(db, g, agent.id) : null, market: g ? null : await marketOf(db, agent), invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
 }, { needKey: true });
 
 /* POST /api/guild { name, recruit? }: found a guild; the founder is 領隊 and 總教練 and the first member. No base team (#1001): a `base` in the body is ignored,
