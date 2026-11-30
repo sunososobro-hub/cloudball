@@ -1,8 +1,8 @@
 /* #1056: the pure part of the park look preview (render/park_looks/tour.js, plain Node). Look B1 flies the same wide shot as
  * look A (the entry-card drift of render/intro_cam.js); the low shot stays on the foul grass at eye height; the field layout test
- * agrees with the field map's shapes; every grass tuft is on grass, the scatter is the same every load; the blade budget cuts on
+ * agrees with the field map's shapes; every grass tuft is on grass, the scatter is the same every load; the wall u is monotone over the arc; the blade budget cuts on
  * slow frames, grows on fast ones and stays in its bounds. static.mjs runs this file. Usage: node tests/park_looks.check.mjs */
-import { tourShot, groundAt, placeTufts, nextBudget, LOW_FROM, BLADE_REACH, TUFT_H, FT_SLOW, FT_FAST } from '../render/park_looks/tour.js';
+import { tourShot, groundAt, placeTufts, nextBudget, wallU, WALL_R, LOW_FROM, BLADE_REACH, TUFT_H, FT_SLOW, FT_FAST } from '../render/park_looks/tour.js';
 import { introShot } from '../render/intro_cam.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 for (let t = 0; t <= 120; t += .5) {
@@ -27,5 +27,10 @@ if (!(nextBudget(1000, FT_SLOW + 5, 100, 5000) < 1000)) b('slow frames do not cu
 if (!(nextBudget(1000, FT_FAST - 5, 100, 5000) > 1000)) b('fast frames do not grow the blades');
 if (nextBudget(1000, (FT_SLOW + FT_FAST) / 2, 100, 5000) !== 1000) b('steady frames change the blades');
 if (nextBudget(110, 99, 100, 5000) !== 100 || nextBudget(4900, 1, 100, 5000) !== 5000) b('budget leaves its bounds');
+/* the wall's ad-board u (the baked GLB has field-frame UVs): runs 0..1 over the 135..225 deg arc, mirrored, monotone, never outside */
+const wu = a => { const t = (180 + a) * Math.PI / 180; return wallU(Math.sin(t) * WALL_R, Math.cos(t) * WALL_R); };
+if (Math.abs(wu(-45) - 1) > 1e-9 || Math.abs(wu(45)) > 1e-9 || Math.abs(wu(0) - .5) > 1e-9) b(`wallU ends/middle: ${wu(-45)}, ${wu(0)}, ${wu(45)}`);
+for (let a = -45; a < 45; a += 1) if (!(wu(a) > wu(a + 1))) b(`wallU not monotone at ${a} deg`);
+if (wallU(0, WALL_R) < 0 || wallU(WALL_R, 0) > 1) b('wallU leaves 0..1');
 if (bad.length) { console.error('park_looks check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
-console.log(`park_looks check OK: shots, layout, ${N} tufts, budget`);
+console.log(`park_looks check OK: shots, layout, wall u, ${N} tufts, budget`);

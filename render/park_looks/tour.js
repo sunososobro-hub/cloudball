@@ -59,3 +59,11 @@ export function nextBudget(cur, ftMs, min, max) {
   const n = ftMs > FT_SLOW ? cur * CUT : ftMs < FT_FAST ? cur * GROW : cur;
   return Math.round(Math.max(min, Math.min(max, n)));
 }
+
+/* Wall ad-board u from a world point on the wall arc (the GLB carries field-frame UVs, so look_b1 rewrites the wall's u): the arc runs
+ * 135..225 deg of the three.js cylinder, u = 0 at the left end as seen from home, mirrored because the wall is seen from inside. */
+export const WALL_ARC = [Math.PI * .75, Math.PI / 2];
+export function wallU(x, z) {
+  let t = Math.atan2(x, z); if (t < 0) t += Math.PI * 2;
+  return 1 - Math.min(1, Math.max(0, (t - WALL_ARC[0]) / WALL_ARC[1]));
+}
