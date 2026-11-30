@@ -13,6 +13,7 @@ import { lockUrl, versusOpponents, versusTeams } from '../league/guild_versus.js
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
 import { guildRoles } from '../league/system_guild.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
+import { EFFORT_GAMES_FULL, utc8Day, gamesToday } from '../league/effort.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
@@ -37,6 +38,20 @@ async function api(method, body, path = '') {
     return { status: res.status, body: json && typeof json === 'object' ? json : null };
   } catch (e) { return { status: 0, body: null }; }
 }
+/* #1073: 汗水. One small POST per started 練習賽 / 開打 (the same moment takeGame spends one of the day's games) credits his daily growth bonus on the server
+ * (POST /api/player/game, league/effort.js: 3 games = a full day, more add nothing). The game itself is never sent. No key / no player / closed = no count, the game still plays. */
+const sweat = { n: 0 };
+const authHeader = () => ({ authorization: `Bearer ${getKey()}` });
+async function loadSweat() {
+  sweat.n = 0; if (!getKey()) return;
+  try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) sweat.n = gamesToday(p, utc8Day(Date.now())); } catch (e) { /* no count */ }
+}
+const creditPlay = () => {
+  if (!getKey()) return;
+  sweat.n = Math.min(EFFORT_GAMES_FULL, sweat.n + 1);
+  try { fetch('/api/player/game', { method: 'POST', headers: authHeader(), keepalive: true, cache: 'no-store' }).catch(() => {}); } catch (e) { /* the page leaves anyway */ }
+};
+const sweatLine = () => el('p', 'left', `今天 ${sweat.n} / ${EFFORT_GAMES_FULL} 場有汗水`);
 const isClosed = r => !r.body || [0, 405, 501].includes(r.status) || (r.status === 404 && !r.body.why) || r.body.why === 'closed';
 
 const joinCode = () => { const c = new URLSearchParams(location.search).get('join'); return c && /^([0-9a-f]{12}|sys-[a-z]+)$/.test(c) ? c : ''; };
@@ -261,10 +276,12 @@ async function practiceBox(parent, g) {
       const r = practiceLink({ members: practiceMembers(g), base, opp, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit, standin });
       if (!r.link) { say('這支球團放不進練習賽連結。', true); return; }
       if (!takeGame().ok) { draw(); return; }
+      creditPlay();
       location.href = r.link;
     };
-    box.append(seg, go, el('p', 'left', left > 0 ? `今天還能開 ${left} 場（每天 ${PRACTICE_PER_DAY} 場，只記在這個瀏覽器）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
+    box.append(seg, go, sweatLine(), el('p', 'left', left > 0 ? `今天還能開 ${left} 場（每天 ${PRACTICE_PER_DAY} 場，只記在這個瀏覽器）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
   };
+  await loadSweat();
   draw();
 }
 
@@ -297,10 +314,12 @@ async function versusBox(parent, g, seats) {
       const r = versusLink({ mine: practiceMembers(g), theirs: o.members, baseMine: t.mine, baseTheirs: t.theirs, spMine: (g.lineup && g.lineup.sp) || 0, spTheirs: o.sp, boMine: savedOrder(g), boTheirs: o.bo, standinMine: g.base ? undefined : median, standinTheirs: o.base ? undefined : median, seed, commit: ENGINE_PIN.commit });
       if (!r.link) { say('這場放不進連結。', true); return; }
       if (!takeGame().ok) { draw(); return; }
+      creditPlay();
       location.href = r.link;
     };
-    box.append(sel, go, el('p', 'left', left > 0 ? `今天還能開 ${left} 場（和練習賽共用）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
+    box.append(sel, go, sweatLine(), el('p', 'left', left > 0 ? `今天還能開 ${left} 場（和練習賽共用）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
   };
+  await loadSweat();
   draw();
 }
 
