@@ -12,6 +12,7 @@ import { guildRecord, recordText, STANDINGS_URL } from '../league/guild_record.j
 import { lockUrl, versusOpponents, versusTeams } from '../league/guild_versus.js';
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
 import { guildRoles } from '../league/system_guild.js';
+import { lineupSeats, ROTATION_SLOTS } from '../league/guild_lineup_view.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
 import { EFFORT_GAMES_FULL, utc8Day, gamesToday } from '../league/effort.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
@@ -216,7 +217,8 @@ function recruitBox(parent, g, seats = GUILD_SEATS) {
 /* #800 part 8: the 領隊 renames the guild and picks its colour (a fixed palette from the server); one explicit save button, counted as a daily save */
 function styleBox(parent, g) {
   const box = el('div', 'style'); parent.append(el('h3', null, '團名與顏色'), box);
-  const input = el('input'); input.type = 'text'; input.value = g.name; input.maxLength = 12; input.autocomplete = 'off'; input.setAttribute('aria-label', '團名');
+  const nameMax = 12, label = el('label', 'nm', `團名（最多 ${nameMax} 個字）`), input = el('input'); input.type = 'text'; input.value = g.name; input.maxLength = nameMax; input.autocomplete = 'off';
+  label.appendChild(input);
   let color = g.color || null;
   const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '球團顏色');
   const draw = () => {
@@ -234,7 +236,7 @@ function styleBox(parent, g) {
     save.disabled = true; const r = await api('POST', { name, color }, '/style');
     if (r.body && r.body.ok) { say('團名與顏色已儲存。'); showGuild(r.body.guild); } else { save.disabled = false; fail(r); }
   };
-  box.append(input, seg, save);
+  box.append(label, seg, save);
 }
 
 /* #978 part 2: the 領隊 presses 休賽 (the guild sits out the nightly games until he turns it off); one explicit save, counted as a daily save */
@@ -323,16 +325,20 @@ async function versusBox(parent, g, seats) {
   draw();
 }
 
-/* 打序: the nine batting slots in batting order + the starting pitcher's rotation slot (#800 part 3); only the 總教練 edits, everyone sees it */
+/* 打序: the nine batting slots in batting order + the starting pitcher's rotation slot (#800 part 3); only the 總教練 edits, everyone sees it.
+ * #1121: each spot names the member who holds it (league/guild_lineup_view.js, same seating as the game); an empty seat reads 「空缺（替補上場）」 */
+const VACANT = '空缺（替補上場）';
+const seatText = m => `${m.name}（${POS[m.pos] || m.pos || '球員'}・綜合 ${m.ovr}）`;
 function lineupBox(parent, g, edit) {
   const lu = g.lineup || { batting: [0, 1, 2, 3, 4, 5, 6, 7, 8], sp: 0, saved: false };
-  let order = lu.batting.slice(), sp = lu.sp;
+  let order = lu.batting.slice(), sp = lu.sp, seats = null;
   const box = el('div', 'lineup'); parent.append(el('h3', null, '打序與先發'), box);
   const draw = () => {
     box.replaceChildren(el('p', 'left', lu.saved ? '已儲存的打序。' : '還沒排打序，開打時由電腦自動排。'));
     const ol = el('ol', 'roster');
     order.forEach((slot, i) => {
-      const li = el('li', 'p'); li.appendChild(el('b', null, `第 ${i + 1} 棒：位置 ${slot + 1}`));
+      const seat = seats && seats.bat[slot], li = el('li', 'p');
+      li.appendChild(el('b', null, seat ? `第 ${i + 1} 棒：${seat.member ? seatText(seat.member) : `${VACANT}・${POS[seat.pos] || seat.pos}`}` : `第 ${i + 1} 棒：位置 ${slot + 1}`));
       if (edit) for (const [label, d] of [['上移', -1], ['下移', 1]]) {
         const b = el('button', 'btn', label); b.type = 'button'; b.disabled = i + d < 0 || i + d >= order.length;
         b.onclick = () => { [order[i], order[i + d]] = [order[i + d], order[i]]; draw(); };
@@ -342,7 +348,10 @@ function lineupBox(parent, g, edit) {
     });
     box.appendChild(ol);
     const sel = el('select'); sel.setAttribute('aria-label', '先發投手'); sel.disabled = !edit;
-    for (let k = 0; k < 5; k++) { const o = el('option', null, `先發 ${k + 1} 號`); o.value = String(k); o.selected = k === sp; sel.appendChild(o); }
+    for (let k = 0; k < ROTATION_SLOTS; k++) {
+      const m = seats && seats.sp[k] ? seats.sp[k].member : null;
+      const o = el('option', null, seats ? `${k + 1} 號：${m ? `${m.name}（綜合 ${m.ovr}）` : VACANT}` : `先發 ${k + 1} 號`); o.value = String(k); o.selected = k === sp; sel.appendChild(o);
+    }
     sel.onchange = () => { sp = Number(sel.value); };
     box.append(el('label', null, '先發投手'), sel);
     if (edit) {
@@ -352,6 +361,14 @@ function lineupBox(parent, g, edit) {
     }
   };
   draw();
+  /* the names need the roster the guild plays on (the same file as 戰力); without it the old seat numbers stay */
+  getJson('league/site/players.json').then(players => {
+    if (!players) return;
+    try {
+      const base = baseFor({ id: g.id, base: g.base ? g.base.id : '' }, { players, tier: FIRST_TIER, teamIds: TEAMS.map(t => t.id), seed: g.id });
+      seats = lineupSeats({ id: g.id, members: g.members.filter(m => m.player) }, base); draw();
+    } catch (e) { /* keep the seat numbers */ }
+  });
 }
 
 /* #916: a fan with no guild may pick a 系統工會 (NPC 領隊 + 總教練) instead of founding one; the tap shows the same join card as an invite */
