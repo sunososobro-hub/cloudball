@@ -43,7 +43,7 @@ async function run({ key = null, storage = true, agent = 'ok', mine = null, made
     const method = opt.method || 'GET'; calls.push(`${method} ${url}`);
     if (opt.body) bodies.push({ url, body: JSON.parse(opt.body) });
     if (url.startsWith('/api/freeagents')) return reply({ ok: true, players: [], more: false, page: 0 });
-    if (url.startsWith('/api/agent/draw')) return reply({ ok: true, n: 0, cap: 5, name: '測試', taken: false });
+    if (url.startsWith('/api/agent/draw')) return reply({ ok: true, n: 0, name: '測試', taken: false });
     if (url === '/api/agent' && method === 'POST') return agent === 'ok' ? reply({ ok: true, new: true }) : { status: 429, json: async () => ({ ok: false, why: 'limit' }) };
     if (url === '/api/player' && method === 'POST' && made) return { status: 201, json: async () => ({ ok: true, player: made }) };
     if (url === '/api/player/place' && method === 'POST') { const b = JSON.parse(opt.body); return reply({ ok: true, place: b.place, ...(b.team ? { team: b.team } : {}) }); }

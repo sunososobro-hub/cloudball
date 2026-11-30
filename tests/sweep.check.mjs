@@ -6,6 +6,7 @@
  *   - two concurrent readers both write the grown checkpoint back.
  * Usage: node tests/sweep.check.mjs */
 import { createRequire } from 'node:module';
+import { CREATE } from '../league/freeagents.js';
 import * as lib from '../functions/lib/agents.js';
 import { releaseInactive, INACTIVE_DAYS } from '../league/inactive.js';
 
@@ -107,7 +108,7 @@ const expected = db => {
   const call = (h, o = {}) => h({ request: new Request('https://dev.cloudball-3uy.pages.dev' + (o.url || '/api/x'), { method: o.method || 'GET', headers: { 'CF-Connecting-IP': '5.5.5.5', ...(o.k ? { authorization: 'Bearer ' + o.k } : {}) }, body: o.body ? JSON.stringify(o.body) : undefined }), env });
   await call(lib.register, { method: 'POST' }); await call(lib.register, { method: 'POST', k });
   const choice = { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: 0 };
-  let made = 0; for (let i = 0; i <= lib.DRAW_CAP && !made; i++) made = (await call(lib.create, { method: 'POST', k, body: { ...choice, nameDraw: i } })).status === 201;
+  let made = 0; for (let i = 0; i <= CREATE.maxNameDraw && !made; i++) made = (await call(lib.create, { method: 'POST', k, body: { ...choice, nameDraw: i } })).status === 201;
   if (!made) bad('ckpt test: could not create a player');
   db.sql.prepare('UPDATE players SET created_at = ? WHERE agent_id NOT LIKE ?').run(now - 60 * DMS, 'sys:%');
   db.st.writes.length = 0;

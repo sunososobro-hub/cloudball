@@ -7,6 +7,7 @@
  *   - a recommended guild cannot be joined with one tap (POST /api/guild/join), or the answer shows an agent id.
  * Usage: node tests/guild_market.check.mjs */
 import { createRequire } from 'node:module';
+import { CREATE } from '../league/freeagents.js';
 import * as agents from '../functions/lib/agents.js';
 import * as guild from '../functions/lib/guild.js';
 import { STARTER, BENCH, RECOMMEND_AFTER_DAYS, RECOMMEND_MAX } from '../league/guild_wanted.js';
@@ -38,7 +39,7 @@ const BAT = pos => ({ kind: 'bat', pos, bats: 'L', build: 'slim', look, points: 
 const mine = async k => (await call(guild.mine, { method: 'GET', k })).body;
 const fan = async pos => {
   const k = key(); is('register', await call(agents.register, { k }), 201);
-  if (pos) { let c; for (let nameDraw = 0; nameDraw <= agents.DRAW_CAP; nameDraw++) { c = await call(agents.create, { k, body: { ...BAT(pos), nameDraw } }); if (!(c.status === 409 && c.body?.why === 'name')) break; } is('create ' + pos, c, 201); }
+  if (pos) { let c; for (let nameDraw = 0; nameDraw <= CREATE.maxNameDraw; nameDraw++) { c = await call(agents.create, { k, body: { ...BAT(pos), nameDraw } }); if (!(c.status === 409 && c.body?.why === 'name')) break; } is('create ' + pos, c, 201); }
   return k;
 };
 const found = async (name, pos) => { const k = await fan(pos); is('found ' + name, await call(guild.create, { k, body: { name } }), 201); return { k, id: (await mine(k)).guild.id }; };

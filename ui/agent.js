@@ -176,8 +176,8 @@ function buildMaker(key, state) {
   const s = $('maker'); s.replaceChildren(el('h2', null, '建立你的球員'));
   const draw = { n: 0, name: '', busy: false };
   let place = DEFAULT_PLACE;   /* #438: not part of the choice validateCreate judges; posted beside it */
-  const form = el('div'), nameBox = el('div', 'namebox'), nameText = el('b', null, '…'), again = el('button', 'btn ghost', '換一個名字');
-  again.type = 'button'; nameBox.append(nameText, again);
+  const form = el('div'), nameBox = el('div', 'namebox'), nameText = el('b', null, '…');
+  nameBox.append(nameText);   /* #1132: no redraw button; the name is typed, or this one drawn once */
   /* #1063: the fan may type the name (same rules as a guild name); left empty, the drawn name below is used */
   const typed = el('input'); typed.type = 'text'; typed.value = ''; typed.maxLength = CREATE_NAME_MAX * 2; typed.placeholder = `自己取名（最多 ${CREATE_NAME_MAX} 字，留空就用抽的）`; typed.setAttribute('aria-label', '球員名字');
   const typedMsg = el('p', 'left'); typedMsg.setAttribute('role', 'status');
@@ -206,19 +206,18 @@ function buildMaker(key, state) {
     showNeeds();
   };
   const edit = fn => v => { fn(v); look(); };   /* every pick that can change the body redraws it at once */
-  /* the draw: the server knows the seed; a name already taken is skipped by drawing on, up to the cap */
+  /* the draw: the server knows the seed; a name already taken is skipped by drawing on, up to CREATE.maxNameDraw */
   const drawName = async n => {
-    draw.busy = true; again.disabled = true; refresh();
+    draw.busy = true; refresh();
     for (; n <= CREATE.maxNameDraw; n++) {
       const r = await api(`/api/agent/draw?n=${n}`, { key });
-      if (!r.body || !r.body.ok) { msg.textContent = r.body && r.body.why === 'cap' ? '名字換不動了，就用這個吧。' : '抽不到名字，等一下再試。'; break; }
-      draw.n = r.body.n; draw.cap = r.body.cap;
+      if (!r.body || !r.body.ok) { msg.textContent = '抽不到名字，等一下再試。'; break; }
+      draw.n = r.body.n;
       if (!r.body.taken) { draw.name = r.body.name; break; }
     }
     nameText.textContent = draw.name || '…'; draw.busy = false; look();
-    again.disabled = draw.n >= (draw.cap ?? 0); again.textContent = `換一個名字（還能換 ${Math.max(0, (draw.cap ?? 0) - draw.n)} 次）`; refresh();
+    refresh();
   };
-  again.onclick = () => drawName(draw.n + 1);
   typed.oninput = () => { look(); refresh(); };
 
   const kindRow = chipGroup('位置類型', Object.entries(KIND), state.kind, v => { for (const k of Object.keys(state)) delete state[k]; Object.assign(state, defaults(v)); buildFields(); refresh(); look(); });

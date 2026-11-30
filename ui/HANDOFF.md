@@ -19,7 +19,7 @@ Agent: the interface window: `ui/`, `functions/`, root files.
 ## Traps
 - Preview must stay a read-only user of `render/players.js`; heights are drawn at creation, so a choice previews the middle of the build's range.
 - Production has no `DB`: the API also answers closed by host (`isDev` in `functions/lib/agents.js` must equal `ui/site.js`; the check compares them).
-- Abuse caps (`AGENTS_PER_DAY`, `AGENTS_PER_ADDRESS_PER_DAY`) and the name-draw cap (`DRAW_CAP`) are named in that file. Address hash: per-day salt in `reg_salt`, rows in `reg_seen` (day + hash only), older days deleted on the next sign-up.
+- Abuse caps (`AGENTS_PER_DAY`, `AGENTS_PER_ADDRESS_PER_DAY`) are named in that file. #1132: no name-redraw button or cap (`DRAW_CAP` removed); blank name = the page draws one free name once (`/api/agent/draw?n=` only walks past taken names). Address hash: per-day salt in `reg_salt`, rows in `reg_seen` (day + hash only), older days deleted on the next sign-up.
 - New development control? Class `dev-only` + add its id to `DEV_ONLY_PAGES` in `tests/site.check.mjs`. `ui/stats.js`: `prev`/`live` state, seek fires before the scorebug changes.
 - Re-recording opening.json is a remaster (`--remaster`, pin `FROZEN` in `tests/opening.check.mjs`); read it through `league/recording.js`.
 - `#introStatus` stays hidden on purpose; the scorebug footer says 「開發版」 on production (owner's call).
