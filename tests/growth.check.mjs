@@ -9,7 +9,7 @@
 import { createRequire } from 'node:module';
 import { CREATE, makePlayer } from '../league/freeagents.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../league/growth.js';
-import { ABIL_MAX, DAYS_PER_SEASON, ACTIVE_BONUS, overallOf } from '../league/training.js';
+import { ABIL_MAX, DAYS_PER_SEASON, ACTIVE_BONUS, LIFT_MAX, LIFT_DAYS, overallOf } from '../league/training.js';
 import { RETIRE_AGE } from '../league/callup.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
 import * as lib from '../functions/lib/agents.js';
@@ -48,6 +48,12 @@ for (let i = 0; i < 40; i++) {
   if (!p.role) { const g = viewOf(p, R, growTo(p, R, DAYS_PER_SEASON)); if (R.pot > R.ovr + 5 && g.ratings.ovr <= R.ovr) bad(`${tag}: no growth in a season (${R.ovr} -> ${g.ratings.ovr}, pot ${R.pot})`); }
   const bonus = { ...p, bonus: Object.fromEntries(Array.from({ length: EDGE }, (_, d) => [d, ACTIVE_BONUS])) };
   if (R.pot > R.ovr + 8 && overallOf(growTo(bonus, R, EDGE)) <= overallOf(growTo(p, R, EDGE))) bad(`${tag}: a ${EDGE}-day bonus does not help`);
+  { /* #1072: the public player carries 汗水 (lift, whole points 0..LIFT_MAX), never the potential; hands-off = 0, a daily player > 0 */
+    const dayN = 2 * LIFT_DAYS, daily = { ...p, bonus: Object.fromEntries(Array.from({ length: dayN }, (_, d) => [d, ACTIVE_BONUS])) };
+    const vh = viewOf(p, R, growTo(p, R, dayN)).player, vd = viewOf(daily, R, growTo(daily, R, dayN)).player;
+    if (vh.lift !== 0) bad(`${tag}: hands-off shows a lift of ${vh.lift}`);
+    if (vd.lift !== LIFT_MAX) bad(`${tag}: ${dayN} daily days show lift ${vd.lift}, not ${LIFT_MAX}`);
+  }
   const old = { ...p, age: RETIRE_AGE - 1 }, a = growTo(old, R, 5 * DAYS_PER_SEASON), b = growTo(old, R, 9 * DAYS_PER_SEASON);
   if (a.day !== DAYS_PER_SEASON || !same(a.abil, b.abil)) bad(`${tag}: a player reaching age ${RETIRE_AGE} keeps training (day ${a.day})`);
 }
