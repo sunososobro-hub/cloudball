@@ -25,6 +25,8 @@ const INFIELD_KEYS = GLOVE_KEYS.filter(k => !OUTFIELD_KEYS.includes(k));
 const span = (rng, [min, width]) => min + rng() * width;
 /* #1100: home-run distance, one draw like span(); POW_DIST_W of the position in the range is the batter's pow (rule 10: ability in, outcome unchanged) */
 const hrDist = (rng, pow) => K.FB_HR_DIST[0] + K.FB_HR_DIST[1] * (K.POW_DIST_W * clamp((pow - K.POW_DIST_LO) / (K.POW_DIST_HI - K.POW_DIST_LO), 0, 1) + (1 - K.POW_DIST_W) * rng());
+/* #1100 part 5: pow's size factor for a non-HR air ball (see constants POW_BALL_W) */
+const powBall = pow => 1 + K.POW_BALL_W * clamp((pow - K.POW_BALL_MID) / (K.POW_DIST_HI - K.POW_DIST_LO), -K.POW_BALL_CAP, K.POW_BALL_CAP);
 const round3 = x => Math.round(x * K.STREAM_TIME_PRECISION) / K.STREAM_TIME_PRECISION;
 
 export function simGame(seed, decisions, opts) {
@@ -495,9 +497,10 @@ export function simGame(seed, decisions, opts) {
             if (res === 'out' && R() < K.ERROR_P * defFactor(def, type, K.DEF_ERR_WEIGHT)) res = 'E';
             const fielded = res === 'out' || res === 'E';
             if (type === 'GB') { d = span(R, fielded ? K.GB_OUT_DIST : K.GB_HIT_DIST); hang = d / (res === 'out' ? K.GB_OUT_SPEED : K.GB_HIT_SPEED); peak = K.GB_PEAK; }
-            else if (type === 'LD') { d = res === 'out' ? (R() < K.LD_SHALLOW_P ? span(R, K.LD_SHALLOW_DIST) : span(R, K.LD_DEEP_DIST)) : span(R, K.LD_HIT_DIST); hang = d / K.LD_SPEED; peak = span(R, K.LD_PEAK); }
+            else if (type === 'LD') { const pf = powBall(bat.pow); d = (res === 'out' ? (R() < K.LD_SHALLOW_P ? span(R, K.LD_SHALLOW_DIST) : span(R, K.LD_DEEP_DIST)) : span(R, K.LD_HIT_DIST)) * pf; hang = d / K.LD_SPEED; peak = span(R, K.LD_PEAK) * pf; }
             else if (type === 'PU') { d = span(R, K.PU_DIST); hang = span(R, K.PU_HANG); peak = span(R, K.PU_PEAK); }
-            else { d = res === 'HR' ? hrDist(R, bat.pow) : span(R, res === 'out' ? K.FB_OUT_DIST : K.FB_HIT_DIST); hang = span(R, K.FB_HANG); peak = span(R, K.FB_PEAK); }
+            else if (res === 'HR') { d = hrDist(R, bat.pow); hang = span(R, K.FB_HANG); peak = span(R, K.FB_PEAK); }
+            else { const pf = powBall(bat.pow); d = Math.min(K.FENCE_R, span(R, res === 'out' ? K.FB_OUT_DIST : K.FB_HIT_DIST) * pf); hang = span(R, K.FB_HANG) * pf; peak = span(R, K.FB_PEAK) * pf; }
             /* #815: a share of the grounders the defence fields are slow rollers (choppers, swinging bunts): drawn from `rare`
              * so R keeps its sequence; the timing in resolveGround decides whether the batter beats the throw (infield hit) */
             if (type === 'GB' && res === 'out' && rare() < K.GB_SLOW_P) { d = span(rare, K.GB_SLOW_DIST); hang = d / span(rare, K.GB_SLOW_SPEED); }
