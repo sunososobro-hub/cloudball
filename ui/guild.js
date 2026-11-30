@@ -8,7 +8,7 @@ import { ENGINE_PIN } from '../league/engine_pin.js';
 import { practiceMembers, practiceLink, versusLink } from '../league/practice_guild.js';
 import { gamesLeft, takeGame, PRACTICE_PER_DAY } from './practice_limit.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
-import { guildRecord, recordText, STANDINGS_URL } from '../league/guild_record.js';
+import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows } from '../league/guild_record.js';
 import { lockUrl, versusOpponents, versusTeams } from '../league/guild_versus.js';
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
 import { guildRoles } from '../league/system_guild.js';
@@ -66,8 +66,19 @@ async function powerBox(parent, g) {
 
 /* #800 part 8: the guild's 公會賽 record (W-L, runs, place) from the published standings file of the nightly run; no server call, never official (rule 24) */
 async function recordBox(parent, g) {
-  const box = el('p', 'left record', '公會賽戰績：…'); parent.appendChild(box);
-  box.textContent = recordText(guildRecord(await getJson(STANDINGS_URL), g.id));
+  const box = el('p', 'left record', '公會賽戰績：…'), more = el('div', 'record-more'); parent.append(box, more);
+  const st = await getJson(STANDINGS_URL);
+  box.textContent = recordText(guildRecord(st, g.id));
+  /* #1060: last night's game and the standings, from the nightly run's files of the standings' night */
+  if (!st || typeof st.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(st.date)) return;
+  const [night, lock] = await Promise.all([getJson(nightUrl(st.date)), getJson(lockUrlOf(st.date))]);
+  const last = lastNightText(night, lock, g.id);
+  if (last) more.appendChild(el('p', 'left last-night', last));
+  const rows = standingsRows(st, lock, g.id);
+  if (!rows.length) return;
+  const ul = el('ul', 'left standings');
+  for (const r of rows) { const li = el('li', null, `第 ${r.place} 名 ${r.name}　${r.w} 勝 ${r.l} 敗`); if (r.me) li.style.fontWeight = '700'; ul.appendChild(li); }
+  more.append(el('h3', null, '公會賽排名'), ul);
 }
 
 let palette = [];   /* the colour choices the server sent with the last GET */
