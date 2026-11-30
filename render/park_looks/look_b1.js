@@ -11,6 +11,7 @@ import { mulberry32 } from '../../engine/rng.js';
 import { placeTufts, nextBudget, wallU, WALL_R } from './tour.js';
 import { WALL_H, NET } from './layout.js';
 import { buildPark, paintField, startPage, PHONE } from './park.js';
+import { seatCrowd, SHIRTS } from './crowd_seats.js';
 
 /* field map colours (sRGB): one grass colour, the stripes come from the shader */
 const PAL = { grass: '#3f7a2e', grass2: '#3f7a2e', dirt: '#a0683f', track: '#8c5c3a', chalk: '#f4f4ee' };
@@ -76,6 +77,19 @@ async function bakedPark(map) {
 }
 
 /* code-generated equirect sky for image-based light: zenith blue, bright horizon, dark ground, a hot sun spot */
+/* B3 crowd (#1056): seated fans from crowd_seats.js, two instanced meshes (bodies coloured per shirt, heads in a few skin tones), ~7k fans (half on phones). &crowd=0 = empty stands. */
+function crowd() {
+  const A = seatCrowd(PHONE ? 2 : 1, SEED), n = A.length / 6, g = new THREE.Group(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+  const body = new THREE.InstancedMesh(new THREE.CylinderGeometry(.17, .14, .58, 6).translate(0, .6, -.04), M0(0xffffff), n), head = new THREE.InstancedMesh(new THREE.SphereGeometry(.11, 6, 5).translate(0, 1.04, 0), M0(0xffffff), n);
+  for (let i = 0; i < n; i++) {
+    const [x, y, z, yaw, sh, sc] = A.subarray(i * 6, i * 6 + 6);
+    m4.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, yaw), new THREE.Vector3(sc, sc, sc)); body.setMatrixAt(i, m4); head.setMatrixAt(i, m4);
+    body.setColorAt(i, c.setHex(SHIRTS[sh])); head.setColorAt(i, c.setHex(SKIN[(i * 7 + sh) % SKIN.length]));
+  }
+  g.add(body, head); g.traverse(o => { o.frustumCulled = false; o.castShadow = false; }); return g;
+}
+const M0 = col => new THREE.MeshStandardMaterial({ color: col, roughness: .9 }), SKIN = [0xf1c9a5, 0xd9a27a, 0xb8825a, 0x8a5a3c, 0x5e3b27];
+
 function envTex() {
   const W = 128, H = 64, d = new Float32Array(W * H * 4), s = new THREE.Vector3(...SUN_DIR).normalize();
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -139,6 +153,7 @@ export async function start(hud) {
     stand: M(COL.seats, { map: tex('concrete_c', .5, 1) }), roof: M(COL.roof, { metalness: .5, roughness: .55 }), steel: M(COL.steel, { metalness: .6, roughness: .5 }), board: M(COL.board),
     net: new THREE.MeshBasicMaterial({ color: 0xdde2ea, transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide }) }));
   const G = turf(); let budget = TUFTS[1]; G.set(budget);
+  if (new URLSearchParams(location.search).get('crowd') !== '0') scene.add(crowd());
   scene.add(G.mesh, trees(), ridge(320, 25, 60, SEED + 2, 0x4c6a50, 0x6f8aa0), ridge(480, 60, 130, SEED + 3, 0x7e93ab, 0x9fb1c6));
   const sd = normalize(vec3(...SUN_DIR)), dir = normalize(positionWorld), skyM = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false });
   skyM.colorNode = mix(vec3(...COL.skyLow), vec3(...COL.skyTop), pow(max(dir.y, 0), .5)).add(vec3(1, .95, .85).mul(pow(max(dot(dir, sd), 0), 64)));
