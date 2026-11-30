@@ -13,8 +13,13 @@
 - `python3 render/park_looks/bake.py` (pip install bpy pillow numpy; ~25 s at 24 spp): layout from `dump_layout.mjs` (pure `layout.js`, park.js imports it)
   -> Blender -> Cycles CPU lighting-only bake (sun shadow + sky AO) -> `bake/park_b1.glb` (TEXCOORD_0 = field-map frame, TEXCOORD_1 = lightmap UV,
   one material per role), `bake/park_b1_lm.webp` (1024 px, sRGB grey, `ref` in `park_b1.json` = the value that maps to 1), check `tests/park_bake.check.mjs`.
-## Next (part 3: load it)
-- look_b1: GLTFLoader the GLB, swap each role's material for the look's own, `lightMap` = the webp (`colorSpace` sRGB, `channel` 1, `lightMapIntensity` ~ ref),
-  drop the track AO stand-in + most of the shadow map. Net, trees, blades, ground detail stay realtime. Then B2 jerseys, B3 crowd.
+## Done (part 3: load it)
+- look_b1 `bakedPark()`: GLTFLoader loads `bake/park_b1.glb`, each role's material becomes an unlit `MeshBasicNodeMaterial` = albedo x (lightmap uv1 x `ref`, floored at `LM_FLOOR`);
+  ground keeps the field map + CC0 detail + mowing, stands triplanar concrete, wall ad boards (wall u rewritten per vertex, `wallU` in tour.js). `&bake=0` or a failed load = part 1 realtime park.
+  Shadow map stays only for blades / trees (1024). Net + far surround plane are not in the GLB (added in look_b1).
+## Done (part 6: B3 crowd)
+- `crowd_seats.js` (pure: every seat of every stand, ~10% empty, shirt/scale/yaw jitter, same list each load; `tests/park_crowd.check.mjs`) -> `look_b1.js crowd()`: two instanced meshes (bodies per shirt, heads in 5 skin tones), step 2 on phones; `&crowd=0` = empty stands. Static (no cheer/sway yet), not in the shadow map.
+## Next
+- Bake quality part 4 done: solids were unwelded, `recalc_face_normals` left ~half the faces wound inward (baked 0; coverage .69 -> .83); `LM_FLOOR` .3 -> .12. More spp changes little. Next: B2 jerseys (needs figures in the preview; only after the owner looks at B1 + crowd); scoreboard back colour lifted 0x1c1f24 -> 0x4a5058 (part 5; no longer a black slab, look at it from behind in a shot).
 ## Traps
 - Look A shows the home park of the frozen game (sky, kits) at the live clock: its time and park differ from B1 (fixed day). Ball kids show in A (not in introScene's hide list).

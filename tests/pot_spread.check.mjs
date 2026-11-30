@@ -5,6 +5,8 @@
  *   - the lowest decile of a fully grown even build (6 seasons, hands-off) is under the weakest 一軍 quartile
  *     (owner 2026-11-28: the bottom must not be hopeless), the grown p90 - p10 is wider than POT_BAND + 1 (#794 part 6),
  *     or the top decile does not pass the 一軍 median (stars reachable),
+ *   - the daily-play (active) median after the last season is under the bottom quartile of the day-1 snapshot's 一軍 of
+ *     the same kind (league/site/players.json, #1072: daily play reaches the league fans see; hands-off rows keep the factory targets),
  *   - `--lineup` (part 8): a low-tier player has a higher potential than the mid-tier one of the same build and team, a grown
  *     engine player differs from the creation in anything but the ability keys / age / avg, a run is not seeded, or a
  *     pure build is missing.
@@ -31,6 +33,9 @@ for (const [kind, o] of Object.entries(a.out)) {
   if (grown.p10 < a.t.bottom) bad(`${kind}: lowest decile grown ${grown.p10} under the 一軍 bottom quartile ${a.t.bottom}`);
   if (grown.p90 - grown.p10 > POT_BAND + 1) bad(`${kind}: grown p90 - p10 ${grown.p90 - grown.p10} wider than POT_BAND ${POT_BAND} + 1`);
   if (grown.p90 <= a.t.median) bad(`${kind}: top decile grown ${grown.p90} does not pass the 一軍 median ${a.t.median}`);
+  const daily = o.rows.active[last], sb = a.snap[kind].bottom;
+  if (!(sb > 0)) bad(`${kind}: no day-1 snapshot 一軍 p25`);
+  if (daily.med < sb) bad(`${kind}: daily-play median grown ${daily.med} under the day-1 snapshot 一軍 p25 ${sb}`);
 }
 const lv = () => lineupValues({ games: 1, draws: 9, seasons: 1 }), l1 = lv();
 if (JSON.stringify(lv()) !== JSON.stringify(l1)) bad('--lineup: two runs differ');
@@ -44,4 +49,4 @@ for (const kind of CREATE.kinds) {
   for (const k of KEYS[kind]) if (Math.abs(g[k] - made.player[k]) > 0.02) bad(`grownEngine ${kind}: day 0 ${k} ${g[k]} != creation ${made.player[k]}`);
 }
 if (problems.length) { console.error(problems.map(p => '  ' + p).join('\n')); console.error(`pot_spread.check: ${problems.length} problem(s)`); process.exit(1); }
-console.log(`pot_spread.check ok (${N} per kind, deterministic, deciles ordered, bottom decile >= 一軍 bottom quartile ${a.t.bottom})`);
+console.log(`pot_spread.check ok (${N} per kind, deterministic, deciles ordered, bottom decile >= 一軍 bottom quartile ${a.t.bottom}, daily median >= snapshot p25 bat ${a.snap.bat.bottom} / pit ${a.snap.pit.bottom})`);

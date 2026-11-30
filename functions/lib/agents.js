@@ -8,6 +8,7 @@
 import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, isPlace } from '../../league/freeagents.js';
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league/growth.js';
+import { creditGame, utc8Day, EFFORT_GAMES_FULL } from '../../league/effort.js';
 import { PITCHER_GROUPS } from '../../league/guild_seats.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
 import { refusal as claimRefusal, claimPlayer, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
@@ -371,8 +372,27 @@ export const list = guarded(async ({ request, db }) => {
   const shown = rows.slice(0, PAGE_SIZE), players = shown.map(r => publicRow(r, now, saves));
   if (saves.length) await db.batch(saves.map(x => saveStep(db, x)));
   const more = rows.length > PAGE_SIZE, last = shown[shown.length - 1];
-  return json(200, { ok: true, page, sort, more, ...(more ? { next: cols.map(c => last[c]).join('~') } : {}), players }, { 'cache-control': 'public, max-age=10' });
+  const act = await db.prepare("SELECT v FROM meta WHERE k = 'active_games'").first(), actN = act && act.v.startsWith(utc8Day(now) + ':') ? Number(act.v.split(':')[1]) : 0;   /* #1073: players with a game today (UTC+8) */
+  return json(200, { ok: true, page, sort, more, active: actN, ...(more ? { next: cols.map(c => last[c]).join('~') } : {}), players }, { 'cache-control': 'public, max-age=10' });
 });
+
+/* POST /api/player/game (#1073): one started 練習賽 / 開打 of this fan's player credits his daily bonus (league/effort.js creditGame: 1 game = 1/3,
+ * 3 games = a full day, more add nothing, a new UTC+8 day starts at 0). The client is trusted up to that cap. At the cap nothing is written; below it
+ * one UPDATE of his own row, guarded by the text it read (a concurrent call finds it moved: 409 busy). The first game of a day also bumps the public
+ * counter meta 'active_games' = '<UTC+8 day>:<players>' (shown by GET /api/freeagents as `active`). The game itself is never sent (rule 24). */
+export const game = guarded(async ({ db, agent, now = Date.now() }) => {
+  const r = await db.prepare('SELECT pid, player, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
+  if (!r) return fail(404, 'none');
+  const c = creditGame(JSON.parse(r.player), { growthDay: Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), day8: utc8Day(now) });
+  if (!c.changed) return json(200, { ok: true, games: c.games, full: c.games >= EFFORT_GAMES_FULL, ...(c.player && c.player.train ? {} : { grows: false }) });
+  const done = await db.prepare('UPDATE players SET player = ?2 WHERE agent_id = ?1 AND player = ?3').bind(agent.id, JSON.stringify(c.player), r.player).run();
+  if (!done.meta.changes) return fail(409, 'busy');
+  if (c.first) {
+    const d = String(utc8Day(now));
+    await db.prepare("INSERT INTO meta (k, v) VALUES ('active_games', ?1 || ':1') ON CONFLICT(k) DO UPDATE SET v = CASE WHEN v LIKE ?1 || ':%' THEN ?1 || ':' || (CAST(substr(v, length(?1) + 2) AS INTEGER) + 1) ELSE ?1 || ':1' END").bind(d).run().catch(() => {});
+  }
+  return json(200, { ok: true, games: c.games, full: c.games >= EFFORT_GAMES_FULL });
+}, { needKey: true });
 
 /* POST /api/player/release: this agent lets his player go (解約). The row stays (records are append-only); he loses his agent,
  * shows in the free list (free:true) and the former agent may take him back until another agent has him. */

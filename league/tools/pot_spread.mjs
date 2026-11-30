@@ -8,7 +8,9 @@
  * league/growth.js growTo (the product's own lazy growth, its own day RNG) for each of SEASONS_AT seasons, hands-off
  * and active (ACTIVE_BONUS every day). It prints, per kind / mode / season, the final overall at the lowest decile,
  * the median and the top decile, the p90 - p10 gap, and the share at or above the weakest 一軍 starter of the factory
- * league and the 一軍 median (league/tools/train_sim.mjs targets). The potential itself is never shown to fans.
+ * league and the 一軍 median (league/tools/train_sim.mjs targets), and the share at or above the bottom quartile of the
+ * day-1 snapshot's 一軍 of the same kind (league/site/players.json, the league fans see; #1072 retarget, batters p25 71).
+ * The potential itself is never shown to fans.
  *
  *   node league/tools/pot_spread.mjs --lineup [--games N]
  *
@@ -25,6 +27,7 @@ import { growTo, viewOf } from '../growth.js';
 import { ACTIVE_BONUS, DAYS_PER_SEASON } from '../training.js';
 import { factoryPlayers } from './site.mjs';
 import { targets } from './train_sim.mjs';
+import { readFileSync } from 'node:fs';
 import { buildValues, mix, SEASON_SEED } from './season_sim.mjs';
 import { AVG_FIT } from '../freeagents.js';
 import { ratingsOf } from '../ratings.js';
@@ -51,8 +54,15 @@ export function overallsAt(made, bonus, seasons = SEASONS_AT) {
   return seasons.map(n => viewOf(p, made.ratings, growTo(p, made.ratings, n * DAYS_PER_SEASON)).ratings.ovr);
 }
 
+/* the day-1 snapshot's 一軍 targets per kind (bat = role B, pit = role P), from league/site/players.json (#1072) */
+export function snapshotTargets() {
+  const all = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../site/players.json'), 'utf8'));
+  const of = role => targets(Object.fromEntries(Object.entries(all).filter(([, p]) => p.role === role)));
+  return { bat: of('B'), pit: of('P') };
+}
+
 export function simulate(players = PLAYERS) {
-  const t = targets(factoryPlayers()), weakest = t.bottom;
+  const t = targets(factoryPlayers()), weakest = t.bottom, snap = snapshotTargets();
   const out = {};
   for (const kind of CREATE.kinds) {
     const c = choiceOfKind(kind), pots = [], start = [], by = { hands: SEASONS_AT.map(() => []), active: SEASONS_AT.map(() => []) };
@@ -61,10 +71,10 @@ export function simulate(players = PLAYERS) {
       pots.push(made.ratings.pot); start.push(made.ratings.ovr);
       for (const [mode, bonus] of [['hands', 0], ['active', ACTIVE_BONUS]]) overallsAt(made, bonus).forEach((o, j) => by[mode][j].push(o));
     }
-    const q = list => { const s = [...list].sort((a, b) => a - b); return { p10: rank(s, 0.1), med: rank(s, 0.5), p90: rank(s, 0.9), atBottom: s.filter(x => x >= weakest).length / s.length, atMedian: s.filter(x => x >= t.median).length / s.length }; };
+    const q = list => { const s = [...list].sort((a, b) => a - b); return { p10: rank(s, 0.1), med: rank(s, 0.5), p90: rank(s, 0.9), atBottom: s.filter(x => x >= weakest).length / s.length, atMedian: s.filter(x => x >= t.median).length / s.length, atSnap: s.filter(x => x >= snap[kind].bottom).length / s.length }; };
     out[kind] = { pot: q(pots), start: q(start), rows: Object.fromEntries(Object.entries(by).map(([m, l]) => [m, l.map(q)])) };
   }
-  return { t, out, players };
+  return { t, snap, out, players };
 }
 
 export const LINEUP_DRAWS = 41, LINEUP_SEASONS = 3, LINEUP_GAMES = 200, LINEUP_TIERS = { low: 0.1, mid: 0.5 };
@@ -113,11 +123,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     return `${tier}: pot ${Math.min(...r.pot)}..${Math.max(...r.pot)} ovr ${Math.min(...r.ovr)}..${Math.max(...r.ovr)} value ${sg(r.value)}`; }).join('   '));
 } else if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const i = process.argv.indexOf('--players'), n = i > 0 ? Number(process.argv[i + 1]) : PLAYERS;
-  const { t, out } = simulate(n), pct = x => `${(100 * x).toFixed(0)} %`;
+  const { t, snap, out } = simulate(n), pct = x => `${(100 * x).toFixed(0)} %`;
   console.log(`pot_spread (#794): ${n} players per kind (seed ${SIM_SEED}), even points, default split, age ${AGE_FIXED}; 一軍 bottom quartile ${t.bottom}, median ${t.median}`);
   for (const [kind, o] of Object.entries(out)) {
-    console.log(`${kind}: potential (hidden) p10/median/p90 ${o.pot.p10}/${o.pot.med}/${o.pot.p90}; overall at creation ${o.start.med}`);
+    console.log(`${kind}: potential (hidden) p10/median/p90 ${o.pot.p10}/${o.pot.med}/${o.pot.p90}; overall at creation ${o.start.med}; day-1 snapshot ${kind} 一軍 p25 ${snap[kind].bottom}, median ${snap[kind].median}`);
     for (const [mode, rows] of Object.entries(o.rows)) rows.forEach((r, j) =>
-      console.log(`  ${mode.replace('hands', 'hands-off').padEnd(9)} season ${SEASONS_AT[j]}: overall p10/median/p90 ${r.p10}/${r.med}/${r.p90} (gap ${r.p90 - r.p10}), >= 一軍 bottom quartile ${pct(r.atBottom)}, >= median ${pct(r.atMedian)}`));
+      console.log(`  ${mode.replace('hands', 'hands-off').padEnd(9)} season ${SEASONS_AT[j]}: overall p10/median/p90 ${r.p10}/${r.med}/${r.p90} (gap ${r.p90 - r.p10}), >= 一軍 bottom quartile ${pct(r.atBottom)}, >= median ${pct(r.atMedian)}, >= snapshot p25 ${pct(r.atSnap)}`));
   }
 }

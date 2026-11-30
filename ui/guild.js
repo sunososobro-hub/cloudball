@@ -13,6 +13,8 @@ import { lockUrl, versusOpponents, versusTeams } from '../league/guild_versus.js
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
 import { guildRoles } from '../league/system_guild.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
+import { EFFORT_GAMES_FULL, utc8Day, gamesToday } from '../league/effort.js';
+import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
 const WHY = { already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', handover: '先交棒領隊：球團還有其他球迷，請先把領隊交給其中一位。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
@@ -36,6 +38,20 @@ async function api(method, body, path = '') {
     return { status: res.status, body: json && typeof json === 'object' ? json : null };
   } catch (e) { return { status: 0, body: null }; }
 }
+/* #1073: 汗水. One small POST per started 練習賽 / 開打 (the same moment takeGame spends one of the day's games) credits his daily growth bonus on the server
+ * (POST /api/player/game, league/effort.js: 3 games = a full day, more add nothing). The game itself is never sent. No key / no player / closed = no count, the game still plays. */
+const sweat = { n: 0 };
+const authHeader = () => ({ authorization: `Bearer ${getKey()}` });
+async function loadSweat() {
+  sweat.n = 0; if (!getKey()) return;
+  try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) sweat.n = gamesToday(p, utc8Day(Date.now())); } catch (e) { /* no count */ }
+}
+const creditPlay = () => {
+  if (!getKey()) return;
+  sweat.n = Math.min(EFFORT_GAMES_FULL, sweat.n + 1);
+  try { fetch('/api/player/game', { method: 'POST', headers: authHeader(), keepalive: true, cache: 'no-store' }).catch(() => {}); } catch (e) { /* the page leaves anyway */ }
+};
+const sweatLine = () => el('p', 'left', `今天 ${sweat.n} / ${EFFORT_GAMES_FULL} 場有汗水`);
 const isClosed = r => !r.body || [0, 405, 501].includes(r.status) || (r.status === 404 && !r.body.why) || r.body.why === 'closed';
 
 const joinCode = () => { const c = new URLSearchParams(location.search).get('join'); return c && /^([0-9a-f]{12}|sys-[a-z]+)$/.test(c) ? c : ''; };
@@ -271,10 +287,12 @@ async function practiceBox(parent, g) {
       const r = practiceLink({ members: practiceMembers(g), base, opp, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit, standin });
       if (!r.link) { say('這支球團放不進練習賽連結。', true); return; }
       if (!takeGame().ok) { draw(); return; }
+      creditPlay();
       location.href = r.link;
     };
-    box.append(seg, go, el('p', 'left', left > 0 ? `今天還能開 ${left} 場（每天 ${PRACTICE_PER_DAY} 場，只記在這個瀏覽器）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
+    box.append(seg, go, sweatLine(), el('p', 'left', left > 0 ? `今天還能開 ${left} 場（每天 ${PRACTICE_PER_DAY} 場，只記在這個瀏覽器）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
   };
+  await loadSweat();
   draw();
 }
 
@@ -307,10 +325,12 @@ async function versusBox(parent, g, seats) {
       const r = versusLink({ mine: practiceMembers(g), theirs: o.members, baseMine: t.mine, baseTheirs: t.theirs, spMine: (g.lineup && g.lineup.sp) || 0, spTheirs: o.sp, boMine: savedOrder(g), boTheirs: o.bo, standinMine: g.base ? undefined : median, standinTheirs: o.base ? undefined : median, seed, commit: ENGINE_PIN.commit });
       if (!r.link) { say('這場放不進連結。', true); return; }
       if (!takeGame().ok) { draw(); return; }
+      creditPlay();
       location.href = r.link;
     };
-    box.append(sel, go, el('p', 'left', left > 0 ? `今天還能開 ${left} 場（和練習賽共用）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
+    box.append(sel, go, sweatLine(), el('p', 'left', left > 0 ? `今天還能開 ${left} 場（和練習賽共用）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
   };
+  await loadSweat();
   draw();
 }
 
@@ -352,7 +372,26 @@ function systemPicker(list) {
   return [el('h2', null, '或加入系統工會'), box];
 }
 
-function buildMaker(nameMax, system = []) {
+/* #1062 part 3: a fan with a player and no guild: guilds with a seat for his position (先發 / 板凳), and after N days 推薦球團; a button joins at once (his own tap) */
+function marketBox(market) {
+  const v = marketView(market); if (!v) return [];
+  const section = (title, rows, none) => {
+    const box = el('div', 'market'); box.append(el('h2', null, title));
+    if (!rows.length && none) box.append(el('p', 'left', none));
+    for (const g of rows) {
+      const b = el('button', 'btn', `${g.text}　加入`); b.type = 'button';
+      b.onclick = async () => { b.disabled = true; const r = await api('POST', { guild: g.id }, '/join'); if (r.body && r.body.ok) { say(''); showGuild(r.body.guild); return; } b.disabled = false; fail(r); };
+      box.append(b);
+    }
+    return box;
+  };
+  const out = [el('p', 'left', v.wait)];
+  if (v.recommend.length) out.push(section(RECOMMEND_TITLE, v.recommend));
+  out.push(section(WANTED_TITLE, v.wanted, WANTED_NONE));
+  return out;
+}
+
+function buildMaker(nameMax, system = [], market = null) {
   const m = $('maker'); m.replaceChildren(el('h2', null, '成立球團'));
   const label = el('label', null, `團名（最多 ${nameMax} 個字）`), input = el('input'); input.type = 'text'; input.maxLength = nameMax; input.autocomplete = 'off';
   label.appendChild(input); m.appendChild(label);
@@ -372,7 +411,7 @@ function buildMaker(nameMax, system = []) {
     if (r.body && r.body.ok) { const g = r.body.guild, n = r.body.seats || GUILD_SEATS; say(recruit === RECRUIT_AUTO ? `球團成立，已用系統球員補到 ${countText(g, n)} 人。` : ''); showGuild(g, n); return; }
     go.disabled = false; say(isClosed(r) ? '還沒開放。' : (WHY[r.body.why] || '創團失敗，等一下再試。'), true);
   };
-  m.appendChild(go); if (system.length) m.append(...systemPicker(system)); m.hidden = false;
+  m.appendChild(go); if (system.length) m.append(...systemPicker(system)); m.prepend(...marketBox(market)); m.hidden = false;
 }
 
 function buildJoin(inv) {
@@ -393,6 +432,6 @@ async function start() {
   if (isClosed(r)) { say('還沒開放。'); return; }
   if (!r.body.ok) { say(WHY[r.body.why] || '讀不到你的球團，等一下再試。', true); return; }
   palette = Array.isArray(r.body.colors) ? r.body.colors : []; say(''); $('mine').hidden = true; $('maker').hidden = true;
-  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : []);
+  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : [], r.body.market);
 }
 start();
