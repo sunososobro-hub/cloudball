@@ -107,7 +107,7 @@ const rm = (k, ref) => call(guild.remove, env, { method: 'POST', k, body: { ref 
 is('a member removes the 領隊', await rm(kb, leaderView.members.find(m => m.leader).ref), 403, 'leader');
 is('the 領隊 removes himself', await rm(ka, leaderView.members.find(m => m.leader).ref), 404, 'member');
 is('remove an unknown ref', await rm(ka, '0'.repeat(10)), 404, 'member');
-is('the 領隊 cannot leave', await call(guild.leave, env, { method: 'POST', k: ka }), 409, 'leader');
+is('the 領隊 cannot leave while another fan is in (#1055)', await call(guild.leave, env, { method: 'POST', k: ka }), 409, guild.HANDOVER);
 is('leave with no guild', await call(guild.leave, env, { method: 'POST', k: kc }), 404, 'none');
 const gone = await rm(ka, plain.ref); is('the 領隊 removes a member', gone, 200);
 if (gone.body?.guild?.members.length !== 1) bad('the removed member must be gone');
