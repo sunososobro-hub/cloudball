@@ -8,3 +8,4 @@
 .train .big{display:block;width:100%;min-height:52px;margin:10px 0;border:1px solid var(--gold);border-radius:10px;background:none;color:inherit;font:inherit;font-weight:700;cursor:pointer}
 .train-note,.train-result{color:var(--muted)}
 .me .reveal{margin:0 0 12px;padding:8px 12px;border-left:4px solid var(--gold);background:var(--panel);font-weight:700}
+.me .roll-log ol{margin:0;padding-left:0;list-style:none}.me .roll-log li{padding:2px 0}

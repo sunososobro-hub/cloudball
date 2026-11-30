@@ -71,6 +71,10 @@ export const winText = r => (r.jack ? `大覺醒 +${r.won}` : ABILITY_LABEL[r.na
 export const unseenWins = (p, seen) => (Array.isArray(p.rolls) ? p.rolls : []).filter(r => r && r.won > 0 && r.k > (Number.isFinite(seen) ? seen : 0));
 export const lastRoll = p => (Array.isArray(p.rolls) ? p.rolls : []).reduce((a, r) => (r && r.k > a ? r.k : a), 0);
 export const revealBox = (p, seen) => { const w = unseenWins(p, seen); return w.length ? `<p class="reveal" role="status">${w.map(r => esc(winText(r))).join('　')}</p>` : ''; };
+/* #1093 part 5: the 覺醒 history (every win so far, oldest first, 「第 k 抽　長打覺醒 +1」); stays after the reveal is seen; lost rolls are not
+ * recorded, the potential never shows. Left out for a player with no win. */
+export const historyBox = p => { const w = unseenWins(p, 0).sort((a, b) => a.k - b.k);
+  return w.length ? `<section class="roll-log"><h3>覺醒紀錄</h3><ol>${w.map(r => `<li>第 ${esc(r.k)} 抽　${esc(winText(r))}</li>`).join('')}</ol></section>` : ''; };
 export function view(d, id, sub) {
   const p = id != null && id !== '' ? d.players[id] : null;
   if (!id) return empty('你還沒有自己的球員。') + doors();
@@ -78,5 +82,5 @@ export function view(d, id, sub) {
   if (sub === 'train') return trainShell;
   const where = p.team == null ? TIER_LABEL[p.tier === 2 ? 2 : 3] : p.tier === 3 ? TIER_LABEL[3] : `${esc(teamName(d, p.team))}　${esc(TIER_LABEL[p.tier] || '')}`;
   const trainEntry = '<p class="agent-entry"><a href="#me/train">訓練</a></p>';
-  return `<section class="me"><h2>${esc(p.name)}</h2>${revealBox(p, d.rollSeen)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd><dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('建立或管理你的球員')}${guildAlso()}</section>`;
+  return `<section class="me"><h2>${esc(p.name)}</h2>${revealBox(p, d.rollSeen)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd><dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p)}${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('建立或管理你的球員')}${guildAlso()}</section>`;
 }

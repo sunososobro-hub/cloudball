@@ -1,6 +1,6 @@
 /* #1093 part 4: the 覺醒 reveal on 我的球員 shows each win once, not again after a reload, and never a potential number.
  * Runs ui/site/me.js `view` on a fake player and the same seen-store steps as ui/site-page.js `draw` on a fake localStorage. Usage: node tests/roll_reveal.check.mjs */
-import { view, winText, unseenWins, lastRoll, SEEN_KEY } from '../ui/site/me.js';
+import { view, winText, unseenWins, lastRoll, historyBox, SEEN_KEY } from '../ui/site/me.js';
 import { mergeCreated } from '../ui/site/shared.js';
 const bad = m => { console.error('FAIL', m); process.exit(1); };
 const rolls = [{ k: 1, won: 0, jack: false, name: 'pow' }, { k: 2, won: 3, jack: false, name: 'pow' }, { k: 3, won: 19, jack: true, name: 'con' }, { k: 4, won: 2, jack: false, name: null }];
@@ -24,12 +24,21 @@ if (!first.includes('下一次覺醒抽 9 / 14')) bad('progress 9 / 14 at 9 effo
 const reload = draw(mk(rolls));
 if (reload.includes('class="reveal"')) bad('a reload must not show the reveal again');
 const next = draw(mk([...rolls, { k: 5, won: 1, jack: false, name: 'spd' }]));
-if (!next.includes('速度覺醒 +1') || next.includes('長打覺醒')) bad('only the new win shows');
+const rev = s => (s.match(/<p class="reveal"[^>]*>.*?<\/p>/) || [''])[0];
+if (!rev(next).includes('速度覺醒 +1') || rev(next).includes('長打覺醒')) bad('only the new win shows');
 if (unseenWins(mk(rolls).players.p1, 4).length !== 0) bad('seen = newest k hides all');
 if (view(mk([]), 'p1').includes('class="reveal"') || view(mk(undefined), 'p1').includes('class="reveal"')) bad('no rolls, no reveal');
 if (/潛力|pot\b/.test(first)) bad('page prints the potential');
+/* #1093 part 5: the 覺醒紀錄 lists every win, oldest first, also after the reveal was seen; no lost roll, no potential */
+const hist = s => (s.match(/<section class="roll-log">.*?<\/section>/) || [''])[0];
+const h = hist(reload);
+if (!h.includes('覺醒紀錄')) bad('the history must stay after a reload');
+const items = [...h.matchAll(/<li>(.*?)<\/li>/g)].map(m => m[1]);
+if (JSON.stringify(items) !== JSON.stringify(['第 2 抽　長打覺醒 +3', '第 3 抽　大覺醒 +19', '第 4 抽　覺醒！+2'])) bad(`history rows: ${JSON.stringify(items)}`);
+if (!hist(draw(mk([{ k: 5, won: 1, jack: false, name: 'spd' }, ...rolls]))).endsWith('第 5 抽　速度覺醒 +1</li></ol></section>')) bad('history must be oldest first');
+if (historyBox(mk([rolls[0]]).players.p1) !== '' || historyBox(mk(undefined).players.p1) !== '') bad('no win, no history');
 /* the public player keeps the wins (k, won, jack, name) and nothing else of the roll */
 const merged = mergeCreated({ players: {} }, { 'p9': { player: { name: 'B', num: 1, age: 20, role: 'B', pos: 'C', hand: 'R', rolls: [{ k: 1, won: 2, jack: false, name: 'con', secret: 7 }] }, ratings: { ovr: 50, con: 50 } } });
 const got = merged.players && merged.players.p9;
 if (got && JSON.stringify(got.rolls) !== JSON.stringify([{ k: 1, won: 2, jack: false, name: 'con' }])) bad(`mergeCreated rolls: ${JSON.stringify(got.rolls)}`);
-console.log('roll_reveal ok: wins show once, not after a reload, no potential');
+console.log('roll_reveal ok: wins show once, not after a reload, history lists every win, no potential');
