@@ -5,13 +5,10 @@
 import * as THREE from 'three/webgpu';
 import { tourShot, fitFov, WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R } from './tour.js';
 
-const Q = Math.PI / 4, OF_R = 111.5, OF_BASE = 2.4, OF_ROWS = 10;          /* game.js stands */
-const ROW_D = .9, ROW_RISE = .55, FRONT_H = 1, BACK_WALL = 4, WALL_H = 3, POLE_H = 18, NET = [40, 9, 20];
-export const STANDS = [[0, 24, 0, 48, 16, true, 0], [46.7, -24.1, Q, 72, 14, true, 0], [-46.7, -24.1, -Q, 72, 14, true, 0]];
-for (let a = -40; a <= 40; a += 10) { const t = a * Math.PI / 180; STANDS.push([Math.sin(t) * OF_R, -Math.cos(t) * OF_R, Math.atan2(Math.sin(t), -Math.cos(t)), 20, OF_ROWS, false, OF_BASE]); }
-export const TOWERS = [[-62, 10], [62, 10], [-100, -70], [100, -70], [-55, -135], [55, -135]];
+import { STANDS, TOWERS, GROUND, ROW_D, ROW_RISE, FRONT_H, BACK_WALL, WALL_H, POLE_H, NET, SB_AZ, SB_R, SB_SIZE, SB_Y, TOWER_H } from './layout.js';
+export { STANDS, TOWERS };
 export const PHONE = Math.min(innerWidth, innerHeight) < 600;   /* phone budget: lower pixel ratio, shadow map, blades */
-export const GROUND = { x0: -130, z0: -150, w: 260, h: 190, px: 2048 };   /* field map frame (render/field_tex.js) */
+export { GROUND };
 
 /* stepped seating profile (local: +z away from the field), extruded along x: one mesh per stand */
 function standGeo(len, rows, base) {
@@ -40,10 +37,10 @@ export function buildPark(M) {
     if (roof) { const top = base + FRONT_H + rows * ROW_RISE, r = put(new THREE.Mesh(new THREE.BoxGeometry(len + 2, .5, rows * .9 + 6), M.roof), 0, top + 8, rows * .45 - 2); r.rotation.x = -.08; s.add(r); }
   }
   for (const [x, z] of TOWERS) {
-    g.add(put(new THREE.Mesh(new THREE.CylinderGeometry(.5, .8, 46, 8), M.steel), x, 23, z));
-    const l = put(new THREE.Mesh(new THREE.BoxGeometry(9, 4, .6), M.steel), x, 46, z); l.lookAt(0, 0, -45); g.add(l);
+    g.add(put(new THREE.Mesh(new THREE.CylinderGeometry(.5, .8, TOWER_H, 8), M.steel), x, TOWER_H / 2, z));
+    const l = put(new THREE.Mesh(new THREE.BoxGeometry(9, 4, .6), M.steel), x, TOWER_H, z); l.lookAt(0, 0, -45); g.add(l);
   }
-  const t = -28 * Math.PI / 180, sb = put(new THREE.Mesh(new THREE.BoxGeometry(27, 11, .6), M.board), Math.sin(t) * 128, 18, -Math.cos(t) * 128);
+  const t = SB_AZ * Math.PI / 180, sb = put(new THREE.Mesh(new THREE.BoxGeometry(...SB_SIZE), M.board), Math.sin(t) * SB_R, SB_Y, -Math.cos(t) * SB_R);
   sb.lookAt(0, 10, 0); g.add(sb, put(new THREE.Mesh(new THREE.BoxGeometry(2, 13, 1), M.steel), sb.position.x, 6.5, sb.position.z));
   return g;
 }

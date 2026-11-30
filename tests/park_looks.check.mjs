@@ -3,6 +3,8 @@
  * agrees with the field map's shapes; every grass tuft is on grass, the scatter is the same every load; the blade budget cuts on
  * slow frames, grows on fast ones and stays in its bounds. static.mjs runs this file. Usage: node tests/park_looks.check.mjs */
 import { tourShot, groundAt, placeTufts, nextBudget, LOW_FROM, BLADE_REACH, TUFT_H, FT_SLOW, FT_FAST } from '../render/park_looks/tour.js';
+import { parkLayout, STANDS, TOWERS } from '../render/park_looks/layout.js';
+import { readFileSync, statSync } from 'node:fs';
 import { introShot } from '../render/intro_cam.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 for (let t = 0; t <= 120; t += .5) {
@@ -27,5 +29,13 @@ if (!(nextBudget(1000, FT_SLOW + 5, 100, 5000) < 1000)) b('slow frames do not cu
 if (!(nextBudget(1000, FT_FAST - 5, 100, 5000) > 1000)) b('fast frames do not grow the blades');
 if (nextBudget(1000, (FT_SLOW + FT_FAST) / 2, 100, 5000) !== 1000) b('steady frames change the blades');
 if (nextBudget(110, 99, 100, 5000) !== 100 || nextBudget(4900, 1, 100, 5000) !== 5000) b('budget leaves its bounds');
+/* part 2: the bake's layout dump is plain JSON of the park park.js builds; the baked files exist, the lightmap stays small */
+const lay = JSON.parse(JSON.stringify(parkLayout()));
+if (lay.stands.length !== 12 || lay.towers.length !== 6 || JSON.stringify(lay.stands) !== JSON.stringify(STANDS) || JSON.stringify(lay.towers) !== JSON.stringify(TOWERS)) b('layout dump does not match park.js stands / towers');
+if (lay.stands.some(s => s.length !== 7 || s.some(v => typeof v === 'boolean' ? false : !Number.isFinite(v)))) b('a stand row has a missing or non-finite number');
+const bake = JSON.parse(readFileSync(new URL('../assets/park/park_b1_bake.json', import.meta.url)));
+if (!(bake.lightScale > 0) || bake.uv.join() !== 'uv0,lightmap' || !(bake.meanLit > .2 && bake.meanLit < .9)) b('bake meta out of range: ' + JSON.stringify(bake));
+if (statSync(new URL('../assets/park/park_b1_lightmap.webp', import.meta.url)).size > 300e3) b('lightmap WebP over 300 KB');
+if (readFileSync(new URL('../assets/park/park_b1.glb', import.meta.url)).subarray(0, 4).toString() !== 'glTF') b('park_b1.glb is not a GLB');
 if (bad.length) { console.error('park_looks check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
-console.log(`park_looks check OK: shots, layout, ${N} tufts, budget`);
+console.log(`park_looks check OK: shots, layout, ${N} tufts, budget, layout dump, bake files`);

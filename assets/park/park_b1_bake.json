@@ -1,0 +1,13 @@
+{
+ "size": 1024,
+ "samples": 48,
+ "sun": 4.0,
+ "sky": 0.8,
+ "lightScale": 1.8473,
+ "uv": [
+  "uv0",
+  "lightmap"
+ ],
+ "tris": 1814,
+ "meanLit": 0.509
+}

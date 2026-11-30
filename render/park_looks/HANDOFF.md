@@ -9,11 +9,11 @@
   CC0 grass/dirt detail (luma / measured mean) x view-dependent mowing checkerboard x track AO stand-in, code-drawn ad boards on the pads,
   short turf blades (merged mesh, both windings, draw range = `nextBudget` from frame time), trees, two far ridges in haze.
 - Check `tests/park_looks.check.mjs`; shots `render/tools/park_looks_shot.py` -> `shots/` (swiftshader: ms are CPU raster, not a phone).
-## Next (part 2: the bake)
-- `pip install bpy` works here (bpy 5.3.0 cp313 wheel, 427 MB, PyPI). One script `render/park_looks/bake.py`: build the static park in
-  Blender from the same numbers (dump them from park.js/tour.js to JSON with a tiny node script), smart-project a lightmap UV, Cycles CPU
-  bake AO + sun shadow into one 1024 px lightmap (WebP, < 300 KB), export a GLB; look_b1 loads it (GLTFLoader) and sets `lightMap` (uv1),
-  then the track AO stand-in and most realtime shadow cost go. Then B2 jerseys, B3 crowd (owner order).
+- #1056 part 2: `python render/park_looks/bake.py` (pip install bpy; ~1 min) dumps `layout.js` (`dump_layout.mjs`), rebuilds the static park in Blender,
+  Cycles-bakes sun shadow + sky occlusion into `assets/park/park_b1_lightmap.webp` (1024 px, normalised, scale in `park_b1_bake.json`) and exports `park_b1.glb` (UV0 world-planar, UV1 lightmap).
+## Next (part 3: use the bake)
+- look_b1 loads `park_b1.glb` (GLTFLoader), sets `lightMap` (channel 1) x `lightScale`, drops the track AO stand-in and most realtime shadow cost; keep the field map / turf shader on the ground.
+  Then B2 jerseys, B3 crowd (owner order).
 ## Traps
 - Look A shows the home park of the frozen game (sky, kits) at the live clock: its time and park differ from B1 (fixed day).
 - Ball kids are not in introScene's hide list, so two tiny figures show in A (production behaviour, not touched).
