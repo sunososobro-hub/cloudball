@@ -8,6 +8,7 @@ import { seasonAt, nightDate } from '../../league/season_site.js';
 import { trialUrl } from '../../league/trial_games.js';
 import { paLink } from '../../render/pa_start.js';
 import { seasonLine, lineText, pitchLine, pitchText, batLog, pitLog, batGameText, pitGameText, careerRows, careerText, shapeText } from '../../league/player_stats.js';
+import { LIFT_MAX } from '../../league/training.js';
 /* #586: 二軍 daily text report; `d.day` (a whole number, from the data) is today, else REPORT_DAY. Text only.
  * #600 part 3: report day N (1-based) is 二軍 night N - 1 of league/site/farm_games.json (`d.farm`); a day whose team played a
  * recorded game links to its 3D replay (play.html?f=<id>), a day without a record stays plain text. */
@@ -56,6 +57,8 @@ const agentEntry = label => `<p class="agent-entry"><a href="${AGENT_PAGE}">${es
 /* #435: 換球員 / 解約 (wired in site-page.js; the server does the release, functions/api/player/release.js) */
 export const SWITCH_WARN = '舊球員會進自由市場；在別人簽走他之前，你可以把他取回。';
 const switchBox = () => `<p class="switch"><button type="button" data-act="switch">換球員</button> <button type="button" data-act="release">解約</button></p><p class="switch-warn">${esc(SWITCH_WARN)}</p><p class="switch-msg" role="status" hidden></p>`;
+/* #1072: 汗水 +N / 10 = how far effort has lifted his overall cap (whole points, display only; rule 10); only a created player carries `lift` */
+const sweatRow = p => Number.isFinite(p.lift) ? `<dt>汗水</dt><dd class="sweat num">+${esc(p.lift)} / ${LIFT_MAX}</dd>` : '';
 /* `sub` = the hash segment after the tab: #me/train is the 訓練 screen (#429), drawn by train.js `mountTrain` */
 export function view(d, id, sub) {
   const p = id != null && id !== '' ? d.players[id] : null;
@@ -64,5 +67,5 @@ export function view(d, id, sub) {
   if (sub === 'train') return trainShell;
   const where = p.team == null ? TIER_LABEL[p.tier === 2 ? 2 : 3] : p.tier === 3 ? TIER_LABEL[3] : `${esc(teamName(d, p.team))}　${esc(TIER_LABEL[p.tier] || '')}`;
   const trainEntry = '<p class="agent-entry"><a href="#me/train">訓練</a></p>';
-  return `<section class="me"><h2>${esc(p.name)}</h2><dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd><dt>目前</dt><dd>${where}</dd><dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('建立或管理你的球員')}${guildAlso()}</section>`;
+  return `<section class="me"><h2>${esc(p.name)}</h2><dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}<dt>目前</dt><dd>${where}</dd><dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('建立或管理你的球員')}${guildAlso()}</section>`;
 }

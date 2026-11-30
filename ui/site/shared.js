@@ -39,7 +39,7 @@ export function mergeCreated(d, rows) {
     if (p.system !== true) { const at = Object.keys(players).find(k => players[k].system === true && players[k].tier === 2 && (players[k].role === 'P') === pit); if (at !== undefined) delete players[at]; }
     const keys = pit ? ['stuff', 'ctrl', 'arm'] : ['con', 'pow', 'eye', 'spd', 'arm'];
     players[id] = { name: p.name, num: p.num, age: p.age, role: pit ? 'P' : 'B', pos: pit ? (p.role === 'SP' ? 'SP' : 'RP') : p.pos, hand: pit ? p.throws : p.hand,
-      overall: R.ovr, abilities: Object.fromEntries(keys.filter(k => R[k] != null).map(k => [k, R[k]])), team: null, tier: p.system !== true && placeOf(p) === 'second' ? 2 : 3, ...(p.system === true ? { system: true } : { place: placeOf(p) }), ...(isTemper(p.temper) ? { temper: p.temper } : {}) };
+      overall: R.ovr, ...(Number.isFinite(p.lift) && p.system !== true ? { lift: p.lift } : {}), abilities: Object.fromEntries(keys.filter(k => R[k] != null).map(k => [k, R[k]])), team: null, tier: p.system !== true && placeOf(p) === 'second' ? 2 : 3, ...(p.system === true ? { system: true } : { place: placeOf(p) }), ...(isTemper(p.temper) ? { temper: p.temper } : {}) };
   }
   return { ...d, players };
 }
