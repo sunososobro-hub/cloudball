@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import * as engine from '../engine/index.js';
-import { replayRecord, recordProblem, engineUrl, localHost } from '../league/replay.js';
+import { replayRecord, recordProblem, engineUrl, localHost, isServedCommit } from '../league/replay.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bad = [], fail = m => bad.push(m);
@@ -59,7 +59,13 @@ if (engineUrl(COMMIT) !== `https://cdn.jsdelivr.net/gh/sunososobro-hub/cloudball
 
 for (const h of ['localhost', '127.0.0.1', 'abc123.cloudball.pages.dev']) if (!localHost(h)) fail(`localHost(${h}) should be true (#1114)`);
 for (const h of ['cloudball.example.com', 'evilpages.dev', 'localhost.evil.com', '', undefined]) if (localHost(h)) fail(`localHost(${h}) should be false (#1114)`);
-if (!/c=>c&&!RP\.localHost\(location\.hostname\)\?import\(RP\.engineUrl\(c\)\):window\.ENGINE/.test(readFileSync(path.join(ROOT, 'play.html'), 'utf8'))) fail('play.html friendly loader does not use localHost (#1114)');
+if (!/c=>c&&!RP\.localHost\(location\.hostname\)&&!RP\.isServedCommit\(c,stamp,EP\.ENGINE_PIN,window\.ENGINE\.ENGINE_VERSION\)\?import\(RP\.engineUrl\(c\)\):window\.ENGINE/.test(readFileSync(path.join(ROOT, 'play.html'), 'utf8'))) fail('play.html friendly loader does not use localHost / isServedCommit (#1114)');
+/* #1114 part 2: `e` equal to the page's own commit loads same-origin, anything else asks the CDN */
+{ const SHA = 'c1e126b4bac5b2c7338ae3635824f07d80dc9ac1', STAMP = `2026-11-30T16:03:01Z ${SHA}\n`, PIN = { commit: '381ea24f9d64911dd05291a8c0acdcdc13bc7019', version: '0.4.41' };
+  const yes = [[SHA, STAMP, PIN, '0.4.47'], [SHA.slice(0, 7), STAMP, PIN, '0.4.47'], [PIN.commit, '', PIN, '0.4.41'], [PIN.commit.slice(0, 9), 'x', PIN, '0.4.41']];
+  const no = [['0000000', STAMP, PIN, '0.4.47'], [PIN.commit, STAMP, PIN, '0.4.47'], [SHA, '', PIN, '0.4.47'], [SHA, 'garbage', undefined, undefined], ['zz', STAMP, PIN, '0.4.41'], [undefined, STAMP, PIN, '0.4.41'], [SHA, `t ${SHA.slice(0, 20)}`, PIN, '0.4.47']];
+  for (const a of yes) if (!isServedCommit(...a)) fail(`isServedCommit(${a[0]}) should be true (#1114)`);
+  for (const a of no) if (isServedCommit(...a)) fail(`isServedCommit(${a[0]}, ${JSON.stringify(a[1])}) should be false (#1114)`); }
 
 const src = readFileSync(path.join(ROOT, 'league/replay.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 if (/^\s*import\s/m.test(src)) fail('league/replay.js has a static import');
