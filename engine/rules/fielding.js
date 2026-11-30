@@ -61,9 +61,9 @@ function throwTo(plan, ctx, cover, { rushBudget = null, notBefore = 0 } = {}) {
   return plan;
 }
 
-/* ctx.pace (#794): the batter-runner's pace (runPace of his spd; missing = 1); other runners run at RUN_SPEED. */
+/* ctx.pace (#794): the batter-runner's pace (runPace of his spd; missing = 1); ctx.runnerPace[b-1] (#1100 part 4): the pace of the runner on base b (missing = 1). */
 const batterArrival = ctx => sinceContact(runnerTimeline(0, 1, { kind: 'inplay', pace: ctx.pace || 1 }).arriveT);
-const slideArrival = (from, to, ctx = null) => sinceContact(runnerTimeline(from, to, { kind: 'inplay', slide: true, pace: from === 0 && ctx ? ctx.pace || 1 : 1 }).arriveT);
+const slideArrival = (from, to, ctx = null) => sinceContact(runnerTimeline(from, to, { kind: 'inplay', slide: true, pace: ctx ? (from === 0 ? ctx.pace : ctx.runnerPace && ctx.runnerPace[from - 1]) || 1 : 1 }).arriveT);
 const coverOf = (base, fielder) => base === 3 ? (fielder === '3B' ? 'SS' : '3B') : (fielder === 'SS' ? '2B' : 'SS');
 
 /* Ground ball that the defence fields cleanly.
@@ -72,7 +72,7 @@ const coverOf = (base, fielder) => base === 3 ? (fielder === '3B' ? 'SS' : '3B')
 export function resolveGround(ctx, { tryDoublePlay = false, leadBase = null } = {}) {
   const B = ctx.bases, batterAt = batterArrival(ctx), f = ctx.play.fielder;
   if (leadBase) {
-    const plan = chase(ctx), from = leadBase - 1, runner = B[from - 1], runnerAt = slideArrival(from, leadBase);
+    const plan = chase(ctx), from = leadBase - 1, runner = B[from - 1], runnerAt = slideArrival(from, leadBase, ctx);
     const forced = isForced(from, B, true), key = coverOf(leadBase, f);
     const spot = leadBase === 3 ? (forced ? THIRD_BAG : THIRD_TAG) : (forced ? SECOND_PIVOT : SECOND_TAG);
     throwTo(plan, ctx, { key, spot, base: leadBase }, { rushBudget: runnerAt - K.FORCE_MARGIN - plan.catchT });
@@ -91,7 +91,7 @@ export function resolveGround(ctx, { tryDoublePlay = false, leadBase = null } = 
     const pivotAt = coverArrival(fielderStart(PV, B, ctx.outs), SECOND_PIVOT, K.FIELD_REACT, K.PIVOT_SPEED);
     let a1 = plan.catchT + xfer + th.flight;
     if (a1 < pivotAt) { xfer += pivotAt - a1; a1 = pivotAt; }
-    const runnerAt = slideArrival(1, 2);
+    const runnerAt = slideArrival(1, 2, ctx);
     if (beats(a1, pivotAt, runnerAt)) {
       const coverAt = coverArrival(fielderStart(CVkey, B, ctx.outs), FIRST_BAG, K.FIELD_REACT + K.COVER_REACT, K.COVER_SPEED);
       let pxfer = K.PIVOT_XFER, arrive = a1 + pxfer + th2.flight;
@@ -133,12 +133,12 @@ export function resolveTriple(ctx) {
   if (f !== '3B' || !B[0] || !B[1] || ctx.outs !== 0) return null;
   const plan = chase(ctx), toBag = dist(plan.stand, THIRD_BAG);
   const touch3 = plan.catchT + K.SOLO_SETUP + (toBag < K.COVER_NEAR ? 0 : runTime(toBag, K.COVER_SPEED));
-  const r3At = slideArrival(2, 3);
+  const r3At = slideArrival(2, 3, ctx);
   if (!beats(plan.catchT, touch3, r3At)) return null;
   const PV = '2B', CVkey = '1B', TD = dist(THIRD_BAG, SECOND_PIVOT), TD2 = dist(SECOND_PIVOT, FIRST_BAG);
   const th = throwPlan(ctx.arm(f), f, TD, null), th2 = throwPlan(ctx.arm(PV), PV, TD2, null);
   const xfer = K.XFER_RUSH, pivotAt = coverArrival(fielderStart(PV, B, ctx.outs), SECOND_PIVOT, K.FIELD_REACT, K.PIVOT_SPEED);
-  const a1 = Math.max(touch3 + xfer + th.flight, pivotAt), r2At = slideArrival(1, 2);
+  const a1 = Math.max(touch3 + xfer + th.flight, pivotAt), r2At = slideArrival(1, 2, ctx);
   if (!beats(a1, pivotAt, r2At)) return null;
   const coverAt = coverArrival(fielderStart(CVkey, B, ctx.outs), FIRST_BAG, K.FIELD_REACT + K.COVER_REACT, K.COVER_SPEED);
   const pxfer = K.XFER_RUSH, arrive = Math.max(a1 + pxfer + th2.flight, coverAt), batterAt = batterArrival(ctx);
@@ -173,7 +173,7 @@ export function resolveFly(ctx, tagUp = null, drop = false) {
   }
   const out = flyCatch({ batter: ctx.batter, fielder: plan.fielder, fielderAt: toFrame(plan.fielderAt), ballDownAt: toFrame(plan.ballDownAt), at: toFrame(plan.catchT) });
   if (tagUp) {
-    const runnerAt = sinceContact(runnerTimeline(tagUp.from, tagUp.to, { kind: 'inplay', tagUpAt: toFrame(plan.catchT), slide: true }).arriveT);
+    const runnerAt = sinceContact(runnerTimeline(tagUp.from, tagUp.to, { kind: 'inplay', tagUpAt: toFrame(plan.catchT), slide: true, pace: (ctx.runnerPace && ctx.runnerPace[tagUp.from - 1]) || 1 }).arriveT);
     const cover = tagUp.to === HOME ? { key: 'C', spot: K.HOME_TAG_SPOT, base: HOME } : { key: '3B', spot: THIRD_TAG, base: 3 };
     throwTo(plan, ctx, cover, { notBefore: runnerAt + K.TAG_LATE });
     plan.tagPlay = true;
@@ -247,7 +247,7 @@ export function resolveHit(ctx, { throwHome = false, sendHome = false, stretch =
   if (sendHome) {
     /* out on the bases (#38): the runner from second is sent home; the outfielder throws to the catcher. The ball is
      * held back to TAG_EARLY before the runner (a close play); if it cannot be there by then he is safe and scores. */
-    const runnerAt = slideArrival(2, HOME);
+    const runnerAt = slideArrival(2, HOME, ctx);
     throwTo(plan, ctx, { key: 'C', spot: K.HOME_TAG_SPOT, base: HOME }, { notBefore: runnerAt - K.TAG_EARLY });
     plan.throwHome = true; plan.tagPlay = true;
     if (!beats(plan.arrive, plan.CV.at, runnerAt)) return { plan, outs: [], safe: true };
