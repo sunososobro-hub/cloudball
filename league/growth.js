@@ -7,9 +7,9 @@
  *                                   is the same numbers whether it is replayed from creation or from a checkpoint.
  *   bonusOn(player, day)            the plain bonus number a mini-game gave on that day: player.bonus = { "<day>": n }; none = 0 (hands-off).
  *   growTo(player, ratings, days, ckpt)  the training state after `days` whole days. ratings = his CREATION ratings (never overwritten);
- *                                   ckpt = { day, abil } of an earlier run (floats, exact), or null. Stops at RETIRE_AGE.
+ *                                   ckpt = { day, abil, effort } of an earlier run (floats, exact), or null. Stops at RETIRE_AGE.
  *   viewOf(player, ratings, state)  { player, ratings } with the grown whole numbers (ratings keys, ovr, pitches, age); pot is unchanged.
- *   checkpointOf(state)             { day, abil } to store beside the player. */
+ *   checkpointOf(state)             { day, abil, effort } to store beside the player. */
 import { mulberry32 } from '../engine/rng.js';
 import { trainDay, overallOf, ageOn, KEYS } from './training.js';
 import { RETIRE_AGE } from './callup.js';
@@ -22,14 +22,14 @@ export const bonusOn = (player, day) => { const b = player.bonus && player.bonus
 export function growTo(player, ratings, days, ckpt = null) {
   const pit = !!player.role, keys = Object.keys(player.train);
   const abil = ckpt ? { ...ckpt.abil } : Object.fromEntries(keys.map(k => [k, k in ratings ? ratings[k] : player.pitches[k]]));
-  const s = { pit, age0: player.age, day: ckpt ? ckpt.day : 0, pot: ratings.pot, split: player.train, abil };
+  const s = { pit, age0: player.age, day: ckpt ? ckpt.day : 0, pot: ratings.pot, split: player.train, abil, effort: ckpt && ckpt.effort || 0 };
   while (s.day < days && ageOn(s) < RETIRE_AGE) trainDay(s, dayRng(player.id, s.day), bonusOn(player, s.day));
   return s;
 }
 /* #1035: an NPC / 系統 player has no daily growth yet (#923) but ages on the same 14-day season clock as a created one:
  * the age after `days` whole days is ageOn's, stopped at RETIRE_AGE like growTo. Display only. */
 export const npcAgeAt = (age0, days) => Math.min(RETIRE_AGE, ageOn({ age0, day: Math.max(0, days) }));
-export const checkpointOf = s => ({ day: s.day, abil: { ...s.abil } });
+export const checkpointOf = s => ({ day: s.day, abil: { ...s.abil }, effort: s.effort || 0 });
 
 export function viewOf(player, ratings, s) {
   if (s.day === 0) return { player: { ...player }, ratings: { ...ratings } };   /* day 0 = creation, exactly (the stored overall is from the raw numbers, not the rounded ones) */

@@ -180,7 +180,9 @@ if (db.sql.prepare('SELECT COUNT(*) AS n FROM guild_fans').get().n > 2) bad('the
 
 /* a founder who has a player: he is listed as a member with his player */
 const PIT = { kind: 'pit', role: 'SP', throws: 'R', build: 'power', look: { head: 3, skin: 2, hair: 5 }, points: { stuff: 66, ctrl: 62, arm: 55 }, nameDraw: 0 };
-const pc = await call(agents.create, env, { method: 'POST', k: kc, body: PIT }); is('create a player', pc, 201);
+/* the agent's seed is random, so draw 0 can name him like a player made earlier (409 name, ~1 in 25 runs, #1059): take the next name draw, as the page does */
+let pc; for (let nameDraw = 0; nameDraw <= agents.DRAW_CAP; nameDraw++) { pc = await call(agents.create, env, { method: 'POST', k: kc, body: { ...PIT, nameDraw } }); if (!(pc.status === 409 && pc.body?.why === 'name')) break; }
+is('create a player', pc, 201);
 const gc = (await post(kc, { name: '十二個字十二個字十二個字', base: TEAMS[1].id })).body?.guild;
 if (!gc || gc.members[0].player?.name !== pc.body?.player?.name || gc.members[0].player?.pos !== 'SP') bad('the founder\'s player must be listed with his role');
 if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the maximum length must be accepted');
