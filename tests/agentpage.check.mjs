@@ -67,6 +67,17 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   if (r.dom.maker.textContent.includes('先成為經紀人') || buttons(r.dom).includes('一鍵開始')) bad('the maker must not show the old register heading or button');
   if (r.dom.status.textContent && !r.dom.status.hidden) bad(`fresh load: no status line expected once signed up, saw 「${r.dom.status.textContent}」`);
 }
+/* 1b. #1134: one 球員類型 card holds 打者/投手, 守備位置, 打擊方向, 體型 預設 (chips only, no heading of their own), the team-need line last */
+{
+  const r = await run({}), legends = r.dom.maker.all(e => e.tag === 'legend').map(e => e.textContent);
+  const cards = r.dom.maker.all(e => e.tag === 'fieldset' && / card\b/.test(' ' + e.className));
+  if (cards.length !== 1 || !legends.includes('球員類型')) bad(`#1134: expected one 球員類型 card, saw ${cards.length}`);
+  for (const old of ['位置類型', '守備位置', '打擊方向', '體型預設']) if (legends.includes(old)) bad(`#1134: 「${old}」 must not be a heading of its own`);
+  const texts = cards[0] ? cards[0].all(e => e.tag === 'button').map(b => b.textContent) : [];
+  for (const need of ['打者', '投手', '捕手', '左打', '右打', '體型・標準']) if (!texts.includes(need)) bad(`#1134: the card lacks the chip 「${need}」`);
+  const rows = cards[0] ? cards[0].children : []; const last = rows[rows.length - 1], inner = last && last.children ? last.children[last.children.length - 1] : null;
+  if (!inner || !/need/.test(inner.className || '')) bad('#1134: the team-need line must be the last thing in the card');
+}
 /* 2. storage refused: the same message as before, no maker, no sign-up call */
 {
   const r = await run({ storage: false });

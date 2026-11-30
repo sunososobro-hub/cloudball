@@ -166,6 +166,13 @@ function chipGroup(legend, options, current, onPick, cls) {
   for (const [v, label] of options) { const b = el('button', 'chip', label); b.type = 'button'; b.dataset.v = String(v); b.onclick = () => { set(v); onPick(v); }; box.appendChild(b); }
   set(current); f.appendChild(box); return f;
 }
+/* #1134: a chip row with no legend of its own (the card's one heading covers it); `label` is only the screen-reader name of the group */
+function chipRow(label, options, current, onPick) {
+  const box = el('div', 'chips'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', label);
+  const set = v => { for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.v === String(v))); };
+  for (const [v, text] of options) { const b = el('button', 'chip', text); b.type = 'button'; b.dataset.v = String(v); b.onclick = () => { set(v); onPick(v); }; box.appendChild(b); }
+  set(current); return box;
+}
 /* a batter always gets the defence slider (#378 part 6): his points hold def, so the pool is budget + defBudget */
 const evenPoints = kind => { const c = { kind, points: kind === 'bat' ? { [CREATE.defKey]: 0 } : {} }, keys = pointKeys(c);
   return Object.fromEntries(keys.map(k => [k, budgetOf(c) / keys.length])); };
@@ -220,8 +227,10 @@ function buildMaker(key, state) {
   };
   typed.oninput = () => { look(); refresh(); };
 
-  const kindRow = chipGroup('位置類型', Object.entries(KIND), state.kind, v => { for (const k of Object.keys(state)) delete state[k]; Object.assign(state, defaults(v)); buildFields(); refresh(); look(); });
-  const fields = el('div');
+  const kindRow = chipRow('打者或投手', Object.entries(KIND), state.kind, v => { for (const k of Object.keys(state)) delete state[k]; Object.assign(state, defaults(v)); buildFields(); refresh(); look(); });
+  /* #1134: one card 「球員類型」: 打者/投手, 守備位置 or 投手角色, 打擊方向 or 投球手, 體型 預設, then the team-need line at the bottom */
+  const card = el('fieldset', 'field card'), fields = el('div', 'card-rows'), more = el('div');
+  card.append(el('legend', null, '球員類型'), kindRow, fields);
   /* #442: body mix (whole percents, sum <= CREATE.bodyMax) and height (whole cm) sliders; presets above fill them */
   function bodyFields() {
     const box = el('fieldset', 'field'), grid = el('div', 'pts'), keys = CREATE.bodyKeys, [lo, hi] = CREATE.htRange.map(h => Math.round(h * 100));
@@ -238,13 +247,14 @@ function buildMaker(key, state) {
     box.appendChild(grid); return box;
   }
   function buildFields() {
-    const bat = state.kind === 'bat'; fields.replaceChildren(); for (const k of Object.keys(tags)) delete tags[k];
+    const bat = state.kind === 'bat'; fields.replaceChildren(); more.replaceChildren(); for (const k of Object.keys(tags)) delete tags[k];
     kindRow.querySelectorAll('.chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === state.kind)));
     fields.append(
-      chipGroup(bat ? '守備位置' : '投手角色', Object.entries(bat ? POS : ROLE).filter(([v]) => (bat ? CREATE.positions : CREATE.roles).includes(v)), bat ? state.pos : state.role, edit(v => { state[bat ? 'pos' : 'role'] = v; refresh(); })),
-      slotNeed,
-      chipGroup(bat ? '打擊方向' : '投球方向', CREATE.hands.map(h => [h, HAND[h]]), bat ? state.bats : state.throws, edit(v => { state[bat ? 'bats' : 'throws'] = v; })),
-      chipGroup('體型預設', Object.keys(CREATE.builds).map(b => [b, BUILD[b]]), null, v => { state.body = presetBody(v); state.ht = presetHt(v); buildFields(); refresh(); look(); }),
+      chipRow(bat ? '守備位置' : '投手角色', Object.entries(bat ? POS : ROLE).filter(([v]) => (bat ? CREATE.positions : CREATE.roles).includes(v)), bat ? state.pos : state.role, edit(v => { state[bat ? 'pos' : 'role'] = v; refresh(); })),
+      chipRow(bat ? '打擊方向' : '投球手', CREATE.hands.map(h => [h, bat ? `${HAND[h]}打` : `${HAND[h]}投`]), bat ? state.bats : state.throws, edit(v => { state[bat ? 'bats' : 'throws'] = v; })),
+      chipRow('體型預設', Object.keys(CREATE.builds).map(b => [b, `體型・${BUILD[b]}`]), null, v => { state.body = presetBody(v); state.ht = presetHt(v); buildFields(); refresh(); look(); }),
+      slotNeed);
+    more.append(
       bodyFields(),
       /* #441: 外觀 chips, only the look numbers the preview and the game draw (ui/preview-spec.js LOOK_CHIPS); look.skin stays 0 (draws nothing off max) */
       ...Object.entries(LOOK_CHIPS).map(([k, labels]) => chipGroup(LOOK_LEGEND[k], labels.map((l, i) => [i, l]), state.look[k], edit(v => { state.look = { ...state.look, [k]: Number(v) }; }))));
@@ -261,7 +271,7 @@ function buildMaker(key, state) {
       if (WORD[k]) { const tag = el('span', 'left need'); tags[k] = tag; grid.appendChild(tag); }
     }
     if (bat) pts.appendChild(el('p', 'left', RBI_NOTE));
-    pts.append(grid, left); if (bat) pts.appendChild(fit); fields.appendChild(pts);
+    pts.append(grid, left); if (bat) pts.appendChild(fit); more.appendChild(pts);
   }
   buildFields();
   make.onclick = async () => {
@@ -273,7 +283,7 @@ function buildMaker(key, state) {
     else if (r.body && r.body.why === 'name' && !typed.value.trim()) drawName(draw.n + 1); else refresh();
   };
   const placeRow = chipGroup('一建立就去哪裡', PLACES.map(p => [p, placeLabel(p)]), place, v => { place = v; }, 'place');
-  form.append(nameField, kindRow, fields, placeRow, make, msg, el('p', 'left', KEY_WARN)); s.appendChild(form); s.hidden = false; refresh(); drawName(0); showClaim(key);
+  form.append(nameField, card, more, placeRow, make, msg, el('p', 'left', KEY_WARN)); s.appendChild(form); s.hidden = false; refresh(); drawName(0); showClaim(key);
 }
 
 /* ---- account (#350): no button, no heading. A browser without a key makes one and signs up by itself, then shows the maker. ---- */
