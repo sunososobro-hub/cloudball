@@ -191,3 +191,14 @@ if (/https?:\/\/(?!fonts\.|github\.com\/sunososobro)/.test(html + page)) bad('th
   if (/pot/i.test(rl({ effort: 9 }))) bad('me: the page mentions the potential'); }
 console.log(problems.length ? problems.map(p => 'FAIL ' + p).join('\n') : `OK site data (${any ? 'real files + ' : ''}fixtures, empty lists, ${TABS.length} tabs)`);
 process.exit(problems.length ? 1 : 0);
+/* #1093 part 4: the 覺醒 reveal shows each win once (rollSeen = the highest k already shown); named after the ability, never the potential */
+{ const base = { name: '汗', age: 22, role: 'B', pos: 'SS', overall: 60, abilities: {}, team: null, tier: 3, lift: 2, effort: 30 };
+  const rolls = [{ k: 1, won: 0 }, { k: 2, won: 3, jack: false, name: 'pow' }, { k: 3, won: 19, jack: true, name: 'spd' }];
+  const rv = (p, seen) => render('me', { teams: {}, teamList: [], players: { w1: { ...base, ...p } }, games: [], rollSeen: seen }, 'w1');
+  const first = rv({ rolls }, 0);
+  if (!/覺醒！長打覺醒 \+3/.test(first) || !/覺醒！速度覺醒 \+19/.test(first)) bad('me: reveal must name each win after its ability with its step');
+  if ((first.match(/class="reveal"/g) || []).length !== 1 || !/data-roll-k="3"/.test(first)) bad('me: one reveal box carrying the highest k');
+  if (/class="reveal"/.test(rv({ rolls }, 3))) bad('me: a win already shown must not show again after a reload');
+  if (!/覺醒！速度覺醒 \+19/.test(rv({ rolls }, 2)) || /長打覺醒/.test(rv({ rolls }, 2))) bad('me: only wins newer than rollSeen show');
+  if (/class="reveal"/.test(rv({ rolls: [{ k: 1, won: 0 }] }, 0)) || /class="reveal"/.test(rv({}, 0))) bad('me: no win, no reveal');
+  if (/pot/i.test(first)) bad('me: the reveal mentions the potential'); }
