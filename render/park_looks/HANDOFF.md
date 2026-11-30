@@ -18,6 +18,6 @@
   ground keeps the field map + CC0 detail + mowing, stands triplanar concrete, wall ad boards (wall u rewritten per vertex, `wallU` in tour.js). `&bake=0` or a failed load = part 1 realtime park.
   Shadow map stays only for blades / trees (1024). Net + far surround plane are not in the GLB (added in look_b1).
 ## Next
-- Bake quality part 4 done: solids were unwelded, `recalc_face_normals` left ~half the faces wound inward (baked 0; coverage .69 -> .83); `LM_FLOOR` .3 -> .12. More spp changes little. Next: B2 jerseys, B3 crowd; scoreboard back is a black slab from behind (board colour).
+- Bake quality part 4 done: solids were unwelded, `recalc_face_normals` left ~half the faces wound inward (baked 0; coverage .69 -> .83); `LM_FLOOR` .3 -> .12. More spp changes little. Next: B2 jerseys, B3 crowd; scoreboard back colour lifted 0x1c1f24 -> 0x4a5058 (part 5; no longer a black slab, look at it from behind in a shot).
 ## Traps
 - Look A shows the home park of the frozen game (sky, kits) at the live clock: its time and park differ from B1 (fixed day). Ball kids show in A (not in introScene's hide list).

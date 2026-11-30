@@ -14,7 +14,7 @@ import { buildPark, paintField, startPage, PHONE } from './park.js';
 
 /* field map colours (sRGB): one grass colour, the stripes come from the shader */
 const PAL = { grass: '#3f7a2e', grass2: '#3f7a2e', dirt: '#a0683f', track: '#8c5c3a', chalk: '#f4f4ee' };
-const COL = { surround: 0x2f5a26, pad: '#1e4630', trim: 0xe6c440, seats: 0x3d6aa8, roof: 0x8d939b, steel: 0x6b7178, board: 0x1c1f24,
+const COL = { surround: 0x2f5a26, pad: '#1e4630', trim: 0xe6c440, seats: 0x3d6aa8, roof: 0x8d939b, steel: 0x6b7178, board: 0x4a5058,
   skyTop: [.16, .36, .82], skyLow: [.62, .74, .92], haze: 0xb8c8dc, root: [.07, .16, .04], tip: [.22, .4, .12], leaf: [0x2f5a2a, 0x3b6630, 0x284f2a, 0x46703a], trunk: 0x4a3a2c };
 const SUN_DIR = [.45, .62, .64], SUN_C = 0xfff2dd, SUN_I = 3.6, HEMI_I = .35, ENV_I = .7, HAZE = .0011, EXPOSURE = .9;
 const MOW_W = 7.5, MOW_K = .055, MOW_VIEW = .5;       /* checkerboard cell m, stripe contrast, share of it that turns with the view */
