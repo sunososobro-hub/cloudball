@@ -6,7 +6,8 @@ import { baseFor, tierMedian } from '../league/guild_base.js';
 import { TEAMS } from '../league/teams.js';
 import { ENGINE_PIN } from '../league/engine_pin.js';
 import { practiceMembers, practiceLink, versusLink } from '../league/practice_guild.js';
-import { gamesLeft, takeGame, PRACTICE_PER_DAY } from './practice_limit.js';
+import { gamesLeft, takeGame, dayKey, PRACTICE_PER_DAY } from './practice_limit.js';
+import { pickOpponent } from '../league/practice_opponent.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL } from '../league/guild_record.js';
 import { lockUrl, versusOpponents, versusTeams } from '../league/guild_versus.js';
@@ -264,12 +265,10 @@ async function practiceBox(parent, g) {
     if (!players) { box.appendChild(el('p', 'left', '練習賽：讀不到球員資料。')); return; }
     standin = tierMedian(players, FIRST_TIER);
   }
-  let opp = TEAMS.findIndex((t, i) => i !== base);
+  const opp = pickOpponent({ teamCount: TEAMS.length, base, day: dayKey(), guildId: g.id });
+  if (standin !== undefined) base = TEAMS.findIndex((t, i) => i !== opp);
   const draw = () => {
-    if (standin !== undefined) base = TEAMS.findIndex((t, i) => i !== opp);
-    box.replaceChildren(el('p', 'left', `對手：電腦球隊。用你們現在的打序和先發${standin !== undefined ? '（空位由替補球員上場）' : ''}，在這個瀏覽器裡馬上算出來，不算戰績、不花錢。`));
-    const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '練習賽對手');
-    TEAMS.forEach((t, i) => { if (standin === undefined && i === base) return; const x = el('button', null, t.short); x.type = 'button'; x.setAttribute('aria-pressed', String(i === opp)); x.onclick = () => { opp = i; draw(); }; seg.appendChild(x); });
+    box.replaceChildren(el('p', 'left', `對手：電腦球隊。用你們現在的打序和先發${standin !== undefined ? '（空位由替補球員上場）' : ''}，在這個瀏覽器裡馬上算出來，不算戰績、不花錢。`), el('p', 'left', `今天對手：${TEAMS[opp].short}`));
     const left = gamesLeft(), go = el('button', 'btn', '開始練習賽'); go.type = 'button'; go.disabled = base < 0 || left <= 0;
     go.onclick = () => {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
@@ -279,7 +278,7 @@ async function practiceBox(parent, g) {
       creditPlay();
       location.href = r.link;
     };
-    box.append(seg, go, sweatLine(), el('p', 'left', left > 0 ? `今天還能開 ${left} 場（每天 ${PRACTICE_PER_DAY} 場，只記在這個瀏覽器）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
+    box.append(go, sweatLine(), el('p', 'left', left > 0 ? `今天還能開 ${left} 場（每天 ${PRACTICE_PER_DAY} 場，只記在這個瀏覽器）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
   };
   await loadSweat();
   draw();
