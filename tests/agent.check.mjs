@@ -133,6 +133,11 @@ db.sql.prepare('UPDATE agents SET seed = ? WHERE id = ?').run(seed, id2);
 const shown = await call(lib.draw, env, { k: k2, url: `/api/agent/draw?n=${nd}` });
 if (shown.body?.taken !== true) bad('a name already taken is not marked taken in the draw');
 is('create with a taken name', await call(lib.create, env, { method: 'POST', k: k2, body: ownBat }), 409, 'name');
+/* #1063: a typed name: markup / over-length is refused, the name another player holds is refused (never a silent duplicate) */
+{ const { nameDraw, ...typed } = ownBat;
+  is('create with a typed name that has markup', await call(lib.create, env, { method: 'POST', k: k2, body: { ...typed, name: '<img src=x>' } }), 400, 'invalid');
+  is('create with an over-length typed name', await call(lib.create, env, { method: 'POST', k: k2, body: { ...typed, name: '長'.repeat(13) } }), 400, 'invalid');
+  is('create with a typed name another player holds', await call(lib.create, env, { method: 'POST', k: k2, body: { ...typed, name: made.body.player.name } }), 409, 'name'); }
 
 /* #435 release + reclaim: switch, reclaim, reclaim after another agent took him (refused), two rapid switches */
 { const rdb = makeDb(), renv = { DB: rdb }, ka = key(), kb = key(), post = (h, k, body) => call(h, renv, { method: 'POST', k, body });
