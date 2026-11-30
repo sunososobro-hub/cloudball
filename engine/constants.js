@@ -88,6 +88,8 @@ export const ZONE_Y_MIN = 0.55;
 export const ZONE_Y_SPAN = 0.55;
 export const MISS_X_MIN = 0.24;
 export const MISS_X_SPAN = 0.25;
+export const MISS_PER_CTRL = 6;           /* #1100: how far past the zone edge a miss lands is scaled by 1 + this * (1 - ctrl): wilder below ctrl 1, tighter above; ctrl 1 = the old miss exactly */
+export const MISS_X_SCALE_RANGE = [0.5, 1.8];
 export const MISS_LOW_Y = 0.35;
 export const MISS_LOW_SPAN = 0.25;
 export const MISS_HIGH_Y = 1.15;

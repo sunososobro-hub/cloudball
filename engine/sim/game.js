@@ -381,7 +381,7 @@ export function simGame(seed, decisions, opts) {
         const lvFb = agentLevel(pit.name, def, 'fastball'), lvEdge = agentLevel(pit.name, def, 'edges'), lvPo = agentLevel(pit.name, def, 'pickoff');
         const zoneM = K.AGENT_FASTBALL_ZONE_MULT[lvFb] * K.AGENT_EDGE_ZONE_MULT[lvEdge], poM = K.AGENT_PICKOFF_MULT[lvPo];
         const inZ = !brush && (bunt || R() < clamp(K.ZONE_BY_COUNT[balls][strikes] * pit.ctrl * zoneM, K.ZONE_P_MIN, K.ZONE_P_MAX));
-        const zx = inZ ? (R() - K.HALF) * 2 * K.ZONE_HALF_WIDTH : (R() < K.HALF ? -1 : 1) * (K.MISS_X_MIN + R() * K.MISS_X_SPAN);
+        const zx = inZ ? (R() - K.HALF) * 2 * K.ZONE_HALF_WIDTH : (R() < K.HALF ? -1 : 1) * (K.ZONE_HALF_WIDTH + (K.MISS_X_MIN - K.ZONE_HALF_WIDTH + R() * K.MISS_X_SPAN) * clamp(1 + (1 - pit.ctrl) * K.MISS_PER_CTRL, ...K.MISS_X_SCALE_RANGE));   /* #1100: ctrl also sets how far a ball misses (same draws; only the x scale moves) */
         const zy = inZ ? K.ZONE_Y_MIN + R() * K.ZONE_Y_SPAN : (R() < K.HALF ? K.MISS_LOW_Y - R() * K.MISS_LOW_SPAN : K.MISS_HIGH_Y + R() * K.MISS_HIGH_SPAN);
         const pq = look(), PT = fbMix(mixOf(pit0), K.AGENT_FASTBALL_SHARE_MULT[lvFb]).find(p => pq < p[1]);
         const kmh = Math.round(K.KMH_BASE + (pit.stuff - K.KMH_STUFF_REF) * K.KMH_PER_STUFF + PT[2] + (look() - K.HALF) * K.KMH_JITTER);
