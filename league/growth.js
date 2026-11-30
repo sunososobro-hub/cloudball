@@ -37,7 +37,7 @@ export function viewOf(player, ratings, s) {
   const out = { ...ratings }, whole = k => Math.round(s.abil[k]);
   for (const k of KEYS[s.pit ? 'pit' : 'bat']) out[k] = whole(k);
   out.ovr = overallOf({ ...s, abil: Object.fromEntries(Object.keys(s.abil).map(k => [k, whole(k)])) });
-  const p = { ...player, age: ageOn(s), lift: liftOf(s.effort) };   /* #1072: 汗水 in whole points; the potential itself never leaves */
+  const p = { ...player, age: ageOn(s), lift: liftOf(s.effort), effort: Math.floor(s.effort || 0) };   /* #1072: 汗水 in whole points; the potential itself never leaves */
   if (player.pitches) p.pitches = Object.fromEntries(Object.keys(player.pitches).map(k => [k, whole(k)]));
   return { player: p, ratings: out };
 }
