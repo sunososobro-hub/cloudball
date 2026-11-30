@@ -52,6 +52,7 @@ for (let i = 0; i < 40; i++) {
     const dayN = 2 * LIFT_DAYS, daily = { ...p, bonus: Object.fromEntries(Array.from({ length: dayN }, (_, d) => [d, ACTIVE_BONUS])) };
     const vh = viewOf(p, R, growTo(p, R, dayN)).player, vd = viewOf(daily, R, growTo(daily, R, dayN)).player;
     if (vh.lift !== 0) bad(`${tag}: hands-off shows a lift of ${vh.lift}`);
+    if (vh.effort !== 0 || vd.effort !== dayN) bad(`${tag}: effort days shown ${vh.effort} / ${vd.effort}, want 0 / ${dayN}`);   /* #1093: the roll progress reads this */
     if (vd.lift !== LIFT_MAX) bad(`${tag}: ${dayN} daily days show lift ${vd.lift}, not ${LIFT_MAX}`);
   }
   const old = { ...p, age: RETIRE_AGE - 1 }, a = growTo(old, R, 5 * DAYS_PER_SEASON), b = growTo(old, R, 9 * DAYS_PER_SEASON);
