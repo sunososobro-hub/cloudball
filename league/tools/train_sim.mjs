@@ -24,6 +24,9 @@
  * Edge (#923): the same players for EDGE_DAYS days as an NPC / 系統 player (even split, no bonus: the plain age curve), as a
  * fan-agent hands-off (his split) and active (his split + ACTIVE_BONUS); prints the median points gained on the abilities
  * he trained (split above the even share) and the ratio to the NPC, for the players with room to grow (EDGE_ROOM).
+ * Effort (#1072, option B of #1070): the batters for EFFORT_DAYS days under three EFFORT_PROFILES (hands-off, casual =
+ * ACTIVE_BONUS on 3 of 7 days, daily); prints the overall p25 / median / p75, the median 汗水 lift (liftOf) and the share at or
+ * above the day-1 snapshot's batter 一軍 p25 / median (league/site/players.json, the league fans see) and the star line.
  * Printed as it comes out, never tuned. */
 import { factoryPlayers } from './site.mjs';
 import { readFileSync } from 'node:fs';
@@ -32,7 +35,7 @@ import path from 'node:path';
 import { CREATE, makePlayer, potShareAtLeast } from '../freeagents.js';
 import { RATING_TOP } from '../ratings.js';
 import { RETIRE_AGE, slotPos, weakestAt, starters } from '../callup.js';
-import { trainDay, overallOf, ageOn, declineFactor, defaultSplit, learnPitch, learnSplit, knownPitches, ACTIVE_BONUS, npcSplit, DAYS_PER_SEASON, SPLIT_TOTAL, LEARN_SHARE } from '../training.js';
+import { trainDay, overallOf, ageOn, liftOf, declineFactor, defaultSplit, learnPitch, learnSplit, knownPitches, ACTIVE_BONUS, npcSplit, DAYS_PER_SEASON, SPLIT_TOTAL, LEARN_SHARE } from '../training.js';
 
 export const PLAYERS = 1000, SIM_SEED = 369, SEASONS = 3, HORIZON = SEASONS * DAYS_PER_SEASON, EVEN_EVERY = 10;
 const LOOK = { head: 0, skin: 0, hair: 0 };
@@ -148,6 +151,30 @@ export function edgeTable(runs) {
   return tab;
 }
 
+/* effort profiles (#1072): a bonus for day d (0-based); EFFORT_DAYS = 5 seasons, age 25 for a player created at 20 (#1070's table) */
+export const EFFORT_DAYS = 5 * DAYS_PER_SEASON, CASUAL_DAYS = 3, WEEK = 7;
+export const EFFORT_PROFILES = { 'hands-off': () => 0, [`casual ${CASUAL_DAYS}/${WEEK}`]: d => (d % WEEK < CASUAL_DAYS ? ACTIVE_BONUS : 0), daily: () => ACTIVE_BONUS };
+export function effortRun(made, profile, seed, days = EFFORT_DAYS) {
+  const { player: p, ratings } = made;
+  const s = { pit: !!p.role, age0: p.age, day: 0, pot: ratings.pot, split: p.train, abil: Object.fromEntries(Object.keys(p.train).map(k => [k, k in ratings ? ratings[k] : p.pitches[k]])) };
+  const r = rng(seed);
+  while (s.day < days) trainDay(s, r, profile(s.day));
+  return { ovr: overallOf(s), lift: liftOf(s.effort), pot: ratings.pot };
+}
+/* the day-1 snapshot's batter 一軍 (what fans and callup.js see; #1070: p25 71, median 76) */
+export function snapshotBatters() {
+  const all = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../site/players.json'), 'utf8'));
+  return targets(Object.fromEntries(Object.entries(all).filter(([, p]) => p.role === 'B')));
+}
+export function effortTable(runs, t) {
+  const out = {};
+  for (const [name, list] of Object.entries(runs)) {
+    const o = list.map(x => x.ovr).sort((a, b) => a - b), share = th => o.filter(x => x >= th).length / o.length;
+    out[name] = { q: [0.25, 0.5, 0.75].map(q => rank(o, q)), lift: rank(list.map(x => x.lift).sort((a, b) => a - b), 0.5), p25: share(t.bottom), median: share(t.median), star: share(RATING_TOP), n: o.length };
+  }
+  return out;
+}
+
 /* days until the first slot opens at pos on or after day `from`: the starters' retirement days from the real roster */
 export const WAIT_SEASONS = 20;
 export function slotDays(players, pos) {
@@ -162,6 +189,7 @@ export function simulate() {
   const ageTab = { hands: [], active: [] }, edge = [];
   const callup = { hands: { ready: [], wait: [] }, active: { ready: [], wait: [] } }, slotTab = {};
   const learn = Object.fromEntries([LEARN_SHARE, LEARN_WIDE].flatMap(n => [[`${n} % hands`, []], [`${n} % active`, []]]));
+  const effort = Object.fromEntries(Object.keys(EFFORT_PROFILES).map(k => [k, []]));
   for (let i = 0; i < PLAYERS; i++) {
     const made = makePlayer((SIM_SEED * 100003 + i) >>> 0, choiceOf(i, r));
     start.push(made.ratings.ovr); pots.push(made.ratings.pot);
@@ -177,16 +205,17 @@ export function simulate() {
     if (made.player.role) for (const n of PITCH_COUNTS) for (const [mode, bonus] of [['hands', 0], ['active', ACTIVE_BONUS]])
       byPitches[`${n} ${mode}`].push(pitchRun(withPitches(made, n), bonus, i + 1, t.median));
     edge.push(edgeRun(made, i + 1));
+    if (!made.player.role) for (const [k, f] of Object.entries(EFFORT_PROFILES)) effort[k].push(effortRun(made, f, i + 1));
     if (i < AGE_PLAYERS) for (const [mode, bonus] of [['hands', 0], ['active', ACTIVE_BONUS]]) ageTab[mode].push(ageRun(made, bonus, i + 1));
     if (made.player.role) for (const pct of [LEARN_SHARE, LEARN_WIDE]) for (const [mode, bonus] of [['hands', 0], ['active', ACTIVE_BONUS]])
       learn[`${pct} % ${mode}`].push(learnDays(withPitches(made, 1), CREATE.pitches[1], pct, bonus, i + 1));
   }
-  return { t, res, byPitches, learn, ageTab, edge, callup, slotTab, start: start.sort((a, b) => a - b), pots: pots.sort((a, b) => a - b) };
+  return { t, res, byPitches, learn, ageTab, edge, effort, callup, slotTab, start: start.sort((a, b) => a - b), pots: pots.sort((a, b) => a - b) };
 }
 
 const fmt = d => (d === Infinity ? 'never' : String(d));
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { t, res, byPitches, learn, ageTab, edge, callup, slotTab, start, pots } = simulate();
+  const { t, res, byPitches, learn, ageTab, edge, effort, callup, slotTab, start, pots } = simulate();
   console.log(`train_sim (#369): ${PLAYERS} created players (seed ${SIM_SEED}), horizon ${HORIZON} days (${SEASONS} seasons of ${DAYS_PER_SEASON}), active bonus ${ACTIVE_BONUS}/day`);
   console.log(`一軍 (${t.n} players in league/site/players.json): median overall ${t.median}, bottom quartile ${t.bottom}`);
   console.log(`一軍 p75 ${t.p75}; created at day 0: overall p25/median/p75 ${[0.25, 0.5, 0.75].map(q => rank(start, q)).join('/')}, potential (hidden) ${[0.25, 0.5, 0.75].map(q => rank(pots, q)).join('/')}`);
@@ -216,6 +245,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const et = edgeTable(edge);
   console.log(`edge (#923): ${EDGE_DAYS} days of training, ${et.players} of ${PLAYERS} players with potential >= overall + ${EDGE_ROOM}; median display points gained on the abilities he trained (split above the even share), median overall gained, ratio to the NPC (even split, no bonus = plain age curve); check needs active >= ${FAN_EDGE_MIN}x:`);
   for (const mode of EDGE_MODES) console.log(`  ${mode.padEnd(10)}: trained-ability gain ${et[mode].trained.toFixed(1)}, overall +${et[mode].ovr}${et[mode].ratio === undefined ? '' : `, x${et[mode].ratio.toFixed(2)} of the NPC`}`);
+  const sb = snapshotBatters(), eff = effortTable(effort, sb);
+  console.log(`effort (#1072): batters after ${EFFORT_DAYS} days; day-1 snapshot batter 一軍 (${sb.n}) p25 ${sb.bottom}, median ${sb.median}; overall p25/median/p75, median 汗水 lift, share >= p25 / median / star line ${RATING_TOP}:`);
+  for (const [k, e] of Object.entries(eff)) console.log(`  ${k.padEnd(10)}: overall ${e.q.join('/')}, 汗水 +${e.lift}, >= ${sb.bottom} ${pct(e.p25)}, >= ${sb.median} ${pct(e.median)}, star ${pct(e.star)} (${e.n} batters)`);
   console.log(`call-up (#500): ready = overall at the weakest 一軍 starter of his position; a slot opens only when a starter reaches age ${RETIRE_AGE}. Days of ${DAYS_PER_SEASON} per season, the real roster, nobody else in the queue:`);
   console.log(`  first slot opens at day: ${Object.entries(slotTab).map(([k, v]) => `${k} ${v[0] ?? 'never'}`).join(', ')}`);
   for (const [mode, c] of Object.entries(callup)) {

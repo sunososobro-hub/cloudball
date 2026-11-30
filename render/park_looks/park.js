@@ -4,14 +4,10 @@
  * {ground, surround, wall, trim, stand, roof, steel, net, board}; `paintField(pal, brush)` draws the field map. Also the shared loop. */
 import * as THREE from 'three/webgpu';
 import { tourShot, fitFov, WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R } from './tour.js';
+import { STANDS, TOWERS, ROW_D, ROW_RISE, FRONT_H, BACK_WALL, WALL_H, POLE_H, NET, GROUND } from './layout.js';
+export { STANDS, TOWERS, GROUND };
 
-const Q = Math.PI / 4, OF_R = 111.5, OF_BASE = 2.4, OF_ROWS = 10;          /* game.js stands */
-const ROW_D = .9, ROW_RISE = .55, FRONT_H = 1, BACK_WALL = 4, WALL_H = 3, POLE_H = 18, NET = [40, 9, 20];
-export const STANDS = [[0, 24, 0, 48, 16, true, 0], [46.7, -24.1, Q, 72, 14, true, 0], [-46.7, -24.1, -Q, 72, 14, true, 0]];
-for (let a = -40; a <= 40; a += 10) { const t = a * Math.PI / 180; STANDS.push([Math.sin(t) * OF_R, -Math.cos(t) * OF_R, Math.atan2(Math.sin(t), -Math.cos(t)), 20, OF_ROWS, false, OF_BASE]); }
-export const TOWERS = [[-62, 10], [62, 10], [-100, -70], [100, -70], [-55, -135], [55, -135]];
 export const PHONE = Math.min(innerWidth, innerHeight) < 600;   /* phone budget: lower pixel ratio, shadow map, blades */
-export const GROUND = { x0: -130, z0: -150, w: 260, h: 190, px: 2048 };   /* field map frame (render/field_tex.js) */
 
 /* stepped seating profile (local: +z away from the field), extruded along x: one mesh per stand */
 function standGeo(len, rows, base) {
