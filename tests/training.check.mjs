@@ -30,9 +30,9 @@ import path from 'node:path';
 import { CREATE, validateCreate, makePlayer, potShareAtLeast, POT_BAND } from '../league/freeagents.js';
 import { RATING_TOP } from '../league/ratings.js';
 import { PITCH_TYPES } from '../engine/constants.js';
-import { declineFactor, declineDay, DECLINE_CURVE, DECLINE_FLOOR, ageOn } from '../league/training.js';
+import { declineFactor, declineDay, DECLINE_CURVE, DECLINE_FLOOR, ageOn, capOf, liftOf, liftRaw, LIFT_MAX, LIFT_DAYS, LIFT_KNEE } from '../league/training.js';
 import { validateSplit, evenSplit, defaultSplit, ROLE_SPLIT, PITCH_SHARE, trainKeys, learnPitch, learnSplit, knownPitches, LEARN_AT, LEARN_SHARE, trainDay, ageFactor, overallOf, roomFactor, DAILY_CAP, ABIL_MAX, POT_SLOW_BAND, AGE_CURVE, DAYS_PER_SEASON, ACTIVE_BONUS, SPLIT_TOTAL } from '../league/training.js';
-import { targets, daysTo, choiceOf, withPitches, pitchRun, learnDays, LEARN_WIDE } from '../league/tools/train_sim.mjs';
+import { targets, daysTo, choiceOf, withPitches, pitchRun, learnDays, LEARN_WIDE, EFFORT_PROFILES, effortRun, effortTable, snapshotBatters } from '../league/tools/train_sim.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SIXTH = Math.ceil(DAYS_PER_SEASON / 6);   /* a sixth of a season */
@@ -142,7 +142,7 @@ for (let i = 0; i < 40; i++) {
       if (s.abil[k] > Math.max(before[k], ABIL_MAX) + EPS) bad(`${k} passed ABIL_MAX (${s.abil[k]})`);
     }
     const ovr = overallOf(s);
-    if (ovr > Math.max(pot, overallOf({ ...s, abil: before }))) bad(`overall ${ovr} passed the potential ${pot}`);
+    if (ovr > Math.max(capOf(pot, s.effort), overallOf({ ...s, abil: before }))) bad(`overall ${ovr} passed the potential ${pot}`);
   }
   if (pot <= 70 && overallOf(s) < pot - 1) bad(`pot ${pot}: overall stuck at ${overallOf(s)} after ${DAYS} days`);
   if (s.abil.spd !== before.spd || s.abil.arm !== before.arm) bad('an ability with 0 % grew');
@@ -217,6 +217,27 @@ if (tail < STAR_TAIL[0] || tail > STAR_TAIL[1]) bad(`star tail (potential >= ${R
   for (let i = 0; i < DRAWS; i++) { const pp = makePlayer(i, c).ratings.pot; if (pp > p75) hi++; if (pp >= RATING_TOP) star++; }
   for (const [what, got, want] of [['above p75', hi / DRAWS, potShareAtLeast(p75 + 1)], ['star tail', star / DRAWS, tail]])
     if (Math.abs(got - want) > 4 * Math.sqrt(want * (1 - want) / DRAWS)) bad(`drawn ${what} ${got.toFixed(3)} disagrees with potShareAtLeast ${want.toFixed(3)}`); }
+
+/* #1072: effort lifts the cap (option B of #1070): pot 60 -> 70 / 66 -> 76 / 84 -> 89 at full effort, nothing at 0, hands-off stays */
+if (capOf(66, 0) !== 66 || capOf(60, LIFT_DAYS) !== 70 || capOf(66, LIFT_DAYS * 3) !== 76) bad(`capOf: ${capOf(66, 0)} ${capOf(60, LIFT_DAYS)} ${capOf(66, LIFT_DAYS * 3)}`);
+if (capOf(84, LIFT_DAYS) !== 84 + 1 + 4.5 || capOf(95, LIFT_DAYS) !== 99 || capOf(99, LIFT_DAYS) !== 99) bad(`capOf above the knee: ${capOf(84, LIFT_DAYS)} ${capOf(95, LIFT_DAYS)}`);
+if (liftOf(0) !== 0 || liftOf(LIFT_DAYS) !== LIFT_MAX || liftOf(LIFT_DAYS * 2) !== LIFT_MAX || liftOf(LIFT_DAYS * 0.6) !== 6) bad('liftOf is not whole points 0..LIFT_MAX');
+{ const day = (bonus, n) => { const s = { pit: false, age0: 20, day: 0, pot: 66, split: { con: 50, pow: 30, eye: 20, spd: 0, arm: 0 }, abil: { con: 60, pow: 45, eye: 70, spd: 50, arm: 50 } }, rr = rng(3); for (let i = 0; i < n; i++) trainDay(s, rr, bonus); return s; };
+  if (day(0, 40).effort !== 0) bad('hands-off earns effort');
+  if (Math.abs(day(ACTIVE_BONUS, 40).effort - 40) > EPS || Math.abs(day(ACTIVE_BONUS * 5, 40).effort - 40) > EPS) bad('a full day is not 1 effort, capped at 1');
+  if (Math.abs(day(ACTIVE_BONUS / 2, 40).effort - 20) > EPS) bad('half a bonus is not half an effort');
+  const hands = overallOf(day(0, 60 * DAYS_PER_SEASON)), daily = overallOf(day(ACTIVE_BONUS, 60 * DAYS_PER_SEASON));
+  if (hands > 66 || daily <= 66 || daily > 76) bad(`pot 66 grown long: hands-off ${hands} (<= 66), daily ${daily} (66 < x <= 76)`); }
+
+/* #1072: train_sim's effort profiles: more effort, higher overall; hands-off earns no 汗水, daily earns all of it; daily
+ * median at or above the day-1 snapshot's batter 一軍 p25 (#1070: the league fans see, not the factory one) */
+{ const runs = Object.fromEntries(Object.keys(EFFORT_PROFILES).map(k => [k, []])), rr = rng(1072);
+  for (let i = 0; runs.daily.length < 60; i++) { const made = makePlayer((1072 * 100003 + i) >>> 0, choiceOf(i, rr)); if (made.player.role) continue;
+    for (const [k, f] of Object.entries(EFFORT_PROFILES)) runs[k].push(effortRun(made, f, i + 1)); }
+  const sb = snapshotBatters(), e = effortTable(runs, sb), [off, casual, daily] = Object.keys(EFFORT_PROFILES).map(k => e[k]);
+  if (!(off.q[1] <= casual.q[1] && casual.q[1] <= daily.q[1] && off.q[1] < daily.q[1])) bad(`effort medians not rising: ${off.q[1]} / ${casual.q[1]} / ${daily.q[1]}`);
+  if (off.lift !== 0 || daily.lift !== LIFT_MAX || !(casual.lift > 0 && casual.lift < LIFT_MAX)) bad(`汗水 lift off/casual/daily ${off.lift}/${casual.lift}/${daily.lift}`);
+  if (daily.q[1] < sb.bottom) bad(`daily median ${daily.q[1]} under the snapshot batter 一軍 p25 ${sb.bottom}`); }
 
 const src = readFileSync(path.join(ROOT, 'league/training.js'), 'utf8');
 if (/Math\.random|\bDate\b/.test(src)) bad('league/training.js uses Math.random or Date');

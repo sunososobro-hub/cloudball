@@ -13,7 +13,7 @@ import { simulate, SEASONS_AT } from '../league/tools/pot_spread.mjs';
 import { POT_BAND, CREATE, makePlayer } from '../league/freeagents.js';
 import { lineupValues, grownEngine, LINEUP_TIERS } from '../league/tools/pot_spread.mjs';
 import { buildChoice } from '../league/tools/season_sim.mjs';
-import { KEYS } from '../league/training.js';
+import { KEYS, LIFT_MAX } from '../league/training.js';
 
 const N = 80, problems = [], bad = m => problems.push(m);
 const a = simulate(N), b = simulate(N);
@@ -23,7 +23,7 @@ for (const [kind, o] of Object.entries(a.out)) {
   for (const [mode, rows] of Object.entries(o.rows)) rows.forEach((r, j) => {
     const tag = `${kind} ${mode} season ${SEASONS_AT[j]}`;
     if (!(r.p10 <= r.med && r.med <= r.p90)) bad(`${tag}: deciles out of order ${r.p10}/${r.med}/${r.p90}`);
-    if (r.p90 > o.pot.p90 + 1) bad(`${tag}: top decile ${r.p90} above the potential's ${o.pot.p90}`);
+    if (r.p90 > o.pot.p90 + 1 + (mode === 'active' ? LIFT_MAX : 0)) bad(`${tag}: top decile ${r.p90} above the potential's ${o.pot.p90}`);
     if (j && r.med < rows[j - 1].med) bad(`${tag}: median fell with more training`);
     if (mode === 'active' && r.med < o.rows.hands[j].med) bad(`${tag}: active median under hands-off`);
   });

@@ -2,7 +2,7 @@
  * free-agent list. No free text anywhere: every choice is a button, a chip or a slider, and the server judges it again.
  * The account is a random 32-byte key kept in localStorage; the server stores only its SHA-256 (functions/lib/agents.js).
  * Every call that is not answered ok (no binding, production, offline, a static server) reads as 「還沒開放」. */
-import { CREATE, validateCreate, pointKeys, budgetOf, positionFit, presetBody, presetHt, PLACES, DEFAULT_PLACE, placeOf } from '../league/freeagents.js';
+import { CREATE, validateCreate, pointKeys, budgetOf, positionFit, presetBody, presetHt, PLACES, DEFAULT_PLACE, placeOf, NAME_MAX as CREATE_NAME_MAX, nameProblem } from '../league/freeagents.js';
 import { makePreview } from './agent-preview.js';
 import { agentSetBox } from './agentset-box.js';
 import { claimBox } from './claimbox.js';
@@ -24,6 +24,7 @@ const KIND = { bat: '打者', pit: '投手' };
 /* #438: where a new player starts (league/freeagents.js PLACES), one button each with its one-line text; the server stores it */
 export const PLACE = { second: ['二軍', '明天開始出賽，每場都有成績單。'], free: ['自由市場', '等球隊來挑。'] };
 const placeLabel = p => `${PLACE[p][0]}：${PLACE[p][1]}`;
+const NAME_WHY = w => /empty/.test(w) ? '名字不能空白。' : /at most/.test(w) ? `名字最多 ${CREATE_NAME_MAX} 個字。` : /already used/.test(w) ? '這個名字已經是聯盟球員用了，換一個。' : '名字不能有 < > & 引號或控制字元。';
 const WHY = { limit: '今天的新帳號名額滿了，明天再來。', already: '你已經有一位球員了。', name: '這個名字剛被別人用掉，換一個。', invalid: '選項有誤，請重新選。', key: '帳號資料不對。', unknown: '伺服器找不到這個帳號。' };
 
 const $ = id => document.getElementById(id);
@@ -177,7 +178,10 @@ function buildMaker(key, state) {
   let place = DEFAULT_PLACE;   /* #438: not part of the choice validateCreate judges; posted beside it */
   const form = el('div'), nameBox = el('div', 'namebox'), nameText = el('b', null, '…'), again = el('button', 'btn ghost', '換一個名字');
   again.type = 'button'; nameBox.append(nameText, again);
-  const nameField = el('fieldset', 'field'); nameField.append(el('legend', null, '名字（抽的，不能自己取）'), nameBox);
+  /* #1063: the fan may type the name (same rules as a guild name); left empty, the drawn name below is used */
+  const typed = el('input'); typed.type = 'text'; typed.value = ''; typed.maxLength = CREATE_NAME_MAX * 2; typed.placeholder = `自己取名（最多 ${CREATE_NAME_MAX} 字，留空就用抽的）`; typed.setAttribute('aria-label', '球員名字');
+  const typedMsg = el('p', 'left'); typedMsg.setAttribute('role', 'status');
+  const nameField = el('fieldset', 'field'); nameField.append(el('legend', null, '名字（自己取，或用抽的）'), typed, typedMsg, nameBox);
   const left = el('p', 'left'), make = el('button', 'btn', '建立球員'); make.type = 'button';
   const msg = el('p', 'status'); msg.setAttribute('role', 'status');
   const fit = el('p', 'left fit'), slotNeed = el('p', 'left need'), cmp = $('stageNeed') || el('p', 'left need'), tags = {};
@@ -189,13 +193,16 @@ function buildMaker(key, state) {
     for (const [k, t] of Object.entries(tags)) t.textContent = abilityTag(data.needs, k);
     cmp.textContent = compareLine(data.players, state); cmp.hidden = false;
   };
-  const choice = () => ({ ...state, nameDraw: draw.n });
-  const look = () => showPreview({ ...specOfChoice(choice()), seed: draw.name }, draw.name ? `${draw.name}（還沒建立）` : '你正在捏的球員');   /* the same object that is posted */
+  const shownName = () => typed.value.trim() || draw.name;
+  const choice = () => typed.value.trim() ? { ...state, name: typed.value.trim() } : { ...state, nameDraw: draw.n };
+  const look = () => showPreview({ ...specOfChoice(choice()), seed: shownName() }, shownName() ? `${shownName()}（還沒建立）` : '你正在捏的球員');   /* the same object that is posted */
   const refresh = () => {
     const keys = pointKeys(state), free = budgetOf(state) - keys.reduce((t, k) => t + state.points[k], 0);
     left.textContent = free ? `還有 ${free} 點沒分配。分完才能建立。` : '點數分配完了。'; left.classList.toggle('ok', !free);
     if (state.kind === 'bat') fit.textContent = `守位適性：${positionFit(state.pos, { def: state.points.def, arm: state.points.arm })}`;   /* display points = his ratings (freeagents.check) */
-    make.disabled = !!validateCreate(choice()).length || !draw.name || draw.busy;
+    const typedWhy = typed.value.trim() ? nameProblem(typed.value) : '';
+    typedMsg.textContent = typedWhy ? NAME_WHY(typedWhy) : ''; typedMsg.classList.toggle('err', !!typedWhy);
+    make.disabled = !!validateCreate(choice()).length || !shownName() || draw.busy;
     showNeeds();
   };
   const edit = fn => v => { fn(v); look(); };   /* every pick that can change the body redraws it at once */
@@ -212,6 +219,7 @@ function buildMaker(key, state) {
     again.disabled = draw.n >= (draw.cap ?? 0); again.textContent = `換一個名字（還能換 ${Math.max(0, (draw.cap ?? 0) - draw.n)} 次）`; refresh();
   };
   again.onclick = () => drawName(draw.n + 1);
+  typed.oninput = () => { look(); refresh(); };
 
   const kindRow = chipGroup('位置類型', Object.entries(KIND), state.kind, v => { for (const k of Object.keys(state)) delete state[k]; Object.assign(state, defaults(v)); buildFields(); refresh(); look(); });
   const fields = el('div');
@@ -263,7 +271,7 @@ function buildMaker(key, state) {
     if (r.body && r.body.ok) { showMine(r.body.player); return; }
     msg.classList.add('err'); msg.textContent = isClosed(r) ? '還沒開放。' : (WHY[r.body.why] || '建立失敗，等一下再試。');
     if (r.body && r.body.why === 'already') { const m = await api('/api/player', { key }); if (m.body && m.body.player) showMine(m.body.player); }
-    else if (r.body && r.body.why === 'name') drawName(draw.n + 1); else refresh();
+    else if (r.body && r.body.why === 'name' && !typed.value.trim()) drawName(draw.n + 1); else refresh();
   };
   const placeRow = chipGroup('一建立就去哪裡', PLACES.map(p => [p, placeLabel(p)]), place, v => { place = v; }, 'place');
   form.append(nameField, kindRow, fields, placeRow, make, msg, el('p', 'left', KEY_WARN)); s.appendChild(form); s.hidden = false; refresh(); drawName(0); showClaim(key);
