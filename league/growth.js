@@ -11,7 +11,7 @@
  *   viewOf(player, ratings, state)  { player, ratings } with the grown whole numbers (ratings keys, ovr, pitches, age); pot is unchanged.
  *   checkpointOf(state)             { day, abil, effort } to store beside the player. */
 import { mulberry32 } from '../engine/rng.js';
-import { trainDay, overallOf, ageOn, KEYS } from './training.js';
+import { trainDay, overallOf, ageOn, liftOf, KEYS } from './training.js';
 import { RETIRE_AGE } from './callup.js';
 
 export const CKPT_EVERY = 30;           /* days between written checkpoints (the replay from one is at most this long) */
@@ -36,7 +36,7 @@ export function viewOf(player, ratings, s) {
   const out = { ...ratings }, whole = k => Math.round(s.abil[k]);
   for (const k of KEYS[s.pit ? 'pit' : 'bat']) out[k] = whole(k);
   out.ovr = overallOf({ ...s, abil: Object.fromEntries(Object.keys(s.abil).map(k => [k, whole(k)])) });
-  const p = { ...player, age: ageOn(s) };
+  const p = { ...player, age: ageOn(s), lift: liftOf(s.effort) };   /* #1072: 汗水 in whole points; the potential itself never leaves */
   if (player.pitches) p.pitches = Object.fromEntries(Object.keys(player.pitches).map(k => [k, whole(k)]));
   return { player: p, ratings: out };
 }

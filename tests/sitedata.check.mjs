@@ -165,5 +165,12 @@ if (!/ui\/site-page\.js/.test(html)) bad('index.html must load ui/site-page.js')
 if (!/href="play\.html"/.test(html) || !existsSync(path.join(ROOT, 'play.html'))) bad('the data site must link to the game (play.html)');
 if (replayLink('https://x.y/v.mp4') !== 'https://x.y/v.mp4' || replayLink('a/b.json?x=1') !== 'play.html') bad('replayLink');
 if (/https?:\/\/(?!fonts\.|github\.com\/sunososobro)/.test(html + page)) bad('the data site makes no network call besides its own data files');
+/* #1072: 汗水 +N / 10 under 綜合 for a created player that carries a lift; none (a 系統 / 一軍 player) = no row; never a potential */
+{ const base = { name: '汗', age: 22, role: 'B', pos: 'SS', overall: 60, abilities: {}, team: null, tier: 3 };
+  const sw = lift => render('me', { teams: {}, teamList: [], players: { w1: lift === undefined ? base : { ...base, lift } }, games: [] }, 'w1');
+  if (!/<dt>汗水<\/dt><dd>\+6 \/ 10<\/dd>/.test(sw(6))) bad('me: 汗水 +6 / 10 missing for lift 6');
+  if (!/<dt>汗水<\/dt><dd>\+0 \/ 10<\/dd>/.test(sw(0))) bad('me: 汗水 +0 / 10 missing for lift 0');
+  if (/汗水/.test(sw(undefined))) bad('me: a player without a lift shows 汗水');
+  if (/pot/i.test(sw(6))) bad('me: the page mentions the potential'); }
 console.log(problems.length ? problems.map(p => 'FAIL ' + p).join('\n') : `OK site data (${any ? 'real files + ' : ''}fixtures, empty lists, ${TABS.length} tabs)`);
 process.exit(problems.length ? 1 : 0);
