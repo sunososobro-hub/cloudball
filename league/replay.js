@@ -19,6 +19,10 @@ export const COMMIT_RE = /^[0-9a-f]{7,40}$/;
 
 export const engineUrl = commit => `${ENGINE_CDN}${commit}/engine/index.js`;
 
+/* #1114: on localhost / 127.0.0.1 / *.pages.dev previews the commit may not be on jsDelivr yet (403), and the page's own engine is the code
+ * being tried, so the caller imports the same-origin engine instead (rule 11 holds: same commit as the files served). Older commits on the live site still use the CDN. */
+export const localHost = h => typeof h === 'string' && /^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+(\.[a-z0-9-]+)*\.pages\.dev)$/i.test(h);
+
 const isInt = x => Number.isInteger(x) && x >= 0;
 const isLine = l => Array.isArray(l) && l.length === 2 && l.every(r => Array.isArray(r) && r.every(isInt));
 

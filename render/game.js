@@ -2529,6 +2529,7 @@ addEventListener('keydown',e=>{if(!studio||e.target.tagName==='SELECT')return;if
    an old plain number from before is ignored. */
 const IS_MOBILE=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches,FPS_WIN=90,FPS_BUDGET_MS=19,FPS_WARMUP_MS=4000,TIER_MAX=3;
 const TIER_KEEP_MS=2*864e5;/* two days */
+let tierSig=null,envOn=true;/* #1114: declared before setTier can run (a TDZ throw left a half-built stage) */
 let gfxTier=IS_MOBILE?1:0,fpsAcc=0,fpsN=0,fpsAvg=0,tierT0=performance.now();try{const [a,b]=(localStorage.getItem('zu_tier')||'').split('@'),t=+a,at=+b;if(at&&Date.now()-at<TIER_KEEP_MS&&t>gfxTier&&t<=TIER_MAX)gfxTier=t}catch(e){}
 /* ---------- contact shadows (#132) ----------
    Every figure, on every tier (Low included), gets a soft dark patch at the feet plus a fan of six faint long shadows pointing away from the six
@@ -2583,8 +2584,6 @@ function setTier(n){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)g
   if(!first&&key.shadow.map){key.shadow.map.dispose();key.shadow.map=null}
   scene.traverse(o=>{if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.needsUpdate=true)}});
   if(warmStarted)warmUp()}/* a drop in play rebuilds every material: compile it off the frame instead of freezing the tab (#125) */
-let tierSig=null;
-let envOn=true;
 /* ---------- cold start (#125) ----------
    On a first visit the first frame built and compiled every material in one go: a frozen tab for seconds, right when the visitor presses enter.
    Now the loop runs without drawing while compileAsync builds the whole park (it yields between objects; frustum culling is off for that call so
