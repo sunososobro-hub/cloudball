@@ -4,6 +4,7 @@ import { DATA_FILES, MY_PLAYER_KEY, TABS, combine, mergeCreated, mergeLeavers, r
 import { lockPaths } from '../league/practice_lock.js';
 import { movesFrom, freeLeavers } from '../league/npc_leave.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
+import { SEEN_KEY, lastRoll } from './site/me.js';
 const $ = id => document.getElementById(id);
 const get = async url => { try { const r = await fetch(url, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
 let myId = ''; try { myId = localStorage.getItem(MY_PLAYER_KEY) || ''; } catch (e) { /* storage blocked: no player yet */ }
@@ -14,7 +15,10 @@ const store = { load: k => { try { return localStorage.getItem(k); } catch (e) {
 function draw() {
   const tab = tabOf();
   $('tabs').innerHTML = TABS.map(([k, label]) => `<a role="tab" href="#${k}" aria-selected="${k === tab}">${label}</a>`).join('');
+  const mine = data.players[myId], onMe = tab === 'me' && mine && !parts()[1], seenK = Number(store.load(SEEN_KEY + myId));   /* #1093 part 4: 覺醒 wins show once per browser: draw them, then remember the newest roll */
+  if (onMe) data.rollSeen = Number.isFinite(seenK) ? seenK : 0;
   $('view').innerHTML = render(tab, data, myId, ...parts().slice(1));
+  if (onMe && lastRoll(mine) > (data.rollSeen || 0)) { data.rollSeen = lastRoll(mine); store.save(SEEN_KEY + myId, String(data.rollSeen)); }
   $('season').innerHTML = seasonLabel(data);
   const root = $('train-root'); /* #me/train (#429) */
   if (root && data.players[myId]) mountTrain(root, { doc: document, player: data.players[myId], players: data.players, id: myId, table: trainTable, ...store, go: url => { location.href = url; } });

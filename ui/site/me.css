@@ -7,3 +7,4 @@
 .train-row{display:grid;grid-template-columns:4em 1fr 3.2em;align-items:center;gap:10px;min-height:44px}.train-row input{width:100%;min-height:44px}.train-row .num{text-align:right}
 .train .big{display:block;width:100%;min-height:52px;margin:10px 0;border:1px solid var(--gold);border-radius:10px;background:none;color:inherit;font:inherit;font-weight:700;cursor:pointer}
 .train-note,.train-result{color:var(--muted)}
+.me .reveal{margin:0 0 12px;padding:8px 12px;border-left:4px solid var(--gold);background:var(--panel);font-weight:700}
