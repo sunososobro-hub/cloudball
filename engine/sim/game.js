@@ -496,7 +496,7 @@ export function simGame(seed, decisions, opts) {
             else if (R() < K.PU_HIT_P * dh) res = '1B';
             if (res === 'out' && R() < K.ERROR_P * defFactor(def, type, K.DEF_ERR_WEIGHT)) res = 'E';
             const fielded = res === 'out' || res === 'E';
-            if (type === 'GB') { d = span(R, fielded ? K.GB_OUT_DIST : K.GB_HIT_DIST); hang = d / (res === 'out' ? K.GB_OUT_SPEED : K.GB_HIT_SPEED); peak = K.GB_PEAK; }
+            if (type === 'GB') { d = span(R, fielded ? K.GB_OUT_DIST : K.GB_HIT_DIST); hang = d / ((res === 'out' ? K.GB_OUT_SPEED : K.GB_HIT_SPEED) * powBall(bat.pow)); peak = K.GB_PEAK; }
             else if (type === 'LD') { const pf = powBall(bat.pow); d = (res === 'out' ? (R() < K.LD_SHALLOW_P ? span(R, K.LD_SHALLOW_DIST) : span(R, K.LD_DEEP_DIST)) : span(R, K.LD_HIT_DIST)) * pf; hang = d / K.LD_SPEED; peak = span(R, K.LD_PEAK) * pf; }
             else if (type === 'PU') { d = span(R, K.PU_DIST); hang = span(R, K.PU_HANG); peak = span(R, K.PU_PEAK); }
             else if (res === 'HR') { d = hrDist(R, bat.pow); hang = span(R, K.FB_HANG); peak = span(R, K.FB_PEAK); }
