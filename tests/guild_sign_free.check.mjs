@@ -39,7 +39,8 @@ const freeIds = async () => (await call(agents.list, { method: 'GET', q: '?sort=
 const found = async name => { const k = key(); is('register', await call(agents.register, { k }), 201); is('found ' + name, await call(guild.create, { k, body: { name } }), 201); return k; };
 
 /* two released players (a fan creates a player, then lets him go) */
-const released = async () => { const k = key(); is('register', await call(agents.register, { k }), 201); const c = await call(agents.create, { k, body: PIT }); is('create', c, 201); is('release', await call(agents.release, { k }), 200); return { k, pid: c.body.player.id }; };
+const released = async () => { const k = key(); is('register', await call(agents.register, { k }), 201); let c; for (let nameDraw = 0; nameDraw <= agents.DRAW_CAP; nameDraw++) { c = await call(agents.create, { k, body: { ...PIT, nameDraw } }); if (!(c.status === 409 && c.body?.why === 'name')) break; } /* random seed: draw 0 may repeat an earlier name (#1059), take the next draw */
+  is('create', c, 201); is('release', await call(agents.release, { k }), 200); return { k, pid: c.body.player.id }; };
 const [p1, p2] = [await released(), await released()];
 const ka = await found('甲團'), kb = await found('乙團'), kc = await found('丙團');
 const kd = key(); is('register', await call(agents.register, { k: kd }), 201);
