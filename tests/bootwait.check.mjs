@@ -86,5 +86,22 @@ if (!(W.OPTIONAL_MS < W.STALL_MS)) bad('OPTIONAL_MS must end before the stall li
   if (await run(ok(stamp), { build: 'keep' }) !== 'keep') bad('readBuild: must keep a build already set');
 }
 
+/* #1114: READY exists before game.js starts; a failed friendly engine load (FARM_NOTE) must not throw on READY.then */
+{
+  const win = {};
+  const p1 = W.ready(win);
+  if (!(p1 && typeof p1.then === 'function')) bad('ready: no promise on win.READY');
+  if (W.ready(win) !== p1) bad('ready: a second call must keep the same promise');
+  let woke = false; p1.then(() => { woke = true; });
+  if (typeof win.READY_OK !== 'function') bad('ready: win.READY_OK missing');
+  else { win.READY_OK(); await Promise.resolve(); await Promise.resolve(); if (!woke) bad('ready: READY_OK did not resolve READY'); }
+  const pre = { READY: Promise.resolve() };
+  if (W.ready(pre) !== pre.READY) bad('ready: must not replace an existing READY');
+  const play = readFileSync(path.join(ROOT, 'play.html'), 'utf8'), game = readFileSync(path.join(ROOT, 'render/game.js'), 'utf8');
+  const at = (t, k) => t.indexOf(k);
+  if (at(play, 'BOOTWAIT.ready(window)') < 0 || at(play, 'BOOTWAIT.ready(window)') > at(play, "load('render/game.js')")) bad('play.html: BOOTWAIT.ready(window) must run before game.js loads');
+  if (at(game, 'window.READY=new Promise') < 0 || at(game, 'window.READY=new Promise') > at(game, 'window.READY.then(')) bad('game.js: READY must be made before its first READY.then');
+}
+
 if (problems.length) { console.error('bootwait: FAIL\n  ' + problems.join('\n  ')); process.exit(1); }
 console.log(`bootwait: ok (stall line at ${W.STALL_MS / 1000} s, replay give-up at ${W.OPTIONAL_MS / 1000} s, farm ${fid} blocked -> ${thrown.status})`);
