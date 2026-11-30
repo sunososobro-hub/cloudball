@@ -293,10 +293,10 @@ export function resolveSteal(ctx, wantOut, base = 2) {
    * in STEAL_SAFE_BY before that throw, a bad one (out) STEAL_OUT_BY after it. The break stays between the pitcher's first move
    * and STEAL_BREAK_LAST; only when that range cannot fit does the throw wait (hold) or the out turn safe, as before. */
   const target = wantOut ? soonest + K.STEAL_OUT_BY : soonest - K.STEAL_SAFE_BY, first = base === 3 ? K.STEAL3_FIRST_MOVE : K.STEAL_FIRST_MOVE;
-  let start = first, tl = runnerTimeline(base - 1, base, { kind: 'steal', slide: true, start });
+  let start = first, tl = runnerTimeline(base - 1, base, { kind: 'steal', slide: true, start, pace: ctx.stealPace || 1 });
   for (let i = 0; i < K.STEAL_FIT_ITER; i++) {
     start = clamp(start + target - tl.arriveT, first, K.STEAL_BREAK_LAST);
-    tl = runnerTimeline(base - 1, base, { kind: 'steal', slide: true, start });
+    tl = runnerTimeline(base - 1, base, { kind: 'steal', slide: true, start, pace: ctx.stealPace || 1 });
   }
   const out = wantOut && soonest < tl.arriveT - K.TAG_EARLY;
   const arrive = Math.max(soonest, out ? tl.arriveT - K.TAG_EARLY : tl.arriveT + K.STEAL_SAFE_BY);
