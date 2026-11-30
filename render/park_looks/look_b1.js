@@ -2,11 +2,14 @@
  * Part 1 = the realtime half: a day-game sun with soft shadows, a code-generated sky environment for image-based light, turf shader
  * (CC0 grass detail + view-dependent mowing checkerboard), textured infield dirt (CC0), code-drawn ad boards on the padded wall,
  * concrete stands, short instanced turf blades near the cameras (count adapted to the frame time), trees and far ridges in light haze.
- * The baked static lighting/AO (one rebake script) is part 2: see HANDOFF.md. Players and crowd are not part of this look yet. */
+ * Part 3: the static park (ground, wall, poles, stands, roofs, towers, scoreboard) is the baked GLB of bake.py, lit by its lightmap (sun shadow + sky AO,
+ * TEXCOORD_1) instead of the shadow map; `&bake=0` or a failed load falls back to the part 1 realtime park. Players and crowd are not part of this look yet. */
 import * as THREE from 'three/webgpu';
-import { texture, uv, positionWorld, cameraPosition, vec2, vec3, float, mix, dot, sin, sign, abs, max, pow, normalize, smoothstep, length } from 'three/tsl';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { texture, uv, positionWorld, normalWorld, cameraPosition, vec2, vec3, float, mix, dot, sin, sign, abs, max, pow, normalize, smoothstep, length } from 'three/tsl';
 import { mulberry32 } from '../../engine/rng.js';
-import { placeTufts, nextBudget, WALL_R } from './tour.js';
+import { placeTufts, nextBudget, wallU, WALL_R } from './tour.js';
+import { WALL_H, NET } from './layout.js';
 import { buildPark, paintField, startPage, PHONE } from './park.js';
 
 /* field map colours (sRGB): one grass colour, the stripes come from the shader */
@@ -16,6 +19,8 @@ const COL = { surround: 0x2f5a26, pad: '#1e4630', trim: 0xe6c440, seats: 0x3d6aa
 const SUN_DIR = [.45, .62, .64], SUN_C = 0xfff2dd, SUN_I = 3.6, HEMI_I = .35, ENV_I = .7, HAZE = .0011, EXPOSURE = .9;
 const MOW_W = 7.5, MOW_K = .055, MOW_VIEW = .5;       /* checkerboard cell m, stripe contrast, share of it that turns with the view */
 const DETAIL = { grass: [.25, .399], dirt: [.35, .419] }; /* CC0 detail: tiles per m, sRGB mean luma of the image (assets/tex, measured) */
+const LM_FLOOR = .3;   /* radiance floor: the 24 spp bake leaves shaded faces and uncovered texels at 0 (black roofs); real shade still gets sky light */
+const BAKE = new URL('./bake/', import.meta.url).href, ROLE_C = { trim: COL.trim, roof: COL.roof, steel: COL.steel, board: COL.board };
 const TRACK_AO = [WALL_R - 6, WALL_R, .32];           /* stand-in for the baked AO: darken the track toward the wall foot */
 const TUFTS = PHONE ? [2000, 5000, 10000] : [4000, 14000, 30000], BLADES = 3, VPB = 6, BLADE_W = .012, TUFT_K = .45;  /* turf is short: tuft heights x TUFT_K */
 const TREES = PHONE ? 140 : 260, SEED = 1056, ADS = ['雲端職棒', 'CLOUD BASEBALL', '雲端看台', 'CLOUDBALL.ORG'], AD_C = ['#f4f4ee', '#0d2a52', '#b3202a', '#f2c230'];
@@ -23,20 +28,20 @@ const tex = (n, rep, srgb) => { const t = new THREE.TextureLoader().load(new URL
   if (rep) t.repeat.set(rep, rep); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };  /* detail maps stay raw (luma vs the measured sRGB mean) */
 
 /* ground: the field map x CC0 detail (grass or dirt by the map's own colour) x mowing checkerboard on the grass x track AO */
-function groundMat(map) {
+function groundMat(map, lm) {
   const f = texture(map, uv()), p = positionWorld.xz, isG = smoothstep(.0, .05, f.g.sub(f.r));
   const LUMA = vec3(.2126, .7152, .0722), dG = dot(texture(tex('grass_c'), p.mul(DETAIL.grass[0])).rgb, LUMA).div(DETAIL.grass[1]);
   const dD = dot(texture(tex('dirt_c'), p.mul(DETAIL.dirt[0])).rgb, LUMA).div(DETAIL.dirt[1]);
   const cell = sign(sin(p.x.add(p.y).mul(Math.PI / MOW_W / Math.SQRT2))).mul(sign(sin(p.x.sub(p.y).mul(Math.PI / MOW_W / Math.SQRT2))));
   const view = abs(dot(normalize(cameraPosition.xz.sub(p)), vec2(Math.SQRT1_2, Math.SQRT1_2)));
   const mow = float(1).add(cell.mul(MOW_K).mul(float(1 - MOW_VIEW).add(view.mul(MOW_VIEW))));
-  const ao = float(1).sub(smoothstep(TRACK_AO[0], TRACK_AO[1], length(p)).mul(TRACK_AO[2]));
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
+  const ao = lm || float(1).sub(smoothstep(TRACK_AO[0], TRACK_AO[1], length(p)).mul(TRACK_AO[2]));   /* baked: the lightmap carries the track AO */
+  const m = lm ? new THREE.MeshBasicNodeMaterial() : new THREE.MeshStandardNodeMaterial({ roughness: 1 });
   m.colorNode = f.rgb.mul(mix(dD, dG.mul(mow), isG)).mul(ao); return m;
 }
 
 /* padded wall with ad boards (code-drawn; mirrored because the arc is seen from inside) */
-function wallMat() {
+function wallMat(lm) {
   const c = document.createElement('canvas'); c.width = 4096; c.height = 72; const g = c.getContext('2d');
   g.fillStyle = COL.pad; g.fillRect(0, 0, c.width, c.height);
   for (let x = 0; x < c.width; x += 32) { g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x, 0, 2, c.height); }   /* pad seams every 1.35 m */
@@ -44,8 +49,30 @@ function wallMat() {
     g.fillStyle = AD_C[i % 4]; g.fillRect(x, 10, 250, 40); g.fillStyle = AD_C[(i + 1) % 4];
     g.font = 'bold 26px "Noto Sans TC",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ADS[i % 4], x + 125, 31, 236);
   }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.repeat.x = -1; t.anisotropy = 8;
-  return new THREE.MeshStandardMaterial({ map: t, roughness: .8 });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  if (lm) { const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = texture(t, uv()).rgb.mul(lm); return m; }   /* baked: u is rewritten per vertex (wallU), already mirrored */
+  t.wrapS = THREE.RepeatWrapping; t.repeat.x = -1; return new THREE.MeshStandardMaterial({ map: t, roughness: .8 });
+}
+
+/* baked static park: the GLB's materials are named by role; each is swapped for the look's own, lit by the lightmap (TEXCOORD_1 = uv1).
+ * The bake holds irradiance / ref as sRGB grey (park_b1.json): radiance = lightmap x ref, albedo x radiance = the lit colour (diffuse, no sun light on top). */
+async function bakedPark(map) {
+  const side = await (await fetch(BAKE + 'park_b1.json')).json(), lmTex = await new THREE.TextureLoader().loadAsync(BAKE + 'park_b1_lm.webp');
+  lmTex.colorSpace = THREE.SRGBColorSpace; lmTex.flipY = false; lmTex.generateMipmaps = true; lmTex.anisotropy = 4;   /* glTF UVs run from the top-left */
+  const lm = max(texture(lmTex, uv(1)).rgb.mul(side.ref), LM_FLOOR), glb = await new GLTFLoader().loadAsync(BAKE + 'park_b1.glb');
+  const conc = tex('concrete_c', 0, 1), n = normalWorld.abs(), p = positionWorld, sum = n.x.add(n.y).add(n.z);   /* concrete: world-space triplanar, .5 tile/m */
+  const tri = texture(conc, p.xz.mul(.5)).rgb.mul(n.y).add(texture(conc, p.xy.mul(.5)).rgb.mul(n.z)).add(texture(conc, p.zy.mul(.5)).rgb.mul(n.x)).div(sum);
+  const MAT = { ground: groundMat(map, lm), wall: wallMat(lm), stand: Object.assign(new THREE.MeshBasicNodeMaterial(), { colorNode: tri.mul(vec3(...new THREE.Color(COL.seats).toArray())).mul(lm) }) };
+  for (const [r, c] of Object.entries(ROLE_C)) MAT[r] = Object.assign(new THREE.MeshBasicNodeMaterial(), { colorNode: vec3(...new THREE.Color(c).toArray()).mul(lm) });
+  const root = new THREE.Group(); root.add(glb.scene);
+  glb.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const role = o.material.name, m = MAT[role]; if (!m) throw new Error('bake: unknown role ' + role);
+    o.material = m; o.castShadow = true; o.receiveShadow = false;
+    if (role === 'wall') { const P = o.geometry.attributes.position, U = o.geometry.attributes.uv;   /* ad boards: u from the arc, v from the height */
+      for (let i = 0; i < P.count; i++) U.setXY(i, wallU(P.getX(i), P.getZ(i)), Math.min(1, P.getY(i) / WALL_H)); U.needsUpdate = true; }
+  });
+  return root;
 }
 
 /* code-generated equirect sky for image-based light: zenith blue, bright horizon, dark ground, a hot sun spot */
@@ -104,7 +131,11 @@ function ridge(r, h0, h1, seed, cLow, cTop) {   /* closed strip: foot at r, cres
 
 export async function start(hud) {
   const scene = new THREE.Scene(), map = paintField(PAL), M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .85, ...o });
-  scene.add(buildPark({ ground: groundMat(map), surround: M(COL.surround, { roughness: 1, map: tex('grass_c', 400, 1) }), wall: wallMat(), trim: M(COL.trim, { roughness: .5 }),
+  let baked = null; if (new URLSearchParams(location.search).get('bake') !== '0') try { baked = await bakedPark(map); } catch (e) { console.warn('baked park failed, realtime park:', e); }
+  const out = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), M(COL.surround, { roughness: 1, map: tex('grass_c', 400, 1) }));   /* the surround beyond the field map */
+  out.rotation.x = -Math.PI / 2; out.position.y = -.05; out.receiveShadow = true;
+  const net = new THREE.Mesh(new THREE.PlaneGeometry(NET[0], NET[1]), new THREE.MeshBasicMaterial({ color: 0xdde2ea, transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide })); net.position.set(0, NET[1] / 2, NET[2]);
+  if (baked) scene.add(baked, out, net); else scene.add(buildPark({ ground: groundMat(map), surround: M(COL.surround, { roughness: 1, map: tex('grass_c', 400, 1) }), wall: wallMat(), trim: M(COL.trim, { roughness: .5 }),
     stand: M(COL.seats, { map: tex('concrete_c', .5, 1) }), roof: M(COL.roof, { metalness: .5, roughness: .55 }), steel: M(COL.steel, { metalness: .6, roughness: .5 }), board: M(COL.board),
     net: new THREE.MeshBasicMaterial({ color: 0xdde2ea, transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide }) }));
   const G = turf(); let budget = TUFTS[1]; G.set(budget);
@@ -116,7 +147,7 @@ export async function start(hud) {
   scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x3a4a2a, HEMI_I));
   const sun = new THREE.DirectionalLight(SUN_C, SUN_I); sun.position.set(...SUN_DIR.map(v => v * 260)); sun.castShadow = true;
   const sc = sun.shadow.camera; sc.left = sc.bottom = -170; sc.right = sc.top = 170; sc.near = 20; sc.far = 600;
-  sun.shadow.mapSize.setScalar(PHONE ? 1024 : 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 3; scene.add(sun, sun.target);
+  sun.shadow.mapSize.setScalar(baked ? 1024 : PHONE ? 1024 : 2048);   /* baked: the map only shades blades and trees */ sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 3; scene.add(sun, sun.target);
   return startPage(scene, { exposure: EXPOSURE, shadowType: THREE.PCFSoftShadowMap,
     adapt: ms => { budget = nextBudget(budget, ms, TUFTS[0], TUFTS[2]); G.set(budget); },
     hud: m => hud(`每格 ${m.ms.toFixed(1)} ms・草 ${(budget * BLADES / 1000).toFixed(0)}k 片`) });
