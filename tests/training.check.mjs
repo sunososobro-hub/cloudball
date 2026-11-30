@@ -32,7 +32,7 @@ import { RATING_TOP } from '../league/ratings.js';
 import { PITCH_TYPES } from '../engine/constants.js';
 import { declineFactor, declineDay, DECLINE_CURVE, DECLINE_FLOOR, ageOn, capOf, liftOf, liftRaw, LIFT_MAX, LIFT_DAYS, LIFT_KNEE } from '../league/training.js';
 import { validateSplit, evenSplit, defaultSplit, ROLE_SPLIT, PITCH_SHARE, trainKeys, learnPitch, learnSplit, knownPitches, LEARN_AT, LEARN_SHARE, trainDay, ageFactor, overallOf, roomFactor, DAILY_CAP, ABIL_MAX, POT_SLOW_BAND, AGE_CURVE, DAYS_PER_SEASON, ACTIVE_BONUS, SPLIT_TOTAL } from '../league/training.js';
-import { targets, daysTo, choiceOf, withPitches, pitchRun, learnDays, LEARN_WIDE } from '../league/tools/train_sim.mjs';
+import { targets, daysTo, choiceOf, withPitches, pitchRun, learnDays, LEARN_WIDE, EFFORT_PROFILES, effortRun, effortTable, snapshotBatters } from '../league/tools/train_sim.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SIXTH = Math.ceil(DAYS_PER_SEASON / 6);   /* a sixth of a season */
@@ -228,6 +228,16 @@ if (liftOf(0) !== 0 || liftOf(LIFT_DAYS) !== LIFT_MAX || liftOf(LIFT_DAYS * 2) !
   if (Math.abs(day(ACTIVE_BONUS / 2, 40).effort - 20) > EPS) bad('half a bonus is not half an effort');
   const hands = overallOf(day(0, 60 * DAYS_PER_SEASON)), daily = overallOf(day(ACTIVE_BONUS, 60 * DAYS_PER_SEASON));
   if (hands > 66 || daily <= 66 || daily > 76) bad(`pot 66 grown long: hands-off ${hands} (<= 66), daily ${daily} (66 < x <= 76)`); }
+
+/* #1072: train_sim's effort profiles: more effort, higher overall; hands-off earns no 汗水, daily earns all of it; daily
+ * median at or above the day-1 snapshot's batter 一軍 p25 (#1070: the league fans see, not the factory one) */
+{ const runs = Object.fromEntries(Object.keys(EFFORT_PROFILES).map(k => [k, []])), rr = rng(1072);
+  for (let i = 0; runs.daily.length < 60; i++) { const made = makePlayer((1072 * 100003 + i) >>> 0, choiceOf(i, rr)); if (made.player.role) continue;
+    for (const [k, f] of Object.entries(EFFORT_PROFILES)) runs[k].push(effortRun(made, f, i + 1)); }
+  const sb = snapshotBatters(), e = effortTable(runs, sb), [off, casual, daily] = Object.keys(EFFORT_PROFILES).map(k => e[k]);
+  if (!(off.q[1] <= casual.q[1] && casual.q[1] <= daily.q[1] && off.q[1] < daily.q[1])) bad(`effort medians not rising: ${off.q[1]} / ${casual.q[1]} / ${daily.q[1]}`);
+  if (off.lift !== 0 || daily.lift !== LIFT_MAX || !(casual.lift > 0 && casual.lift < LIFT_MAX)) bad(`汗水 lift off/casual/daily ${off.lift}/${casual.lift}/${daily.lift}`);
+  if (daily.q[1] < sb.bottom) bad(`daily median ${daily.q[1]} under the snapshot batter 一軍 p25 ${sb.bottom}`); }
 
 const src = readFileSync(path.join(ROOT, 'league/training.js'), 'utf8');
 if (/Math\.random|\bDate\b/.test(src)) bad('league/training.js uses Math.random or Date');
