@@ -28,3 +28,12 @@ h1 small{font-size:12px;letter-spacing:.05em;font-weight:700;color:#fff;backgrou
 .empty{border-color:var(--line);border-radius:var(--r);background:#fff}
 .trial{background:#fff}
 footer{color:var(--muted)}footer a{color:#0b5cad}
+/* #1053: every site page links this file last (agent, guild, friendly, night, guide), so the shared buttons follow the white look */
+.btn{background:var(--accent);color:#fff}.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.chip[aria-pressed="true"],.seg button[aria-pressed="true"],.sortbar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:#fff}
+/* a button inside a row is a small outlined action at the right, not a full-width bar */
+.p:has(>.btn){display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.p:has(>.btn)>b{flex:1 1 12em;min-width:0}.p:has(>.btn)>:not(.btn):not(b){flex-basis:100%}
+.p>.btn,.p .acts .btn{min-height:36px;padding:0 14px;font-size:14px;background:#fff;color:var(--accent);border:1px solid var(--line)}
+.p>.btn:hover{border-color:var(--accent)}.p>.btn:disabled{opacity:.4}
+input[type=text],select{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:8px}
