@@ -6,12 +6,13 @@
 import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers } from './agents.js';
 import { moveStep, limited } from './caps.js';
 import { TEAMS } from '../../league/teams.js';
+import { NAME_MAX as PLAYER_NAME_MAX, nameProblem as playerNameProblem } from '../../league/freeagents.js';
 import { storedSet } from './agentset_store.js';
 import { isNeutral } from '../../league/agentset.js';
 import { SYSTEM_GUILDS, isSystemId, isSystemName, placeFan } from '../../league/system_guild.js';
 import { GUILD_SEATS, FIELDER_SEATS, PITCHER_SEATS, PITCHER_GROUPS } from '../../league/guild_seats.js';
 
-export const NAME_MAX = 12;                       /* characters (code points) of a guild name */
+export const NAME_MAX = PLAYER_NAME_MAX;          /* characters (code points) of a guild name */
 /* members per guild (empty seats are stand-ins): 26 since #1046 (owner 2026-11-29), 13 fielders + 13 pitchers, league/guild_seats.js */
 export { GUILD_SEATS, FIELDER_SEATS, PITCHER_SEATS, PITCHER_GROUPS };
 export const REF_LEN = 10;
@@ -36,15 +37,8 @@ export const lineupAtLock = row => {
 export const GUILD_COLORS = ['#c0392b', '#e67e22', '#d4ac0d', '#27ae60', '#16a085', '#2980b9', '#8e44ad', '#7f8c8d'];
 /* a guild's base team as the page shows it: null for a guild without one (#1001) */
 export const baseView = id => id ? { id, name: TEAMS.find(t => t.id === id)?.name || id } : null;
-/* a guild name: 1..NAME_MAX characters, no control characters, no < > & " ' (it is drawn as text, never as markup) */
-export const nameProblem = raw => {
-  if (typeof raw !== 'string') return 'name must be text';
-  const n = raw.trim(), len = [...n].length;
-  if (!len) return 'name is empty';
-  if (len > NAME_MAX) return `name must be at most ${NAME_MAX} characters`;
-  if (/[\u0000-\u001f\u007f<>&"']/.test(n)) return 'name has characters that are not allowed';
-  return '';
-};
+/* a guild name: the same rule as a player name (#1063), kept in league/freeagents.js; a guild may reuse a league player's name */
+export const nameProblem = raw => { const w = playerNameProblem(raw); return w === 'name is already used by a league player' ? '' : w; };
 
 const viewOf = async (db, g, viewer) => {
   const rows = (await db.prepare(`SELECT m.agent_id, p.name, p.kind, p.ovr, p.player FROM guild_members m

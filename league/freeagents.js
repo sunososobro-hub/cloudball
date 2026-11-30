@@ -136,6 +136,19 @@ const POOL = Object.entries(GIVEN[NAME_DECADE]).flatMap(([w, s]) => s.split(' ')
 const TAKEN = new Set([...ROSTERS.flatMap(t => [...t.bat, ...(t.bench || []), ...t.pit]), ...STAFF, ...UMPIRES].map(p => p.name));
 const NOT_FREE = new Set([...BLOCKED, ...TAKEN]);
 
+/* #1063: a typed name follows the guild-name rule (1..NAME_MAX characters, no control characters, no < > & " '), and may not be a factory / staff / blocked name.
+ * It is a label only (rule 10): the engine never reads it. */
+export const NAME_MAX = 12;
+export const nameProblem = raw => {
+  if (typeof raw !== 'string') return 'name must be text';
+  const n = raw.trim(), len = [...n].length;
+  if (!len) return 'name is empty';
+  if (len > NAME_MAX) return `name must be at most ${NAME_MAX} characters`;
+  if (/[\u0000-\u001f\u007f<>&"']/.test(n)) return 'name has characters that are not allowed';
+  if (NOT_FREE.has(n)) return 'name is already used by a league player';
+  return '';
+};
+
 export function drawName(seed, n) {
   const r = rng(((seed >>> 0) ^ Math.imul((n >>> 0) + 1, NAME_SALT)) >>> 0);
   for (let i = 0; i < NAME_TRIES; i++) { const name = pick(r, SURNAMES) + pick(r, POOL); if (!NOT_FREE.has(name)) return name; }
@@ -158,7 +171,7 @@ export function validateCreate(c) {
   const out = [], C = CREATE;
   if (!c || typeof c !== 'object') return ['no choice given'];
   if (!C.kinds.includes(c.kind)) return [`kind must be one of ${C.kinds.join(', ')}`];
-  const bat = c.kind === 'bat', allowed = ['kind', bat ? 'pos' : 'role', bat ? 'bats' : 'throws', 'build', 'body', 'ht', 'look', 'points', 'nameDraw', 'train', 'temper', ...(bat ? [] : ['pitches'])];
+  const bat = c.kind === 'bat', allowed = ['kind', bat ? 'pos' : 'role', bat ? 'bats' : 'throws', 'build', 'body', 'ht', 'look', 'points', 'nameDraw', 'name', 'train', 'temper', ...(bat ? [] : ['pitches'])];
   for (const k of Object.keys(c)) if (!allowed.includes(k)) out.push(`unknown field ${k}`);
   if (bat && !C.positions.includes(c.pos)) out.push(`position must be one of ${C.positions.join(', ')}`);
   if (!bat && !C.roles.includes(c.role)) out.push(`role must be one of ${C.roles.join(', ')}`);
@@ -176,6 +189,7 @@ export function validateCreate(c) {
   if (!sameKeys(c.look, lk)) out.push(`look must hold exactly ${lk.join(', ')}`);
   else for (const k of lk) if (!inRange(c.look[k], C.look[k])) out.push(`look.${k} must be a whole number from ${C.look[k][0]} to ${C.look[k][1]}`);
   if (c.temper !== undefined && !isTemper(c.temper)) out.push(`temper must be one of ${TEMPERS.join(', ')}`);
+  if (c.name !== undefined) { const why = nameProblem(c.name); if (why) out.push(why); }
   if (c.nameDraw !== undefined && !inRange(c.nameDraw, [0, C.maxNameDraw])) out.push(`nameDraw must be a whole number from 0 to ${C.maxNameDraw}`);
   if (!bat && c.pitches !== undefined) {
     const ok = Array.isArray(c.pitches) && c.pitches.length >= 1 && c.pitches.length <= C.starterPitches;
@@ -216,7 +230,7 @@ export function makePlayer(seed, c) {
   const custom = !c.build, ht = custom ? Math.round(c.ht * HT_STEP) / HT_STEP : drawn;
   const pot = potDraw(r(), r());
   const raw = (k, d) => ratingsOf.raw(pit, k, d);
-  const p = { id: `fa-${seed.toString(36)}`, name: drawName(seed, c.nameDraw || 0), num };
+  const p = { id: `fa-${seed.toString(36)}`, name: c.name !== undefined ? c.name.trim() : drawName(seed, c.nameDraw || 0), num };
   if (pit) Object.assign(p, { role: c.role, stuff: raw('stuff', c.points.stuff), ctrl: raw('ctrl', c.points.ctrl), age, pot: raw('pot', pot), throws: c.throws, arm: r3(raw('arm', c.points.arm)) });
   else {
     const con = raw('con', c.points.con);
