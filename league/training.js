@@ -60,6 +60,17 @@ export const ACTIVE_BONUS = BASE_GAIN;  /* train_sim's active fan: a full-tier m
 /* growth steps in one day (#1027): the 180-day model of #369 over a 14-day season, 180 / 14 rounded, so roomFactor and the
  * potential stop act on steps of the old one-day size */
 export const DAY_STEPS = 13;
+/* effort lifts the cap of the overall (#1072, option B of #1070). Per day effort += min(1, bonus / ACTIVE_BONUS); the lift is
+ * LIFT_MAX * min(1, effort / LIFT_DAYS); up to LIFT_KNEE it counts in full, above it half. Effort is never lost. */
+export const LIFT_MAX = 10;
+export const LIFT_DAYS = 56;
+export const LIFT_KNEE = 85;
+export const liftRaw = effort => LIFT_MAX * Math.min(1, Math.max(0, effort || 0) / LIFT_DAYS);
+export const liftOf = effort => Math.round(liftRaw(effort));   /* whole points for display: 汗水 +6 / 10 */
+export const capOf = (pot, effort) => {
+  const lift = liftRaw(effort), full = Math.min(lift, Math.max(0, LIFT_KNEE - pot));
+  return Math.min(ABIL_MAX, pot + full + (lift - full) / 2);
+};
 export const POT_SLOW_BAND = 5;         /* overall points below the potential where growth slows down to zero */
 export const ABIL_MAX = 99;             /* an ability stops at the top of the display scale (league/ratings.js knee rounds to 99) */
 /* [age, multiplier]: young players grow fastest, nobody grows from 34 */
@@ -161,12 +172,14 @@ export const roomFactor = (ovr, pot) => Math.min(1, Math.max(0, (pot - ovr) / PO
 export function trainDay(s, r, bonus = 0) {
   const jitter = r(), age = ageOn(s);
   s.day++;
+  s.effort = (s.effort || 0) + Math.min(1, Math.max(0, bonus) / ACTIVE_BONUS);   /* #1072: NPC / 系統 players have bonus 0 and gain no effort */
   const g = Math.min(DAILY_CAP, BASE_GAIN * ageFactor(age) * (1 - JITTER + 2 * JITTER * jitter) + bonus) / DAY_STEPS;
   /* the day's gain goes in DAY_STEPS equal steps (#1027), each with its own roomFactor and potential stop, so the
    * potential slows and stops growth as finely as the one-step days of the 180-day model (#369); one RNG draw a day */
   let used = 0;
+  const cap = capOf(s.pot, s.effort);
   for (let step = 0; step < DAY_STEPS; step++) {
-    const room = roomFactor(overallOf(s), s.pot);
+    const room = roomFactor(overallOf(s), cap);
     /* a pitch still being learned does not count in the overall, so the potential never holds it back */
     const grow = keep => {
       const next = {};
@@ -180,7 +193,7 @@ export function trainDay(s, r, bonus = 0) {
       return { next, got };
     };
     let part = grow(() => true);
-    if (overallOf({ ...s, abil: { ...s.abil, ...part.next } }) > s.pot) part = grow(learning => learning);
+    if (overallOf({ ...s, abil: { ...s.abil, ...part.next } }) > cap) part = grow(learning => learning);
     Object.assign(s.abil, part.next); used += part.got;
   }
   const f = declineFactor(age);
