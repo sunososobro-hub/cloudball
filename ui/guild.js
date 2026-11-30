@@ -15,7 +15,7 @@ import { guildRoles } from '../league/system_guild.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
-const WHY = { already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
+const WHY = { already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', handover: '先交棒領隊：球團還有其他球迷，請先把領隊交給其中一位。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
 /* #1046: 創團 choices (the server's RECRUIT_AUTO / RECRUIT_MANUAL, functions/lib/guild.js), the form's default first */
 const RECRUIT_AUTO = 'auto', RECRUIT_MANUAL = 'manual';
 const RECRUIT = [[RECRUIT_AUTO, '自動招募', '創團時馬上用系統球員補滿所有空位（先補守備位置，再補投手）。'], [RECRUIT_MANUAL, '手動招募', '空位先留著，之後自己簽系統球員、複製邀請或按自動補滿。']];
@@ -97,6 +97,16 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
       x.onclick = async () => { x.disabled = true; const r = await api('POST', { ref: m.ref }, '/remove'); if (r.body && r.body.ok) { say(''); showGuild(r.body.guild); } else { x.disabled = false; fail(r); } };
       li.appendChild(x);
     }
+    if (iAmLeader && !m.leader && !m.npc) {
+      const h = el('button', 'btn', '交棒領隊'); h.type = 'button';
+      let armed = false;   /* second tap confirms (no browser dialog) */
+      h.onclick = async () => {
+        if (!armed) { armed = true; h.textContent = '再按一次確認交棒領隊'; return; }
+        h.disabled = true; const r = await api('POST', { ref: m.ref }, '/leader');
+        if (r.body && r.body.ok) { say('領隊已交棒。'); showGuild(r.body.guild); } else { h.disabled = false; armed = false; h.textContent = '交棒領隊'; fail(r); }
+      };
+      li.appendChild(h);
+    }
     if (iAmLeader && !m.coach && !m.npc) {
       const c = el('button', 'btn', '交棒總教練'); c.type = 'button';
       c.onclick = async () => { c.disabled = true; const r = await api('POST', { ref: m.ref }, '/coach'); if (r.body && r.body.ok) { say('總教練已交棒。'); showGuild(r.body.guild); } else { c.disabled = false; fail(r); } };
@@ -115,9 +125,16 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
   const copy = el('button', 'btn', '複製邀請連結'); copy.type = 'button';
   copy.onclick = async () => { link.select(); try { await navigator.clipboard.writeText(link.value); say('已複製，貼到 LINE 給隊友。'); } catch (e) { say('長按連結複製。'); } };
   s.append(el('h3', null, '邀請隊友'), link, copy);
-  if (!iAmLeader) {
+  {
+    /* #1055: the last fan out dissolves the guild: say so, and leave on the second tap */
+    const lastFan = iAmLeader && !g.members.some(m => !m.me && !m.npc);
     const out = el('button', 'btn', '離團'); out.type = 'button';
-    out.onclick = async () => { out.disabled = true; const r = await api('POST', {}, '/leave'); if (r.body && r.body.ok) { say('你已離團，隨時可以再加入或創團。'); start(); } else { out.disabled = false; fail(r); } };
+    let armed = false;
+    out.onclick = async () => {
+      if (lastFan && !armed) { armed = true; out.textContent = '你是最後一位，離開會解散球團（再按一次確認）'; return; }
+      out.disabled = true; const r = await api('POST', {}, '/leave');
+      if (r.body && r.body.ok) { say(r.body.dissolved ? '球團已解散，團名可以再用。' : '你已離團，隨時可以再加入或創團。'); start(); } else { out.disabled = false; armed = false; out.textContent = '離團'; fail(r); }
+    };
     s.appendChild(out);
   }
   s.hidden = false; $('maker').hidden = true;

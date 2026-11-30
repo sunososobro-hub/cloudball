@@ -176,17 +176,55 @@ export const join = guarded(async ({ request, db, agent }) => {
   return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });
 }, { needKey: true });
 
-/* POST /api/guild/leave: a member leaves; the 領隊 cannot (he removes the others, or the guild stays); a leaving 總教練's seat goes back to the 領隊 */
+/* #1055: the 領隊 may leave only when no other fan member is left (a signed 系統 filler / 自由市場 player is a code-held seat, not a fan); then the guild is dissolved in the same batch.
+ * With other fans present the answer is 409 HANDOVER (he hands 領隊 over first, POST /api/guild/leader). */
+export const HANDOVER = 'handover';
+/* the statements that dissolve a guild: lineup / settings row, every member row (held seats go back to the pool) and the guild row, so its name is free again */
+const dissolveSteps = (db, gid) => [
+  db.prepare('DELETE FROM guild_lineups WHERE guild_id = ?1').bind(gid),
+  db.prepare('DELETE FROM guild_members WHERE guild_id = ?1').bind(gid),
+  db.prepare('DELETE FROM guilds WHERE id = ?1').bind(gid),
+];
+/* the member rows of a guild other than `except`, split: { fans: [agent ids], held: n } */
+const othersOf = async (db, gid, except) => {
+  const ids = (await db.prepare('SELECT agent_id FROM guild_members WHERE guild_id = ?1 AND agent_id <> ?2').bind(gid, except).all()).results.map(r => r.agent_id);
+  return { fans: ids.filter(id => !isHeldSeat(id)), held: ids.filter(isHeldSeat).length };
+};
+
+/* POST /api/guild/leave: a member leaves; a leaving 總教練's seat goes back to the 領隊. The 領隊 leaves only as the last fan (#1055): the guild is dissolved, else 409 handover */
 export const leave = guarded(async ({ db, agent }) => {
   const g = await myGuild(db, agent);
   if (!g) return fail(404, 'none');
-  if (g.leader === agent.id) return fail(409, 'leader');
+  if (g.leader === agent.id) {
+    if ((await othersOf(db, g.id, agent.id)).fans.length) return fail(409, HANDOVER);
+    if (!(await countMove(db, agent))) return limited();
+    await db.batch(dissolveSteps(db, g.id));
+    return json(200, { ok: true, guild: null, dissolved: true });
+  }
   if (!(await countMove(db, agent))) return limited();
   await db.batch([
     db.prepare('UPDATE guilds SET coach = leader WHERE id = ?1 AND coach = ?2').bind(g.id, agent.id),
     db.prepare('DELETE FROM guild_members WHERE agent_id = ?1 AND guild_id = ?2').bind(agent.id, g.id),
   ]);
   return json(200, { ok: true, guild: null });
+}, { needKey: true });
+
+/* POST /api/guild/leader { ref }: the 領隊 hands 領隊 to another fan member (the ref from the guild view); a 系統球員 can never be 領隊 (404 member).
+ * The 總教練 seat follows him when the old 領隊 held it. One counted move. */
+export const leader = guarded(async ({ request, db, agent }) => {
+  const body = await readBody(request);
+  if (!body || typeof body.ref !== 'string') return fail(400, 'invalid', { reasons: ['no member given'] });
+  const g = await myGuild(db, agent);
+  if (!g) return fail(404, 'none');
+  if (g.leader !== agent.id || isSystemId(g.id)) return fail(403, 'leader');
+  const rows = (await db.prepare('SELECT agent_id FROM guild_members WHERE guild_id = ?1').bind(g.id).all()).results;
+  let target = null;
+  for (const r of rows) if ((await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN) === body.ref) target = r.agent_id;
+  if (!target || target === agent.id || isHeldSeat(target)) return fail(404, 'member');
+  if (!(await countMove(db, agent))) return limited();
+  const coach = g.coach === agent.id ? target : g.coach;
+  await db.prepare('UPDATE guilds SET leader = ?2, coach = ?3 WHERE id = ?1 AND leader = ?4').bind(g.id, target, coach, agent.id).run();
+  return json(200, { ok: true, guild: await viewOf(db, { ...g, leader: target, coach }, agent.id) });
 }, { needKey: true });
 
 /* POST /api/guild/remove { ref }: the 領隊 removes a member (the ref from the guild view); not himself */
