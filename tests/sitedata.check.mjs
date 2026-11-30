@@ -38,7 +38,8 @@ if (!f.includes('陳自由') || f.includes('李二軍')) bad('free agents tab mu
 if (g.indexOf('2026-11-22') > g.indexOf('2026-11-21') || !g.includes('href="play.html"') || g.includes('opening.json') || g.includes('javascript:')) bad('games tab: newest first, safe link only');
 if (!/還沒有自己的球員/.test(myPlayerView(full, '')) || !/找不到/.test(myPlayerView(full, 'zzz')) || !myPlayerView(full, 'a2').includes('二軍')) bad('my player tab: empty state, unknown id, tier shown');
 for (const [what, html] of [['no player', myPlayerView(full, '')], ['unknown id', myPlayerView(full, 'zzz')], ['player', myPlayerView(full, 'a1')]])
-  if (!html.includes('<a href="agent.html">')) bad(`my player tab (${what}) must link to agent.html (#341)`);
+  /* #1029 made the no-player view two doors (<a class="door" href="agent.html">), so the link may carry a class */
+  if (!/<a (?:class="[^"]*" )?href="agent\.html">/.test(html)) bad(`my player tab (${what}) must link to agent.html (#341)`);
 /* created players (#399): API rows merge into the published data as tier-3 free agents; the owner's id resolves in 我的球員 */
 { const rows = [{ id: 'fa-1', kind: 'bat', player: { id: 'fa-1', name: '新打者', num: 9, pos: 'SS', hand: 'R', age: 21 }, ratings: { ovr: 55, con: 60, pow: 50, eye: 50, spd: 50, arm: 50, pot: 77 } },
     { id: 'fa-2', kind: 'pit', player: { id: 'fa-2', name: '新投手', num: 11, role: 'CL', throws: 'L', age: 22 }, ratings: { ovr: 48, stuff: 60, ctrl: 50, arm: 50, pot: 70 } }, { id: 'a3', kind: 'bat', player: { name: '蓋掉', pos: 'C' }, ratings: { ovr: 1 } }, null, { id: 'x' }];
