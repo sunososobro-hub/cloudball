@@ -8,6 +8,7 @@
 import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, isPlace } from '../../league/freeagents.js';
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league/growth.js';
+import { POT_START } from '../../league/training.js';
 import { creditGame, utc8Day, EFFORT_GAMES_FULL } from '../../league/effort.js';
 import { PITCHER_GROUPS } from '../../league/guild_seats.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
@@ -260,8 +261,10 @@ const grow = (r, now) => {
   const player = JSON.parse(r.player), ratings = JSON.parse(r.ratings);
   if (player.system) return { player: { ...player, age: npcAgeAt(player.age, Math.floor((now - r.created_at) / DAY_MS)) }, ratings, save: null };   /* #1035: ages, does not grow */
   if (!player.train) return { player, ratings, save: null };
-  const ckpt = player.ckpt || null, s = growTo(player, ratings, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
-  const view = viewOf(player, ratings, s), { ckpt: hidden, ...shown } = view.player;
+  /* #1092: a player made before the rolls has no rollSeed: he keeps max(drawn, POT_START) and gets no rolls; the secret never leaves the server */
+  const base = player.rollSeed === undefined ? { ...ratings, pot: Math.max(ratings.pot, POT_START) } : ratings;
+  const ckpt = player.ckpt || null, s = growTo(player, base, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
+  const view = viewOf(player, ratings, s), { ckpt: hidden, rollSeed: secret, ...shown } = view.player;
   /* write back: the day count moved CKPT_EVERY past the stored checkpoint; ovr (the sort column) follows */
   const save = s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...player, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null } : null;
   return { player: shown, ratings: view.ratings, save };
@@ -336,7 +339,7 @@ export const create = guarded(async ({ request, db, agent }) => {
   if (choice.nameDraw > DRAW_CAP) reasons.push(`nameDraw must be at most ${DRAW_CAP}`);
   if (reasons.length) return fail(400, 'invalid', { reasons });
   if (await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first()) return fail(409, 'already');
-  const made = makePlayer(agent.seed >>> 0, choice), ratings = made.ratings, player = { ...made.player, place };
+  const made = makePlayer(agent.seed >>> 0, choice, randomSeed()), ratings = made.ratings, player = { ...made.player, place };   /* #1092: own secret, not agents.seed (re-drawn on release) */
   try {
     await db.prepare(`INSERT INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at, ${ABILS.map(k => `a_${k}`)}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${ABILS.map((k, i) => `?${i + 9}`)})`)
       .bind(agent.id, player.id, player.name, choice.kind, ratings.ovr, JSON.stringify(player), JSON.stringify(ratings), Date.now(), ...abilsOf(ratings)).run();
@@ -346,7 +349,8 @@ export const create = guarded(async ({ request, db, agent }) => {
   }
   /* #437: a real fan takes the place of the oldest 系統 filler of the same kind (none left: nothing to drop) */
   await db.prepare("DELETE FROM players WHERE pid = (SELECT pid FROM players WHERE agent_id LIKE 'sys:%' AND kind = ?1 ORDER BY created_at, pid LIMIT 1)").bind(choice.kind).run();
-  return json(201, { ok: true, player: { id: player.id, name: player.name, kind: choice.kind, ovr: ratings.ovr, player, ratings, created: Date.now() } });
+  const { rollSeed: secret, ...shown } = player;
+  return json(201, { ok: true, player: { id: player.id, name: player.name, kind: choice.kind, ovr: ratings.ovr, player: shown, ratings, created: Date.now() } });
 }, { needKey: true });
 
 /* GET /api/freeagents?sort=ovr|new|<one ability key>&after=<cursor>: everyone's created players, public, no key. Never shows an agent id.

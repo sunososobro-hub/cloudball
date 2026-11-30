@@ -1,3 +1,5 @@
+/* #1092: the potential draw shape checked below (potDraw / POT_BODY / POT_GOD) is NPC / factory / 系統 only now; a created player starts at
+ * POT_START and rolls (tests/roll.check.mjs, league/tools/train_sim.mjs prints the three profiles). */
 /* Training model of created players (league/training.js, #369) and its simulation (league/tools/train_sim.mjs). Fails when
  *   - a legal split is refused, or a split off the rules (sum, keys, whole numbers, range) is accepted,
  *   - a created player does not carry his split (or the default one when none was chosen: even for a batter, ROLE_SPLIT

@@ -1,3 +1,4 @@
+/* #1092: this spread is the drawn (NPC-style) potential, makePlayer without a rollSeed; created players start at POT_START (tests/roll.check.mjs). */
 /* Spread of the hidden potential (#794 part 4, league/tools/pot_spread.mjs). Runs the tool on a small sample and fails when
  *   - two runs differ (determinism),
  *   - deciles are out of order, or an overall ends above the potential's top decile + 1,

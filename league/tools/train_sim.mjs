@@ -35,7 +35,7 @@ import path from 'node:path';
 import { CREATE, makePlayer, potShareAtLeast } from '../freeagents.js';
 import { RATING_TOP } from '../ratings.js';
 import { RETIRE_AGE, slotPos, weakestAt, starters } from '../callup.js';
-import { trainDay, overallOf, ageOn, liftOf, declineFactor, defaultSplit, learnPitch, learnSplit, knownPitches, ACTIVE_BONUS, npcSplit, DAYS_PER_SEASON, SPLIT_TOTAL, LEARN_SHARE } from '../training.js';
+import { trainDay, overallOf, ageOn, liftOf, declineFactor, defaultSplit, learnPitch, learnSplit, knownPitches, ACTIVE_BONUS, npcSplit, POT_START, ROLL_LAST_AGE, DAYS_PER_SEASON, SPLIT_TOTAL, LEARN_SHARE } from '../training.js';
 
 export const PLAYERS = 1000, SIM_SEED = 369, SEASONS = 3, HORIZON = SEASONS * DAYS_PER_SEASON, EVEN_EVERY = 10;
 const LOOK = { head: 0, skin: 0, hair: 0 };
@@ -161,6 +161,25 @@ export function effortRun(made, profile, seed, days = EFFORT_DAYS) {
   while (s.day < days) trainDay(s, r, profile(s.day));
   return { ovr: overallOf(s), lift: liftOf(s.effort), pot: ratings.pot };
 }
+/* 覺醒 rolls (#1092, option A of #1091): created players (POT_START, a secret rollSeed) train from creation to ROLL_LAST_AGE under the
+ * three EFFORT_PROFILES with league/training.js (the product's own rolls); prints the potential after the last roll, the share with
+ * >= 1 win, the share of stars (peak overall >= STAR_POT) and the peak overall (p10 / median / p90). rollSeed = a hash of the seed. */
+export const STAR_POT = 90, ROLL_PLAYERS = 600;
+export function rollRuns(profile, n = ROLL_PLAYERS) {
+  const out = [], r = rng(SIM_SEED + 1092);
+  for (let i = 0; i < n; i++) {
+    const made = makePlayer((SIM_SEED * 100003 + i) >>> 0, choiceOf(i, r), (Math.imul(i + 1, 2654435761) ^ 1092) >>> 0), { player: p, ratings } = made;
+    const s = { pit: !!p.role, age0: p.age, day: 0, pot: ratings.pot, wins: 0, rollSeed: p.rollSeed, split: p.train, abil: Object.fromEntries(Object.keys(p.train).map(k => [k, k in ratings ? ratings[k] : p.pitches[k]])) };
+    const g = rng(SIM_SEED + i); let peak = 0;
+    while (ageOn(s) < RETIRE_AGE) { trainDay(s, g, profile(s.day)); if (ageOn(s) <= 30) peak = Math.max(peak, overallOf(s)); }
+    out.push({ pot: s.pot, wins: s.wins, peak });
+  }
+  return out;
+}
+export function rollTable(runs) {
+  const q = key => [0.1, 0.5, 0.9].map(x => rank(runs.map(v => v[key]).sort((a, b) => a - b), x)), share = f => runs.filter(f).length / runs.length;
+  return { stars: share(v => v.peak >= STAR_POT), won: share(v => v.wins >= 1), pot: q('pot'), peak: q('peak') };
+}
 /* the day-1 snapshot's batter 一軍 (what fans and callup.js see; #1070: p25 71, median 76) */
 export function snapshotBatters() {
   const all = JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../site/players.json'), 'utf8'));
@@ -248,6 +267,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const sb = snapshotBatters(), eff = effortTable(effort, sb);
   console.log(`effort (#1072): batters after ${EFFORT_DAYS} days; day-1 snapshot batter 一軍 (${sb.n}) p25 ${sb.bottom}, median ${sb.median}; overall p25/median/p75, median 汗水 lift, share >= p25 / median / star line ${RATING_TOP}:`);
   for (const [k, e] of Object.entries(eff)) console.log(`  ${k.padEnd(10)}: overall ${e.q.join('/')}, 汗水 +${e.lift}, >= ${sb.bottom} ${pct(e.p25)}, >= ${sb.median} ${pct(e.median)}, star ${pct(e.star)} (${e.n} batters)`);
+  console.log(`覺醒 rolls (#1092): ${ROLL_PLAYERS} created players, POT_START ${POT_START}, to age ${ROLL_LAST_AGE}; stars = peak overall >= ${STAR_POT}, won = share with >= 1 roll won, then potential and peak overall p10/median/p90:`);
+  for (const [k, f] of Object.entries(EFFORT_PROFILES)) { const x = rollTable(rollRuns(f)); console.log(`  ${k.padEnd(10)}: stars ${pct(x.stars)}, won >= 1 ${pct(x.won)}, potential ${x.pot.join('/')}, peak overall ${x.peak.join('/')}`); }
   console.log(`call-up (#500): ready = overall at the weakest 一軍 starter of his position; a slot opens only when a starter reaches age ${RETIRE_AGE}. Days of ${DAYS_PER_SEASON} per season, the real roster, nobody else in the queue:`);
   console.log(`  first slot opens at day: ${Object.entries(slotTab).map(([k, v]) => `${k} ${v[0] ?? 'never'}`).join(', ')}`);
   for (const [mode, c] of Object.entries(callup)) {
