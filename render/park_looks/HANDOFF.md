@@ -17,5 +17,4 @@
 - look_b1: GLTFLoader the GLB, swap each role's material for the look's own, `lightMap` = the webp (`colorSpace` sRGB, `channel` 1, `lightMapIntensity` ~ ref),
   drop the track AO stand-in + most of the shadow map. Net, trees, blades, ground detail stay realtime. Then B2 jerseys, B3 crowd.
 ## Traps
-- Look A shows the home park of the frozen game (sky, kits) at the live clock: its time and park differ from B1 (fixed day).
-- Ball kids are not in introScene's hide list, so two tiny figures show in A (production behaviour, not touched).
+- Look A shows the home park of the frozen game (sky, kits) at the live clock: its time and park differ from B1 (fixed day). Ball kids show in A (not in introScene's hide list).
