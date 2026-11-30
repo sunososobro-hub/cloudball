@@ -261,16 +261,19 @@ const grow = (r, now) => {
   const player = JSON.parse(r.player), ratings = JSON.parse(r.ratings);
   if (player.system) return { player: { ...player, age: npcAgeAt(player.age, Math.floor((now - r.created_at) / DAY_MS)) }, ratings, save: null };   /* #1035: ages, does not grow */
   if (!player.train) return { player, ratings, save: null };
-  /* #1092: a player made before the rolls has no rollSeed: he keeps max(drawn, POT_START) and gets no rolls; the secret never leaves the server */
-  const base = player.rollSeed === undefined ? { ...ratings, pot: Math.max(ratings.pot, POT_START) } : ratings;
-  const ckpt = player.ckpt || null, s = growTo(player, base, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
-  const view = viewOf(player, ratings, s), { ckpt: hidden, rollSeed: secret, ...shown } = view.player;
-  /* write back: the day count moved CKPT_EVERY past the stored checkpoint; ovr (the sort column) follows */
-  const save = s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...player, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null } : null;
+  /* #1092 part 2: a player made before the rolls has no rollSeed. The first read mints his secret (randomSeed, never agents.seed) and replays him
+   * from creation with it, so his potential is max(drawn, POT_START) plus the rolls his past effort earned; the secret is stored by that read's save
+   * (guarded: only a row still without one takes it) and never leaves the server. Later reads use the stored secret and the checkpoint as before. */
+  const minted = player.rollSeed === undefined ? randomSeed() : null, pl = minted === null ? player : { ...player, rollSeed: minted };
+  const base = minted === null ? ratings : { ...ratings, pot: Math.max(ratings.pot, POT_START) };
+  const ckpt = minted === null ? player.ckpt || null : null, s = growTo(pl, base, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
+  const view = viewOf(pl, ratings, s), { ckpt: hidden, rollSeed: secret, ...shown } = view.player;
+  /* write back: the day count moved CKPT_EVERY past the stored checkpoint (or a secret was just minted); ovr (the sort column) follows */
+  const save = minted !== null || s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...pl, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null, mint: minted !== null } : null;
   return { player: shown, ratings: view.ratings, save };
 };
 /* #807: only the reader that still sees the checkpoint day it grew from writes (`was` = that day, null = none yet); a concurrent reader finds it moved and writes nothing */
-const saveStep = (db, x) => db.prepare(`UPDATE players SET player = ?2, ovr = ?3, ${ACOL_SET} WHERE pid = ?1 AND json_extract(player, '$.ckpt.day') IS ?${ABILS.length + 4}`).bind(x.pid, x.player, x.ovr, ...x.abils, x.was);
+const saveStep = (db, x) => db.prepare(`UPDATE players SET player = ?2, ovr = ?3, ${ACOL_SET} WHERE pid = ?1 AND ${x.mint ? "json_extract(player, '$.rollSeed') IS NULL" : `json_extract(player, '$.ckpt.day') IS ?${ABILS.length + 4}`}`).bind(...(x.mint ? [x.pid, x.player, x.ovr, ...x.abils] : [x.pid, x.player, x.ovr, ...x.abils, x.was]));
 const publicRow = (r, now = Date.now(), saves = []) => {
   const g = grow(r, now); if (g.save) saves.push(g.save);
   return { id: r.pid, name: r.name, kind: r.kind, ovr: g.ratings.ovr, player: g.player, ratings: g.ratings, created: r.created_at, free: !!r.free, ...(r.seated ? { seated: true } : {}) };   /* #1040: seated = a 系統 filler already signed by a guild */
