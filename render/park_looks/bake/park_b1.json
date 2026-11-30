@@ -1,0 +1,25 @@
+{
+ "ref": 1.5190839767456055,
+ "res": 1024,
+ "samples": 24,
+ "roles": [
+  "ground",
+  "wall",
+  "trim",
+  "stand",
+  "roof",
+  "steel",
+  "board"
+ ],
+ "uv": [
+  "uv0 = field-map frame",
+  "lm = lightmap"
+ ],
+ "sun": [
+  0.45,
+  0.62,
+  0.64
+ ],
+ "colorSpace": "srgb",
+ "coverage": 0.6888713836669922
+}
