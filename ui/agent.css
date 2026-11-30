@@ -80,3 +80,9 @@ main h2{margin:0 0 10px;font-size:20px}
 .style label.nm,.lineup label{display:block;color:var(--muted);font-size:13px;letter-spacing:.15em}
 .style label.nm input{display:block;box-sizing:border-box;width:100%;min-height:48px;margin-top:6px;padding:0 14px;border:1px solid var(--line);border-radius:10px;font:600 16px 'Noto Sans TC',system-ui,sans-serif;color:var(--ink);letter-spacing:normal}
 .lineup select{box-sizing:border-box;width:100%;min-height:48px;margin:6px 0 12px;padding:0 12px;border:1px solid var(--line);border-radius:10px;font:600 16px 'Noto Sans TC',system-ui,sans-serif;color:var(--ink)}
+/* #1134 the 球員類型 card: one box, chip rows wrap with small gaps, the team-need line sits last */
+.card{padding:12px;border:1px solid var(--line);border-radius:12px}
+.card>legend{padding:0 6px}
+.card-rows,.card{display:flex;flex-direction:column;gap:6px}
+.card .chips{gap:6px}
+.card .need{margin:2px 0 0}
