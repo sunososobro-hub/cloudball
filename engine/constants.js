@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.41';
+export const ENGINE_VERSION = '0.4.42';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -222,6 +222,12 @@ export const PU_DIST = [15, 30];
 export const PU_HANG = [4, 1.2];
 export const PU_PEAK = [30, 8];
 export const FB_HR_DIST = [114, 22];
+/* #1100 part 1: a home run's distance follows the batter's pow: POW_DIST_W of the [min, span] position comes from where his pow
+ * sits between POW_DIST_LO and POW_DIST_HI (roster pow runs 0.41..1.77, median 0.91), the rest from the same draw as before
+ * (no new draw, so every sequence and every result is unchanged; only the distance of a HR moves). */
+export const POW_DIST_LO = 0.5;
+export const POW_DIST_HI = 1.6;
+export const POW_DIST_W = 0.7;
 export const FB_OUT_DIST = [65, 35];
 export const FB_HIT_DIST = [85, 25];
 export const FB_HANG = [3.4, 1.4];
