@@ -75,3 +75,8 @@ main h2{margin:0 0 10px;font-size:20px}
 .claim-take{min-height:44px;min-width:64px;margin-left:auto;padding:0 16px;font-size:15px}
 @media(min-width:1000px){.claimbox{width:min(100%,980px);margin-inline:auto}}
 .team-pick[hidden],.team-pick .chips[hidden]{display:none}
+/* #1121 guild page: 團名 field in the style card, and the 打序 select (full width, button height, phone first) */
+.style{display:grid;gap:12px}
+.style label.nm,.lineup label{display:block;color:var(--muted);font-size:13px;letter-spacing:.15em}
+.style label.nm input{display:block;box-sizing:border-box;width:100%;min-height:48px;margin-top:6px;padding:0 14px;border:1px solid var(--line);border-radius:10px;font:600 16px 'Noto Sans TC',system-ui,sans-serif;color:var(--ink);letter-spacing:normal}
+.lineup select{box-sizing:border-box;width:100%;min-height:48px;margin:6px 0 12px;padding:0 12px;border:1px solid var(--line);border-radius:10px;font:600 16px 'Noto Sans TC',system-ui,sans-serif;color:var(--ink)}
