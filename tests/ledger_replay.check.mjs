@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import * as engine from '../engine/index.js';
-import { replayRecord, recordProblem, engineUrl } from '../league/replay.js';
+import { replayRecord, recordProblem, engineUrl, localHost } from '../league/replay.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bad = [], fail = m => bad.push(m);
@@ -56,6 +56,10 @@ for (const [name, edit, re] of cases) {
 const down = await replayRecord(clone(fixtures[0]), async () => { throw new Error('404'); });
 if (down.status !== 'unavailable') fail(`throwing loader: ${down.status}`);
 if (engineUrl(COMMIT) !== `https://cdn.jsdelivr.net/gh/sunososobro-hub/cloudball@${COMMIT}/engine/index.js`) fail(`engineUrl ${engineUrl(COMMIT)}`);
+
+for (const h of ['localhost', '127.0.0.1', 'abc123.cloudball.pages.dev']) if (!localHost(h)) fail(`localHost(${h}) should be true (#1114)`);
+for (const h of ['cloudball.example.com', 'evilpages.dev', 'localhost.evil.com', '', undefined]) if (localHost(h)) fail(`localHost(${h}) should be false (#1114)`);
+if (!/c=>c&&!RP\.localHost\(location\.hostname\)\?import\(RP\.engineUrl\(c\)\):window\.ENGINE/.test(readFileSync(path.join(ROOT, 'play.html'), 'utf8'))) fail('play.html friendly loader does not use localHost (#1114)');
 
 const src = readFileSync(path.join(ROOT, 'league/replay.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 if (/^\s*import\s/m.test(src)) fail('league/replay.js has a static import');
