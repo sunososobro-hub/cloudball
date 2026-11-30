@@ -704,7 +704,7 @@ export function simGame(seed, decisions, opts) {
         } else {
           desc = COPY.call(e.bunt ? 'foulBunt' : e.r);
           if (going && e.r !== 'foul') {
-            const runner = st.b[going - 2], s = resolveSteal(ctxOf(null), !(R() < stealOkP(off, runner, going) * agentMult(runner, off, 'steal', K.AGENT_STEAL_OK_MULT)), going);
+            const runner = st.b[going - 2], s = resolveSteal({ ...ctxOf(null), stealPace: runPace(spdOf(off, runner)) }, !(R() < stealOkP(off, runner, going) * agentMult(runner, off, 'steal', K.AGENT_STEAL_OK_MULT)), going);
             plan = s.plan; outs = s.outs; moves = [[going - 1, going, runner, s.tl]]; sbGo = true; e.sbGo = true; e.big = s.ok ? K.BIG.NOTABLE : K.BIG.NONE;
             st.b = going === 3 ? [null, null, s.ok ? runner : null] : s.ok ? [null, runner, st.b[2]] : [null, null, st.b[2]];
             desc += s.ok ? COPY.stealOk(runner, going) : COPY.stealOut(runner, going);
