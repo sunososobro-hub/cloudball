@@ -9,7 +9,7 @@
 import { createRequire } from 'node:module';
 import { makePlayer } from '../league/freeagents.js';
 import { growTo, checkpointOf } from '../league/growth.js';
-import { POT_START, ROLL_EVERY, ROLL_LAST_AGE, ROLL_P, ROLL_STEP_MAX, JACKPOT_STEP, JACKPOT_SHARE, ABIL_MAX, ACTIVE_BONUS, DAYS_PER_SEASON, rollK } from '../league/training.js';
+import { POT_START, ROLL_EVERY, ROLL_LAST_AGE, ROLL_P, ROLL_STEP_MAX, JACKPOT_STEP, JACKPOT_SHARE, ABIL_MAX, ACTIVE_BONUS, DAYS_PER_SEASON, rollK, rollName } from '../league/training.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
 import * as lib from '../functions/lib/agents.js';
 
@@ -118,5 +118,19 @@ const run = (secret, bonus, days, age = 20) => {
   if (after.rollSeed !== stored.rollSeed) bad('legacy player: the secret changed on a second read');
 }
 
+/* #1093 part 2: every win is recorded once as { k, won, jack, name }, the name is a key of the split with odds equal to the split, and the history survives a checkpoint */
+{ const c = choiceOf(5, rng(1)), made = makePlayer(100, c, 100), bonus = Object.fromEntries(Array.from({ length: 400 }, (_, d) => [d, ACTIVE_BONUS])), p = { ...made.player, bonus };
+  const full = growTo(p, made.ratings, 400), rolls = full.rolls || [], keys = Object.keys(p.train);
+  if (rolls.length !== full.wins || rolls.length < 3) bad(`roll log has ${rolls.length} entries, wins ${full.wins} (need >= 3 to test)`);
+  let pot = POT_START; for (const x of rolls) { const y = rollK(100, x.k, pot); if (y.won !== x.won || !!y.jack !== !!x.jack) bad(`log entry k=${x.k} differs from rollK`); pot = y.pot; if (!keys.includes(x.name)) bad(`log entry k=${x.k} named ${x.name}, not a split key`); }
+  if (new Set(rolls.map(x => x.k)).size !== rolls.length) bad('a roll is logged twice');
+  const half = growTo(p, made.ratings, 150), rest = growTo(p, made.ratings, 400, JSON.parse(JSON.stringify(checkpointOf(half))));
+  if (!same(rest.rolls, full.rolls)) bad('roll log from a checkpoint differs from one from creation');
+  const split = { con: 70, pow: 30 }, n = 20000, got = { con: 0, pow: 0 };
+  for (let k = 1; k <= n; k++) got[rollName(SECRET, k, split)]++;
+  if (Math.abs(got.pow / n - 0.3) > 0.015) bad(`name odds: pow ${got.pow / n}, want 0.3`);
+  if (rollName(SECRET, 9, split) !== rollName(SECRET, 9, split)) bad('rollName is not deterministic');
+}
+
 if (problems.length) { console.error(`roll check FAILED (${problems.length}):\n` + problems.slice(0, 30).map(x => '  - ' + x).join('\n')); process.exit(1); }
-console.log('roll check ok: start potential, deterministic seeded rolls, win / jackpot shares, effort and age gates, checkpoint replay, secret stored and never shown, legacy players get one on first read');
+console.log('roll check ok: start potential, deterministic seeded rolls, win / jackpot shares, effort and age gates, checkpoint replay, secret stored and never shown, legacy players get one on first read, win log named by the split');
