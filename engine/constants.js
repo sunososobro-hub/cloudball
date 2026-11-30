@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.44';
+export const ENGINE_VERSION = '0.4.45';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -230,6 +230,13 @@ export const FB_HR_DIST = [114, 22];
 export const POW_DIST_LO = 0.5;
 export const POW_DIST_HI = 1.6;
 export const POW_DIST_W = 0.7;
+/* #1100 part 5: the same pow scales every other air-ball hit or out (LD, FB; not PU, not GB): distance, hang time and apex of a batted
+ * ball are multiplied by 1 + POW_BALL_W * (position of pow between POW_DIST_LO..HI, minus where the median pow POW_BALL_MID sits,
+ * capped at +-POW_BALL_CAP): a strong hitter's fly goes farther and stays up longer, a weak one's is shorter. No new draw (R keeps
+ * its sequence); mean-neutral at the median so league rates hold; a non-HR fly stays inside the wall (FENCE_R). */
+export const POW_BALL_W = 0.2;
+export const POW_BALL_MID = 0.91;
+export const POW_BALL_CAP = 0.5;
 export const FB_OUT_DIST = [65, 35];
 export const FB_HIT_DIST = [85, 25];
 export const FB_HANG = [3.4, 1.4];
