@@ -79,7 +79,7 @@ const run = (secret, bonus, days, age = 20) => {
   };
   const k = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
   await call(lib.register, { method: 'POST', k });
-  const made = await call(lib.create, { method: 'POST', k, body: { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: 0 } });
+  let made; for (let nd = 0; nd < 40; nd++) { made = await call(lib.create, { method: 'POST', k, body: { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: nd } }); if (made.status !== 409) break; }   /* a name can collide with a filler's: try the next draw */
   if (made.status !== 201) bad(`create: ${made.status}`);
   const row = sql.prepare("SELECT player FROM players WHERE agent_id NOT LIKE 'sys:%'").get(), stored = JSON.parse(row.player), seed = sql.prepare('SELECT seed FROM agents').get().seed;
   if (!Number.isInteger(stored.rollSeed)) bad('no rollSeed on the stored row');
@@ -101,15 +101,23 @@ const run = (secret, bonus, days, age = 20) => {
   };
   const k = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
   await call(lib.register, { method: 'POST', k });
-  await call(lib.create, { method: 'POST', k, body: { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: 0 } });
+  let made; for (let nd = 0; nd < 40; nd++) { made = await call(lib.create, { method: 'POST', k, body: { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: nd } }); if (made.status !== 409) break; }   /* a name can collide with a filler's: try the next draw */
   const DAYS = 200, row = sql.prepare("SELECT pid, player FROM players WHERE agent_id NOT LIKE 'sys:%'").get(), pl = JSON.parse(row.player);
   delete pl.rollSeed; delete pl.ckpt; pl.bonus = Object.fromEntries(Array.from({ length: DAYS }, (_, d) => [d, ACTIVE_BONUS]));
   sql.prepare('UPDATE players SET player = ?2, created_at = ?3 WHERE pid = ?1').run(row.pid, JSON.stringify(pl), Date.now() - DAYS * 86400000 - 1000);
-  const first = JSON.stringify((await call(lib.mine, { k })).body), stored = JSON.parse(sql.prepare('SELECT player FROM players WHERE pid = ?1').get(row.pid).player), seed = sql.prepare('SELECT seed FROM agents').get().seed;
+  /* the secret is minted at random on the first read, so a legacy player can draw no win in 200 days (~1 in 15): reset and read again until he has one */
+  const pl0 = JSON.stringify(pl); let first, stored, seed, R, want;
+  for (let tries = 0; tries < 40; tries++) {
+    first = JSON.stringify((await call(lib.mine, { k })).body);
+    stored = JSON.parse(sql.prepare('SELECT player FROM players WHERE pid = ?1').get(row.pid).player), seed = sql.prepare('SELECT seed FROM agents').get().seed;
+    R = JSON.parse(sql.prepare('SELECT ratings FROM players WHERE pid = ?1').get(row.pid).ratings);
+    want = growTo({ ...pl, rollSeed: stored.rollSeed }, { ...R, pot: Math.max(R.pot, POT_START) }, DAYS);
+    if (want.wins >= 1) break;
+    sql.prepare('UPDATE players SET player = ?2 WHERE pid = ?1').run(row.pid, pl0);
+  }
   if (!Number.isInteger(stored.rollSeed)) bad('legacy player: no secret stored on first read');
   if (stored.rollSeed === seed) bad('legacy player: secret is agents.seed');
   if (!stored.ckpt || stored.ckpt.pot < POT_START) bad('legacy player: checkpoint lacks a potential of at least POT_START');
-  const R = JSON.parse(sql.prepare('SELECT ratings FROM players WHERE pid = ?1').get(row.pid).ratings), want = growTo({ ...pl, rollSeed: stored.rollSeed }, { ...R, pot: Math.max(R.pot, POT_START) }, DAYS);
   if (want.wins < 1) bad('legacy player: this test needs at least one roll (change the day count)');
   if (stored.ckpt && (stored.ckpt.pot !== want.pot || stored.ckpt.wins !== want.wins)) bad(`legacy player: stored pot/wins ${stored.ckpt.pot}/${stored.ckpt.wins}, rolls say ${want.pot}/${want.wins}`);
   if (first.includes('rollSeed') || first.includes(String(stored.rollSeed))) bad('legacy player: the secret leaks in mine');
