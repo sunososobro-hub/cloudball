@@ -4,6 +4,7 @@
  *   - three pitches at creation (extras CREATE.extraPitchDrop under his stuff) are not worse than one pitch (RA9),
  *   - three trained pitches are not better than one, or better by more than MAX_EDGE,
  *   - #1165: a zero-day trained build plays differently from the creation build, or a season of training does not raise his stuff,
+ *     or (part 3) leaves a thrown pitch with less gain than his stuff (PITCH_FOLLOW),
  *   - makePlayer does not start the extras lower, or sitePlayer drops the list or throws a pitch still being learned.
  * #1165: 800 games (about 8 s): at 150 the 3 % edges of the retuned VARIETY_PER_PITCH drown in seed noise.
  * Factory games stay byte-identical: run.mjs. static.mjs runs this file. Usage: node tests/variety.check.mjs */
@@ -25,6 +26,10 @@ const t0 = trainedBuild('MR', ['直球'], 0), stuff60 = ratingsOf.raw(true, 'stu
 const a0 = measureRole('MR', t0.build, 30), b0 = measureRole('MR', () => ({ stuff: stuff60, pitches: ['直球'] }), 30);
 if (JSON.stringify(a0) !== JSON.stringify(b0)) problems.push(`zero-day trained ${JSON.stringify(a0)} != creation ${JSON.stringify(b0)}`);
 if (!(trainedBuild('CL', ['直球', '滑球', '曲球']).abil.stuff > 60)) problems.push('a season of training did not raise stuff');
+/* #1165 part 3: thrown pitches follow the stuff gain (PITCH_FOLLOW), so a season never leaves the fastball under his stuff */
+for (const role of ['SP', 'CL']) { const a = trainedBuild(role, ['直球']).abil, a3 = trainedBuild(role, ['直球', '滑球', '曲球']).abil;
+  if (!(a['直球'] >= a.stuff) || !(a3['直球'] >= a3.stuff)) problems.push(`${role}: trained 直球 ${a['直球'].toFixed(1)} / ${a3['直球'].toFixed(1)} under stuff ${a.stuff.toFixed(1)} / ${a3.stuff.toFixed(1)}`);
+  if (!(a3['滑球'] - (60 - CREATE.extraPitchDrop) >= a3.stuff - 60)) problems.push(`${role}: trained 滑球 ${a3['滑球'].toFixed(1)} gained less than stuff ${a3.stuff.toFixed(1)}`); }
 const c = { kind: 'pit', role: 'SP', throws: 'R', build: 'normal', look: { head: 0, skin: 0, hair: 0 }, points: { stuff: 66, ctrl: 66, arm: 51 }, pitches: ['直球', '滑球', '曲球'] };
 let p = null; try { p = makePlayer(7, c).player; } catch (e) { problems.push('makePlayer: ' + e.message); }
 if (p && JSON.stringify(p.pitches) !== JSON.stringify({ 直球: 66, 滑球: 66 - CREATE.extraPitchDrop, 曲球: 66 - CREATE.extraPitchDrop })) problems.push(`created pitches ${JSON.stringify(p && p.pitches)}`);
