@@ -53,6 +53,9 @@ export const CREATE = {
   /* the engine's pitches; the first (直球) is in every list. starterPitches: the most a created pitcher starts with */
   pitches: PITCH_TYPES.map(t => t[0]),
   starterPitches: 3,
+  /* #1154: every pitch past 直球 starts this many display points under his stuff (not under floor): more pitches, weaker
+   * at first and trained up; one pitch, a little stronger. league/tools/pitch_mix_sim.mjs measures it (PR of #1154) */
+  extraPitchDrop: 20,
   hands: ['L', 'R'],
   /* build -> body blend weights (render) and height range in metres */
   builds: {
@@ -241,7 +244,7 @@ export function makePlayer(seed, c, rollSeed) {
   }
   if (created) p.rollSeed = rollSeed >>> 0;
   if (c.temper !== undefined) p.temper = c.temper;   /* #379: no draw, other fields unchanged */
-  if (pit && c.pitches) p.pitches = Object.fromEntries(CREATE.pitches.filter(n => c.pitches.includes(n)).map(n => [n, c.points.stuff]));
+  if (pit && c.pitches) p.pitches = Object.fromEntries(CREATE.pitches.filter(n => c.pitches.includes(n)).map((n, i) => [n, i ? Math.max(CREATE.floor, c.points.stuff - CREATE.extraPitchDrop) : c.points.stuff]));   /* #1154: extras start lower */
   const tk = trainKeys(c.kind, pit && c.pitches ? Object.keys(p.pitches) : null), split = c.train || defaultSplit(c.kind, c.role, pit && c.pitches ? Object.keys(p.pitches) : null);
   Object.assign(p, { body: custom ? Object.fromEntries(CREATE.bodyKeys.map(k => [k, c.body[k] / 100])) : { ...B.body }, ht, look: { ...c.look }, train: Object.fromEntries(tk.map(k => [k, split[k]])) });
   return { player: p, ratings: ratingsOf(p) };
