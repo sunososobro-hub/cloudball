@@ -42,6 +42,17 @@ for (const h of NEVER_MIRROR_HOSTS) { const r = siteOf(h); if (r.mark === 'mirro
   const w = sampleApi('/api/player', { method: 'POST' });
   if (w.status !== 403 || w.body.ok || w.body.why !== PREVIEW_WHY) bad('a write on the mirror must be refused with why "preview"');
 }
+/* #1141 part 5: the view beacons (ui/stats.js, play.html) post nothing on the mirror (it has no /api); baseball9.html loads ui/site.js (bar + SITE) */
+{
+  const statsJs = read('ui/stats.js');
+  const run = h => { const ctx = { location: { hostname: h, protocol: 'https:', search: '' }, document: { documentElement: { dataset: {} } } }; ctx.globalThis = ctx; vm.runInNewContext(siteJs, ctx);
+    let touched = 0; ctx.navigator = { sendBeacon: () => { touched++; return true; } }; ctx.fetch = () => { touched++; return Promise.resolve(); };
+    ctx.crypto = { getRandomValues: a => { touched++; return a; } }; ctx.performance = { now: () => 0 }; ctx.addEventListener = () => { touched++; };
+    try { vm.runInNewContext(statsJs, ctx); } catch (e) { /* half a DOM: whatever runs past the guard counts */ } return touched; };
+  for (const h of MIRROR_HOSTS) if (run(h) !== 0) bad(`ui/stats.js starts counting on mirror host "${h}"`);
+  if (run('cloudball.org') === 0) bad('ui/stats.js must still count on cloudball.org (the guard is too wide)');
+  if (!/<script src="ui\/site\.js"><\/script>/.test(read('baseball9.html'))) bad('baseball9.html must load ui/site.js (mirror bar, SITE for ui/baseball9/me.js)');
+}
 /* #1141 part 2: 我的球員 (index.html#me) on the mirror draws the sample player from the sample list; no other host gets him, and its writes are refused */
 {
   const { sampleApi, mirrorMyId, SAMPLE_ME_ID, SAMPLE_PLAYERS } = await import('../ui/sample-api.js');

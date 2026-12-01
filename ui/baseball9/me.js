@@ -3,7 +3,16 @@
 import { meSpecOf } from './field3d.js';
 
 export const FA_PAGES = 5;
-export async function findMe(id, get = globalThis.fetch) {
+/* #1141 part 5: on the GitHub Pages mirror (SITE.name 'mirror') /api answers from ui/sample-api.js, never the network
+ * (open baseball9.html?player=sample-1 there); every other host fetches as before. Loaded only on the mirror. */
+export const siteGet = async (url, opts) => {
+  if (globalThis.SITE && globalThis.SITE.name === 'mirror' && String(url).startsWith('/api/')) {
+    const { sampleOr } = await import('../sample-api.js'); const s = sampleOr(globalThis.SITE, url, opts);
+    return { ok: s.status === 200, status: s.status, json: async () => s.body };
+  }
+  return globalThis.fetch(url, opts);
+};
+export async function findMe(id, get = siteGet) {
   if (id == null || id === '' || typeof get !== 'function') return null;
   let after = '';
   for (let pg = 0; pg < FA_PAGES; pg++) {
