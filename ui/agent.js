@@ -21,6 +21,7 @@ const BUILD = { normal: '標準', slim: '精瘦', power: '力量型', heavy: '�
 const BAT_RATINGS = { con: '打擊', pow: '長打', eye: '選球', spd: '速度', arm: '傳球', def: '守備' };
 const PIT_RATINGS = { stuff: '球威', ctrl: '控球', arm: '臂力' };
 const KIND = { bat: '打者', pit: '投手' };
+const STEP_NAME = ['名字', '位置', '外型', '能力', '去向'], STEP_HEAD = ['他叫什麼名字？', '他守哪裡？', '他長什麼樣子？', '他的能力怎麼分？', '他先去哪裡？'];
 /* #438: where a new player starts (league/freeagents.js PLACES), one button each with its one-line text; the server stores it */
 export const PLACE = { second: ['二軍', '明天開始出賽，每場都有成績單。'], free: ['自由市場', '等球隊來挑。'] };
 const placeLabel = p => `${PLACE[p][0]}：${PLACE[p][1]}`;
@@ -47,7 +48,10 @@ async function api(path, { method = 'GET', body, key } = {}) {
 const isClosed = r => !r.body || r.status === 0 || r.status === 404 || r.status === 405 || r.status === 501 || r.body.why === 'closed';
 /* the live preview (#189): sticky box at the top; it shows the choice being made, or a player picked from a list */
 const preview = makePreview($('stage'));
-const showPreview = (spec, caption) => { $('stage').hidden = false; $('stageCap').textContent = caption; preview.show(spec); };
+const showPreview = (spec, caption, maker) => {
+  $('stage').hidden = false; $('stageCap').textContent = caption; preview.show(spec);
+  if ($('wiz')) $('wiz').hidden = false; if ($('cardInfo')) $('cardInfo').hidden = !maker;   /* the card's name line belongs to the maker only */
+};
 const say = (text, err) => { const s = $('status'); s.textContent = text; s.hidden = !text; s.classList.toggle('err', !!err); };
 
 /* ---- 取回 (#435): the browser remembers the ids it released (site-page.js); the server decides again who may take him back ---- */
@@ -116,7 +120,7 @@ function showMine(row) {
   const s = $('mine'); s.replaceChildren(el('h2', null, '你的球員'));
   const ul = el('ul', 'roster me'); ul.appendChild(playerRow(row)); s.append(ul, placeBox(row), el('p', 'left', '每個人只能有一位。'));
   if (pid != null && (row.kind === 'bat' || row.kind === 'pit')) s.append(agentSetBox({ api, key: store.get(), pid, kind: row.kind, storage: localStorage, isClosed }));   /* #795 part 5 */
-  s.hidden = false; $('maker').hidden = true; if ($('claim')) $('claim').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
+  s.hidden = false; $('maker').hidden = true; if ($('wiz')) $('wiz').classList.add('solo'); if ($('claim')) $('claim').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
   if (list.page) loadList(true);
 }
 
@@ -180,7 +184,7 @@ const defaults = kind => ({ kind, [kind === 'bat' ? 'pos' : 'role']: kind === 'b
   look: { head: 0, skin: 0, hair: 0 }, points: evenPoints(kind) });
 
 function buildMaker(key, state) {
-  const s = $('maker'); s.replaceChildren(el('h2', null, '建立你的球員'));
+  const s = $('maker'); s.replaceChildren();
   const draw = { n: 0, name: '', busy: false };
   let place = DEFAULT_PLACE;   /* #438: not part of the choice validateCreate judges; posted beside it */
   const form = el('div'), nameBox = el('div', 'namebox'), nameText = el('b', null, '…');
@@ -190,8 +194,9 @@ function buildMaker(key, state) {
   const typedMsg = el('p', 'left'); typedMsg.setAttribute('role', 'status');
   const nameField = el('fieldset', 'field'); nameField.append(el('legend', null, '名字（自己取，或用抽的）'), typed, typedMsg, nameBox);
   const left = el('p', 'left'), make = el('button', 'btn', '建立球員'); make.type = 'button';
+  const blockBox = el('div', 'left need'), blockMsg = el('span'), blockGo = el('button', 'chip', ''); blockGo.type = 'button'; blockGo.onclick = () => go(Number(blockGo.dataset.step)); blockBox.append(blockMsg, blockGo);
   const msg = el('p', 'status'); msg.setAttribute('role', 'status');
-  const fit = el('p', 'left fit'), slotNeed = el('p', 'left need'), cmp = $('stageNeed') || el('p', 'left need'), tags = {};
+  const fit = el('p', 'left fit'), slotNeed = el('p', 'left need'), cmp = el('p', 'left need'), tags = {};
   let data = null; rosterData.then(d => { data = d; showNeeds(); });
   const showNeeds = () => {   /* the same state the form posts; nothing here is sent anywhere */
     if (!data) return;
@@ -200,9 +205,12 @@ function buildMaker(key, state) {
     for (const [k, t] of Object.entries(tags)) t.textContent = abilityTag(data.needs, k);
     cmp.textContent = compareLine(data.players, state); cmp.hidden = false;
   };
+  const cm = () => Math.round(state.ht * 100);
+  const metaLine = () => state.kind === 'bat' ? `${POS[state.pos]}・${HAND[state.bats]}打・${cm()} cm` : `${ROLE[state.role]}・${HAND[state.throws]}投・${cm()} cm`;
+  const cardLive = () => { if ($('cardName')) { $('cardName').textContent = shownName() || '…'; $('cardMeta').textContent = metaLine(); } };
   const shownName = () => typed.value.trim() || draw.name;
   const choice = () => typed.value.trim() ? { ...state, name: typed.value.trim() } : { ...state, nameDraw: draw.n };
-  const look = () => showPreview({ ...specOfChoice(choice()), seed: shownName() }, shownName() ? `${shownName()}（還沒建立）` : '你正在捏的球員');   /* the same object that is posted */
+  const look = () => { showPreview({ ...specOfChoice(choice()), seed: shownName() }, shownName() ? `${shownName()}（還沒建立）` : '你正在捏的球員', true); cardLive(); };   /* the same object that is posted */
   const refresh = () => {
     const keys = pointKeys(state), free = budgetOf(state) - keys.reduce((t, k) => t + state.points[k], 0);
     left.textContent = free ? `還有 ${free} 點沒分配。分完才能建立。` : '點數分配完了。'; left.classList.toggle('ok', !free);
@@ -210,6 +218,9 @@ function buildMaker(key, state) {
     const typedWhy = typed.value.trim() ? nameProblem(typed.value) : '';
     typedMsg.textContent = typedWhy ? NAME_WHY(typedWhy) : ''; typedMsg.classList.toggle('err', !!typedWhy);
     make.disabled = !!validateCreate(choice()).length || !shownName() || draw.busy;
+    const block = typedWhy || !shownName() ? ['名字還沒好。', 0] : free ? [`還有 ${free} 點沒分配。`, 3] : validateCreate(choice()).length ? ['有一項選擇不對，請回頭檢查。', 1] : null;   /* #1137: say why 建立球員 is off, with a way to the step */
+    blockBox.hidden = !block || draw.busy; if (block) { blockMsg.textContent = block[0]; blockGo.dataset.step = String(block[1]); blockGo.textContent = `去第 ${block[1] + 1} 步：${STEP_NAME[block[1]]}`; }
+    cardLive(); if (step === 1) setHead();
     showNeeds();
   };
   const edit = fn => v => { fn(v); look(); };   /* every pick that can change the body redraws it at once */
@@ -229,32 +240,32 @@ function buildMaker(key, state) {
 
   const kindRow = chipRow('打者或投手', Object.entries(KIND), state.kind, v => { for (const k of Object.keys(state)) delete state[k]; Object.assign(state, defaults(v)); buildFields(); refresh(); look(); });
   /* #1134: one card 「球員類型」: 打者/投手, 守備位置 or 投手角色, 打擊方向 or 投球手, 體型 預設, then the team-need line at the bottom */
-  const card = el('fieldset', 'field card'), fields = el('div', 'card-rows'), more = el('div');
+  const card = el('fieldset', 'field card'), fields = el('div', 'card-rows'), more = el('div'), abil = el('div');
   card.append(el('legend', null, '球員類型'), kindRow, fields);
   /* #442: body mix (whole percents, sum <= CREATE.bodyMax) and height (whole cm) sliders; presets above fill them */
   function bodyFields() {
-    const box = el('fieldset', 'field'), grid = el('div', 'pts'), keys = CREATE.bodyKeys, [lo, hi] = CREATE.htRange.map(h => Math.round(h * 100));
-    box.appendChild(el('legend', null, `身形（瘦、壯、重加起來不超過 ${CREATE.bodyMax}%，身高 ${lo} 到 ${hi} 公分）`));
-    const slider = (label, min, max, value, aria, onset, unit) => {
+    const box = el('fieldset', 'field'), grid = el('div', 'pts'), hgrid = el('div', 'pts'), fine = el('details', 'fine'), keys = CREATE.bodyKeys, [lo, hi] = CREATE.htRange.map(h => Math.round(h * 100));
+    box.appendChild(el('legend', null, `身形與身高（身高 ${lo} 到 ${hi} 公分）`));
+    const slider = (label, min, max, value, aria, onset, unit, g = grid) => {
       const row = el('div', 'pt'), input = el('input'), out = el('output', 'num', value + unit);
       input.type = 'range'; input.min = min; input.max = max; input.step = 1; input.value = value; input.setAttribute('aria-label', aria);
       input.oninput = () => { const v = onset(Number(input.value)); input.value = v; out.textContent = v + unit; look(); refresh(); };
-      row.append(el('span', null, label), input, out); grid.appendChild(row);
+      row.append(el('span', null, label), input, out); g.appendChild(row);
     };
     for (const k of keys) slider(BODY[k], 0, CREATE.bodyMax, state.body[k], BODY[k], v => {   /* stops where the other two leave room */
       const others = keys.reduce((t, o) => t + (o === k ? 0 : state.body[o]), 0); return (state.body[k] = Math.min(v, CREATE.bodyMax - others)); }, '%');
-    slider('身高', lo, hi, Math.round(state.ht * 100), '身高（公分）', v => { state.ht = v / 100; return v; }, ' cm');
-    box.appendChild(grid); return box;
+    slider('身高', lo, hi, Math.round(state.ht * 100), '身高（公分）', v => { state.ht = v / 100; return v; }, ' cm', hgrid);
+    fine.append(el('summary', null, `細調（瘦、壯、重加起來不超過 ${CREATE.bodyMax}%）`), grid);   /* #1137: the three body sliders sit behind 細調 */
+    box.append(hgrid, fine); return box;
   }
   function buildFields() {
-    const bat = state.kind === 'bat'; fields.replaceChildren(); more.replaceChildren(); for (const k of Object.keys(tags)) delete tags[k];
+    const bat = state.kind === 'bat'; fields.replaceChildren(); more.replaceChildren(); abil.replaceChildren(); for (const k of Object.keys(tags)) delete tags[k];
     kindRow.querySelectorAll('.chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === state.kind)));
     fields.append(
       chipRow(bat ? '守備位置' : '投手角色', Object.entries(bat ? POS : ROLE).filter(([v]) => (bat ? CREATE.positions : CREATE.roles).includes(v)), bat ? state.pos : state.role, edit(v => { state[bat ? 'pos' : 'role'] = v; refresh(); })),
-      chipRow(bat ? '打擊方向' : '投球手', CREATE.hands.map(h => [h, bat ? `${HAND[h]}打` : `${HAND[h]}投`]), bat ? state.bats : state.throws, edit(v => { state[bat ? 'bats' : 'throws'] = v; })),
-      chipRow('體型預設', Object.keys(CREATE.builds).map(b => [b, `體型・${BUILD[b]}`]), null, v => { state.body = presetBody(v); state.ht = presetHt(v); buildFields(); refresh(); look(); }),
-      slotNeed);
+      chipRow(bat ? '打擊方向' : '投球手', CREATE.hands.map(h => [h, bat ? `${HAND[h]}打` : `${HAND[h]}投`]), bat ? state.bats : state.throws, edit(v => { state[bat ? 'bats' : 'throws'] = v; })));
     more.append(
+      chipGroup('體型', Object.keys(CREATE.builds).map(b => [b, BUILD[b]]), null, v => { state.body = presetBody(v); state.ht = presetHt(v); buildFields(); refresh(); look(); }),
       bodyFields(),
       /* #441: 外觀 chips, only the look numbers the preview and the game draw (ui/preview-spec.js LOOK_CHIPS); look.skin stays 0 (draws nothing off max) */
       ...Object.entries(LOOK_CHIPS).map(([k, labels]) => chipGroup(LOOK_LEGEND[k], labels.map((l, i) => [i, l]), state.look[k], edit(v => { state.look = { ...state.look, [k]: Number(v) }; }))));
@@ -271,7 +282,7 @@ function buildMaker(key, state) {
       if (WORD[k]) { const tag = el('span', 'left need'); tags[k] = tag; grid.appendChild(tag); }
     }
     if (bat) pts.appendChild(el('p', 'left', RBI_NOTE));
-    pts.append(grid, left); if (bat) pts.appendChild(fit); more.appendChild(pts);
+    pts.append(grid, left); if (bat) pts.appendChild(fit); abil.appendChild(pts);
   }
   buildFields();
   make.onclick = async () => {
@@ -280,10 +291,28 @@ function buildMaker(key, state) {
     if (r.body && r.body.ok) { showMine(r.body.player); return; }
     msg.classList.add('err'); msg.textContent = isClosed(r) ? '還沒開放。' : (WHY[r.body.why] || '建立失敗，等一下再試。');
     if (r.body && r.body.why === 'already') { const m = await api('/api/player', { key }); if (m.body && m.body.player) showMine(m.body.player); }
-    else if (r.body && r.body.why === 'name' && !typed.value.trim()) drawName(draw.n + 1); else refresh();
+    else if (r.body && r.body.why === 'name') { go(0); if (!typed.value.trim()) drawName(draw.n + 1); else refresh(); }   /* a rejected field jumps to the step that holds it */
+    else { if (r.body && r.body.why === 'invalid') go(1); refresh(); }
   };
   const placeRow = chipGroup('一建立就去哪裡', PLACES.map(p => [p, placeLabel(p)]), place, v => { place = v; }, 'place');
-  form.append(nameField, card, more, placeRow, make, msg, el('p', 'left', KEY_WARN)); s.appendChild(form); s.hidden = false; refresh(); drawName(0); showClaim(key);
+  /* #1137 part 1: five steps, one visible at a time. The panels stay in the DOM, so values survive moving between steps and a failed submit. */
+  const info = el('div', 'infos'); info.append(slotNeed, cmp);
+  const panels = [nameField, el('div'), more, abil, el('div')]; panels[1].append(card, info); panels[4].append(placeRow, blockBox, make, msg, el('p', 'left', KEY_WARN));
+  const pills = el('ol', 'wiz-pills'), kick = el('div', 'wiz-kick'), head = el('h2'), nav = el('div', 'wiz-nav'), back = el('button', 'btn ghost'), next = el('button', 'btn');
+  back.type = next.type = 'button'; back.onclick = () => go(step - 1); next.onclick = () => go(step + 1);
+  const pillBtns = STEP_NAME.map((n, i) => { const li = el('li'), b = el('button', null, `${i + 1} ${n}`); b.type = 'button'; b.onclick = () => go(i); li.appendChild(b); pills.appendChild(li); return b; });
+  let step = 0;
+  const setHead = () => { head.textContent = step === 1 && state.kind === 'pit' ? '他的角色是什麼？' : STEP_HEAD[step]; };
+  function go(n) {
+    step = Math.max(0, Math.min(STEP_NAME.length - 1, n));
+    panels.forEach((p, i) => { p.hidden = i !== step; p.classList.add('wiz-step'); });
+    pillBtns.forEach((b, i) => { b.className = i < step ? 'done' : i === step ? 'cur' : 'later'; if (i === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute && b.removeAttribute('aria-current'); });
+    kick.textContent = `第 ${step + 1} 步・共 ${STEP_NAME.length} 步`; setHead();
+    back.hidden = step === 0; next.hidden = step === STEP_NAME.length - 1;
+    if (step) back.textContent = `← ${STEP_NAME[step - 1]}`; if (step < STEP_NAME.length - 1) next.textContent = `下一步：${STEP_NAME[step + 1]}`;
+  }
+  nav.append(back, next); go(0);
+  form.append(pills, kick, head, ...panels, nav); s.appendChild(form); s.hidden = false; refresh(); drawName(0); showClaim(key);
 }
 
 /* ---- account (#350): no button, no heading. A browser without a key makes one and signs up by itself, then shows the maker. ---- */
