@@ -152,6 +152,11 @@ export const LEARN_SHARE = 15;
  * of the stuff gain, even from a one-pitch pitcher. 1 = the gap to his stuff only closes by the pitch's own share
  * (data: league/tools/pitch_mix_sim.mjs in the PR). A pitch being learned does not follow; nothing follows a decline. */
 export const PITCH_FOLLOW = 1;
+/* #1165 part 4: a thrown pitch still below his stuff gains PITCH_CATCHUP times the stuff gain more in that step, never past
+ * his stuff (the catch-up stops at it). Without it the extras of a created three-pitch pitcher (CREATE.extraPitchDrop under
+ * stuff) only closed the gap by their own share and sat ~17 under stuff after a season, so the trained three-pitch build
+ * never beat the one-pitch build (data: league/tools/pitch_mix_sim.mjs 4000 in the PR). */
+export const PITCH_CATCHUP = 1;
 const isPitch = k => PITCH_NAMES.includes(k);
 export const knownPitches = s => PITCH_NAMES.filter(n => n in s.abil && s.abil[n] >= LEARN_AT);
 export const trainKeys = (kind, pitches) => [...KEYS[kind], ...(kind === 'pit' && pitches ? pitches : [])];
@@ -238,7 +243,10 @@ export function trainDay(s, r, bonus = 0) {
       }
       /* #1165 part 3: thrown pitches follow the stuff gain of this step (not counted in `used`: it is no split share) */
       const sg = 'stuff' in next ? next.stuff - s.abil.stuff : 0;
-      if (sg > 0) for (const k of Object.keys(next)) if (isPitch(k) && s.abil[k] >= LEARN_AT) next[k] = Math.min(ABIL_MAX, next[k] + PITCH_FOLLOW * sg);
+      if (sg > 0) for (const k of Object.keys(next)) if (isPitch(k) && s.abil[k] >= LEARN_AT) {
+        const up = next[k] + PITCH_FOLLOW * sg;
+        next[k] = Math.min(ABIL_MAX, up < next.stuff ? Math.min(next.stuff, up + PITCH_CATCHUP * sg) : up);
+      }
       return { next, got };
     };
     let part = grow(() => true);
