@@ -27,7 +27,7 @@ class El {
   addEventListener() {}
   all(test, out = []) { if (test(this)) out.push(this); for (const c of this.children) c.all?.(test, out); return out; }
 }
-const IDS = ['account', 'status', 'stage', 'stageCap', 'maker', 'claim', 'mine', 'market', 'faList', 'faEmpty', 'faMore', 'sortBar'];
+const IDS = ['account', 'status', 'wiz', 'stage', 'stageCap', 'cardInfo', 'cardName', 'cardMeta', 'maker', 'claim', 'mine', 'market', 'faList', 'faEmpty', 'faMore', 'sortBar'];
 const page = () => Object.fromEntries(IDS.map(id => [id, Object.assign(new El('div'), { hidden: id !== 'status' })]));
 
 /* one run of the page: `mode` says what the browser and the server do */
@@ -67,16 +67,30 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   if (r.dom.maker.textContent.includes('先成為經紀人') || buttons(r.dom).includes('一鍵開始')) bad('the maker must not show the old register heading or button');
   if (r.dom.status.textContent && !r.dom.status.hidden) bad(`fresh load: no status line expected once signed up, saw 「${r.dom.status.textContent}」`);
 }
-/* 1b. #1134: one 球員類型 card holds 打者/投手, 守備位置, 打擊方向, 體型 預設 (chips only, no heading of their own), the team-need line last */
+/* 1b. #1134 / #1137: one 球員類型 card holds 打者/投手, 守備位置, 打擊方向 (chips only, no heading of their own); 體型 presets moved to the 外型 step */
 {
   const r = await run({}), legends = r.dom.maker.all(e => e.tag === 'legend').map(e => e.textContent);
   const cards = r.dom.maker.all(e => e.tag === 'fieldset' && / card\b/.test(' ' + e.className));
   if (cards.length !== 1 || !legends.includes('球員類型')) bad(`#1134: expected one 球員類型 card, saw ${cards.length}`);
   for (const old of ['位置類型', '守備位置', '打擊方向', '體型預設']) if (legends.includes(old)) bad(`#1134: 「${old}」 must not be a heading of its own`);
   const texts = cards[0] ? cards[0].all(e => e.tag === 'button').map(b => b.textContent) : [];
-  for (const need of ['打者', '投手', '捕手', '左打', '右打', '體型・標準']) if (!texts.includes(need)) bad(`#1134: the card lacks the chip 「${need}」`);
-  const rows = cards[0] ? cards[0].children : []; const last = rows[rows.length - 1], inner = last && last.children ? last.children[last.children.length - 1] : null;
-  if (!inner || !/need/.test(inner.className || '')) bad('#1134: the team-need line must be the last thing in the card');
+  for (const need of ['打者', '投手', '捕手', '左打', '右打']) if (!texts.includes(need)) bad(`#1134: the card lacks the chip 「${need}」`);
+  if (!buttons(r.dom).includes('標準')) bad('#1137: the 外型 step lacks the 體型 chips');
+}
+/* 1c. #1137 part 1: five steps, one panel visible at a time; the pills and the next / back buttons move between them; 建立球員 lives on the last step */
+{
+  const r = await run({}), form = r.dom.maker.children[0];
+  const panels = form.children.filter(c => / wiz-step\b/.test(' ' + c.className)), vis = () => panels.map(p => !p.hidden).join();
+  if (panels.length !== 5 || vis() !== 'true,false,false,false,false') bad(`#1137: expected 5 step panels with only the first shown, saw ${panels.length} / ${vis()}`);
+  const pills = r.dom.maker.all(e => e.tag === 'ol')[0], pb = pills ? pills.all(e => e.tag === 'button') : [];
+  if (pb.map(b => b.textContent.replace(/^\d /, '')).join() !== '名字,位置,外型,能力,去向') bad('#1137: pills must be 名字 位置 外型 能力 去向');
+  const next = r.dom.maker.all(e => e.tag === 'button' && e.textContent.startsWith('下一步：'))[0];
+  if (!next || next.textContent !== '下一步：位置') bad('#1137: the primary button says 下一步：<next step>');
+  else { next.onclick(); if (vis() !== 'false,true,false,false,false') bad('#1137: 下一步 shows the second step only'); }
+  pb[4] && pb[4].onclick(); if (vis() !== 'false,false,false,false,true') bad('#1137: tapping a pill jumps to its step');
+  if (!panels[4].all(e => e.tag === 'button' && e.textContent === '建立球員').length) bad('#1137: 建立球員 is on the last step');
+  pb[2] && pb[2].onclick(); const draw = r.dom.maker.all(e => e.tag === 'input' && e.attrs['aria-label'] === '球員名字')[0];
+  if (draw && draw.value !== '') bad('#1137: typed values stay in the DOM across steps');
 }
 /* 2. storage refused: the same message as before, no maker, no sign-up call */
 {
