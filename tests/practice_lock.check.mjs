@@ -54,7 +54,7 @@ if (practiceOpponent({ guilds: [lock.guilds[0]] }, lock.guilds[0].id, 1) !== nul
 /* a game */
 const calls = [], realFetch = globalThis.fetch;
 globalThis.fetch = (...x) => { calls.push(String(x[0])); return Promise.reject(new Error('no network')); };
-const play = () => { const g = practiceGame(lock, 'aaaaaaaaaaaa', 'bbbbbbbbbbbb', players, 811); return { g, r: practiceOpening(g.a, engine, mem(), '2026-11-28', g.rosters) }; };
+const play = () => { const g = practiceGame(lock, 'aaaaaaaaaaaa', 'bbbbbbbbbbbb', players, 811); return { g, r: practiceOpening(g.a, engine, g.rosters) }; };
 const x1 = play(), x2 = play();
 globalThis.fetch = realFetch;
 if (calls.length) fail(`practice game made ${calls.length} call(s)`);
