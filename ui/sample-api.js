@@ -4,6 +4,7 @@
  * (publicRow, list, draw, register) and functions/lib/guild.js (mine). A GET with no sample answers like a closed API (404, no body); a write is refused with
  * why 'preview'. The one exception is the silent sign-up (POST /api/agent): the maker only shows after it, and it saves nothing. */
 import { GUILD_SEATS } from '../league/guild_seats.js';
+import { defaultSet, pointsUsed, AGENT_POOL } from '../league/agentset.js';
 export const PREVIEW_WHY = 'preview';
 export const PREVIEW_NOTE = '預覽站只能看畫面，不能存。';
 
@@ -26,6 +27,8 @@ export function sampleApi(path, { method = 'GET' } = {}) {
   if (p === '/api/freeagents') return { status: 200, body: { ok: true, page: 0, sort: url.searchParams.get('sort') || 'ovr', more: false, players: SAMPLE_PLAYERS } };
   if (p === '/api/agent/draw') { const n = Math.max(0, Number(url.searchParams.get('n')) || 0); return { status: 200, body: { ok: true, n, name: NAMES[n % NAMES.length], taken: false } }; }
   if (p === '/api/player') return { status: 200, body: { ok: true, player: null } };
+  if (p === '/api/player/claimable') return { status: 200, body: { ok: true, players: SAMPLE_CLAIMABLE } };
+  if (p === '/api/player/agentset') { const set = defaultSet(SAMPLE_PLAYERS[0].kind); return { status: 200, body: { ok: true, kind: set.kind, set, pool: AGENT_POOL[set.kind], used: pointsUsed(set) } }; }
   if (p === '/api/guild') return { status: 200, body: { ok: true, guild: SAMPLE_GUILD, market: null, invite: null, systemGuilds: [], seats: GUILD_SEATS, nameMax: 12, colors: SAMPLE_COLORS } };
   return { status: 404, body: null };
 }
@@ -51,3 +54,9 @@ export const SAMPLE_GUILD = {
     filler('s5', '系統・孫中繼', 'pit', 49, 'MR'),
   ],
 };
+/* #1141 part 4: the 認領 box (ui/claimbox.js) and the 經紀人 box (ui/agentset-box.js) on the mirror: two claimable sample rows (one 二軍, one 自由市場) and the
+ * default 經紀人 set of the sample player (shapes of GET /api/player/claimable and /api/player/agentset). Their writes are refused like every other write. */
+export const SAMPLE_CLAIMABLE = [
+  { ...bat('sample-c1', '樣本・周小星', 31, '2B', { con: 50, pow: 44, eye: 51, spd: 57, arm: 49, def: 53, ovr: 50 }), free: false },
+  { ...pit('sample-c2', '樣本・鄭小浪', 41, 'RP', { stuff: 52, ctrl: 50, arm: 53, ovr: 52 }) },
+];
