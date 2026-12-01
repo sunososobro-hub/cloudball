@@ -33,7 +33,7 @@ import { ROSTERS } from './players.js';
 import { STAFF, UMPIRES } from './staff.js';
 import { SURNAMES, GIVEN } from './namepool.js';
 import { ratingsOf, BAT_WEIGHTS, PIT_WEIGHTS, RATING_MID } from './ratings.js';
-import { validateSplit, defaultSplit, trainKeys } from './training.js';
+import { validateSplit, defaultSplit, trainKeys, POT_START } from './training.js';
 import { PITCH_TYPES } from '../engine/constants.js';
 import { TEMPERS, isTemper } from './temper.js';
 
@@ -53,6 +53,9 @@ export const CREATE = {
   /* the engine's pitches; the first (直球) is in every list. starterPitches: the most a created pitcher starts with */
   pitches: PITCH_TYPES.map(t => t[0]),
   starterPitches: 3,
+  /* #1154: every pitch past 直球 starts this many display points under his stuff (not under floor): more pitches, weaker
+   * at first and trained up; one pitch, a little stronger. league/tools/pitch_mix_sim.mjs measures it (PR of #1154) */
+  extraPitchDrop: 20,
   hands: ['L', 'R'],
   /* build -> body blend weights (render) and height range in metres */
   builds: {
@@ -220,7 +223,9 @@ export const AVG_FIT = (() => {
   return con => r3(ma + (xx ? xy / xx : 0) * (con - mc));
 })();
 
-export function makePlayer(seed, c) {
+/* #1092: `rollSeed` (a uint32 secret kept on the row, never shown) makes a CREATED player: he starts at POT_START and rolls for more
+ * (league/training.js); left out = the old NPC / 系統 draw. The potential draw itself is kept, so every other draw is unchanged. */
+export function makePlayer(seed, c, rollSeed) {
   const why = validateCreate(c);
   if (why.length) throw new Error(`invalid choice: ${why.join('; ')}`);
   seed >>>= 0;
@@ -228,7 +233,7 @@ export function makePlayer(seed, c) {
   const age = between(r, AGE), num = between(r, NUM);
   const drawn = between(r, B.ht.map(h => Math.round(h * HT_STEP))) / HT_STEP;   /* always drawn, so a chosen height leaves the other draws (potential) as they were */
   const custom = !c.build, ht = custom ? Math.round(c.ht * HT_STEP) / HT_STEP : drawn;
-  const pot = potDraw(r(), r());
+  const created = rollSeed !== undefined && rollSeed !== null, pot = created ? POT_START : potDraw(r(), r());
   const raw = (k, d) => ratingsOf.raw(pit, k, d);
   const p = { id: `fa-${seed.toString(36)}`, name: c.name !== undefined ? c.name.trim() : drawName(seed, c.nameDraw || 0), num };
   if (pit) Object.assign(p, { role: c.role, stuff: raw('stuff', c.points.stuff), ctrl: raw('ctrl', c.points.ctrl), age, pot: raw('pot', pot), throws: c.throws, arm: r3(raw('arm', c.points.arm)) });
@@ -237,8 +242,9 @@ export function makePlayer(seed, c) {
     Object.assign(p, { pos: c.pos, con, pow: raw('pow', c.points.pow), eye: raw('eye', c.points.eye), age, pot: raw('pot', pot), arm: r3(raw('arm', c.points.arm)), avg: AVG_FIT(con), spd: r3(raw('spd', c.points.spd)), hand: c.bats });
     if (CREATE.defKey in c.points) p.def = r3(raw('def', c.points.def));
   }
+  if (created) p.rollSeed = rollSeed >>> 0;
   if (c.temper !== undefined) p.temper = c.temper;   /* #379: no draw, other fields unchanged */
-  if (pit && c.pitches) p.pitches = Object.fromEntries(CREATE.pitches.filter(n => c.pitches.includes(n)).map(n => [n, c.points.stuff]));
+  if (pit && c.pitches) p.pitches = Object.fromEntries(CREATE.pitches.filter(n => c.pitches.includes(n)).map((n, i) => [n, i ? Math.max(CREATE.floor, c.points.stuff - CREATE.extraPitchDrop) : c.points.stuff]));   /* #1154: extras start lower */
   const tk = trainKeys(c.kind, pit && c.pitches ? Object.keys(p.pitches) : null), split = c.train || defaultSplit(c.kind, c.role, pit && c.pitches ? Object.keys(p.pitches) : null);
   Object.assign(p, { body: custom ? Object.fromEntries(CREATE.bodyKeys.map(k => [k, c.body[k] / 100])) : { ...B.body }, ht, look: { ...c.look }, train: Object.fromEntries(tk.map(k => [k, split[k]])) });
   return { player: p, ratings: ratingsOf(p) };

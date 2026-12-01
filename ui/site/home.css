@@ -1,4 +1,4 @@
-/* 首頁 tab only (#358, layout #1025). Structure only: colours and fonts come from the look file (ui/site-look.css) through these vars:
+/* 首頁 tab only (#358, layout #1025). Structure only: colours and fonts come from the look files (ui/guide.css base, ui/site-look.css front page) through these vars:
  * --panel --line --ink --muted --soft --gold --accent --on-accent --r (shared) and --hero-bg --sb-bg --sb-line --sb-ink --win --nf (number font) --hf (heading font).
  * One column under 700 px; team cards 2 across on a phone, 4 from 900 px. */
 .home{display:grid;gap:28px;padding-bottom:8px}

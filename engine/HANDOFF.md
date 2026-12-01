@@ -50,3 +50,4 @@
 ## Known traps
 - Never judge tuning on 1000 games (runs/game moves +-0.3 by chance): 20,000+ on other seeds. K% and BB% follow the split by count, not the overall zone, swing and whiff rates.
 - Any change to results or times changes every stream: bump `ENGINE_VERSION`. Steals: the draw decides, the throw is timed to fit. The runner needs 4.2 s, the defence 1.8 s.
+- #1100 part 1 (0.4.42): a home run's distance follows the batter's pow (`hrDist`, `POW_DIST_*`; same single draw, results unchanged, stream dist moves, deadball print re-recorded); `tests/hr_dist.check.mjs`. Trap: `league/engine_pin.js` and the day-1 site files still pin 0.4.41 until the next pin refresh.

@@ -27,7 +27,7 @@ let myTeam=-1;try{const v=localStorage.getItem('zu_team');if(v!==null)myTeam=+v}
 let DB=null,UID=null,unsubDec=null,unsubVotes=null,voteDocs=[];let parkHook=null;/* #203: set once the park exists; reskins it for the home team of the game */
 const DEC_KEY=/^[PSI]\d+$/;
 /* #775: the engine plays a triple play with moves=[] (nobody advances, rule 10); the picture still shows the three runners going for their bases, from the out records */
-const tpFix=g=>{for(const e of g.ev)if(e.play&&e.play.tp&&e.moves&&!e.moves.length)e.moves=e.outs.map(o=>[o.from,o.base,o.runner,runnerTimeline(o.from,o.base,{kind:'inplay',slide:o.base>=2,pace:o.from===0?e.play.pace||1:1})]);return g};
+const tpFix=g=>{for(const e of g.ev)if(e.play&&e.play.tp&&e.moves&&!e.moves.length)e.moves=e.outs.map(o=>[o.from,o.base,o.runner,runnerTimeline(o.from,o.base,{kind:'inplay',slide:o.base>=2,pace:(o.from===0?e.play.pace:e.play.runnerPace&&e.play.runnerPace[o.from-1])||1})]);return g};
 const tpStand=(cx,cz,B3,catchT,touch3,u)=>{const k=sat01((u-catchT)/(touch3-catchT));return[lerp(cx,B3[0],k),lerp(cz,B3[1],k)]};/* #775: 3B walks from where he fielded it to third, there at touch3 */
 function regen(){game=tpFix(simGame(seedCur,decisions));if(parkHook)parkHook()}
 function loadGame(gs){gameStart=gs;seedCur=seedOf(gs);decisions={};myVotes={};regen();$('seedTag').textContent=`引擎 ${ENGINE_VERSION}・種子 #${seedCur.toString(16)}`;lastIdx=-1;subscribeGame()}
@@ -1411,7 +1411,8 @@ const THROW_G=9.81,throwPeak=TT=>THROW_G*TT*TT/8; /* #647: a throw is a gravity 
    averages, induced break in inches (vertical vs gravity-only / horizontal): 直球 +16 / 8 arm, 滑球 +2 / 3 glove, 曲球 -10 / 10 glove,
    變速球 +8 / 14 arm, 指叉球 +4 / 12 arm; vertical here is that minus the fastball's +16 (the hump already draws it), 1 in = .0254 m. */
 const PITCH_BRK_IN={'直球':[0,8],'滑球':[-14,-3],'曲球':[-26,-10],'變速球':[-8,14],'指叉球':[-12,12]},IN_M=.0254;
-const pitchBreak=(pt,hand)=>{const b=PITCH_BRK_IN[pt]||PITCH_BRK_IN['直球'];return[b[1]*IN_M*(hand[0]<0?-1:1),b[0]*IN_M]};
+/* #1100 part 9: `pf` is the engine's per-pitch factor on the pitch event (absent = 1): a better-rated pitch breaks more, a poorer one less, same factor that scales its stuff in the outcome */
+const pitchBreak=(pt,hand,pf)=>{const b=PITCH_BRK_IN[pt]||PITCH_BRK_IN['直球'],k=pf>0?pf:1;return[b[1]*IN_M*k*(hand[0]<0?-1:1),b[0]*IN_M*k]};
 /* the hump path plus a quadratic bend that is 0 at release and at the plate, so it still ends exactly on the engine's spot: the ball leaves
    aimed `brk` short of it and is pulled there, so the break at the plate vs its release line is exactly `brk` */
 function pitchArc(p0,p1,peak,t,brk){const q=arc(p0,p1,peak,t),k=t*t-t;return[q[0]+brk[0]*k,q[1]+brk[1]*k,q[2]]}
@@ -1960,7 +1961,7 @@ function poseScene(e,u,dt,ei){
   const hit0=bunt||fbunt?buntHit(e,u):contact?contactPt(e):null;if(hit0)plate.splice(0,3,...hit0);
   let bp=null;
   if(u<pr||e.bk){const q=fielders.P.handWorld(1);bp=[q.x,q.y,q.z]}/* balk: the ball never leaves his hand */
-  else if(u<ARRIVE)bp=pitchArc(hand,hbp?hbpSpot(e):plate,.3,(u-pr)/(ARRIVE-pr),pitchBreak(e.pt,hand));
+  else if(u<ARRIVE)bp=pitchArc(hand,hbp?hbpSpot(e):plate,.3,(u-pr)/(ARRIVE-pr),pitchBreak(e.pt,hand,e.pf));
   else if(!contact&&e.wp){bp=wpBall(e,u,plate);wpCatcher(e,u)}
   else if(!contact&&e.k3&&e.plan&&e.plan.k3){const K=k3Plan(e);bp=k3Ball(e,u,plate,K);k3Catcher(e,u,K);k3First(e,u)}
   else if(!contact){ if(hbp)bp=hbpBall(e,u);
@@ -2172,6 +2173,7 @@ let sayOn=false,booth=null,boothFor=null,hello=null;
 function say(who,text,urgent){if(sayOn)VOICE.say(WHO[who]||who,text,{urgent:!!urgent})}
 /* #133: one fetch per script, shared by the booth, the compact clock and the highlights, and started behind the entry card (createBooth copies the lines, so sharing the parsed script is safe) */
 const scriptP=new Map(),loadScript=seed=>{if(window.FARM||window.LEDGER_GAME||window.FRIENDLY||window.TRIAL_GAME)return Promise.reject(new Error('replayed record: no commentary script (silent, feed only, #600 #592 #751 #743)'));if(!scriptP.has(seed))scriptP.set(seed,window.COMMENTARY.loadScript(seed).catch(err=>{scriptP.delete(seed);throw err}));return scriptP.get(seed)};
+if(!window.READY)window.READY=new Promise(ok=>{window.READY_OK=ok});/* #1114: normally made by BOOTWAIT.ready in play.html; here when absent */
 if(window.FARM_NOTE)window.READY.then(()=>note(window.FARM_NOTE));
 if(window.OPENING)loadScript(window.OPENING.seed).catch(()=>{});/* fetched while the park compiles, not after the click */
 function makeBooth(script,manifest){const g=game;return window.COMMENTARY.createBooth({stream:g.stream,seed:g.seed,bank:window.COMMENTARY_BANK,script,manifest,teams:g.teams.map(i=>TEAMS[i]),describe:x=>g.ev[x.f].desc})}
@@ -2529,6 +2531,7 @@ addEventListener('keydown',e=>{if(!studio||e.target.tagName==='SELECT')return;if
    an old plain number from before is ignored. */
 const IS_MOBILE=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches,FPS_WIN=90,FPS_BUDGET_MS=19,FPS_WARMUP_MS=4000,TIER_MAX=3;
 const TIER_KEEP_MS=2*864e5;/* two days */
+let tierSig=null,envOn=true;/* #1114: declared before setTier can run (a TDZ throw left a half-built stage) */
 let gfxTier=IS_MOBILE?1:0,fpsAcc=0,fpsN=0,fpsAvg=0,tierT0=performance.now();try{const [a,b]=(localStorage.getItem('zu_tier')||'').split('@'),t=+a,at=+b;if(at&&Date.now()-at<TIER_KEEP_MS&&t>gfxTier&&t<=TIER_MAX)gfxTier=t}catch(e){}
 /* ---------- contact shadows (#132) ----------
    Every figure, on every tier (Low included), gets a soft dark patch at the feet plus a fan of six faint long shadows pointing away from the six
@@ -2583,21 +2586,19 @@ function setTier(n){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)g
   if(!first&&key.shadow.map){key.shadow.map.dispose();key.shadow.map=null}
   scene.traverse(o=>{if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.needsUpdate=true)}});
   if(warmStarted)warmUp()}/* a drop in play rebuilds every material: compile it off the frame instead of freezing the tab (#125) */
-let tierSig=null;
-let envOn=true;
 /* ---------- cold start (#125) ----------
    On a first visit the first frame built and compiled every material in one go: a frozen tab for seconds, right when the visitor presses enter.
    Now the loop runs without drawing while compileAsync builds the whole park (it yields between objects; frustum culling is off for that call so
    what the poster camera does not see is included; with post on it compiles for the post's scene pass). READY_FRAMES real frames follow (shadow and post passes compile there, behind the poster),
    then window.READY resolves and play.html enables the entry buttons. A quality drop in play goes through the same path. */
-const READY_FRAMES=3,READY_MAX_MS=30000;/* READY_MAX_MS: a compile that never ends (lost device) must not keep the buttons asleep for good */let warming=false,warmStarted=false,warmRun=0,readyN=0,readyOk,bootReady=false;window.READY=new Promise(ok=>readyOk=ok);
+const READY_FRAMES=3,READY_MAX_MS=30000;/* READY_MAX_MS: a compile that never ends (lost device) must not keep the buttons asleep for good */let warming=false,warmStarted=false,warmRun=0,readyN=0,bootReady=false;
 /* #162: boot must not depend on the frame rate. A throttled tab (1 frame a second) or a hidden one (no frames) would make the READY_FRAMES
    wait seconds or forever. When the compile ends and frames come slower than READY_SLOW_GAP_MS (median gap since w0), or the tab is hidden,
    or READY_FRAMES are not drawn READY_AFTER_W1_MS after it, the buttons wake at once; the frames still draw when the tab gets them. */
 const READY_SLOW_GAP_MS=200,READY_AFTER_W1_MS=500,BOOT_SLOW_N=5;/* BOOT_SLOW_N: slowest compiled objects named in BOOT.t (s1 .. s5) */const bootGaps=[];
 const rafMedian=()=>{if(!bootGaps.length)return Infinity;const a=[...bootGaps].sort((x,y)=>x-y);return a[a.length>>1]};
 function readyNow(tag){if(bootReady)return;bootReady=true;if(tag)BOOT_MARK(tag);const B=window.BOOT;if(B&&B.t)B.t.raf=bootGaps.length?Math.round(rafMedian()):'none';
-  if(warmRun===1&&!warming)warmFramesLeft=0;/* the bar does not sit near the end waiting for frames */readyOk()}
+  if(warmRun===1&&!warming)warmFramesLeft=0;/* the bar does not sit near the end waiting for frames */window.READY_OK()}
 setTimeout(()=>{if(bootReady)return;if(readyN<READY_FRAMES)BOOT_MARK(`timeout${warming?'W':'F'}${readyN}`);if(warmRun===1&&!wbar.hidden&&warming){const p=wbar.querySelector('p');if(p)p.textContent='還在準備，可以先進場'}readyNow()},READY_MAX_MS);
 function bootCompiled(){if(bootReady)return;if(document.hidden||rafMedian()>READY_SLOW_GAP_MS){readyNow(document.hidden?'rdyHidden':'rdySlow');return}
   setTimeout(()=>{if(!bootReady&&readyN<READY_FRAMES)readyNow(`rdyWait${readyN}`)},READY_AFTER_W1_MS)}/* #162: timeoutW = the compile never ended, timeoutFn = n of READY_FRAMES drawn */

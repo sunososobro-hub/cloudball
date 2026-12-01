@@ -6,7 +6,6 @@ import { ROSTERS } from '../league/players.js';
 import { STARTERS, friendlyShare, friendlyProblem } from '../league/friendly.js';
 import { myBatter, myPitcher, ownOf, ownOfPitcher } from './friendly_me.js';
 import { ENGINE_PIN } from '../league/engine_pin.js';
-import { gamesLeft, takeGame, PRACTICE_PER_DAY } from './practice_limit.js';
 import { parseAgent, ownKind, withAgent } from '../league/friendly_agent.js';
 
 const $ = id => document.getElementById(id);
@@ -59,10 +58,8 @@ function draw() {
     chips($('ownSlot'), [['不放他'], ...ROSTERS[me.team].bat.map((b, i) => [`${i + 1}棒`, `${b.pos} ${b.name}`])], st.own + 1, i => { st.own = i - 1; draw(); });
   }
   const a = arr(), why = friendlyProblem(a);
-  $('need').textContent = why ? (st.away === st.home ? '客隊和主隊要不同隊。' : /^own/.test(why) ? '我的球員的資料放不進連結，先不放他。' : '種子要是 0 到 4294967295 的整數。') : '';
-  const left = gamesLeft();
-  $('left').textContent = left > 0 ? `今天還能自己開 ${left} 場（每天 ${PRACTICE_PER_DAY} 場，只記在這個瀏覽器；朋友打開你的連結不算）。` : `今天自己開的 ${PRACTICE_PER_DAY} 場用完了，明天再來；打開朋友的連結不受限。`;
-  $('go').disabled = !!why || left <= 0;
+  $('need').textContent = why ? (st.away === st.home ? '客隊和主隊要不同隊。' : /^own/.test(why) ? '我的球員的資料放不進連結，先不放他。' : '場次號碼要是 0 到 4294967295 的整數。') : '';
+  $('go').disabled = !!why;
   if (T && (inGame || pInGame)) $('ownWho').textContent += a.own && agentOf(a.own) ? ' 這場帶著你的經紀人草稿。' : a.own ? '' : ' 放他進去，這場就用你的經紀人草稿。';
   $('share').value = why ? '' : new URL(link(a), location.href).href;
   $('copy').disabled = !!why;
@@ -77,7 +74,7 @@ $('dice').onclick = () => { st.seed = roll(); $('seed').value = String(st.seed);
 $('form').addEventListener('submit', e => {
   e.preventDefault();
   const a = arr();
-  if (friendlyProblem(a) || !takeGame().ok) { draw(); return; }
+  if (friendlyProblem(a)) { draw(); return; }
   location.href = link(a);
 });
 $('copy').onclick = async () => {

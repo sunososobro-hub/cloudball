@@ -1,7 +1,18 @@
 /* 友誼賽 page (#751): phone first, every tap target >= 44px. Chip, field and button looks come from agent.css. */
-#friendlyMain{width:min(100%,640px);margin:0 auto;padding:0 16px 32px}
+#friendlyMain{width:min(100%,640px);margin:0 auto;padding:0 0 32px}
 #friendlyMain .chips{margin-bottom:8px}
 #friendlyMain input#seed,#friendlyMain input#share{min-height:44px;width:11ch;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--glass);color:var(--ink);font:600 16px 'Noto Sans TC',system-ui,sans-serif}
 #friendlyMain input#share{flex:1;min-width:0;width:auto;font-weight:400;font-size:14px}
 #friendlyMain .chip small{display:block;color:var(--muted);font-weight:400;font-size:12px}
 #need:empty{display:none}
+/* #1148 (part of #1143): content in one white A2 panel (#1137): white, radius 18, padding 16; navy = selected / primary, red = the one main action */
+#friendlyMain>#form,#friendlyMain>.status{padding:16px;border-radius:18px;background:#fff;border:1px solid #dde2e9;box-shadow:0 1px 2px rgba(13,27,42,.06),0 4px 14px rgba(13,27,42,.05)}
+#friendlyMain>.status{margin:14px 0 0}
+#friendlyMain>.status:empty{display:none}
+#friendlyMain>#form[hidden]{display:none}
+#friendlyMain fieldset.field{margin:0 0 16px;padding:0;border:0;min-width:0}
+#friendlyMain .field>legend,#friendlyMain .field>label.t{color:#0d1b2a;font-size:15px;font-weight:800;letter-spacing:.04em}
+#friendlyMain .chip{border-color:#b9c4d6;background:#fff}
+#friendlyMain input#seed,#friendlyMain input#share{min-height:44px;border:1px solid #8493ab;background:#fff}
+#friendlyMain .btn.ghost{min-height:44px;border-color:#8493ab;background:#fff;color:var(--accent)}
+#friendlyMain #go{width:100%;min-height:48px;background:#bf0d3e;color:#fff;font-weight:800}

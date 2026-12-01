@@ -23,6 +23,10 @@ import { levelOf, situationOf, LEVEL_NEUTRAL } from '../../league/agentset.js';
 const GLOVE_KEYS = FIELDER_KEYS.filter(k => k !== 'P' && k !== 'C');            /* the seven who chase batted balls */
 const INFIELD_KEYS = GLOVE_KEYS.filter(k => !OUTFIELD_KEYS.includes(k));
 const span = (rng, [min, width]) => min + rng() * width;
+/* #1100: home-run distance, one draw like span(); POW_DIST_W of the position in the range is the batter's pow (rule 10: ability in, outcome unchanged) */
+const hrDist = (rng, pow) => K.FB_HR_DIST[0] + K.FB_HR_DIST[1] * (K.POW_DIST_W * clamp((pow - K.POW_DIST_LO) / (K.POW_DIST_HI - K.POW_DIST_LO), 0, 1) + (1 - K.POW_DIST_W) * rng());
+/* #1100 part 5: pow's size factor for a non-HR air ball (see constants POW_BALL_W) */
+const powBall = pow => 1 + K.POW_BALL_W * clamp((pow - K.POW_BALL_MID) / (K.POW_DIST_HI - K.POW_DIST_LO), -K.POW_BALL_CAP, K.POW_BALL_CAP);
 const round3 = x => Math.round(x * K.STREAM_TIME_PRECISION) / K.STREAM_TIME_PRECISION;
 
 export function simGame(seed, decisions, opts) {
@@ -120,6 +124,17 @@ export function simGame(seed, decisions, opts) {
     }
     return mixes.get(p);
   };
+  /* #1154: variety factor on the stuff of a pitcher with his own list (constants.js VARIETY_*); exactly 1 without a list or with one pitch */
+  const varieties = new Map();
+  const varietyOf = p => {
+    if (!p.pitches) return 1;
+    if (!varieties.has(p)) {
+      const m = mixOf(p); let prev = 0, sq = 0;   /* a list with no known name plays the factory table: factor 1 like a factory pitcher */
+      for (const t of m) { sq += (t[1] - prev) * (t[1] - prev); prev = t[1]; }
+      varieties.set(p, m.length < 2 || m === K.PITCH_TYPES ? 1 : 1 + Math.min(K.VARIETY_MAX, K.VARIETY_PER_PITCH * (1 / sq - 1)));
+    }
+    return varieties.get(p);
+  };
   const addRun = n => { const o = st.half; st.sc[o] += n; st.ls[o][st.inn - 1] = (st.ls[o][st.inn - 1] || 0) + n; };
 
   /* A decision the fans (or anyone outside the engine) may make. Without an entry in
@@ -148,7 +163,7 @@ export function simGame(seed, decisions, opts) {
     else if (e.po) add('pickoff', e.t + K.PO_THROW_AT, { ...who, pitcher: x.pitcher, runner: e.s0.b[0], base: 1, count: e.c0, safe: e.pof ? true : undefined, rundown: e.rd ? true : undefined, runnerAt: e.pof ? round3(e.t + e.plan.runnerAt) : undefined });
     else if (e.r === 'bk') add('balk', e.t + e.showAt, { ...who, pitcher: x.pitcher, count: e.c0 });
     else {
-      add('pitch', e.t + K.RELEASE, { ...who, pitcher: x.pitcher, pitchType: e.pt, kmh: e.kmh, inZone: e.inZ, count: e.c0, n: e.pc });
+      add('pitch', e.t + K.RELEASE, { ...who, pitcher: x.pitcher, pitchType: e.pt, kmh: e.kmh, ...(e.pf ? { pf: e.pf } : {}), inZone: e.inZ, count: e.c0, n: e.pc });
       if (e.swing) add('swing', e.t + K.ARRIVE, { ...who });
       if (e.r === 'inplay') add('contact', e.t + K.ARRIVE, { ...who, ball: e.play.type, bunt: !!e.play.bunt, spray: round3(e.play.spray), dist: round3(e.play.dist), hang: round3(e.play.hang), land: [round3(e.play.lx), round3(e.play.lz)], fielder: e.play.fielder, foul: e.play.foul ? true : undefined, infieldFly: e.play.infieldFly ? true : undefined, dropped: e.play.iffDrop ? true : undefined });
       else {
@@ -324,7 +339,7 @@ export function simGame(seed, decisions, opts) {
       const velo = 1 + (clamp(pit0.arm || 1, K.ARM_MIN, K.ARM_MIN + K.ARM_SPAN) - 1) * K.PIT_ARM_STUFF_W;
       const pit = { name: pit0.name, stuff: pit0.stuff * velo * (1 - tire * K.TIRE_STUFF_PER_PITCH), ctrl: pit0.ctrl * (1 - tire * K.TIRE_CTRL_PER_PITCH) };
       const line = COPY.batLine(bs), pline = COPY.pitLine(ps);
-      const ctxOf = play => ({ play, bases: st.b.slice(), outs: st.outs, batter: bat.name, arm: armOf(def), vavg: rangeOf(def), pace: runPace(bat.spd) });
+      const ctxOf = play => ({ play, bases: st.b.slice(), outs: st.outs, batter: bat.name, arm: armOf(def), vavg: rangeOf(def), pace: runPace(bat.spd), runnerPace: st.b.map(n => n ? runPace(spdOf(off, n)) : 1) });
       const endPA = () => { st.lu[off] = (bi + 1) % K.LINEUP_SIZE; st.hold[def]--; ps.bf++; st.phAsked = false; st.prAsked = false; };
 
       /* ---- offence: steal second (or third, #38)? The runner breaks on the next real pitch. st.steal = the base. ---- */
@@ -379,11 +394,13 @@ export function simGame(seed, decisions, opts) {
         const lvFb = agentLevel(pit.name, def, 'fastball'), lvEdge = agentLevel(pit.name, def, 'edges'), lvPo = agentLevel(pit.name, def, 'pickoff');
         const zoneM = K.AGENT_FASTBALL_ZONE_MULT[lvFb] * K.AGENT_EDGE_ZONE_MULT[lvEdge], poM = K.AGENT_PICKOFF_MULT[lvPo];
         const inZ = !brush && (bunt || R() < clamp(K.ZONE_BY_COUNT[balls][strikes] * pit.ctrl * zoneM, K.ZONE_P_MIN, K.ZONE_P_MAX));
-        const zx = inZ ? (R() - K.HALF) * 2 * K.ZONE_HALF_WIDTH : (R() < K.HALF ? -1 : 1) * (K.MISS_X_MIN + R() * K.MISS_X_SPAN);
+        const zx = inZ ? (R() - K.HALF) * 2 * K.ZONE_HALF_WIDTH : (R() < K.HALF ? -1 : 1) * (K.ZONE_HALF_WIDTH + (K.MISS_X_MIN - K.ZONE_HALF_WIDTH + R() * K.MISS_X_SPAN) * clamp(1 + (1 - pit.ctrl) * K.MISS_PER_CTRL, ...K.MISS_X_SCALE_RANGE));   /* #1100: ctrl also sets how far a ball misses (same draws; only the x scale moves) */
         const zy = inZ ? K.ZONE_Y_MIN + R() * K.ZONE_Y_SPAN : (R() < K.HALF ? K.MISS_LOW_Y - R() * K.MISS_LOW_SPAN : K.MISS_HIGH_Y + R() * K.MISS_HIGH_SPAN);
         const pq = look(), PT = fbMix(mixOf(pit0), K.AGENT_FASTBALL_SHARE_MULT[lvFb]).find(p => pq < p[1]);
         const kmh = Math.round(K.KMH_BASE + (pit.stuff - K.KMH_STUFF_REF) * K.KMH_PER_STUFF + PT[2] + (look() - K.HALF) * K.KMH_JITTER);
-        const e = { t, k: 'P', bat: [off, bi], pit: [def, pitIdx(def)], pc: st.pc[def], c0, inZ, zx, zy, line, pline, pt: PT[0], kmh, s0, swing: false };
+        /* #1100 part 8: a pitch rating the league turned into a factor (`pitchF` { name: factor }, exactly 1 or absent for an untrained pitch) scales the stuff the thrown pitch is hit against; no new draw, pt is drawn above */
+        const pf = clamp((pit0.pitchF && pit0.pitchF[PT[0]]) || 1, K.PITCH_F_MIN, K.PITCH_F_MAX), stuffP = pit.stuff * pf * varietyOf(pit0);
+        const e = { t, k: 'P', bat: [off, bi], pit: [def, pitIdx(def)], pc: st.pc[def], c0, inZ, zx, zy, line, pline, pt: PT[0], kmh, s0, swing: false, ...(pf !== 1 ? { pf } : {}) };
         let foulFly = false;
         /* #614 part 6: a check swing the catcher appeals to the base umpire on the batter's open side (first for a right-handed
          * batter, third for a left-handed one). A label drawn from the looks RNG on a ball or a swinging strike already decided,
@@ -413,7 +430,7 @@ export function simGame(seed, decisions, opts) {
           if (R() < Math.min(K.SWING_MAX, early === 1 ? sw : sw * early)) {
             e.swing = true;
             const contactM = K.AGENT_FASTBALL_CONTACT_MULT[lvFb] * (inZ ? K.AGENT_EDGE_CONTACT_MULT[lvEdge] : 1);   /* part 2b: corner strikes are hard to square up */
-            const contact = Math.min(K.CONTACT_MAX, (inZ ? K.CONTACT_IN_ZONE : K.CONTACT_CHASE) * bat.con / pit.stuff * contactM);
+            const contact = Math.min(K.CONTACT_MAX, (inZ ? K.CONTACT_IN_ZONE : K.CONTACT_CHASE) * bat.con / stuffP * contactM);
             /* #614 part 9: the bat clips the catcher's mitt: catcher's interference, the batter is awarded first (E2) */
             if (!going && rare() < K.CI_OF_SWING) e.r = 'ci';
             else if (R() > contact) { strikes++; e.r = 'sstr'; }
@@ -484,18 +501,19 @@ export function simGame(seed, decisions, opts) {
           } else {
             const tr = R(); type = tr < K.GB_SHARE ? 'GB' : tr < K.LD_SHARE_END ? 'LD' : (R() < K.POPUP_OF_AIR ? 'PU' : 'FB');
             spray = clamp((R() - K.HALF) * K.SPRAY_MAIN_DEG + (R() - K.HALF) * K.SPRAY_NOISE_DEG, -K.SPRAY_MAX_DEG, K.SPRAY_MAX_DEG);
-            const hrP = K.HR_P * bat.pow * bat.pow / pit.stuff;
+            const hrP = K.HR_P * bat.pow * bat.pow / stuffP;
             const dh = defFactor(def, type, K.DEF_HIT_WEIGHT);
-            if (type === 'GB') { if (R() < K.GB_HIT_P * bat.con / pit.stuff * dh) res = R() < K.GB_DOUBLE_P ? '2B' : '1B'; }
-            else if (type === 'LD') { if (R() < K.LD_HIT_P * bat.con / pit.stuff * dh) { const q = R(); res = q < K.LD_SINGLE_END ? '1B' : q < K.LD_DOUBLE_END ? '2B' : '3B'; } }
+            if (type === 'GB') { if (R() < K.GB_HIT_P * bat.con / stuffP * dh) res = R() < K.GB_DOUBLE_P ? '2B' : '1B'; }
+            else if (type === 'LD') { if (R() < K.LD_HIT_P * bat.con / stuffP * dh) { const q = R(); res = q < K.LD_SINGLE_END ? '1B' : q < K.LD_DOUBLE_END ? '2B' : '3B'; } }
             else if (type === 'FB') { if (R() < hrP) res = 'HR'; else if (R() < K.FB_HIT_P * dh) { const q = R(); res = q < K.FB_SINGLE_END ? '1B' : q < K.FB_DOUBLE_END ? '2B' : '3B'; } }
             else if (R() < K.PU_HIT_P * dh) res = '1B';
             if (res === 'out' && R() < K.ERROR_P * defFactor(def, type, K.DEF_ERR_WEIGHT)) res = 'E';
             const fielded = res === 'out' || res === 'E';
-            if (type === 'GB') { d = span(R, fielded ? K.GB_OUT_DIST : K.GB_HIT_DIST); hang = d / (res === 'out' ? K.GB_OUT_SPEED : K.GB_HIT_SPEED); peak = K.GB_PEAK; }
-            else if (type === 'LD') { d = res === 'out' ? (R() < K.LD_SHALLOW_P ? span(R, K.LD_SHALLOW_DIST) : span(R, K.LD_DEEP_DIST)) : span(R, K.LD_HIT_DIST); hang = d / K.LD_SPEED; peak = span(R, K.LD_PEAK); }
+            if (type === 'GB') { d = span(R, fielded ? K.GB_OUT_DIST : K.GB_HIT_DIST); hang = d / ((res === 'out' ? K.GB_OUT_SPEED : K.GB_HIT_SPEED) * powBall(bat.pow)); peak = K.GB_PEAK; }
+            else if (type === 'LD') { const pf = powBall(bat.pow); d = (res === 'out' ? (R() < K.LD_SHALLOW_P ? span(R, K.LD_SHALLOW_DIST) : span(R, K.LD_DEEP_DIST)) : span(R, K.LD_HIT_DIST)) * pf; hang = d / K.LD_SPEED; peak = span(R, K.LD_PEAK) * pf; }
             else if (type === 'PU') { d = span(R, K.PU_DIST); hang = span(R, K.PU_HANG); peak = span(R, K.PU_PEAK); }
-            else { d = span(R, res === 'HR' ? K.FB_HR_DIST : res === 'out' ? K.FB_OUT_DIST : K.FB_HIT_DIST); hang = span(R, K.FB_HANG); peak = span(R, K.FB_PEAK); }
+            else if (res === 'HR') { d = hrDist(R, bat.pow); hang = span(R, K.FB_HANG); peak = span(R, K.FB_PEAK); }
+            else { const pf = powBall(bat.pow); d = Math.min(K.FENCE_R, span(R, res === 'out' ? K.FB_OUT_DIST : K.FB_HIT_DIST) * pf); hang = span(R, K.FB_HANG) * pf; peak = span(R, K.FB_PEAK) * pf; }
             /* #815: a share of the grounders the defence fields are slow rollers (choppers, swinging bunts): drawn from `rare`
              * so R keeps its sequence; the timing in resolveGround decides whether the batter beats the throw (infield hit) */
             if (type === 'GB' && res === 'out' && rare() < K.GB_SLOW_P) { d = span(rare, K.GB_SLOW_DIST); hang = d / span(rare, K.GB_SLOW_SPEED); }
@@ -599,7 +617,7 @@ export function simGame(seed, decisions, opts) {
             if (g.kind === 'dp') { const tp = resolveTriple(ctx); if (tp) g = tp; }
             plan = g.plan; outs = g.outs;
             if (g.kind === 'tp') {
-              play.dp = true; play.tp = true; play.pace = runPace(bat.spd); moves = [];   /* three force outs: nobody advances and no run counts; pace: the batter's run (#794, render tpFix) */
+              play.dp = true; play.tp = true; play.pace = runPace(bat.spd); play.runnerPace = ctx.runnerPace; moves = [];   /* three force outs: nobody advances and no run counts; pace: the batter's run (#794, render tpFix) */
               result = 'triple_play'; desc = COPY.triplePlay(name, fielder);
             } else if (g.kind === 'dp') {
               play.dp = true; moves = [[1, 2, B[0]], [0, 1, name]]; const nb = [null, B[1], B[2]];
@@ -702,7 +720,7 @@ export function simGame(seed, decisions, opts) {
         } else {
           desc = COPY.call(e.bunt ? 'foulBunt' : e.r);
           if (going && e.r !== 'foul') {
-            const runner = st.b[going - 2], s = resolveSteal(ctxOf(null), !(R() < stealOkP(off, runner, going) * agentMult(runner, off, 'steal', K.AGENT_STEAL_OK_MULT)), going);
+            const runner = st.b[going - 2], s = resolveSteal({ ...ctxOf(null), stealPace: runPace(spdOf(off, runner)) }, !(R() < stealOkP(off, runner, going) * agentMult(runner, off, 'steal', K.AGENT_STEAL_OK_MULT)), going);
             plan = s.plan; outs = s.outs; moves = [[going - 1, going, runner, s.tl]]; sbGo = true; e.sbGo = true; e.big = s.ok ? K.BIG.NOTABLE : K.BIG.NONE;
             st.b = going === 3 ? [null, null, s.ok ? runner : null] : s.ok ? [null, runner, st.b[2]] : [null, null, st.b[2]];
             desc += s.ok ? COPY.stealOk(runner, going) : COPY.stealOut(runner, going);
@@ -752,7 +770,7 @@ export function simGame(seed, decisions, opts) {
           if (m[3]) continue;
           const [from, to, who] = m, stays = to < HOME && e.s1.b[to - 1] === who, outHere = outs.some(o => o.runner === who && o.base === to);
           const slide = to >= 2 && inplay && play.res !== 'HR' && ((flyOut && from > 0) || (to === HOME ? outHere || look() < K.HOME_SLIDE_P : stays || outHere));
-          m[3] = runnerTimeline(from, to, { kind: inplay ? (play.res === 'HR' ? 'trot' : 'inplay') : e.wp || e.k3 ? 'wp' : e.bk ? 'bk' : 'walk', tagUpAt: flyOut && from > 0 ? K.ARRIVE + plan.catchT : null, slide, pace: from === 0 && inplay && !play.onThrow ? runPace(bat.spd) : 1 });   /* on the throw home he trails the runner (#38 part 7) */
+          m[3] = runnerTimeline(from, to, { kind: inplay ? (play.res === 'HR' ? 'trot' : 'inplay') : e.wp || e.k3 ? 'wp' : e.bk ? 'bk' : 'walk', tagUpAt: flyOut && from > 0 ? K.ARRIVE + plan.catchT : null, slide, pace: inplay ? (from === 0 ? (play.onThrow ? 1 : runPace(bat.spd)) : runPace(spdOf(off, who))) : 1 });   /* on the throw home he trails the runner (#38 part 7) */
         }
 
         /* ---- broadcast timing: the result is shown when it has really happened ---- */

@@ -6,6 +6,7 @@
  *   deadline(p, ms, what, setT, clrT) p, or a rejection `what: no answer in N s` after ms (timers injectable for tests)
  *   arm(B, doc, setT, reload)        after STALL_MS, if the entry button has not woken and boot did not fail: show the line + 重試
  *   show(doc, text, reload)          the line + 重試 under the entry buttons (#bootStall); hide(doc) removes it
+ *   ready(win)                       win.READY (a promise) + win.READY_OK (its resolver), made once; game.js resolves it when the park is warm
  *   stampBuild(text)                 sha7 of the dev commit named in .deploy-stamp (`<UTC time> <40-hex sha>`), '?' when none
  *   readBuild(B, fetchFn)            puts it in B.t.build (#236: a real-GPU BOOT.t capture must say which build it measured;
  *                                    Cloudflare builds dev only when .deploy-stamp changes, #817, so the stamp names the deployed code)
@@ -55,6 +56,12 @@
       show(doc, stallText(s), reload);
     }, STALL_MS);
   }
+  /* window.READY must exist before render/game.js runs its first line that reads it (a failed friendly / farm load sets FARM_NOTE and game.js
+   * then calls READY.then): created here, resolved by game.js through win.READY_OK. Idempotent. */
+  function ready(win) {
+    if (!win.READY) win.READY = new Promise(ok => { win.READY_OK = ok; });
+    return win.READY;
+  }
   function stampBuild(text) { const m = /(?:^|\s)([0-9a-f]{40})(?:\s|$)/.exec(String(text || '')); return m ? m[1].slice(0, 7) : '?'; }
   function readBuild(B, fetchFn) {
     const set = v => { if (B && B.t && !('build' in B.t)) B.t.build = v; };
@@ -64,6 +71,6 @@
         .then(t => set(stampBuild(t)), () => set('?'));
     } catch (e) { set('?'); return Promise.resolve(); }
   }
-  const api = { STALL_MS, OPTIONAL_MS, ORDER, pending, stallText, deadline, arm, show, hide, stampBuild, readBuild };
+  const api = { STALL_MS, OPTIONAL_MS, ORDER, pending, stallText, deadline, arm, show, hide, ready, stampBuild, readBuild };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BOOTWAIT = api;
 })(typeof window !== 'undefined' ? window : globalThis);

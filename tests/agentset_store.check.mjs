@@ -10,6 +10,7 @@
  *   - an old guild_saves table without the agentset column is not migrated.
  * Usage: node tests/agentset_store.check.mjs */
 import { createRequire } from 'node:module';
+import { CREATE } from '../league/freeagents.js';
 import * as lib from '../functions/lib/agents.js';
 import * as store from '../functions/lib/agentset_store.js';
 import * as route from '../functions/api/player/agentset.js';
@@ -50,7 +51,7 @@ for (const [h, method] of [[store.getSet, 'GET'], [store.saveSet, 'POST']]) {
 
 const db = makeDb(), env = { DB: db };
 const post = (h, k, body) => call(h, env, { method: 'POST', k, body });
-const mk = async (k, c) => { for (let n = 0; n <= lib.DRAW_CAP; n++) { const r = await post(lib.create, k, { ...c, nameDraw: n }); if (r.status === 201) return r.body.player; } bad('no free name'); return null; };
+const mk = async (k, c) => { for (let n = 0; n <= CREATE.maxNameDraw; n++) { const r = await post(lib.create, k, { ...c, nameDraw: n }); if (r.status === 201) return r.body.player; } bad('no free name'); return null; };
 const [ka, kb, kc] = [key(), key(), key()];
 for (const k of [ka, kb, kc]) is('register', await post(lib.register, k), 201);
 is('GET without a key', await call(store.getSet, env), 401, 'key');

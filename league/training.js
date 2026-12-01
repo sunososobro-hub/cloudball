@@ -43,6 +43,7 @@
  *   Age: one season is one year (DAYS_PER_SEASON days of training), so age = age at creation + whole seasons passed. */
 import { ratingsOf, BAT_WEIGHTS, PIT_WEIGHTS } from './ratings.js';
 import { PITCH_TYPES } from '../engine/constants.js';
+import { mulberry32 } from '../engine/rng.js';
 
 export const SPLIT_TOTAL = 100;
 /* training days in one season (= one year of age). Owner 2026-11-29 (#1027): one season = one year = about 14 days
@@ -71,6 +72,38 @@ export const capOf = (pot, effort) => {
   const lift = liftRaw(effort), full = Math.min(lift, Math.max(0, LIFT_KNEE - pot));
   return Math.min(ABIL_MAX, pot + full + (lift - full) / 2);
 };
+/* #1092 (option A of #1091, owner 2026-11-30): everybody who is created starts at the same potential POT_START, hidden; the luck
+ * is in the 覺醒 rolls. Each time `effort` crosses a multiple of ROLL_EVERY, while age < ROLL_LAST_AGE, a roll with chance ROLL_P
+ * wins +1..ROLL_STEP_MAX (uniform) potential, or with chance JACKPOT_SHARE of the wins +JACKPOT_STEP instead; potential caps at ABIL_MAX.
+ * Roll k is seeded from the player's secret `rollSeed` (stored on his row, never public, not agents.seed) plus k, never from the
+ * calendar day (the code is public). NPC / factory / 系統 players have no rollSeed: no rolls, their drawn potential stays. */
+export const POT_START = 66;
+export const ROLL_EVERY = 14;
+export const ROLL_LAST_AGE = 30;
+/* #1093 part 3: the most 覺醒 rolls a player of this age can still get at daily pace: one per season (ROLL_EVERY effort days = one
+ * DAYS_PER_SEASON season when he trains every day) until ROLL_LAST_AGE; 0 from that age on, null without an age */
+export const rollsLeft = age => Number.isFinite(age) ? Math.max(0, ROLL_LAST_AGE - Math.floor(age)) : null;
+export const ROLL_P = 0.30;
+export const ROLL_STEP_MAX = 4;
+export const JACKPOT_SHARE = 0.06;
+export const JACKPOT_STEP = 19;
+const rollHash = text => { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; };
+/* the potential after roll number k (1, 2, ...) of this secret: { pot, won } (won 0 = lost, else the points added) */
+export function rollK(rollSeed, k, pot) {
+  const r = mulberry32(rollHash(`${rollSeed}#roll${k}`)), win = r() < ROLL_P, jack = r() < JACKPOT_SHARE, step = 1 + Math.floor(r() * ROLL_STEP_MAX);
+  if (!win) return { pot, won: 0 };
+  const add = jack ? JACKPOT_STEP : step, next = Math.min(ABIL_MAX, pot + add);
+  return { pot: next, won: next - pot, jack };
+}
+/* #1093 part 2: the ability a win is NAMED after (a label only, no per-ability model): one key of the split, picked with odds equal to the split
+ * percentages, from its own stream of the secret so roll k itself (rollK) keeps its draws. Same secret + k + split = same name. */
+export function rollName(rollSeed, k, split) {
+  const keys = Object.keys(split), total = keys.reduce((a, c) => a + split[c], 0);
+  if (!keys.length || total <= 0) return null;
+  let x = mulberry32(rollHash(`${rollSeed}#name${k}`))() * total;
+  for (const c of keys) { if (x < split[c]) return c; x -= split[c]; }
+  return keys[keys.length - 1];
+}
 export const POT_SLOW_BAND = 5;         /* overall points below the potential where growth slows down to zero */
 export const ABIL_MAX = 99;             /* an ability stops at the top of the display scale (league/ratings.js knee rounds to 99) */
 /* [age, multiplier]: young players grow fastest, nobody grows from 34 */
@@ -113,6 +146,17 @@ export const PITCH_NAMES = PITCH_TYPES.map(t => t[0]);
 export const LEARN_AT = 40;
 export const LEARN_SPEED = 4;
 export const LEARN_SHARE = 15;
+/* #1165 part 3: a thrown pitch (LEARN_AT or above) also gains PITCH_FOLLOW times what his stuff gains in the same step, on top
+ * of its own split share. A pitch is a display rating of his stuff (league/pitch_factor.js: factor = pitch / stuff), so
+ * without it a season of stuff training left every pitch behind (extras 43-44 vs stuff 68-75) and pitchF < 1 took back part
+ * of the stuff gain, even from a one-pitch pitcher. 1 = the gap to his stuff only closes by the pitch's own share
+ * (data: league/tools/pitch_mix_sim.mjs in the PR). A pitch being learned does not follow; nothing follows a decline. */
+export const PITCH_FOLLOW = 1;
+/* #1165 part 4: a thrown pitch still below his stuff gains PITCH_CATCHUP times the stuff gain more in that step, never past
+ * his stuff (the catch-up stops at it). Without it the extras of a created three-pitch pitcher (CREATE.extraPitchDrop under
+ * stuff) only closed the gap by their own share and sat ~17 under stuff after a season, so the trained three-pitch build
+ * never beat the one-pitch build (data: league/tools/pitch_mix_sim.mjs 4000 in the PR). */
+export const PITCH_CATCHUP = 1;
 const isPitch = k => PITCH_NAMES.includes(k);
 export const knownPitches = s => PITCH_NAMES.filter(n => n in s.abil && s.abil[n] >= LEARN_AT);
 export const trainKeys = (kind, pitches) => [...KEYS[kind], ...(kind === 'pit' && pitches ? pitches : [])];
@@ -172,7 +216,14 @@ export const roomFactor = (ovr, pot) => Math.min(1, Math.max(0, (pot - ovr) / PO
 export function trainDay(s, r, bonus = 0) {
   const jitter = r(), age = ageOn(s);
   s.day++;
-  s.effort = (s.effort || 0) + Math.min(1, Math.max(0, bonus) / ACTIVE_BONUS);   /* #1072: NPC / 系統 players have bonus 0 and gain no effort */
+  const e0 = s.effort || 0;
+  s.effort = e0 + Math.min(1, Math.max(0, bonus) / ACTIVE_BONUS);   /* #1072: NPC / 系統 players have bonus 0 and gain no effort */
+  if (s.rollSeed !== undefined && s.rollSeed !== null && age < ROLL_LAST_AGE) {   /* #1092: 覺醒 rolls, one per ROLL_EVERY effort days */
+    for (let k = Math.floor(e0 / ROLL_EVERY) + 1; k <= Math.floor(s.effort / ROLL_EVERY); k++) {
+      const x = rollK(s.rollSeed, k, s.pot);
+      if (x.won) { s.pot = x.pot; s.wins = (s.wins || 0) + 1; (s.rolls = s.rolls || []).push({ k, won: x.won, jack: x.jack, name: rollName(s.rollSeed, k, s.split) }); }   /* #1093: the history the 覺醒 reveal reads */
+    }
+  }
   const g = Math.min(DAILY_CAP, BASE_GAIN * ageFactor(age) * (1 - JITTER + 2 * JITTER * jitter) + bonus) / DAY_STEPS;
   /* the day's gain goes in DAY_STEPS equal steps (#1027), each with its own roomFactor and potential stop, so the
    * potential slows and stops growth as finely as the one-step days of the 180-day model (#369); one RNG draw a day */
@@ -189,6 +240,12 @@ export function trainDay(s, r, bonus = 0) {
         if (!keep(learning)) continue;
         const add = Math.max(0, Math.min(g * (learning ? LEARN_SPEED : room) * pct / SPLIT_TOTAL, ABIL_MAX - v));
         next[k] = v + add; got += add;
+      }
+      /* #1165 part 3: thrown pitches follow the stuff gain of this step (not counted in `used`: it is no split share) */
+      const sg = 'stuff' in next ? next.stuff - s.abil.stuff : 0;
+      if (sg > 0) for (const k of Object.keys(next)) if (isPitch(k) && s.abil[k] >= LEARN_AT) {
+        const up = next[k] + PITCH_FOLLOW * sg;
+        next[k] = Math.min(ABIL_MAX, up < next.stuff ? Math.min(next.stuff, up + PITCH_CATCHUP * sg) : up);
       }
       return { next, got };
     };

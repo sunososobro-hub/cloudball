@@ -8,6 +8,7 @@
 import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, isPlace } from '../../league/freeagents.js';
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league/growth.js';
+import { POT_START } from '../../league/training.js';
 import { creditGame, utc8Day, EFFORT_GAMES_FULL } from '../../league/effort.js';
 import { PITCHER_GROUPS } from '../../league/guild_seats.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
@@ -16,7 +17,6 @@ import { sitePlayer } from '../../league/site_roster.js';
 import { ratingsOf } from '../../league/ratings.js';
 import SNAPSHOT from '../../league/site/players_snapshot.js';   /* #1021: no import attribute (the Cloudflare bundler cannot parse it); generated from players.json */
 
-export const DRAW_CAP = 20;               /* name draws 0 .. DRAW_CAP (the first one plus this many redraws) */
 export const AGENTS_PER_DAY = 300;        /* new agents per UTC day, in total */
 export const AGENTS_PER_ADDRESS_PER_DAY = 3;  /* new agents per UTC day from one address */
 export const PAGE_SIZE = 20;
@@ -240,14 +240,14 @@ export const register = guarded(async ({ request, db }) => {
   return json(201, { ok: true, new: true });
 });
 
-/* GET /api/agent/draw?n=0..DRAW_CAP: the n-th name drawn for this agent's seed; `taken` when another created player has it */
+/* GET /api/agent/draw?n=0..CREATE.maxNameDraw (#1132: no redraw counter any more; n only walks past names already taken): the n-th name drawn for this agent's seed; `taken` when another created player has it */
 export const draw = guarded(async ({ request, db, agent }) => {
   const raw = new URL(request.url).searchParams.get('n') ?? '0';
   const n = /^\d{1,3}$/.test(raw) ? Number(raw) : -1;
-  if (n < 0 || n > DRAW_CAP) return fail(400, 'cap', { cap: DRAW_CAP });
+  if (n < 0 || n > CREATE.maxNameDraw) return fail(400, 'cap');
   const name = drawName(agent.seed >>> 0, n);
   const taken = !!(await db.prepare('SELECT 1 AS x FROM players WHERE name = ?1').bind(name).first());
-  return json(200, { ok: true, n, cap: DRAW_CAP, name, taken });
+  return json(200, { ok: true, n, name, taken });
 }, { needKey: true });
 
 /* sort keys of the free-agent list: overall, newest, and the ability keys of league/ratings.js (display numbers) */
@@ -260,14 +260,19 @@ const grow = (r, now) => {
   const player = JSON.parse(r.player), ratings = JSON.parse(r.ratings);
   if (player.system) return { player: { ...player, age: npcAgeAt(player.age, Math.floor((now - r.created_at) / DAY_MS)) }, ratings, save: null };   /* #1035: ages, does not grow */
   if (!player.train) return { player, ratings, save: null };
-  const ckpt = player.ckpt || null, s = growTo(player, ratings, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
-  const view = viewOf(player, ratings, s), { ckpt: hidden, ...shown } = view.player;
-  /* write back: the day count moved CKPT_EVERY past the stored checkpoint; ovr (the sort column) follows */
-  const save = s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...player, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null } : null;
+  /* #1092 part 2: a player made before the rolls has no rollSeed. The first read mints his secret (randomSeed, never agents.seed) and replays him
+   * from creation with it, so his potential is max(drawn, POT_START) plus the rolls his past effort earned; the secret is stored by that read's save
+   * (guarded: only a row still without one takes it) and never leaves the server. Later reads use the stored secret and the checkpoint as before. */
+  const minted = player.rollSeed === undefined ? randomSeed() : null, pl = minted === null ? player : { ...player, rollSeed: minted };
+  const base = minted === null ? ratings : { ...ratings, pot: Math.max(ratings.pot, POT_START) };
+  const ckpt = minted === null ? player.ckpt || null : null, s = growTo(pl, base, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
+  const view = viewOf(pl, ratings, s), { ckpt: hidden, rollSeed: secret, ...shown } = view.player;
+  /* write back: the day count moved CKPT_EVERY past the stored checkpoint (or a secret was just minted); ovr (the sort column) follows */
+  const save = minted !== null || s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...pl, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null, mint: minted !== null } : null;
   return { player: shown, ratings: view.ratings, save };
 };
 /* #807: only the reader that still sees the checkpoint day it grew from writes (`was` = that day, null = none yet); a concurrent reader finds it moved and writes nothing */
-const saveStep = (db, x) => db.prepare(`UPDATE players SET player = ?2, ovr = ?3, ${ACOL_SET} WHERE pid = ?1 AND json_extract(player, '$.ckpt.day') IS ?${ABILS.length + 4}`).bind(x.pid, x.player, x.ovr, ...x.abils, x.was);
+const saveStep = (db, x) => db.prepare(`UPDATE players SET player = ?2, ovr = ?3, ${ACOL_SET} WHERE pid = ?1 AND ${x.mint ? "json_extract(player, '$.rollSeed') IS NULL" : `json_extract(player, '$.ckpt.day') IS ?${ABILS.length + 4}`}`).bind(...(x.mint ? [x.pid, x.player, x.ovr, ...x.abils] : [x.pid, x.player, x.ovr, ...x.abils, x.was]));
 const publicRow = (r, now = Date.now(), saves = []) => {
   const g = grow(r, now); if (g.save) saves.push(g.save);
   return { id: r.pid, name: r.name, kind: r.kind, ovr: g.ratings.ovr, player: g.player, ratings: g.ratings, created: r.created_at, free: !!r.free, ...(r.seated ? { seated: true } : {}) };   /* #1040: seated = a 系統 filler already signed by a guild */
@@ -321,7 +326,7 @@ export const mine = guarded(async ({ db, agent }) => {
   const r = await db.prepare('SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
   const saves = [], row = r ? publicRow(r, Date.now(), saves) : null;
   if (saves.length) await db.batch(saves.map(x => saveStep(db, x)));
-  return json(200, { ok: true, player: row, cap: DRAW_CAP });
+  return json(200, { ok: true, player: row });
 }, { needKey: true });
 
 /* POST /api/player: create the one player of this agent. The body is the choice of league/freeagents.js (kind, position or
@@ -333,10 +338,9 @@ export const create = guarded(async ({ request, db, agent }) => {
   const { place = DEFAULT_PLACE, ...choice } = body;
   const reasons = validateCreate(choice);
   if (!isPlace(place)) reasons.push(`place must be one of ${PLACES.join(', ')}`);
-  if (choice.nameDraw > DRAW_CAP) reasons.push(`nameDraw must be at most ${DRAW_CAP}`);
   if (reasons.length) return fail(400, 'invalid', { reasons });
   if (await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first()) return fail(409, 'already');
-  const made = makePlayer(agent.seed >>> 0, choice), ratings = made.ratings, player = { ...made.player, place };
+  const made = makePlayer(agent.seed >>> 0, choice, randomSeed()), ratings = made.ratings, player = { ...made.player, place };   /* #1092: own secret, not agents.seed (re-drawn on release) */
   try {
     await db.prepare(`INSERT INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at, ${ABILS.map(k => `a_${k}`)}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${ABILS.map((k, i) => `?${i + 9}`)})`)
       .bind(agent.id, player.id, player.name, choice.kind, ratings.ovr, JSON.stringify(player), JSON.stringify(ratings), Date.now(), ...abilsOf(ratings)).run();
@@ -346,7 +350,8 @@ export const create = guarded(async ({ request, db, agent }) => {
   }
   /* #437: a real fan takes the place of the oldest 系統 filler of the same kind (none left: nothing to drop) */
   await db.prepare("DELETE FROM players WHERE pid = (SELECT pid FROM players WHERE agent_id LIKE 'sys:%' AND kind = ?1 ORDER BY created_at, pid LIMIT 1)").bind(choice.kind).run();
-  return json(201, { ok: true, player: { id: player.id, name: player.name, kind: choice.kind, ovr: ratings.ovr, player, ratings, created: Date.now() } });
+  const { rollSeed: secret, ...shown } = player;
+  return json(201, { ok: true, player: { id: player.id, name: player.name, kind: choice.kind, ovr: ratings.ovr, player: shown, ratings, created: Date.now() } });
 }, { needKey: true });
 
 /* GET /api/freeagents?sort=ovr|new|<one ability key>&after=<cursor>: everyone's created players, public, no key. Never shows an agent id.

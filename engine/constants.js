@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.41';
+export const ENGINE_VERSION = '0.4.47';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -88,6 +88,8 @@ export const ZONE_Y_MIN = 0.55;
 export const ZONE_Y_SPAN = 0.55;
 export const MISS_X_MIN = 0.24;
 export const MISS_X_SPAN = 0.25;
+export const MISS_PER_CTRL = 6;           /* #1100: how far past the zone edge a miss lands is scaled by 1 + this * (1 - ctrl): wilder below ctrl 1, tighter above; ctrl 1 = the old miss exactly */
+export const MISS_X_SCALE_RANGE = [0.5, 1.8];
 export const MISS_LOW_Y = 0.35;
 export const MISS_LOW_SPAN = 0.25;
 export const MISS_HIGH_Y = 1.15;
@@ -222,6 +224,21 @@ export const PU_DIST = [15, 30];
 export const PU_HANG = [4, 1.2];
 export const PU_PEAK = [30, 8];
 export const FB_HR_DIST = [114, 22];
+/* #1100 part 1: a home run's distance follows the batter's pow: POW_DIST_W of the [min, span] position comes from where his pow
+ * sits between POW_DIST_LO and POW_DIST_HI (roster pow runs 0.41..1.77, median 0.91), the rest from the same draw as before
+ * (no new draw, so every sequence and every result is unchanged; only the distance of a HR moves). */
+export const POW_DIST_LO = 0.5;
+export const POW_DIST_HI = 1.6;
+export const POW_DIST_W = 0.7;
+/* #1100 part 5: the same pow scales every other air-ball hit or out (LD, FB; not PU, not GB): distance, hang time and apex of a batted
+ * ball are multiplied by 1 + POW_BALL_W * (position of pow between POW_DIST_LO..HI, minus where the median pow POW_BALL_MID sits,
+ * capped at +-POW_BALL_CAP): a strong hitter's fly goes farther and stays up longer, a weak one's is shorter. No new draw (R keeps
+ * its sequence); mean-neutral at the median so league rates hold; a non-HR fly stays inside the wall (FENCE_R). */
+export const POW_BALL_W = 0.2;
+export const POW_BALL_MID = 0.91;
+export const POW_BALL_CAP = 0.5;
+/* #1100 part 6: the same factor scales a grounder's exit speed (GB_OUT_SPEED / GB_HIT_SPEED x it): a strong hitter's grounder arrives sooner, a weak one's
+ * later; distance unchanged, no new draw. The slow rollers (GB_SLOW_*, `rare`) keep their own speed. */
 export const FB_OUT_DIST = [65, 35];
 export const FB_HIT_DIST = [85, 25];
 export const FB_HANG = [3.4, 1.4];
@@ -632,3 +649,15 @@ export const AGENT_EDGE_CONTACT_MULT = [1.05, 1.025, 1, 0.97, 0.94];   /* contac
 export const AGENT_PICKOFF_MULT = [0, 0.5, 1, 1.5, 2];                  /* PO_P and POF_P (throw-overs) */
 export const AGENT_PICKOFF_HOLD_MULT = [1.3, 1.15, 1, 0.85, 0.7];       /* the runner on first's chance to go once a steal of second is considered */
 export const AGENT_PICKOFF_BALK_MULT = [0.5, 0.75, 1, 1.5, 2];          /* BK_P with runners on */
+
+/* #1100 part 8: bounds of the per-pitch stuff factor the league hands the engine (pitcher.pitchF); 1 = the pitcher's own stuff, so an untrained pitch plays as before */
+export const PITCH_F_MIN = 0.5;
+export const PITCH_F_MAX = 1.6;
+/* #1154: variety. A pitcher with his own `pitches` list is harder to time the more different pitches he really throws:
+ * his stuff is multiplied by 1 + min(VARIETY_MAX, VARIETY_PER_PITCH * (n - 1)), n = 1 / (sum of his mix shares squared),
+ * the effective number of pitches (5 equal pitches = 5, one pitch taking most of the mix = close to 1). No list (every
+ * factory pitcher) = factor 1, byte-identical. Tuned with league/tools/pitch_mix_sim.mjs (numbers in the PR of #1154).
+ * #1165: 0.04 -> 0.012 at 4000 games: at 0.04 three pitches at creation (extras CREATE.extraPitchDrop under) beat one by 5-6 % RA9 in
+ * every role; at 0.012 they lose by 1.6-3.4 % and three pitches at his stuff win by 3.4 % (data in the PR). */
+export const VARIETY_PER_PITCH = 0.012;
+export const VARIETY_MAX = 0.08;
