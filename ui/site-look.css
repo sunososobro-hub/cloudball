@@ -37,3 +37,11 @@ footer{color:var(--muted)}footer a{color:#0b5cad}
 .p>.btn,.p .acts .btn{min-height:36px;padding:0 14px;font-size:14px;background:#fff;color:var(--accent);border:1px solid var(--line)}
 .p>.btn:hover{border-color:var(--accent)}.p>.btn:disabled{opacity:.4}
 input[type=text],select{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:8px}
+/* #1143 part 1: the shared top bar (ui/sitebar.js) on every light page except index.html, which draws the same pills in its own header */
+.sitebar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;width:min(100%,980px);margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 0 10px}
+.sitebar .mark{font:800 22px/1.2 'Noto Sans TC',sans-serif;letter-spacing:.08em;color:var(--accent);text-decoration:none}
+.sitebar nav{display:flex;flex:1 1 100%;gap:4px;overflow-x:auto;padding:6px 0 10px;border-bottom:1px solid var(--line);scrollbar-width:none}
+.sitebar nav a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 16px;border-radius:99px;color:var(--soft);font-weight:600;text-decoration:none}
+.sitebar nav a:hover{background:var(--line2)}.sitebar nav a[aria-current="page"]{background:var(--accent);color:#fff}
+@media (min-width:900px){.sitebar nav{flex:1 1 auto;border:0;padding:0;justify-content:flex-end}}
+@media (min-width:1000px){body.wide .sitebar{width:min(100%,1600px)}}
