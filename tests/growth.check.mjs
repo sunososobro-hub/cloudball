@@ -5,11 +5,13 @@
  *   - a bonus day does not change the numbers, or a player stops growing at the wrong time (retired: nothing after RETIRE_AGE),
  *   - the server: a player created 100 days ago shows other numbers than at creation, two reads differ, the checkpoint is not
  *     written back or changes the numbers, it leaks into the public row, a 系統 filler moves, or the stored creation ratings change.
+ *   - (#1203) effort from games played differs from the flat-bonus path, or an uneven bonus changes effort.
  * Usage: node tests/growth.check.mjs */
 import { createRequire } from 'node:module';
 import { CREATE, makePlayer } from '../league/freeagents.js';
-import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../league/growth.js';
+import { growTo, viewOf, checkpointOf, npcAgeAt, effortOn, CKPT_EVERY } from '../league/growth.js';
 import { ABIL_MAX, DAYS_PER_SEASON, ACTIVE_BONUS, LIFT_MAX, LIFT_DAYS, overallOf } from '../league/training.js';
+import { EFFORT_GAMES_FULL } from '../league/effort.js';
 import { RETIRE_AGE } from '../league/callup.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
 import * as lib from '../functions/lib/agents.js';
@@ -96,6 +98,27 @@ const sys = list.filter(x => x.player.system), sysRaw = sql.prepare("SELECT rati
 if (!sys.length || sys.some(x => x.ratings.ovr !== sysRaw.find(y => y.ovr === x.ratings.ovr)?.ovr)) bad('a 系統 filler grew');
 const full = growTo(JSON.parse(row.player), JSON.parse(row.ratings), 100);
 if (!same(viewOf(JSON.parse(row.player), JSON.parse(row.ratings), full).ratings, a.ratings)) bad('the server numbers differ from a full replay from creation');
+
+/* #1203: 汗水 and 覺醒 rolls count the games played that day, not the size of the bonus. With today's flat bonus (full day = ACTIVE_BONUS,
+ * hands-off = none) the games path is byte-identical to the bonus path on seeded players; a day whose bonus differs from the flat one keeps its effort. */
+{ const D = 120, flat = {}, played = {}, uneven = {}, partialBonus = {}, partialPlayed = {};
+  for (let d = 0; d < D; d++) { if (d % 5 === 4) continue; flat[d] = ACTIVE_BONUS; played[d] = EFFORT_GAMES_FULL; uneven[d] = ACTIVE_BONUS * (d % 3 === 0 ? 0.6 : d % 3 === 1 ? 1.2 : 1.5); partialBonus[d] = ACTIVE_BONUS * ((d % 3) + 1) / EFFORT_GAMES_FULL; partialPlayed[d] = (d % 3) + 1; }
+  if (effortOn({}, 3) !== undefined || effortOn({ played: { 3: 2 } }, 3) !== 2 / EFFORT_GAMES_FULL || effortOn({ played: { 3: 9 } }, 3) !== 1 || effortOn({ played: { 3: 1.5 } }, 3) !== undefined) bad('effortOn: none = undefined, n / EFFORT_GAMES_FULL capped at 1, whole numbers only');
+  let rolled = 0;
+  for (let i = 0; i < 12; i++) {
+    const made = makePlayer(1203 + i * 11, choiceOf(i, rng(1203 + i)), 0xabc000 + i), { player: p, ratings: R } = made;
+    const old = growTo({ ...p, bonus: flat }, R, D), viaGames = growTo({ ...p, bonus: flat, played }, R, D);
+    if (!same(old, viaGames)) bad(`${p.id}: games path differs from the flat bonus path`);
+    rolled += (old.rolls || []).length;
+    const luck = growTo({ ...p, bonus: uneven, played }, R, D);
+    if (luck.effort !== old.effort || !same(luck.rolls, old.rolls)) bad(`${p.id}: an uneven bonus changed effort ${old.effort} -> ${luck.effort} or the rolls`);
+    const lazy = growTo({ ...p, bonus: uneven }, R, D);
+    if (lazy.effort >= old.effort) bad(`${p.id}: control: without the games record an uneven bonus should cost effort (${lazy.effort} vs ${old.effort})`);
+    const a = growTo({ ...p, bonus: partialBonus }, R, D), b = growTo({ ...p, bonus: partialBonus, played: partialPlayed }, R, D);
+    if (Math.abs(a.effort - b.effort) > 1e-9) bad(`${p.id}: partial days: effort ${a.effort} vs ${b.effort}`);
+  }
+  if (!rolled) bad('#1203 test: no 覺醒 roll fired in 120 days, so it does not exercise the rolls');
+}
 
 if (problems.length) { console.error(`growth check FAILED (${problems.length}):\n` + problems.slice(0, 30).map(x => '  - ' + x).join('\n')); process.exit(1); }
 console.log('growth check ok: determinism, checkpoint = full replay, potential and ABIL_MAX hold, bonus and retirement, server lazy growth + write-back');

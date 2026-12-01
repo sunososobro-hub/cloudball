@@ -61,7 +61,7 @@ export const ACTIVE_BONUS = BASE_GAIN;  /* train_sim's active fan: a full-tier m
 /* growth steps in one day (#1027): the 180-day model of #369 over a 14-day season, 180 / 14 rounded, so roomFactor and the
  * potential stop act on steps of the old one-day size */
 export const DAY_STEPS = 13;
-/* effort lifts the cap of the overall (#1072, option B of #1070). Per day effort += min(1, bonus / ACTIVE_BONUS); the lift is
+/* effort lifts the cap of the overall (#1072, option B of #1070). Per day effort += min(1, bonus / ACTIVE_BONUS), or n / EFFORT_GAMES_FULL when games are recorded (#1203); the lift is
  * LIFT_MAX * min(1, effort / LIFT_DAYS); up to LIFT_KNEE it counts in full, above it half. Effort is never lost. */
 export const LIFT_MAX = 10;
 export const LIFT_DAYS = 56;
@@ -213,11 +213,13 @@ export const ageOn = s => s.age0 + Math.floor(s.day / DAYS_PER_SEASON);
 
 export const roomFactor = (ovr, pot) => Math.min(1, Math.max(0, (pot - ovr) / POT_SLOW_BAND));
 
-export function trainDay(s, r, bonus = 0) {
+/* #1203: `effort` (0..1) is the day's 汗水 share, counted from the games played (n / EFFORT_GAMES_FULL, league/growth.js `effortOn`). Left out it is
+ * derived from the bonus as before, so a flat bonus gives the same bytes; a bonus that varies with a pick's hits can no longer cost 汗水 or 覺醒 rolls. */
+export function trainDay(s, r, bonus = 0, effort) {
   const jitter = r(), age = ageOn(s);
   s.day++;
   const e0 = s.effort || 0;
-  s.effort = e0 + Math.min(1, Math.max(0, bonus) / ACTIVE_BONUS);   /* #1072: NPC / 系統 players have bonus 0 and gain no effort */
+  s.effort = e0 + (effort === undefined ? Math.min(1, Math.max(0, bonus) / ACTIVE_BONUS) : Math.min(1, Math.max(0, effort)));   /* #1072: NPC / 系統 players have bonus 0 and gain no effort */
   if (s.rollSeed !== undefined && s.rollSeed !== null && age < ROLL_LAST_AGE) {   /* #1092: 覺醒 rolls, one per ROLL_EVERY effort days */
     for (let k = Math.floor(e0 / ROLL_EVERY) + 1; k <= Math.floor(s.effort / ROLL_EVERY); k++) {
       const x = rollK(s.rollSeed, k, s.pot);
