@@ -65,7 +65,7 @@ const idx = readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 if (!idx.includes('href="friendly.html"')) fail('index.html does not link friendly.html');
 const page = readFileSync(path.join(ROOT, 'friendly.html'), 'utf8');
 if (!page.includes('id="share"')) fail('friendly.html has no share button');
-if (!page.includes('友誼賽') || !page.includes('不是正式比賽')) fail('friendly.html does not say it is not official');
+if (!page.includes('友誼賽') || !page.includes('不算戰績')) fail('friendly.html does not say it is not official');
 const ui = readFileSync(path.join(ROOT, 'ui/friendly.js'), 'utf8');
 if (/fetch\(|XMLHttpRequest|localStorage|sendBeacon|method\s*:\s*['"]POST/i.test(ui)) fail('ui/friendly.js writes or calls the network');
 
