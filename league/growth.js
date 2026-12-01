@@ -11,6 +11,7 @@
  *   viewOf(player, ratings, state)  { player, ratings } with the grown whole numbers (ratings keys, ovr, pitches, age); pot stays hidden (#1092: the grown potential lives in the checkpoint only).
  *   checkpointOf(state)             { day, abil, effort, pot, wins } to store beside the player. */
 import { mulberry32 } from '../engine/rng.js';
+import { EFFORT_GAMES_FULL } from './effort.js';
 import { trainDay, overallOf, ageOn, liftOf, KEYS } from './training.js';
 import { RETIRE_AGE } from './callup.js';
 
@@ -18,13 +19,15 @@ export const CKPT_EVERY = 30;           /* days between written checkpoints (the
 const hashSeed = text => { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; };
 export const dayRng = (id, day) => mulberry32(hashSeed(`${id}#${day}`));
 export const bonusOn = (player, day) => { const b = player.bonus && player.bonus[day]; return typeof b === 'number' && b > 0 ? b : 0; };
+/* #1203: the day's 汗水 share from the games counted that day (player.played = { "<day>": n }); none recorded = undefined, trainDay then derives it from the bonus (today's flat bonus: same result) */
+export const effortOn = (player, day) => { const n = player.played && player.played[day]; return Number.isInteger(n) && n >= 0 ? Math.min(1, n / EFFORT_GAMES_FULL) : undefined; };
 
 export function growTo(player, ratings, days, ckpt = null) {
   const pit = !!player.role, keys = Object.keys(player.train);
   const abil = ckpt ? { ...ckpt.abil } : Object.fromEntries(keys.map(k => [k, k in ratings ? ratings[k] : player.pitches[k]]));
   const s = { pit, age0: player.age, day: ckpt ? ckpt.day : 0, pot: ckpt && ckpt.pot !== undefined ? ckpt.pot : ratings.pot, split: player.train, abil, effort: ckpt && ckpt.effort || 0, wins: ckpt && ckpt.wins || 0, rolls: ckpt && ckpt.rolls ? ckpt.rolls.map(x => ({ ...x })) : [] };
   if (player.rollSeed !== undefined) s.rollSeed = player.rollSeed;   /* #1092: only a created player has the secret; without it no rolls */
-  while (s.day < days && ageOn(s) < RETIRE_AGE) trainDay(s, dayRng(player.id, s.day), bonusOn(player, s.day));
+  while (s.day < days && ageOn(s) < RETIRE_AGE) trainDay(s, dayRng(player.id, s.day), bonusOn(player, s.day), effortOn(player, s.day));
   return s;
 }
 /* #1035: an NPC / 系統 player has no daily growth yet (#923) but ages on the same 14-day season clock as a created one:
