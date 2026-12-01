@@ -27,5 +27,8 @@ export function sampleApi(path, { method = 'GET' } = {}) {
   if (p === '/api/player') return { status: 200, body: { ok: true, player: null } };
   return { status: 404, body: null };
 }
+/* #1141 part 2: 我的球員 (index.html#me) on the mirror shows this sample player when the browser remembers none (no sign-up is saved there) */
+export const SAMPLE_ME_ID = SAMPLE_PLAYERS[0].id;
+export const mirrorMyId = (site, stored) => site && site.name === 'mirror' ? stored || SAMPLE_ME_ID : stored;
 /* the page's api() asks here first: a sample answer on the mirror, null everywhere else */
 export const sampleOr = (site, path, opts) => site && site.name === 'mirror' ? sampleApi(path, opts) : null;
