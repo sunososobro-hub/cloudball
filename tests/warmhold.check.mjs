@@ -7,7 +7,9 @@
  *   - a newer warm-up's hold is undone by an older one ending or by its late builds settling, or a newer warm-up remembers a held
  *     target as the renderer's own;
  *   - (part 11) the warm-up's compile (call depth 0) and the nested scene-pass draw (depth 2) get different render contexts for the
- *     scene pass's target (three then builds every object twice), or the pin leaks onto other targets or three's clear context (-1).
+ *     scene pass's target (three then builds every object twice), or the pin leaks onto other targets or three's clear context (-1);
+ *   - (part 15) a side render (the sky's PMREM) run through bare() during a hold still sees the scene pass's MRT (three then builds an
+ *     empty WGSL OutputType for the PMREM target: "structures must have at least one member"), or the hold's MRT is not back after it.
  * Usage: node tests/warmhold.check.mjs */
 import { createRequire } from 'node:module';
 const W = createRequire(import.meta.url)('../render/warmhold.js');
@@ -86,6 +88,20 @@ const tick = () => new Promise(res => setTimeout(res, 0));
   const t2 = h.begin(other); h.end(t2, other, null);
   if (r._renderContexts.get(other.renderTarget, mrt, 0) !== r._renderContexts.get(other.renderTarget, mrt, 2)) bad('pin: a newer scene pass (tier change) is not pinned');
   if (r._renderContexts.get(sp.renderTarget, mrt, 1) !== compile) bad('pin: wrapping twice lost the first pin');
+}
+{ /* part 15: the sky's PMREM render runs with no MRT, during a warm hold, a late hold and with none */
+  for (const mode of ['warm', 'late']) {
+    const r = fake(), h = W.create(r), sp = pass(1), t = h.begin(sp);
+    if (mode === 'late') h.end(t, sp, new Promise(() => {}));
+    let seen = 'unset'; const out = W.bare(r, () => { seen = r.getMRT(); return 'env'; });
+    if (seen !== null) bad(`bare (${mode} hold): the PMREM render still sees the scene pass MRT (empty WGSL OutputType)`);
+    if (out !== 'env') bad(`bare (${mode} hold): the render target it returns is lost`);
+    if (!on(r, sp)) bad(`bare (${mode} hold): the scene pass MRT is not back after the side render`);
+    try { W.bare(r, () => { throw new Error('x'); }); } catch (e) { /* skyEnv's own catch */ }
+    if (!on(r, sp)) bad(`bare (${mode} hold): the scene pass MRT is not back after a side render that threw`);
+  }
+  const r = fake(); let n = 0; W.bare(r, () => { n++; });
+  if (n !== 1 || !isOwn(r)) bad('bare with no MRT: the side render did not run once on the own state');
 }
 
 if (problems.length) { console.error('warmhold check FAILED:\n- ' + problems.join('\n- ')); process.exit(1); }
