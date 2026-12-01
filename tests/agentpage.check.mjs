@@ -63,7 +63,7 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   if (!shown(r.dom)) bad('fresh load: the player maker must show without a click');
   if (r.calls.filter(c => c === 'POST /api/agent').length !== 1) bad(`fresh load: expected exactly one sign-up call, saw ${JSON.stringify(r.calls)}`);
   const key = r.store.get('cloudball.agentKey'); if (!/^[0-9a-f]{64}$/.test(key || '')) bad('fresh load: the new key must be stored (64 hex)');
-  if (!r.dom.maker.textContent.includes('不用密碼') || !r.dom.maker.textContent.includes('清掉資料就找不回來')) bad('the maker must carry the one-line warning (no password, key lives in this browser)');
+  if (!r.dom.maker.textContent.includes('不用註冊') || !r.dom.maker.textContent.includes('清除資料就找不回來')) bad('the maker must carry the one-line warning (no password, key lives in this browser)');
   if (r.dom.maker.textContent.includes('先成為經紀人') || buttons(r.dom).includes('一鍵開始')) bad('the maker must not show the old register heading or button');
   if (r.dom.status.textContent && !r.dom.status.hidden) bad(`fresh load: no status line expected once signed up, saw 「${r.dom.status.textContent}」`);
 }
@@ -108,7 +108,7 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
 {
   const r = await run({});
   const stats = r.dom.cardStats.all(e => e.tag === 'dd').map(e => e.textContent), names = r.dom.cardStats.all(e => e.tag === 'dt').map(e => e.textContent).join();
-  if (names !== '打擊,長打,選球,速度,傳球,守備' || stats.length !== 6) bad(`#1137: the card shows the six batter numbers, saw ${names}`);
+  if (names !== '打擊,長打,選球,速度,臂力,守備' || stats.length !== 6) bad(`#1137: the card shows the six batter numbers, saw ${names}`);
   const ovr = r.dom.cardOvr.textContent;
   if (!/^\d+$/.test(String(ovr))) bad('#1137: the card shows a 綜合 number');
   if (r.dom.cardBadge.hidden) bad('#1137: the 綜合 badge shows with the maker');
