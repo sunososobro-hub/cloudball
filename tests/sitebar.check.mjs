@@ -13,8 +13,9 @@ for (const f of ['guide', 'agent', 'guild', 'friendly', 'night']) {
   const s = readFileSync(path.join(ROOT, f + '.html'), 'utf8');
   if (!/<body class="wide">\s*<script src="ui\/sitebar\.js"><\/script>/.test(s)) problems.push(`${f}.html: ui/sitebar.js is not the first thing in <body>`);
   if (/class="back"/.test(s)) problems.push(`${f}.html: still has a per-page back link`);
-  if (!/ui\/site-look\.css/.test(s)) problems.push(`${f}.html: does not link ui/site-look.css (the bar's style)`);
+  if (!/href="ui\/guide\.css"/.test(s)) problems.push(`${f}.html: does not link ui/guide.css (the bar's style)`);
 }
+if (!/\n\.sitebar\{/.test(readFileSync(path.join(ROOT, 'ui/guide.css'), 'utf8'))) problems.push('ui/guide.css has no .sitebar style (#1144 part 2 moved it there)');
 const bar = html('teams');
 if (!bar.includes('href="index.html#home"') || (bar.match(/<a /g) || []).length !== TABS.length + 1) problems.push('bar markup: mark + one pill per tab expected');
 if (!/href="index\.html#teams" aria-current="page"/.test(bar)) problems.push('bar markup: current page is not marked');

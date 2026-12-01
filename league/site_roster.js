@@ -10,6 +10,7 @@
 import { ratingsOf } from './ratings.js';
 import { CREATE } from './freeagents.js';
 import { pitchFactors } from './pitch_factor.js';
+import { LEARN_AT } from './training.js';
 
 const NORMAL = CREATE.builds.normal, r3 = x => Math.round(x * 1000) / 1000;
 const byOverall = (a, b) => b.overall - a.overall || (a.id < b.id ? -1 : 1);
@@ -19,7 +20,8 @@ export function sitePlayer(id, row) {
   const p = { id, name: row.name, num: row.num, age: row.age };
   if (pit) Object.assign(p, { role: row.pos, stuff: r3(raw('stuff')), ctrl: r3(raw('ctrl')), pot: r3(raw('pot')), throws: row.hand, arm: r3(raw('arm')) });
   else Object.assign(p, { pos: row.pos, con: r3(raw('con')), pow: r3(raw('pow')), eye: r3(raw('eye')), pot: r3(raw('pot')), arm: r3(raw('arm')), spd: r3(raw('spd')), hand: row.hand });
-  if (pit && row.pitches) { const f = pitchFactors(row.pitches, a.stuff); if (Object.keys(f).length) p.pitchF = f; }   /* #1100 part 9: per-pitch ratings reach the engine; none differing = no field, byte-identical */
+  if (pit && row.pitches) { const f = pitchFactors(row.pitches, a.stuff); if (Object.keys(f).length) p.pitchF = f; }
+  if (pit && row.pitches) { const known = Object.keys(row.pitches).filter(n => row.pitches[n] >= LEARN_AT); if (known.length) p.pitches = known; }   /* #1154: his own list reaches the engine (mix and variety); a pitch still being learned is not thrown */   /* #1100 part 9: per-pitch ratings reach the engine; none differing = no field, byte-identical */
   return Object.assign(p, { body: { ...NORMAL.body }, ht: Math.round((NORMAL.ht[0] + NORMAL.ht[1]) / 2 * 100) / 100 });
 }
 
