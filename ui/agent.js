@@ -10,7 +10,7 @@ import { TEAMS } from '../league/teams.js';
 import { ratingRow } from './bars.js';
 import { attachCompare } from './compare.js';
 import { specOfChoice, specOfRow, LOOK_CHIPS, LOOK_LEGEND } from './preview-spec.js';
-import { needsOf, slotLine, abilityTag, compareLine, RBI_NOTE, WORD } from '../league/needs.js';
+import { needsOf, slotLine, abilityTag, compareLine, overallOfPoints, RBI_NOTE, WORD } from '../league/needs.js';
 
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊' };
@@ -51,7 +51,7 @@ const isClosed = r => !r.body || r.status === 0 || r.status === 404 || r.status 
 const preview = makePreview($('stage'));
 const showPreview = (spec, caption, maker) => {
   $('stage').hidden = false; $('stageCap').textContent = caption; preview.show(spec);
-  if ($('wiz')) $('wiz').hidden = false; if ($('cardInfo')) $('cardInfo').hidden = !maker;   /* the card's name line belongs to the maker only */
+  if ($('wiz')) $('wiz').hidden = false; if ($('cardInfo')) $('cardInfo').hidden = !maker; if ($('cardBadge')) $('cardBadge').hidden = !maker;   /* the card's name line belongs to the maker only */
 };
 const say = (text, err) => { const s = $('status'); s.textContent = text; s.hidden = !text; s.classList.toggle('err', !!err); };
 
@@ -208,7 +208,15 @@ function buildMaker(key, state) {
   };
   const cm = () => Math.round(state.ht * 100);
   const metaLine = () => state.kind === 'bat' ? `${POS[state.pos]}・${HAND[state.bats]}打・${cm()} cm` : `${ROLE[state.role]}・${HAND[state.throws]}投・${cm()} cm`;
-  const cardLive = () => { if ($('cardName')) { $('cardName').textContent = shownName() || '…'; $('cardMeta').textContent = metaLine(); } };
+  const cardLive = () => {
+    if (!$('cardName')) return;
+    $('cardName').textContent = shownName() || '…'; $('cardMeta').textContent = metaLine();
+    if ($('cardOvr')) $('cardOvr').textContent = overallOfPoints(state.kind, state.points);   /* #1137 part 3: same number as the 「你現在的點數綜合」 line, live */
+    if ($('cardStats')) {   /* the six (pitchers: three) ability numbers; display points = his ratings */
+      const names = state.kind === 'bat' ? BAT_RATINGS : PIT_RATINGS, box = $('cardStats'); box.replaceChildren();
+      for (const k of Object.keys(names)) { const cell = el('div', 'pc-stat'); cell.append(el('dt', null, names[k]), el('dd', 'num', state.points[k])); box.appendChild(cell); }
+    }
+  };
   const shownName = () => typed.value.trim() || draw.name;
   const choice = () => typed.value.trim() ? { ...state, name: typed.value.trim() } : { ...state, nameDraw: draw.n };
   const look = () => { showPreview({ ...specOfChoice(choice()), seed: shownName() }, shownName() ? `${shownName()}（還沒建立）` : '你正在捏的球員', true); cardLive(); };   /* the same object that is posted */

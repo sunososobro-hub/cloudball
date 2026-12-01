@@ -27,7 +27,7 @@ class El {
   addEventListener() {}
   all(test, out = []) { if (test(this)) out.push(this); for (const c of this.children) c.all?.(test, out); return out; }
 }
-const IDS = ['account', 'status', 'wiz', 'stage', 'stageCap', 'cardInfo', 'cardName', 'cardMeta', 'maker', 'claim', 'mine', 'market', 'faList', 'faEmpty', 'faMore', 'sortBar'];
+const IDS = ['account', 'status', 'wiz', 'stage', 'stageCap', 'cardInfo', 'cardName', 'cardMeta', 'cardBadge', 'cardOvr', 'cardStats', 'maker', 'claim', 'mine', 'market', 'faList', 'faEmpty', 'faMore', 'sortBar'];
 const page = () => Object.fromEntries(IDS.map(id => [id, Object.assign(new El('div'), { hidden: id !== 'status' })]));
 
 /* one run of the page: `mode` says what the browser and the server do */
@@ -103,6 +103,20 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   if (!panels[4].all(e => e.tag === 'button' && e.textContent === '建立球員').length) bad('#1137: 建立球員 is on the last step');
   pb[2] && pb[2].onclick(); const draw = r.dom.maker.all(e => e.tag === 'input' && e.attrs['aria-label'] === '球員名字')[0];
   if (draw && draw.value !== '') bad('#1137: typed values stay in the DOM across steps');
+}
+/* 1d. #1137 part 3: the card shows 綜合 and the six ability numbers of the form's own points, live; the stage buttons on the navy card read >= 4.5:1 */
+{
+  const r = await run({});
+  const stats = r.dom.cardStats.all(e => e.tag === 'dd').map(e => e.textContent), names = r.dom.cardStats.all(e => e.tag === 'dt').map(e => e.textContent).join();
+  if (names !== '打擊,長打,選球,速度,傳球,守備' || stats.length !== 6) bad(`#1137: the card shows the six batter numbers, saw ${names}`);
+  const ovr = r.dom.cardOvr.textContent;
+  if (!/^\d+$/.test(String(ovr))) bad('#1137: the card shows a 綜合 number');
+  if (r.dom.cardBadge.hidden) bad('#1137: the 綜合 badge shows with the maker');
+  const css = readFileSync(path.join(ROOT, 'ui/agent.css'), 'utf8'), lum = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  for (const [fg, bg, what] of [['#ffffff', '#0d2a5c', 'stage button'], ['#ffffff', '#b8123e', 'pressed kit button / 綜合 badge'], ['#d6e0f5', '#163569', 'ability label']]) if (ratio(fg, bg) < 4.5) bad(`#1137: ${what} contrast ${ratio(fg, bg).toFixed(2)} < 4.5`);
+  if (!/\.pcard \.stage-ctl button[^{]*\{[^}]*background:#0d2a5c;color:#fff/.test(css)) bad('#1137: stage buttons on the card are white on navy');
+  if (!/\.stage-ctl button\{min-height:44px/.test(css)) bad('#1137: stage buttons stay >= 44px tall');
 }
 /* 2. storage refused: the same message as before, no maker, no sign-up call */
 {

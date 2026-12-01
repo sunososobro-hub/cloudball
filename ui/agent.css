@@ -96,6 +96,15 @@ main h2{margin:0 0 10px;font-size:20px}
 .pcard .stage-kit button[aria-pressed=true]{background:#b8123e;border-color:#fff}
 .pcard .stage-cap{color:#fff}
 .pc-info{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:8px 4px 2px}
+.pc-top{position:relative}
+.pc-badge{position:absolute;top:8px;right:8px;z-index:3;min-width:52px;padding:3px 10px 4px;border-radius:8px;background:#b8123e;color:#fff;text-align:center;line-height:1}
+.pc-badge[hidden]{display:none}
+.pc-badge span{display:block;font-size:11px;letter-spacing:.15em;margin-bottom:2px}
+.pc-badge b{font-size:30px;font-weight:700}
+.pc-stats{display:none;margin:12px 0 0;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pc-stat{padding:6px 8px;border-radius:6px;background:#163569}
+.pc-stat dt{font-size:12px;color:#d6e0f5}.pc-stat dd{margin:0;font-size:22px;font-weight:700;line-height:1.1}
+.pcard .stage-cap{text-shadow:0 1px 3px #000a}
 .pc-name{font-size:18px;font-weight:800;letter-spacing:.08em}
 .pc-meta{font-size:13px;color:#c9d6f0}
 .wiz-main{margin-top:12px;padding:16px;border-radius:18px;background:#fff;color:#0f1c33;--ink:#0f1c33;--muted:#3d4a63;--line:#b9c4d6;--glass:#fff;--gold:#0d2a5c;display:flex;flex-direction:column;gap:14px}
@@ -125,6 +134,7 @@ main h2{margin:0 0 10px;font-size:20px}
   .wiz.solo{grid-template-columns:330px}
   .pcard{top:8px;padding:14px}
   .pcard .stage{height:390px;max-height:none}
+  .pc-stats{display:grid}
   .pc-info{display:block;padding:12px 2px 0}.pc-name{font-size:30px;letter-spacing:.15em}
   .wiz-main{margin-top:0;padding:26px 30px}
   .wiz-pills{display:flex;grid-column:1/-1}
