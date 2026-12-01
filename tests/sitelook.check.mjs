@@ -10,9 +10,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DARK_PAGES = ['play.html', 'park.html'];                       // the 3D views stay dark
 /* front-page vars in ui/site-look.css that are dark surfaces: the navy score bug (--sb-*) and its text colours */
 const DARK_SURFACES = { 'ui/site-look.css': /^--(sb-|win$|hero-bg$|nf$|hf$)/ };
-/* pending, not yet on the look: baseball9.html brings ui/baseball9/screen.css with its own dark-green palette
- * (the 9-grid field stays dark; the page chrome moves in the baseball9 follow-up of #1144) */
-const PENDING = { 'baseball9.html': ['ui/baseball9/screen.css'] };
+/* pending = pages not yet on the look (page -> its own stylesheets that still bring a palette); empty since baseball9 moved (#1144 part 2) */
+const PENDING = {};
 
 const problems = [];
 const pages = readdirSync(ROOT).filter(f => f.endsWith('.html') && !DARK_PAGES.includes(f));
