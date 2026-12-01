@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Noto Sans TC", system-ui, sans-serif; padding: 0 16px 32px; }
 main { max-width: 520px; margin: 0 auto; }
-main h1 { margin: 20px 0 4px; } main h2 { color: var(--accent); font-size: 1.15rem; margin: 14px 0 6px; }
+main h1 { margin: 20px 0 4px; font: 800 22px/1.2 'Noto Sans TC', sans-serif; letter-spacing: .08em; color: var(--accent); } main h2 { color: var(--accent); font-size: 1.15rem; margin: 14px 0 6px; }
 .lead, .mut { color: var(--muted); margin: 0 0 12px; }
 button { font: inherit; color: inherit; cursor: pointer; }
 .big { display: block; width: 100%; min-height: 56px; margin: 10px 0; border: 1px solid var(--accent); border-radius: var(--r, 10px); background: var(--accent); color: var(--on-accent, #fff); font-size: 1.1rem; font-weight: 600; }
