@@ -17,9 +17,10 @@ import { lineupSeats, ROTATION_SLOTS } from '../league/guild_lineup_view.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
 import { EFFORT_GAMES_FULL, utc8Day, gamesToday } from '../league/effort.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
+import { sampleOr, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
-const WHY = { already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', handover: '先交棒領隊：球團還有其他球迷，請先把領隊交給其中一位。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
+const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', handover: '先交棒領隊：球團還有其他球迷，請先把領隊交給其中一位。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
 /* #1046: 創團 choices (the server's RECRUIT_AUTO / RECRUIT_MANUAL, functions/lib/guild.js), the form's default first */
 const RECRUIT_AUTO = 'auto', RECRUIT_MANUAL = 'manual';
 const RECRUIT = [[RECRUIT_AUTO, '自動招募', '創團時馬上用系統球員補滿所有空位（先補守備位置，再補投手）。'], [RECRUIT_MANUAL, '手動招募', '空位先留著，之後自己簽系統球員、複製邀請或按自動補滿。']];
@@ -32,7 +33,10 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const say = (text, err) => { const s = $('status'); s.textContent = text; s.hidden = !text; s.classList.toggle('err', !!err); };
 const getKey = () => { try { return localStorage.getItem(KEY_NAME); } catch (e) { return null; } };
 
+/* #1141 part 3: on the GitHub Pages mirror every /api call answers from ui/sample-api.js (a sample guild, writes refused) and never leaves the browser */
+const isMirror = () => !!sampleOr(globalThis.SITE, '/api/guild', {});
 async function api(method, body, path = '') {
+  const sample = sampleOr(globalThis.SITE, '/api/guild' + path, { method }); if (sample) return sample;
   try {
     const headers = { authorization: `Bearer ${getKey()}` }; if (body) headers['content-type'] = 'application/json';
     const res = await fetch('/api/guild' + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
@@ -45,11 +49,11 @@ async function api(method, body, path = '') {
 const sweat = { n: 0 };
 const authHeader = () => ({ authorization: `Bearer ${getKey()}` });
 async function loadSweat() {
-  sweat.n = 0; if (!getKey()) return;
+  sweat.n = 0; if (!getKey() || isMirror()) return;
   try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) sweat.n = gamesToday(p, utc8Day(Date.now())); } catch (e) { /* no count */ }
 }
 const creditPlay = () => {
-  if (!getKey()) return;
+  if (!getKey() || isMirror()) return;
   sweat.n = Math.min(EFFORT_GAMES_FULL, sweat.n + 1);
   try { fetch('/api/player/game', { method: 'POST', headers: authHeader(), keepalive: true, cache: 'no-store' }).catch(() => {}); } catch (e) { /* the page leaves anyway */ }
 };
@@ -62,7 +66,7 @@ const fail = r => say(isClosed(r) ? '還沒開放。' : (WHY[r.body.why] || '沒
 
 /* #804 part 4: a member's 公會賽 season line, read from the published line shard of the current season (text only, no server call; a failed read = no record yet) */
 let seasonNo;
-const getJson = async url => { try { const r = await fetch(url, { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
+const getJson = async url => { const s = url.startsWith('/api/') ? sampleOr(globalThis.SITE, url, {}) : null; if (s) return s.status === 200 ? s.body : null; try { const r = await fetch(url, { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
 async function lineFor(g, name) {
   if (seasonNo === undefined) { const st = seasonAt(await getJson('league/site/season.json'), new Date().toISOString().slice(0, 10)); seasonNo = st && st.state !== 'before' ? st.season : null; }
   if (seasonNo == null) return GUILD_NONE;
@@ -432,7 +436,7 @@ function buildJoin(inv) {
 }
 
 async function start() {
-  if (!getKey()) { say('先到自創球員頁建立帳號，再回來創團。', true); return; }
+  if (!getKey() && !isMirror()) { say('先到自創球員頁建立帳號，再回來創團。', true); return; }
   const code = joinCode(), r = await api('GET', null, code ? `?join=${code}` : '');
   if (isClosed(r)) { say('還沒開放。'); return; }
   if (!r.body.ok) { say(WHY[r.body.why] || '讀不到你的球團，等一下再試。', true); return; }
