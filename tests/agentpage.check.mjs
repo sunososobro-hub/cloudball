@@ -67,15 +67,27 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   if (r.dom.maker.textContent.includes('先成為經紀人') || buttons(r.dom).includes('一鍵開始')) bad('the maker must not show the old register heading or button');
   if (r.dom.status.textContent && !r.dom.status.hidden) bad(`fresh load: no status line expected once signed up, saw 「${r.dom.status.textContent}」`);
 }
-/* 1b. #1134 / #1137: one 球員類型 card holds 打者/投手, 守備位置, 打擊方向 (chips only, no heading of their own); 體型 presets moved to the 外型 step */
+/* 1b. #1134 / #1137: one 球員類型 card holds the 位置 field (part 2: buttons on a small field, 指定打擊 chip, 改當投手 chip); 打擊方向 sits beside it; 體型 presets are on the 外型 step */
 {
   const r = await run({}), legends = r.dom.maker.all(e => e.tag === 'legend').map(e => e.textContent);
   const cards = r.dom.maker.all(e => e.tag === 'fieldset' && / card\b/.test(' ' + e.className));
   if (cards.length !== 1 || !legends.includes('球員類型')) bad(`#1134: expected one 球員類型 card, saw ${cards.length}`);
   for (const old of ['位置類型', '守備位置', '打擊方向', '體型預設']) if (legends.includes(old)) bad(`#1134: 「${old}」 must not be a heading of its own`);
   const texts = cards[0] ? cards[0].all(e => e.tag === 'button').map(b => b.textContent) : [];
-  for (const need of ['打者', '投手', '捕手', '左打', '右打']) if (!texts.includes(need)) bad(`#1134: the card lacks the chip 「${need}」`);
+  for (const need of ['左外野', '中外野', '右外野', '三壘手', '游擊手', '二壘手', '一壘手', '捕手', '指定打擊', '改當投手']) if (!texts.includes(need)) bad(`#1137 part 2: the 位置 step lacks 「${need}」`);
+  if (texts.includes('打者') || texts.includes('投手')) bad('#1137 part 2: the 打者 / 投手 chips are replaced by 改當投手');
+  for (const need of ['左打', '右打']) if (!r.dom.maker.all(e => e.tag === 'button').some(b => b.textContent === need)) bad(`#1134: the 位置 step lacks the chip 「${need}」`);
   if (!buttons(r.dom).includes('標準')) bad('#1137: the 外型 step lacks the 體型 chips');
+  /* the diagram buttons move state.pos (the posted choice); the pressed one follows; 改當投手 swaps to the role chips and back */
+  const pressed = () => r.dom.maker.all(e => e.tag === 'button' && e.dataset.v && e.attrs['aria-pressed'] === 'true' && e.className.includes('chip')).map(b => b.textContent);
+  const btn = t => r.dom.maker.all(e => e.tag === 'button' && e.textContent === t)[0];
+  if (!pressed().includes('游擊手')) bad(`#1137 part 2: 游擊手 is the default pick, pressed: ${pressed()}`);
+  btn('捕手').onclick(); if (!pressed().includes('捕手') || pressed().includes('游擊手')) bad(`#1137 part 2: tapping 捕手 presses only 捕手, pressed: ${pressed()}`);
+  btn('指定打擊').onclick(); if (!pressed().includes('指定打擊') || pressed().includes('捕手')) bad('#1137 part 2: 指定打擊 chip picks DH and unpicks the field button');
+  btn('改當投手').onclick();
+  for (const role of ['先發投手', '中繼投手', '後援投手', '終結投手']) if (!btn(role)) bad(`#1137 part 2: after 改當投手 the chip 「${role}」 is missing`);
+  if (btn('左外野') || !btn('改當打者') || !btn('右投')) bad('#1137 part 2: a pitcher sees roles, 右投 and 改當打者, no field');
+  btn('終結投手').onclick(); btn('改當打者').onclick(); if (!btn('左外野') || !pressed().includes('游擊手')) bad('#1137 part 2: 改當打者 brings the field back with the default position');
 }
 /* 1c. #1137 part 1: five steps, one panel visible at a time; the pills and the next / back buttons move between them; 建立球員 lives on the last step */
 {

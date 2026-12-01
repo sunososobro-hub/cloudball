@@ -21,6 +21,7 @@ const BUILD = { normal: '標準', slim: '精瘦', power: '力量型', heavy: '�
 const BAT_RATINGS = { con: '打擊', pow: '長打', eye: '選球', spd: '速度', arm: '傳球', def: '守備' };
 const PIT_RATINGS = { stuff: '球威', ctrl: '控球', arm: '臂力' };
 const KIND = { bat: '打者', pit: '投手' };
+const FIELD_ORDER = ['CF', 'LF', 'RF', 'SS', '2B', '3B', '1B', 'C'];   /* top to bottom of the field diagram, #1137 part 2 */
 const STEP_NAME = ['名字', '位置', '外型', '能力', '去向'], STEP_HEAD = ['他叫什麼名字？', '他守哪裡？', '他長什麼樣子？', '他的能力怎麼分？', '他先去哪裡？'];
 /* #438: where a new player starts (league/freeagents.js PLACES), one button each with its one-line text; the server stores it */
 export const PLACE = { second: ['二軍', '明天開始出賽，每場都有成績單。'], free: ['自由市場', '等球隊來挑。'] };
@@ -196,7 +197,7 @@ function buildMaker(key, state) {
   const left = el('p', 'left'), make = el('button', 'btn', '建立球員'); make.type = 'button';
   const blockBox = el('div', 'left need'), blockMsg = el('span'), blockGo = el('button', 'chip', ''); blockGo.type = 'button'; blockGo.onclick = () => go(Number(blockGo.dataset.step)); blockBox.append(blockMsg, blockGo);
   const msg = el('p', 'status'); msg.setAttribute('role', 'status');
-  const fit = el('p', 'left fit'), slotNeed = el('p', 'left need'), cmp = el('p', 'left need'), tags = {};
+  const fit = el('p', 'left fit'), slotNeed = el('p', 'left need'), cmp = el('p', 'left need'), tags = {}, info = el('div', 'infos'); info.append(slotNeed, cmp);
   let data = null; rosterData.then(d => { data = d; showNeeds(); });
   const showNeeds = () => {   /* the same state the form posts; nothing here is sent anywhere */
     if (!data) return;
@@ -238,10 +239,11 @@ function buildMaker(key, state) {
   };
   typed.oninput = () => { look(); refresh(); };
 
-  const kindRow = chipRow('打者或投手', Object.entries(KIND), state.kind, v => { for (const k of Object.keys(state)) delete state[k]; Object.assign(state, defaults(v)); buildFields(); refresh(); look(); });
-  /* #1134: one card 「球員類型」: 打者/投手, 守備位置 or 投手角色, 打擊方向 or 投球手, 體型 預設, then the team-need line at the bottom */
-  const card = el('fieldset', 'field card'), fields = el('div', 'card-rows'), more = el('div'), abil = el('div');
-  card.append(el('legend', null, '球員類型'), kindRow, fields);
+  /* #1137 part 2: a batter picks his position on a small field (buttons stand where the fielder stands); the chip 「改當投手」 swaps the field for the 投手角色 chips and back */
+  const swap = el('button', 'chip', ''); swap.type = 'button'; swap.dataset.swap = '1';
+  swap.onclick = () => { const to = state.kind === 'bat' ? 'pit' : 'bat'; for (const k of Object.keys(state)) delete state[k]; Object.assign(state, defaults(to)); buildFields(); refresh(); look(); };
+  const card = el('fieldset', 'field card'), fields = el('div', 'card-rows'), side = el('div', 'pos-side'), more = el('div'), abil = el('div');
+  card.append(el('legend', null, '球員類型'), fields);
   /* #442: body mix (whole percents, sum <= CREATE.bodyMax) and height (whole cm) sliders; presets above fill them */
   function bodyFields() {
     const box = el('fieldset', 'field'), grid = el('div', 'pts'), hgrid = el('div', 'pts'), fine = el('details', 'fine'), keys = CREATE.bodyKeys, [lo, hi] = CREATE.htRange.map(h => Math.round(h * 100));
@@ -260,10 +262,23 @@ function buildMaker(key, state) {
   }
   function buildFields() {
     const bat = state.kind === 'bat'; fields.replaceChildren(); more.replaceChildren(); abil.replaceChildren(); for (const k of Object.keys(tags)) delete tags[k];
-    kindRow.querySelectorAll('.chip').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === state.kind)));
-    fields.append(
-      chipRow(bat ? '守備位置' : '投手角色', Object.entries(bat ? POS : ROLE).filter(([v]) => (bat ? CREATE.positions : CREATE.roles).includes(v)), bat ? state.pos : state.role, edit(v => { state[bat ? 'pos' : 'role'] = v; refresh(); })),
-      chipRow(bat ? '打擊方向' : '投球手', CREATE.hands.map(h => [h, bat ? `${HAND[h]}打` : `${HAND[h]}投`]), bat ? state.bats : state.throws, edit(v => { state[bat ? 'bats' : 'throws'] = v; })));
+    const handRow = chipRow(bat ? '打擊方向' : '投球手', CREATE.hands.map(h => [h, bat ? `${HAND[h]}打` : `${HAND[h]}投`]), bat ? state.bats : state.throws, edit(v => { state[bat ? 'bats' : 'throws'] = v; }));
+    const handBox = el('div', 'field'); handBox.append(el('div', 'hand-t', bat ? '打擊方向' : '投球手'), handRow);
+    swap.textContent = bat ? '改當投手' : '改當打者'; swap.setAttribute('aria-label', bat ? '改當投手：換成選投手角色' : '改當打者：換成在球場上選位置');
+    const extra = el('div', 'chips'); extra.setAttribute('role', 'group'); extra.setAttribute('aria-label', '其他');
+    if (bat) {
+      const fieldBox = el('div', 'field-pos'), dia = el('div', 'field-dia'); fieldBox.setAttribute('role', 'group'); fieldBox.setAttribute('aria-label', '守備位置'); dia.setAttribute('aria-hidden', 'true');
+      const setPos = v => { for (const b of [...fieldBox.children, ...extra.children]) if (b.dataset && b.dataset.v) b.setAttribute('aria-pressed', String(b.dataset.v === v)); };
+      const pick = v => { state.pos = v; setPos(v); refresh(); look(); };
+      fieldBox.appendChild(dia);
+      for (const v of FIELD_ORDER) if (CREATE.positions.includes(v)) { const b = el('button', 'chip fp fp-' + v.toLowerCase(), POS[v]); b.type = 'button'; b.dataset.v = v; b.onclick = () => pick(v); fieldBox.appendChild(b); }
+      if (CREATE.positions.includes('DH')) { const b = el('button', 'chip', POS.DH); b.type = 'button'; b.dataset.v = 'DH'; b.onclick = () => pick('DH'); extra.appendChild(b); }
+      extra.appendChild(swap); setPos(state.pos); fields.append(fieldBox, extra);
+    } else {
+      extra.appendChild(swap);
+      fields.append(chipRow('投手角色', Object.entries(ROLE).filter(([v]) => CREATE.roles.includes(v)), state.role, edit(v => { state.role = v; refresh(); })), extra);
+    }
+    side.replaceChildren(handBox, info);
     more.append(
       chipGroup('體型', Object.keys(CREATE.builds).map(b => [b, BUILD[b]]), null, v => { state.body = presetBody(v); state.ht = presetHt(v); buildFields(); refresh(); look(); }),
       bodyFields(),
@@ -296,8 +311,7 @@ function buildMaker(key, state) {
   };
   const placeRow = chipGroup('一建立就去哪裡', PLACES.map(p => [p, placeLabel(p)]), place, v => { place = v; }, 'place');
   /* #1137 part 1: five steps, one visible at a time. The panels stay in the DOM, so values survive moving between steps and a failed submit. */
-  const info = el('div', 'infos'); info.append(slotNeed, cmp);
-  const panels = [nameField, el('div'), more, abil, el('div')]; panels[1].append(card, info); panels[4].append(placeRow, blockBox, make, msg, el('p', 'left', KEY_WARN));
+  const panels = [nameField, el('div', 'pos-wrap'), more, abil, el('div')]; panels[1].append(card, side); panels[4].append(placeRow, blockBox, make, msg, el('p', 'left', KEY_WARN));
   const pills = el('ol', 'wiz-pills'), kick = el('div', 'wiz-kick'), head = el('h2'), nav = el('div', 'wiz-nav'), back = el('button', 'btn ghost'), next = el('button', 'btn');
   back.type = next.type = 'button'; back.onclick = () => go(step - 1); next.onclick = () => go(step + 1);
   const pillBtns = STEP_NAME.map((n, i) => { const li = el('li'), b = el('button', null, `${i + 1} ${n}`); b.type = 'button'; b.onclick = () => go(i); li.appendChild(b); pills.appendChild(li); return b; });
