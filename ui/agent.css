@@ -131,3 +131,20 @@ main h2{margin:0 0 10px;font-size:20px}
   .wiz-main{display:flex}
 }
 @media(max-width:899px){.wiz-main>.wiz-pills{display:none}}
+
+/* #1137 part 2: 位置 step. A small field: each button stands where the fielder stands (percent of the width, so it fits 390 px); 打擊方向 and the two info boxes sit beside it from 900 px */
+.pos-wrap{display:flex;flex-wrap:wrap;gap:18px 28px;align-items:flex-start}
+.pos-wrap>.card{flex:0 1 440px;min-width:0;width:100%;padding:0;border:0}
+.pos-wrap>.card>legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.pos-side{flex:1 1 220px;min-width:0}
+.hand-t{margin:0 0 6px;color:var(--muted);font-size:13px;letter-spacing:.15em}
+.field-pos{position:relative;height:300px;border-radius:14px;background:#dcebdd;overflow:hidden}
+.field-dia{position:absolute;left:50%;top:136px;width:130px;height:130px;margin-left:-65px;border-radius:6px;background:#dcc9a2;transform:rotate(45deg)}
+.field-pos .fp{position:absolute;transform:translateX(-50%);min-width:64px;padding:0 8px;border-radius:22px;background:#fff;color:#0f1c33;font-size:14px;white-space:nowrap}
+.field-pos .fp[aria-pressed="true"]{background:#0d2a5c;color:#fff}
+.fp-cf{left:50%;top:8px}.fp-lf{left:17%;top:54px}.fp-rf{left:83%;top:54px}
+.fp-ss{left:33%;top:112px}.fp-2b{left:67%;top:112px}
+.fp-3b{left:16%;top:178px}.fp-1b{left:84%;top:178px}
+.fp-c{left:50%;top:246px}
+@media(min-width:900px){.field-pos{height:330px}.field-dia{top:150px;width:150px;height:150px;margin-left:-75px}.field-pos .fp{min-width:76px;padding:0 14px;font-size:15px}
+  .fp-cf{top:14px}.fp-lf{left:12%;top:58px}.fp-rf{left:88%;top:58px}.fp-ss{top:124px}.fp-2b{top:124px}.fp-3b{left:13%;top:200px}.fp-1b{left:87%;top:200px}.fp-c{top:270px}}
