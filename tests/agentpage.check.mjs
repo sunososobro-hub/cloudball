@@ -27,7 +27,7 @@ class El {
   addEventListener() {}
   all(test, out = []) { if (test(this)) out.push(this); for (const c of this.children) c.all?.(test, out); return out; }
 }
-const IDS = ['account', 'status', 'wiz', 'stage', 'stageCap', 'cardInfo', 'cardName', 'cardMeta', 'cardBadge', 'cardOvr', 'cardStats', 'maker', 'claim', 'mine', 'market', 'faList', 'faEmpty', 'faMore', 'sortBar'];
+const IDS = ['account', 'status', 'wiz', 'stage', 'stageCap', 'cardInfo', 'cardName', 'cardMeta', 'cardBadge', 'cardOvr', 'cardStats', 'cardPitches', 'maker', 'claim', 'mine', 'market', 'faList', 'faEmpty', 'faMore', 'sortBar'];
 const page = () => Object.fromEntries(IDS.map(id => [id, Object.assign(new El('div'), { hidden: id !== 'status' })]));
 
 /* one run of the page: `mode` says what the browser and the server do */
@@ -117,6 +117,33 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   for (const [fg, bg, what] of [['#ffffff', '#0d2a5c', 'stage button'], ['#ffffff', '#b8123e', 'pressed kit button / 綜合 badge'], ['#d6e0f5', '#163569', 'ability label']]) if (ratio(fg, bg) < 4.5) bad(`#1137: ${what} contrast ${ratio(fg, bg).toFixed(2)} < 4.5`);
   if (!/\.pcard \.stage-ctl button[^{]*\{[^}]*background:#0d2a5c;color:#fff/.test(css)) bad('#1137: stage buttons on the card are white on navy');
   if (!/\.stage-ctl button\{min-height:44px/.test(css)) bad('#1137: stage buttons stay >= 44px tall');
+}
+/* 1e. #1153: a pitcher picks 球種: 直球 fixed, up to two more; a third extra does nothing and says why; the line follows the count; the choice is posted */
+{
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  const row = { id: 'fa-p', kind: 'pit', player: { id: 'fa-p', name: '測試', num: 9, role: 'SP', throws: 'R', age: 20, place: 'second' }, ratings: { stuff: 50, ctrl: 50, arm: 50, ovr: 50 } };
+  const r = await run({ made: row }), btn = t => r.dom.maker.all(e => e.tag === 'button' && e.textContent === t)[0];
+  if (r.dom.maker.all(e => e.tag === 'legend').some(e => e.textContent.startsWith('球種'))) bad('#1153: a batter has no 球種 block');
+  btn('改當投手').onclick();
+  const on = () => r.dom.maker.all(e => e.tag === 'button' && e.attrs['aria-pressed'] === 'true' && ['直球', '滑球', '曲球', '變速球', '指叉球'].includes(e.textContent)).map(b => b.textContent).join();
+  const lines = () => r.dom.maker.all(e => e.tag === 'p' && /^(只練|兩種|三種)/.test(e.textContent)).map(e => e.textContent);
+  if (on() !== '直球' || lines()[0] !== '只練直球：升得最快。') bad(`#1153: a new pitcher starts with 直球 only and its line, saw ${on()} / ${lines()}`);
+  for (const t of ['滑球', '曲球', '變速球', '指叉球']) if (!btn(t)) bad(`#1153: chip 「${t}」 missing`);
+  btn('直球').onclick && btn('直球').onclick();
+  if (!on().includes('直球')) bad('#1153: 直球 cannot be turned off');
+  btn('滑球').onclick(); btn('曲球').onclick();
+  if (on() !== '直球,滑球,曲球' || !lines()[0].startsWith('三種球')) bad(`#1153: two extras make three pitches, saw ${on()} / ${lines()}`);
+  btn('指叉球').onclick();
+  if (on() !== '直球,滑球,曲球') bad(`#1153: a third extra does nothing, saw ${on()}`);
+  if (!r.dom.maker.textContent.includes('最多 3 種球')) bad('#1153: the refused tap says why');
+  btn('滑球').onclick(); if (on() !== '直球,曲球' || !lines()[0].startsWith('兩種球')) bad(`#1153: taking one off gives two, saw ${on()} / ${lines()}`);
+  if (!r.dom.cardPitches.textContent.includes('直球・曲球') || r.dom.cardPitches.hidden) bad(`#1153: the card lists his pitches, saw 「${r.dom.cardPitches.textContent}」`);
+  const make = r.dom.maker.all(e => e.tag === 'button' && e.textContent === '建立球員')[0]; make.onclick(); await settle();
+  const post = r.bodies.find(b => b.url === '/api/player');
+  if (!post || JSON.stringify(post.body.pitches) !== '["直球","曲球"]') bad(`#1153: the create call carries pitches, saw ${JSON.stringify(post && post.body.pitches)}`);
+  btn('改當打者').onclick(); r.bodies.length = 0; make.onclick(); await settle();
+  const post2 = r.bodies.find(b => b.url === '/api/player');
+  if (post2 && post2.body.pitches !== undefined) bad('#1153: a batter posts no pitches');
 }
 /* 2. storage refused: the same message as before, no maker, no sign-up call */
 {
