@@ -92,25 +92,6 @@ function playerRow(row) {
   return li;
 }
 
-/* ---- free-agent list ---- */
-const list = { sort: 'ovr', page: 0 };
-async function loadList(reset) {
-  if (reset) { list.page = 0; $('faList').replaceChildren(); }
-  const r = await api(`/api/freeagents?sort=${list.sort}&page=${list.page}`);
-  if (!r.body || !r.body.ok) { if (!isClosed(r)) say('名單暫時讀不到。', true); return r; }
-  for (const row of r.body.players) $('faList').appendChild(playerRow(row));
-  $('faEmpty').hidden = $('faList').children.length > 0;
-  $('faMore').hidden = !r.body.more; list.page = r.body.page + 1;
-  return r;
-}
-function buildSortBar() {
-  const bar = $('sortBar'); bar.replaceChildren();
-  for (const [sort, label] of [['ovr', '綜合最高'], ['con', '打擊'], ['pow', '長打'], ['eye', '選球'], ['spd', '速度'], ['arm', '臂力'], ['stuff', '球威'], ['ctrl', '控球'], ['new', '最新']]) {
-    const b = el('button', null, label); b.type = 'button'; b.setAttribute('aria-pressed', String(list.sort === sort));
-    b.onclick = () => { list.sort = sort; buildSortBar(); loadList(true); }; bar.appendChild(b);
-  }
-}
-
 /* ---- 認領 (#627 part 3b): under the maker, a list of 系統 二軍 players he may take instead of creating one ---- */
 async function showClaim(key) {
   const host = $('claim'); if (!host) return;
@@ -125,7 +106,6 @@ function showMine(row) {
   const ul = el('ul', 'roster me'); ul.appendChild(playerRow(row)); s.append(ul, placeBox(row), el('p', 'left', '每個人只能有一位。'));
   if (pid != null && (row.kind === 'bat' || row.kind === 'pit')) s.append(agentSetBox({ api, key: store.get(), pid, kind: row.kind, storage: localStorage, isClosed }));   /* #795 part 5 */
   s.hidden = false; $('maker').hidden = true; if ($('wiz')) $('wiz').classList.add('solo'); if ($('claim')) $('claim').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
-  if (list.page) loadList(true);
 }
 
 /* #438: 目前在 二軍 / 自由市場, and one button to move him to the other place (POST /api/player/place; nothing else changes) */
@@ -346,7 +326,7 @@ function buildMaker(key, state) {
   };
   const placeRow = chipGroup('一建立就去哪裡', PLACES.map(p => [p, placeLabel(p)]), place, v => { place = v; }, 'place');
   /* #1137 part 1: five steps, one visible at a time. The panels stay in the DOM, so values survive moving between steps and a failed submit. */
-  const panels = [nameField, el('div', 'pos-wrap'), more, abil, el('div')]; panels[1].append(card, side); panels[4].append(placeRow, blockBox, make, msg, el('p', 'left', KEY_WARN));
+  const panels = [nameField, el('div', 'pos-wrap'), more, abil, el('div')]; panels[1].append(card, side); panels[4].append(placeRow, blockBox, make, msg, el('p', 'left', KEY_WARN), el('p', 'left', PRIVACY_NOTE));
   const pills = el('ol', 'wiz-pills'), kick = el('div', 'wiz-kick'), head = el('h2'), nav = el('div', 'wiz-nav'), back = el('button', 'btn ghost'), next = el('button', 'btn');
   back.type = next.type = 'button'; back.onclick = () => go(step - 1); next.onclick = () => go(step + 1);
   const pillBtns = STEP_NAME.map((n, i) => { const li = el('li'), b = el('button', null, `${i + 1} ${n}`); b.type = 'button'; b.onclick = () => go(i); li.appendChild(b); pills.appendChild(li); return b; });
@@ -366,6 +346,8 @@ function buildMaker(key, state) {
 
 /* ---- account (#350): no button, no heading. A browser without a key makes one and signs up by itself, then shows the maker. ---- */
 const KEY_WARN = '不用密碼、不用信箱。這個瀏覽器會留一把隨機的鑰匙，伺服器只記它的雜湊。換瀏覽器或清掉資料就找不回來。';
+/* #1152: the page footer note moved here, under 「建立球員」 */
+const PRIVACY_NOTE = '沒有 cookie。3D 預覽用的 three.js 和比賽頁一樣，從 jsDelivr 載入。為了擋濫用，註冊當下會把網路位址加鹽雜湊，只記一天、不跟帳號放在一起。';
 async function register(key0) {
   const key = key0 || newKey();
   if (!store.set(key)) { say('這個瀏覽器不讓我們存資料（無痕視窗？），暫時不能建立帳號。', true); return; }
@@ -375,15 +357,11 @@ async function register(key0) {
 }
 
 async function start() {
-  const first = await loadList(true);
-  if (isClosed(first)) { say('還沒開放。'); return; }
-  $('market').hidden = false; buildSortBar(); say('');
   const key = store.get();
   if (!key) { await register(null); return; }
   const me = await api('/api/player', { key });
-  if (me.body && me.body.ok) { if (me.body.player) showMine(me.body.player); else buildMaker(key, defaults('bat')); }
+  if (me.body && me.body.ok) { say(''); if (me.body.player) showMine(me.body.player); else buildMaker(key, defaults('bat')); }
   else if (me.body && me.body.why === 'unknown') await register(key);
   else say(isClosed(me) ? '還沒開放。' : '讀不到你的球員，等一下再試。', !isClosed(me));
 }
-$('faMore').onclick = () => loadList(false);
 start();
