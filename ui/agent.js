@@ -4,6 +4,7 @@
  * Every call that is not answered ok (no binding, production, offline, a static server) reads as 「還沒開放」. */
 import { CREATE, validateCreate, pointKeys, budgetOf, positionFit, presetBody, presetHt, PLACES, DEFAULT_PLACE, placeOf, NAME_MAX as CREATE_NAME_MAX, nameProblem } from '../league/freeagents.js';
 import { makePreview } from './agent-preview.js';
+import { sampleOr, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
 import { agentSetBox } from './agentset-box.js';
 import { claimBox } from './claimbox.js';
 import { TEAMS } from '../league/teams.js';
@@ -27,7 +28,7 @@ const STEP_NAME = ['名字', '位置', '外型', '能力', '去向'], STEP_HEAD 
 export const PLACE = { second: ['二軍', '明天開始出賽，每場都有成績單。'], free: ['自由市場', '等球隊來挑。'] };
 const placeLabel = p => `${PLACE[p][0]}：${PLACE[p][1]}`;
 const NAME_WHY = w => /empty/.test(w) ? '名字不能空白。' : /at most/.test(w) ? `名字最多 ${CREATE_NAME_MAX} 個字。` : /already used/.test(w) ? '這個名字已經是聯盟球員用了，換一個。' : '名字不能有 < > & 引號或控制字元。';
-const WHY = { limit: '今天的新帳號名額滿了，明天再來。', already: '你已經有一位球員了。', name: '這個名字剛被別人用掉，換一個。', invalid: '選項有誤，請重新選。', key: '帳號資料不對。', unknown: '伺服器找不到這個帳號。' };
+const WHY = { limit: '今天的新帳號名額滿了，明天再來。', already: '你已經有一位球員了。', name: '這個名字剛被別人用掉，換一個。', invalid: '選項有誤，請重新選。', key: '帳號資料不對。', unknown: '伺服器找不到這個帳號。', [PREVIEW_WHY]: PREVIEW_NOTE };
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -39,6 +40,8 @@ const newKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.
 
 /* one call: { status, body }; status 0 = no answer; anything but a JSON body reads as closed */
 async function api(path, { method = 'GET', body, key } = {}) {
+  const sample = sampleOr(globalThis.SITE, path, { method });   /* #1141: the Pages mirror has no backend; its sample answers never leave the browser */
+  if (sample) return sample;
   try {
     const headers = {}; if (key) headers.authorization = `Bearer ${key}`; if (body) headers['content-type'] = 'application/json';
     const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });

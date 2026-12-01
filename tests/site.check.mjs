@@ -26,6 +26,24 @@ const siteOf = hostname => {
   ctx.globalThis = ctx; vm.runInNewContext(siteJs, ctx);
   return { dev: ctx.SITE && ctx.SITE.dev, mark: ctx.document.documentElement.dataset.site };
 };
+/* #1141: the free GitHub Pages mirror (*.github.io) is the only host named "mirror" (sample data, dev tools visible); no Cloudflare host,
+ * cloudball.org or look-alike may ever be one. ui/sample-api.js answers only for that name. */
+export const MIRROR_HOSTS = ['sunososobro-hub.github.io', 'someone.github.io'];
+export const NEVER_MIRROR_HOSTS = [...PRODUCTION_HOSTS, ...DEV_HOSTS, 'cloudball.org', 'www.cloudball.org', 'github.io', 'github.io.example.com', 'evilgithub.io', 'cloudball.org.github.io.example.com'];
+for (const h of MIRROR_HOSTS) { const r = siteOf(h); if (r.mark !== 'mirror' || r.dev !== true) bad(`host "${h}" must be the mirror (dev tools, sample data), got ${JSON.stringify(r)}`); }
+for (const h of NEVER_MIRROR_HOSTS) { const r = siteOf(h); if (r.mark === 'mirror') bad(`host "${h}" must never be the mirror: sample data would replace its backend`); }
+{
+  const { sampleOr, sampleApi, PREVIEW_WHY } = await import('../ui/sample-api.js');
+  for (const h of NEVER_MIRROR_HOSTS) { const ctx = { location: { hostname: h }, document: { documentElement: { dataset: {} } } }; ctx.globalThis = ctx; vm.runInNewContext(siteJs, ctx); if (sampleOr(ctx.SITE, '/api/freeagents', {}) !== null) bad(`sample data answered on host "${h}"`); }
+  for (const h of MIRROR_HOSTS) { const ctx = { location: { hostname: h }, document: { documentElement: { dataset: {} } } }; ctx.globalThis = ctx; vm.runInNewContext(siteJs, ctx); if (!sampleOr(ctx.SITE, '/api/freeagents', {})) bad(`no sample data on mirror host "${h}"`); }
+  if (sampleOr(undefined, '/api/freeagents', {}) !== null) bad('sample data answered with no SITE');
+  const list = sampleApi('/api/freeagents?sort=ovr&page=0');
+  if (!list.body.ok || !list.body.players.length || list.body.more) bad('sample free-agent list must hold a few rows and no next page');
+  const w = sampleApi('/api/player', { method: 'POST' });
+  if (w.status !== 403 || w.body.ok || w.body.why !== PREVIEW_WHY) bad('a write on the mirror must be refused with why "preview"');
+}
+const agentJs = read('ui/agent.js');
+if (!/sampleOr\(globalThis\.SITE,\s*path/.test(agentJs)) bad('ui/agent.js api() must ask sampleOr first (mirror only)');
 for (const h of PRODUCTION_HOSTS) { const r = siteOf(h); if (r.dev !== false || r.mark !== 'production') bad(`host "${h}" must be production, got ${JSON.stringify(r)}`); }
 for (const h of DEV_HOSTS) { const r = siteOf(h); if (r.dev !== true || r.mark !== 'dev') bad(`host "${h}" must be dev, got ${JSON.stringify(r)}`); }
 
@@ -63,4 +81,4 @@ const game = read('render/game.js').split('\n');
 game.forEach((l, i) => { if (l.includes('開發模式') && !/SITE/.test(l)) bad(`render/game.js:${i + 1} writes the dev status text without checking SITE.dev`); });
 
 if (problems.length) { console.error(`FAILED: ${problems.length} problem(s)`); for (const p of problems) console.error('  ' + p); process.exit(1); }
-console.log(`OK: ${PRODUCTION_HOSTS.length} production and ${DEV_HOSTS.length} dev host names, ${Object.values(DEV_ONLY_PAGES).flat().length} development controls on ${Object.keys(DEV_ONLY_PAGES).length} pages hidden on production.`);
+console.log(`OK: ${PRODUCTION_HOSTS.length} production, ${DEV_HOSTS.length} dev and ${MIRROR_HOSTS.length} mirror host names, ${Object.values(DEV_ONLY_PAGES).flat().length} development controls on ${Object.keys(DEV_ONLY_PAGES).length} pages hidden on production.`);
