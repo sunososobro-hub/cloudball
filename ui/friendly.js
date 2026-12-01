@@ -58,7 +58,7 @@ function draw() {
     chips($('ownSlot'), [['不放他'], ...ROSTERS[me.team].bat.map((b, i) => [`${i + 1}棒`, `${b.pos} ${b.name}`])], st.own + 1, i => { st.own = i - 1; draw(); });
   }
   const a = arr(), why = friendlyProblem(a);
-  $('need').textContent = why ? (st.away === st.home ? '客隊和主隊要不同隊。' : /^own/.test(why) ? '我的球員的資料放不進連結，先不放他。' : '種子要是 0 到 4294967295 的整數。') : '';
+  $('need').textContent = why ? (st.away === st.home ? '客隊和主隊要不同隊。' : /^own/.test(why) ? '我的球員的資料放不進連結，先不放他。' : '場次號碼要是 0 到 4294967295 的整數。') : '';
   $('go').disabled = !!why;
   if (T && (inGame || pInGame)) $('ownWho').textContent += a.own && agentOf(a.own) ? ' 這場帶著你的經紀人草稿。' : a.own ? '' : ' 放他進去，這場就用你的經紀人草稿。';
   $('share').value = why ? '' : new URL(link(a), location.href).href;
