@@ -437,7 +437,7 @@ function setupPost(){try{const {int,pass,mrt,output,normalView,velocity,screenUV
       gr=fract(sin(dot(screenCoordinate.xy.add(finU.f.mul(vec2(37.2,17.9))),vec2(12.9898,78.233))).mul(43758.5453)).sub(.5).mul(finU.amt.mul(2));
     c=vec4(rl(c.r).add(gr),rl(c.g).add(gr),rl(c.b).add(gr),c.a)}
   const d=length(screenUV.sub(.5));c=vec4(c.rgb.mul(mix(float(1),float(.7),smoothstep(.3,.85,d))),1);
-  pp.outputColorTransform=false;pp.outputNode=mx?renderOutput(c):FX.fxaa(renderOutput(c));pp.scenePass=sp;pp.max=gfxMax;pp.fx=key;return pp}catch(e){console.error('post',e);return null}}
+  pp.outputColorTransform=false;pp.outputNode=mx?renderOutput(c):FX.fxaa(renderOutput(c));pp.scenePass=sp;pp.max=gfxMax;pp.fx=key;return pp}catch(e){console.error('post',e);if(gfxMax)setTimeout(()=>maxDrop('post: '+(e&&e.message||e)),0);return null}}
 let gfxLow=false;try{gfxLow=localStorage.getItem('zu_gfx')==='low'}catch(e){}
 /* ---------- max tier (#211): the owner's desktop, above tier 0 ----------
    Dev site only: ?q=max (or the 畫面 button's 最高 step) turns it on and zu_max remembers it; ?q=<anything else> turns it off. WebGPU backend
@@ -449,10 +449,12 @@ const IS_GPU=!!(renderer.backend&&renderer.backend.isWebGPUBackend),IS_DEV=!!(wi
    neighbours send (was 4: four times that), MAX_GI_CAP = most bounce light one pixel takes (direct ~1.06 on the plate + .45 stays under bloom's 1.6). SSR: half resolution, rays up to MAX_SSR_DIST m. */
 const MAX_GI_SLICES=2,MAX_GI_STEPS=8,MAX_GI_RADIUS=4,MAX_GI_I=1,MAX_GI_CAP=.45,MAX_GI_AO=1,MAX_SSR_ROUGH=.35,MAX_SSR_F0=.04,MAX_SSR_RES=.5,MAX_SSR_DIST=25,MAX_SSR_THICK=.05,MAX_SSR_Q=.5;
 const MAX_SHADOW_MAP=4096,MAX_SHADOW_RADIUS=2.5,TIER_SHADOW_RADIUS=1,MAX_AO_RES=1,AO_RES=.5,MAX_IBL_I=.6,SKY_ENV_FAR=1000,SKY_ENV_MIN_R=400;
-let maxWish=false;try{if(IS_DEV){const q=new URLSearchParams(location.search).get('q');if(q!==null)localStorage.setItem('zu_max',q==='max'?'1':'0');maxWish=localStorage.getItem('zu_max')==='1'}}catch(e){}
+/* #236 (owner 2026-12-02): until max is proven on a real GPU it is never auto-selected: only an explicit ?q=max (or the 畫面 button) turns it on;
+   the old remembered choice (zu_max) is cleared, it had parked the owner's own desktop on a black max picture */
+let maxWish=false;try{if(IS_DEV){const q=new URLSearchParams(location.search).get('q');localStorage.removeItem('zu_max');maxWish=window.MAXGUARD?MAXGUARD.wish(q):q==='max'}}catch(e){}
 let gfxMax=maxWish&&IS_GPU&&HQ&&!gfxLow&&!OFF.has('post');
 if(window.PL&&PL.SKIN)PL.SKIN.on=()=>gfxMax;/* #207: the real skin maps follow max (players.js polls it; nothing extra loads while max is off) */
-const maxSave=v=>{maxWish=v;try{localStorage.setItem('zu_max',v?'1':'0')}catch(e){}};
+const maxSave=v=>{maxWish=v};/* #236: no longer remembered (see maxWish) */
 /* the max modules are fetched only when max is on; each one may fail alone (max then keeps FXAA / GTAO / no reflections). ?off=traa,ssgi,ssr skips one on dev; a skipped one is not fetched */
 const MAX_MODS=[['traa','TRAANode'],['ssgi','SSGINode'],['ssr','SSRNode'],['dof','DepthOfFieldNode'],['motionBlur','MotionBlur']];
 const maxLoad=()=>Promise.all(MAX_MODS.map(([k,f])=>FX[k]||OFF.has(k)?0:import(`three/addons/tsl/display/${f}.js`).then(m=>{FX[k]=m[k]}).catch(e=>console.warn(`${f} failed to load; max goes on without it`,e))));
@@ -467,6 +469,12 @@ PP=gfxLow?null:setupPost();
 /* #236: the boot warm-up waits for these modules (see warmUp() at the end): compiling tier 0 first and then everything again for max (run 2)
    made two full compiles on the owner's GPU, and the start button waited for the second one */
 const maxBoot=gfxMax?maxLoad().then(()=>{if(gfxMax&&typeof setTier==='function')setTier(0)}):null;
+/* #236: max can never leave a black picture. The first max render failure logged (pipeline creation failed, TSL error, GPU validation;
+   render/maxguard.js) drops this session to the normal tier-0 chain (high), says so (note + the dev tier tag) and marks maxfail in BOOT.t */
+let maxFail='';
+function maxDrop(why){if(!gfxMax)return;gfxMax=false;maxFail=String(why||'?');BOOT_MARK('maxfail');entryNote('maxfail');
+  if(typeof setTier==='function'){setTier(0);tierT0=performance.now()}gfxText();note('最高畫質畫不出來，這次改用精緻畫面')}
+if(window.MAXGUARD)MAXGUARD.watch(console,()=>gfxMax,maxDrop);
 const gfxText=()=>{$('gfx').innerHTML=(gfxLow?'畫面：順暢':gfxMax?'畫面：最高':'畫面：精緻')+'<small>卡卡的就選順暢</small>'};gfxText();
 $('gfx').onclick=()=>{
   /* dev: 精緻 -> 最高 (WebGPU only) -> 順暢 -> 精緻; production keeps the two steps */
@@ -2571,8 +2579,8 @@ function tierHudInit(){if(!IS_DEV||tierHud!==null)return;tierHud=false;let on=tr
   el.onclick=ev=>{ev.stopPropagation();el.remove();tierHud=false;try{localStorage.setItem('zu_hud','0')}catch(e){}note('畫質標籤收起來了（網址加 ?hud=1 叫回來）')};
   ($('tag')||document.body).appendChild(el);tierHud=el}
 function tierHudText(){if(tierHud===null)tierHudInit();if(!tierHud)return;
-  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?'（最高沒開）':''}`;tierHud.textContent=t;
-  tierHud.title=`${gfxMax?`max: ${PP?PP.fx||'-':'no post'} (t TRAA, g SSGI, r SSR, d DoF, m motion blur; - = off)`:`0 = 最好、${TIER_MAX} = 最省`}・點一下收起來`}
+  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}`;tierHud.textContent=t;
+  tierHud.title=`${gfxMax?`max: ${PP?PP.fx||'-':'no post'} (t TRAA, g SSGI, r SSR, d DoF, m motion blur; - = off)`:`${maxFail?`max failed: ${maxFail}・`:''}0 = 最好、${TIER_MAX} = 最省`}・點一下收起來`}
 function setTier(n){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}`)}catch(e){}
   renderer.setPixelRatio(gfxMax?devicePixelRatio:Math.min(devicePixelRatio,[2,1.25,1,1][gfxTier]));renderer.setSize(innerWidth,innerHeight);
   {const sm=gfxMax?MAX_SHADOW_MAP:gfxTier?1024:2048;key.shadow.mapSize.set(sm,sm);key.shadow.radius=gfxMax?MAX_SHADOW_RADIUS:TIER_SHADOW_RADIUS}/* radius is a uniform: no rebuild *//* the shadow node resizes its map from mapSize every frame: a size change needs no rebuild */
