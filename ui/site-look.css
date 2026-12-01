@@ -1,10 +1,7 @@
 /* Front-page look 清爽白底 (#1025, owner picked B of three on 2026-11-29), index.html only: light page, navy + red league colours, navy broadcast score bug, condensed digits (Barlow Condensed).
- * Re-colours the shared vars of ui/guide.css and turns the dark-only hairlines of the shared styles light. Inspired by MLB/ESPN layouts, nothing copied. */
-:root{color-scheme:light;--bg:#f4f6f9;--panel:#fff;--glass:#fff;--ink:#0d1b2a;--muted:#5d6878;--soft:#364152;--line:#dde2e9;--line2:#e9edf2;--gold:#bf0d3e;--accent:#0b2a5b;--on-accent:#fff;--r:10px;
-  --hero-bg:linear-gradient(#bf0d3e,#bf0d3e) top/100% 4px no-repeat,#fff;
+ * Front-page only: the shared light palette lives in ui/guide.css (#1144). This file adds the hero, score bug, tabs and the agent-page overrides. Inspired by MLB/ESPN layouts, nothing copied. */
+:root{--hero-bg:linear-gradient(#bf0d3e,#bf0d3e) top/100% 4px no-repeat,#fff;
   --sb-bg:#0b2a5b;--sb-line:rgba(255,255,255,.14);--sb-ink:#fff;--win:#fff;--nf:'Barlow Condensed','Noto Sans TC',sans-serif;--hf:'Noto Sans TC',sans-serif}
-html{background:var(--bg);color:var(--ink);font-family:'Noto Sans TC',system-ui,sans-serif}
-a{color:#0b5cad}
 h1{font:800 22px/1.2 'Noto Sans TC',sans-serif;letter-spacing:.08em;margin:0;color:var(--accent)}
 h1 small{font-size:12px;letter-spacing:.05em;font-weight:700;color:#fff;background:var(--gold);margin-left:10px;padding:2px 8px;border-radius:4px}
 .num,.num *{font-family:var(--nf);font-weight:700;font-variant-numeric:tabular-nums}
@@ -19,10 +16,9 @@ h1 small{font-size:12px;letter-spacing:.05em;font-weight:700;color:#fff;backgrou
 .btn.go{background:var(--gold)}
 .flt a{border-radius:99px;color:var(--soft)}.flt a[aria-current="true"]{border-color:var(--accent);background:var(--accent);color:#fff}.tc[aria-expanded="true"]{border-color:var(--accent);background:#eaf0f9;box-shadow:inset 0 0 0 1px var(--accent)}
 .pc,.tc{border-color:var(--line);background:var(--panel)}.pc.open{border-color:var(--accent)}
-.dt tbody tr,.tbl tr.row,table.box tbody tr{border-top-color:var(--line2)}.dt thead th{border-bottom-color:var(--line)}.dt a{color:#0b5cad}
+.dt tbody tr{border-top-color:var(--line2)}.dt thead th{border-bottom-color:var(--line)}.dt a{color:#0b5cad}
 .dt td.ov,.st .rk{color:var(--gold)}
-.ab .bar,.r .bar,.cmp-row .bar,.tbl .mini{background:#e6eaf0}.ab .bar i{background:var(--accent)}
-.cmp{background:#fff}
+.ab .bar{background:#e6eaf0}.ab .bar i{background:var(--accent)}
 .agent-entry a{border-color:var(--accent);background:var(--accent);color:#fff}
 .train .big{border-color:var(--accent)}
 .empty{border-color:var(--line);border-radius:var(--r);background:#fff}
