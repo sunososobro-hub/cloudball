@@ -5,6 +5,7 @@
  *   - three trained pitches are not better than one, or better by more than MAX_EDGE,
  *   - #1165: a zero-day trained build plays differently from the creation build, or a season of training does not raise his stuff,
  *   - makePlayer does not start the extras lower, or sitePlayer drops the list or throws a pitch still being learned.
+ * #1165: 800 games (about 8 s): at 150 the 3 % edges of the retuned VARIETY_PER_PITCH drown in seed noise.
  * Factory games stay byte-identical: run.mjs. static.mjs runs this file. Usage: node tests/variety.check.mjs */
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -13,7 +14,7 @@ const { BUILDS, measure, trainedBuild, measureRole } = await import(pathToFileUR
 const { makePlayer, CREATE } = await import(pathToFileURL(path.join(ROOT, 'league/freeagents.js')));
 const { sitePlayer } = await import(pathToFileURL(path.join(ROOT, 'league/site_roster.js')));
 const { LEARN_AT } = await import(pathToFileURL(path.join(ROOT, 'league/training.js')));
-const GAMES = 150, MAX_EDGE = 0.08, problems = [];
+const GAMES = 800, MAX_EDGE = 0.08, problems = [];
 const m = Object.fromEntries(Object.entries(BUILDS).map(([k, b]) => [k, measure(b, GAMES)]));
 if (JSON.stringify(m.one) !== JSON.stringify(m.factory)) problems.push(`one pitch ${JSON.stringify(m.one)} != factory ${JSON.stringify(m.factory)}`);
 if (!(m['three new'].ra9 > m.one.ra9)) problems.push(`three at creation RA9 ${m['three new'].ra9.toFixed(2)} not worse than one ${m.one.ra9.toFixed(2)}`);

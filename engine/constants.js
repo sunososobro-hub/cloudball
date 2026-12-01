@@ -656,6 +656,8 @@ export const PITCH_F_MAX = 1.6;
 /* #1154: variety. A pitcher with his own `pitches` list is harder to time the more different pitches he really throws:
  * his stuff is multiplied by 1 + min(VARIETY_MAX, VARIETY_PER_PITCH * (n - 1)), n = 1 / (sum of his mix shares squared),
  * the effective number of pitches (5 equal pitches = 5, one pitch taking most of the mix = close to 1). No list (every
- * factory pitcher) = factor 1, byte-identical. Tuned with league/tools/pitch_mix_sim.mjs (numbers in the PR of #1154). */
-export const VARIETY_PER_PITCH = 0.04;
+ * factory pitcher) = factor 1, byte-identical. Tuned with league/tools/pitch_mix_sim.mjs (numbers in the PR of #1154).
+ * #1165: 0.04 -> 0.012 at 4000 games: at 0.04 three pitches at creation (extras CREATE.extraPitchDrop under) beat one by 5-6 % RA9 in
+ * every role; at 0.012 they lose by 1.6-3.4 % and three pitches at his stuff win by 3.4 % (data in the PR). */
+export const VARIETY_PER_PITCH = 0.012;
 export const VARIETY_MAX = 0.08;
