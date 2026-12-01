@@ -5,23 +5,38 @@
  * while builds were still running: those built one output for a pipeline with 2-4 targets, and a real GPU refused them
  * ("Async render pipeline creation failed ... targets[1]", five times on the owner's ?q=max, 2026-12-02, with stall= in BOOT.t).
  * Now the hold outlives the stall until the late builds settle; only the loop's own draw runs on the renderer's target.
+ * Part 11: three keys a render context (and so every render object, node build and shader) by target format + MRT + call depth.
+ * compileAsync always uses depth 0, but the post chain draws the scene pass nested (depth 2 on high), so every object was built twice:
+ * once by the warm-up, again at the first real frame (headless WebGPU ?q=high: field, wall, foul poles, backstop ... got a second big
+ * program, the rest a second node build). begin(sp) pins sp's target to one depth key (PIN_DEPTH) for compile and draw alike.
  * Classic script (play.html loads it before render/game.js); also `require`-able from Node (tests/warmhold.check.mjs).
  *   create(renderer)  -> { begin(sp), end(tok, sp, late), draw(fn), held() }
  *     begin(sp)       a warm-up starts: remember the renderer's own target/MRT once (not a held one), hold sp's (or the own one if no
- *                     sp); returns its token
+ *                     sp), pin sp's target to PIN_DEPTH (renderer._renderContexts.get); returns its token
  *     end(tok, sp, late) that warm-up ends (ignored when a newer one began): no late builds -> own target back; `late` (a promise of the late builds) -> keep sp held until it
  *                     settles, unless a newer warm-up took over meanwhile
  *     draw(fn)        runs fn (one frame) on the renderer's own target, then puts a late hold back
  *     held()          'warm' | 'late' | '' */
 (function (root) {
   'use strict';
+  const PIN_DEPTH = 'scenepass'; /* any key no real call depth uses; -1 (three's clear context) is left alone */
   function create(r) {
-    let own = null, mode = '', hold = null, gen = 0;
+    let own = null, mode = '', hold = null, gen = 0, pinned = null;
+    function pin(rt) {
+      const rc = r._renderContexts;
+      if (!rt || !rc || typeof rc.get !== 'function') return;
+      if (!pinned) {
+        pinned = new WeakSet(); const get = rc.get;
+        rc.get = function (t, mrt, depth) { return get.call(this, t, mrt, t && depth !== -1 && pinned.has(t) ? PIN_DEPTH : depth); };
+      }
+      pinned.add(rt);
+    }
     const put = (rt, mrt) => { r.setRenderTarget(rt); r.setMRT(mrt); };
     function begin(sp) {
       gen++;
       if (!own) own = { rt: r.getRenderTarget(), mrt: r.getMRT() };
       hold = sp ? { rt: sp.renderTarget, mrt: sp.getMRT() } : own;
+      if (sp) pin(sp.renderTarget);
       mode = 'warm'; put(hold.rt, hold.mrt); return gen;
     }
     function release() { if (own) put(own.rt, own.mrt); own = null; hold = null; mode = ''; }
@@ -38,6 +53,6 @@
     }
     return { begin, end, draw, held: () => mode };
   }
-  const api = { create };
+  const api = { create, PIN_DEPTH };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.WARMHOLD = api;
 })(typeof window !== 'undefined' ? window : globalThis);

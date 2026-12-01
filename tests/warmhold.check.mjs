@@ -5,7 +5,9 @@
  *   - a frame drawn meanwhile does not run on the renderer's own target, or the hold is not put back after it (also after a throw);
  *   - the own target is not back once the late builds settle (also when they reject), or after a warm-up that did not stall;
  *   - a newer warm-up's hold is undone by an older one ending or by its late builds settling, or a newer warm-up remembers a held
- *     target as the renderer's own.
+ *     target as the renderer's own;
+ *   - (part 11) the warm-up's compile (call depth 0) and the nested scene-pass draw (depth 2) get different render contexts for the
+ *     scene pass's target (three then builds every object twice), or the pin leaks onto other targets or three's clear context (-1).
  * Usage: node tests/warmhold.check.mjs */
 import { createRequire } from 'node:module';
 const W = createRequire(import.meta.url)('../render/warmhold.js');
@@ -67,6 +69,23 @@ const tick = () => new Promise(res => setTimeout(res, 0));
   if (!isOwn(r)) bad('no scene pass: the own target is not used');
   h.end(t, null, new Promise(() => {}));
   if (!isOwn(r) || h.held()) bad('no scene pass: a late hold was kept');
+}
+{ /* part 11: one render context for the scene pass's target at every call depth (three's key: target state + MRT + depth) */
+  const r = fake(); const made = new Map();
+  r._renderContexts = { get(rt, mrt, depth = 0) { const k = (rt ? rt.name : 'default') + '-' + (mrt ? mrt.name : 'default') + '-' + depth; if (!made.has(k)) made.set(k, { k }); return made.get(k); } };
+  const h = W.create(r), sp = pass(1), other = pass(2), mrt = sp.getMRT();
+  if (r._renderContexts.get(sp.renderTarget, mrt, 0) === r._renderContexts.get(sp.renderTarget, mrt, 2)) bad('fake: depths already share a context');
+  const t = h.begin(sp);
+  const compile = r._renderContexts.get(sp.renderTarget, mrt), draw = r._renderContexts.get(sp.renderTarget, mrt, 2);
+  if (compile !== draw) bad('pin: compileAsync (depth 0) and the nested scene-pass draw (depth 2) get different render contexts: every object is built twice');
+  h.end(t, sp, null);
+  if (r._renderContexts.get(sp.renderTarget, mrt, 3) !== compile) bad('pin: the scene pass target is not pinned after the warm-up ends (draws and later warm-ups would differ)');
+  if (r._renderContexts.get(sp.renderTarget, mrt, -1) === compile) bad('pin: three\'s clear context (depth -1) was pinned too');
+  if (r._renderContexts.get(other.renderTarget, mrt, 0) === r._renderContexts.get(other.renderTarget, mrt, 2)) bad('pin: a target that was never a scene pass was pinned');
+  if (r._renderContexts.get(null, null, 0) === r._renderContexts.get(null, null, 1)) bad('pin: the canvas (no target) was pinned');
+  const t2 = h.begin(other); h.end(t2, other, null);
+  if (r._renderContexts.get(other.renderTarget, mrt, 0) !== r._renderContexts.get(other.renderTarget, mrt, 2)) bad('pin: a newer scene pass (tier change) is not pinned');
+  if (r._renderContexts.get(sp.renderTarget, mrt, 1) !== compile) bad('pin: wrapping twice lost the first pin');
 }
 
 if (problems.length) { console.error('warmhold check FAILED:\n- ' + problems.join('\n- ')); process.exit(1); }
