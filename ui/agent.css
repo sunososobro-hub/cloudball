@@ -51,7 +51,6 @@ main h2{margin:0 0 10px;font-size:20px}
 @media(min-width:1000px){
   #status,#mine{width:min(100%,980px);margin-inline:auto}
 }
-@media(min-width:1400px){#faList{grid-template-columns:repeat(3,1fr)}}
 /* #795 part 5: the 經紀人 grid (ui/agentset-box.js): 4 situations x 3 frequencies, − level + per cell; grey = follows 一般 */
 .agentset{margin:14px 0 0}
 .agentset h3{margin:0 0 4px;font-size:17px}
@@ -130,10 +129,10 @@ main h2{margin:0 0 10px;font-size:20px}
 .need .chip{margin-left:8px}
 .wiz.solo .wiz-main{display:none}
 @media(min-width:900px){
-  .wiz{display:grid;grid-template-columns:330px minmax(0,1fr);gap:28px;align-items:start}
-  .wiz.solo{grid-template-columns:330px}
+  .wiz{display:grid;grid-template-columns:420px minmax(0,1fr);gap:28px;align-items:start}
+  .wiz.solo{grid-template-columns:420px}
   .pcard{top:8px;padding:14px}
-  .pcard .stage{height:390px;max-height:none}
+  .pcard .stage{padding-top:520px}
   .pc-stats{display:grid}
   .pc-info{display:block;padding:12px 2px 0}.pc-name{font-size:30px;letter-spacing:.15em}
   .wiz-main{margin-top:0;padding:26px 30px}
@@ -158,3 +157,13 @@ main h2{margin:0 0 10px;font-size:20px}
 .fp-c{left:50%;top:246px}
 @media(min-width:900px){.field-pos{height:330px}.field-dia{top:150px;width:150px;height:150px;margin-left:-75px}.field-pos .fp{min-width:76px;padding:0 14px;font-size:15px}
   .fp-cf{top:14px}.fp-lf{left:12%;top:58px}.fp-rf{left:88%;top:58px}.fp-ss{top:124px}.fp-2b{top:124px}.fp-3b{left:13%;top:200px}.fp-1b{left:87%;top:200px}.fp-c{top:270px}}
+
+/* #1152: the card grows (420 px from 900 px); the preview gets the freed height (390 px: 48svh, desktop: 520 px) and the buttons sit in ONE wrapping row under it, inside the card, never on the figure.
+   The stage is the preview (padding-top) plus the bar in normal flow; ui/agent-preview.js sizes the canvas to stage height - bar height. */
+.pcard .stage{height:auto;min-height:0;max-height:none;padding-top:clamp(240px,48vh,480px);padding-top:clamp(240px,48svh,480px)}
+.pcard .stage-bar{position:relative;left:auto;right:auto;bottom:auto;flex-direction:row;flex-wrap:wrap;justify-content:center;gap:6px;padding:8px 6px 6px;background:#1b3d7a}
+.pcard .stage-kit,.pcard .stage-ctl{display:contents}
+.pcard .stage-sil{height:78%}
+/* the 創團 link: a small outlined button, no dark block of the old palette */
+.agent-entry{margin:6px 0 0}
+.agent-entry .agent-guild{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #0d2a5c;border-radius:10px;background:#fff;color:#0d2a5c;font-weight:700;text-decoration:none}

@@ -27,7 +27,7 @@ class El {
   addEventListener() {}
   all(test, out = []) { if (test(this)) out.push(this); for (const c of this.children) c.all?.(test, out); return out; }
 }
-const IDS = ['account', 'status', 'wiz', 'stage', 'stageCap', 'cardInfo', 'cardName', 'cardMeta', 'cardBadge', 'cardOvr', 'cardStats', 'maker', 'claim', 'mine', 'market', 'faList', 'faEmpty', 'faMore', 'sortBar'];
+const IDS = ['account', 'status', 'wiz', 'stage', 'stageCap', 'cardInfo', 'cardName', 'cardMeta', 'cardBadge', 'cardOvr', 'cardStats', 'maker', 'claim', 'mine'];
 const page = () => Object.fromEntries(IDS.map(id => [id, Object.assign(new El('div'), { hidden: id !== 'status' })]));
 
 /* one run of the page: `mode` says what the browser and the server do */
@@ -42,7 +42,7 @@ async function run({ key = null, storage = true, agent = 'ok', mine = null, made
   globalThis.fetch = async (url, opt = {}) => {
     const method = opt.method || 'GET'; calls.push(`${method} ${url}`);
     if (opt.body) bodies.push({ url, body: JSON.parse(opt.body) });
-    if (url.startsWith('/api/freeagents')) return reply({ ok: true, players: [], more: false, page: 0 });
+    if (url.startsWith('/api/freeagents')) throw new Error('the create page must not call /api/freeagents (#1152)');
     if (url.startsWith('/api/agent/draw')) return reply({ ok: true, n: 0, name: '測試', taken: false });
     if (url === '/api/agent' && method === 'POST') return agent === 'ok' ? reply({ ok: true, new: true }) : { status: 429, json: async () => ({ ok: false, why: 'limit' }) };
     if (url === '/api/player' && method === 'POST' && made) return { status: 201, json: async () => ({ ok: true, player: made }) };
