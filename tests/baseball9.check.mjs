@@ -180,6 +180,16 @@ if (guessSet('box', 3, 3).length !== 4 || guessSet('row', 2, 2).length !== 3 || 
         const get = async u => { asked.push(u); const pg = new URL(u, 'http://x').searchParams.get('after') ? 1 : 0; return { ok: true, json: async () => pages[pg] }; };
         const got = await M.findMe('fa9', get); if (!got || got.head !== 3 || asked.length !== 2) bad('findMe must page /api/freeagents until his row: ' + asked.join());
         if (await M.findMe('zz', get) !== null || await M.findMe('fa9', async () => { throw new Error('offline'); }) !== null || await M.findMe('fa9', async () => ({ ok: false })) !== null) bad('findMe: no row / offline / error -> null'); }
+      { /* #1141 part 5: on the mirror the default lookup answers from ui/sample-api.js and never calls fetch; elsewhere it fetches */
+        const M = await import('../ui/baseball9/me.js'), keep = globalThis.fetch, site = globalThis.SITE; let calls = 0;
+        globalThis.fetch = async () => { calls++; return { ok: false }; };
+        try {
+          globalThis.SITE = { dev: true, name: 'mirror' };
+          const s1 = await M.findMe('sample-1'); if (!s1 || s1.id !== 'sample-1' || calls) bad(`mirror: findMe must find sample-1 without the network (calls ${calls})`);
+          if (await M.findMe('nobody') !== null || calls) bad('mirror: an unknown id is null, still no network');
+          for (const name of ['dev', 'production']) { globalThis.SITE = { dev: name === 'dev', name }; const c0 = calls;
+            if (await M.findMe('sample-1') !== null || calls !== c0 + 1) bad(`${name}: findMe must fetch /api and never use sample rows`); }
+        } finally { globalThis.fetch = keep; if (site === undefined) delete globalThis.SITE; else globalThis.SITE = site; } }
       { /* #563 part 6: the batter who runs after a hit wears his look (bat side only); teammates on base stay stock */
         const og = Gm.createGame({ rnd: seeded(9) }); let hit = null, k2 = 0; while (!og.S.over && k2++ < 80 && !hit) { const o2 = og.pitch(og.userBats() ? { mode: 'one', r: 1 + k2 % 3, c: 1 + (k2 >> 1) % 3, steal: false, app: 'mid' } : { pt: 'fb', r: k2 % 5, c: (k2 >> 1) % 5, shift: 'N' }); if (o2.play && o2.play.runners.some(r => r.bat) && og.userBats() !== undefined) hit = o2; }
         if (!hit) bad('no batted ball in 80 pitches to test the runner look');

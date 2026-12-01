@@ -9,6 +9,7 @@
      * games (play.html?x=, #751) send nothing: PRACTICE_SAMPLE is the share of them that report (0 = none). */
     const BEACONS_PER_PAGE = 2, PRACTICE_SAMPLE = 0;
     if (/[?&]x=/.test(location.search) && !(PRACTICE_SAMPLE > 0 && Math.random() < PRACTICE_SAMPLE)) return;
+    if (globalThis.SITE && globalThis.SITE.name === 'mirror') return;   /* #1141: the GitHub Pages mirror has no /api, nothing to count there */
     const host = location.hostname;
     if (!/^https?:$/.test(location.protocol) || /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(host)) return;
     const arr = new Uint8Array(6); crypto.getRandomValues(arr);
