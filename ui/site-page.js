@@ -5,9 +5,14 @@ import { lockPaths } from '../league/practice_lock.js';
 import { movesFrom, freeLeavers } from '../league/npc_leave.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
 import { SEEN_KEY, lastRoll } from './site/me.js';
+import { sampleOr, mirrorMyId, PREVIEW_NOTE } from './sample-api.js';
 const $ = id => document.getElementById(id);
-const get = async url => { try { const r = await fetch(url, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
+/* #1141 part 2: on the GitHub Pages mirror /api answers from ui/sample-api.js (never the network); static files load as everywhere */
+const get = async url => { const s = url.startsWith('/api/') ? sampleOr(globalThis.SITE, url, {}) : null; if (s) return s.status === 200 ? s.body : null; try { const r = await fetch(url, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
 let myId = ''; try { myId = localStorage.getItem(MY_PLAYER_KEY) || ''; } catch (e) { /* storage blocked: no player yet */ }
+myId = mirrorMyId(globalThis.SITE, myId);   /* mirror: the sample player when none is remembered */
+/* mirror: a write is refused before the key or the network (sample-api.js), the page says why */
+const mirrorRefused = (path, say) => { const s = sampleOr(globalThis.SITE, path, { method: 'POST' }); if (!s) return false; say(PREVIEW_NOTE); return true; };
 const parts = () => location.hash.slice(1).split('/').map(decodeURIComponent);
 const tabOf = () => { const h = parts()[0]; return TABS.some(t => t[0] === h) ? h : TABS[0][0]; };
 let data = combine({}), trainTable = null;
@@ -29,6 +34,7 @@ const WHY = { none: '你目前沒有球員。', key: '帳號資料不對。', un
 async function releaseMine(act, msg) {
   let key = null; try { key = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage blocked */ }
   const say = t => { msg.textContent = t; msg.hidden = !t; };
+  if (mirrorRefused('/api/player/release', say)) return;
   if (!key) return say('這個瀏覽器沒有你的帳號鑰匙。');
   let r; try { const res = await fetch('/api/player/release', { method: 'POST', headers: { authorization: `Bearer ${key}` }, cache: 'no-store' }); r = { s: res.status, b: await res.json().catch(() => null) }; } catch (e) { r = { s: 0, b: null }; }
   if (!r.b || !r.b.ok) return say(r.b && WHY[r.b.why] || '還沒開放，或現在連不上。');
@@ -43,6 +49,7 @@ async function releaseMine(act, msg) {
 async function movePlace(to, msg) {
   let key = null; try { key = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage blocked */ }
   const say = t => { msg.textContent = t; msg.hidden = !t; };
+  if (mirrorRefused('/api/player/place', say)) return;
   if (!key) return say('這個瀏覽器沒有你的帳號鑰匙。');
   let b = null; try { const res = await fetch('/api/player/place', { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ place: to }), cache: 'no-store' }); b = await res.json().catch(() => null); } catch (e) { /* offline */ }
   if (!b || !b.ok) return say('還沒開放，或現在連不上。');
