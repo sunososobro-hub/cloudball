@@ -852,10 +852,18 @@ function faceHair(x, y, z, ax, eyeY, H) {
   const m = Math.min(1, Math.max(jaw * (H.jaw || 0), lip * (H.lip || 0), chin * (H.chin || 0)));
   return m * H.k * (1 - (H.grain || 0) * grain(x, y, z));
 }
+/* #236 part 14: vertices drawn by the skin group (1) or not (0). Face paint goes on these only, so every material of the body mesh can carry
+ * vertexColors (white = no change) and the plain kit and skin share one skinned fragment program: one driver compile fewer on every tier. */
+export function skinVertices(groups, IX, n) {
+  const m = new Uint8Array(n);
+  for (const [s, c, name] of groups) if (name === 'skin') for (let k = s; k < s + c; k++) m[IX[k]] = 1;
+  return m;
+}
 function faceColors(P, look = 0, eye = 0, hair = 0, eyeSp = 0) {
   const { DG, H } = PACK, n = H.n, C = new Uint8Array(n * 4).fill(255), J = H.joints, eyeY = J.eyeL[1], F = FACE_PAINT;
+  const SV = PACK.skinV || (PACK.skinV = skinVertices(PACK.groups, PACK.IX, n));
   for (let i = 0; i < n; i++) {
-    if (DG[i] !== B.neck) continue;
+    if (DG[i] !== B.neck || !SV[i]) continue;   /* eye spheres, hair and collar are neck vertices too: they stay white */
     const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], ax = Math.abs(x), fr = ramp(z, FACE.faceZ - .03, FACE.faceZ);
     if (!fr && !(look % FACE_HAIR.length)) continue;   /* facial hair reaches past the face front (jaw sides, under the chin) */
     const HT = STUBBLE_BY_HAIR[hair] || STUBBLE_BY_HAIR[0];
@@ -1105,6 +1113,9 @@ function clipFix(c, mirror, J) {
   return c.fix[key] = { tb, fix };
 }
 
+/* #236 part 14: every material of the body mesh multiplies the colour attribute (white off the skin, skinVertices), so the kit's plain materials
+ * and the plain skin build one program. Shared materials stay safe: three applies vertexColors only to geometry with a colour attribute. */
+export function bodyVertexColors(mats) { for (const m of mats) if (m && !m.vertexColors) { m.vertexColors = true; m.needsUpdate = true } return mats }
 function makeRealPlayer(opts, A) {
   const bd = { h: opts.height || buildHeight(opts.build || 'normal') };
   const jersey = asMat(opts.jersey ?? 0xffffff, .55), pants = asMat(opts.pants ?? 0xeeeeee, .75); let skin = asMat(opts.skin ?? 0xc99572, .62);
@@ -1135,6 +1146,7 @@ function makeRealPlayer(opts, A) {
   if (sk) skin = sk;
   const mesh = new THREE.SkinnedMesh(A.geo, kit ? [kit.jersey, kit.pants, skin, dark, kit.sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), kit.trim, kit.belt]
     : [jersey, pants, skin, dark, sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), jersey, dark]);
+  bodyVertexColors(mesh.material);
   mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh);
   g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
 
@@ -1270,7 +1282,7 @@ function makeRealPlayer(opts, A) {
   /* #207: the skin slot follows SKIN.full and the map of this head index; rebuild = same build again on the new (UV) pack */
   const plainEye = [mesh.material[6], mesh.material[7]];   /* #207 round 3: eye materials follow SKIN.full like the skin */
   f.applySkin = () => { const m = skinMat(tone, skinKeyOf(f.buildArgs[2]), toneStepOf(f.buildArgs[2])) || plainTint(plainSkin, skinKeyOf(f.buildArgs[2]), toneStepOf(f.buildArgs[2])), bp = (f.buildArgs[2] | 0), ew = eyeMat('white', bp) || plainEye[0], ei = eyeMat('iris', bp) || plainEye[1];
-    if (mesh.material[MAT.skin] !== m || mesh.material[6] !== ew || mesh.material[7] !== ei) { mesh.material[MAT.skin] = m; mesh.material[6] = ew; mesh.material[7] = ei; mesh.material = mesh.material.slice() } };
+    if (mesh.material[MAT.skin] !== m || mesh.material[6] !== ew || mesh.material[7] !== ei) { mesh.material[MAT.skin] = m; mesh.material[6] = ew; mesh.material[7] = ei; mesh.material = mesh.material.slice(); bodyVertexColors(mesh.material) } };
   f.rebuild = () => { f.buildKey = null; f.setBuild(...f.buildArgs) };
   LIVE.add(new WeakRef(f));
   if (opts.num != null) f.setNum(opts.num);
