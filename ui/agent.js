@@ -19,7 +19,7 @@ const ROLE = { SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '
 const HAND = { L: '左', R: '右' };
 const BODY = { slim: '精瘦', power: '力量', heavy: '壯碩' };
 const BUILD = { normal: '標準', slim: '精瘦', power: '力量型', heavy: '壯碩' };
-const BAT_RATINGS = { con: '打擊', pow: '長打', eye: '選球', spd: '速度', arm: '傳球', def: '守備' };
+const BAT_RATINGS = { con: '打擊', pow: '長打', eye: '選球', spd: '速度', arm: '臂力', def: '守備' };
 const PIT_RATINGS = { stuff: '球威', ctrl: '控球', arm: '臂力' };
 const KIND = { bat: '打者', pit: '投手' };
 const FIELD_ORDER = ['CF', 'LF', 'RF', 'SS', '2B', '3B', '1B', 'C'];   /* top to bottom of the field diagram, #1137 part 2 */
@@ -176,9 +176,9 @@ function buildMaker(key, state) {
   const form = el('div'), nameBox = el('div', 'namebox'), nameText = el('b', null, '…');
   nameBox.append(nameText);   /* #1132: no redraw button; the name is typed, or this one drawn once */
   /* #1063: the fan may type the name (same rules as a guild name); left empty, the drawn name below is used */
-  const typed = el('input'); typed.type = 'text'; typed.value = ''; typed.maxLength = CREATE_NAME_MAX * 2; typed.placeholder = `自己取名（最多 ${CREATE_NAME_MAX} 字，留空就用抽的）`; typed.setAttribute('aria-label', '球員名字');
+  const typed = el('input'); typed.type = 'text'; typed.value = ''; typed.maxLength = CREATE_NAME_MAX * 2; typed.placeholder = `最多 ${CREATE_NAME_MAX} 個字，不填就幫你取`; typed.setAttribute('aria-label', '球員名字');
   const typedMsg = el('p', 'left'); typedMsg.setAttribute('role', 'status');
-  const nameField = el('fieldset', 'field'); nameField.append(el('legend', null, '名字（自己取，或用抽的）'), typed, typedMsg, nameBox);
+  const nameField = el('fieldset', 'field'); nameField.append(el('legend', null, '名字'), typed, typedMsg, nameBox);
   const left = el('p', 'left'), make = el('button', 'btn', '建立球員'); make.type = 'button';
   const blockBox = el('div', 'left need'), blockMsg = el('span'), blockGo = el('button', 'chip', ''); blockGo.type = 'button'; blockGo.onclick = () => go(Number(blockGo.dataset.step)); blockBox.append(blockMsg, blockGo);
   const msg = el('p', 'status'); msg.setAttribute('role', 'status');
@@ -196,7 +196,7 @@ function buildMaker(key, state) {
   const cardLive = () => {
     if (!$('cardName')) return;
     $('cardName').textContent = shownName() || '…'; $('cardMeta').textContent = metaLine();
-    if ($('cardOvr')) $('cardOvr').textContent = overallOfPoints(state.kind, state.points);   /* #1137 part 3: same number as the 「你現在的點數綜合」 line, live */
+    if ($('cardOvr')) $('cardOvr').textContent = overallOfPoints(state.kind, state.points);   /* #1137 part 3: same number as the 「綜合」 line, live */
     if ($('cardStats')) {   /* the six (pitchers: three) ability numbers; display points = his ratings */
       const names = state.kind === 'bat' ? BAT_RATINGS : PIT_RATINGS, box = $('cardStats'); box.replaceChildren();
       for (const k of Object.keys(names)) { const cell = el('div', 'pc-stat'); cell.append(el('dt', null, names[k]), el('dd', 'num', state.points[k])); box.appendChild(cell); }
@@ -208,7 +208,7 @@ function buildMaker(key, state) {
   const look = () => { showPreview({ ...specOfChoice(choice()), seed: shownName() }, shownName() ? `${shownName()}（還沒建立）` : '你正在捏的球員', true); cardLive(); };   /* the same object that is posted */
   const refresh = () => {
     const keys = pointKeys(state), free = budgetOf(state) - keys.reduce((t, k) => t + state.points[k], 0);
-    left.textContent = free ? `還有 ${free} 點沒分配。分完才能建立。` : '點數分配完了。'; left.classList.toggle('ok', !free);
+    left.textContent = free ? `還有 ${free} 點沒分配。分完才能建立。` : '點數用完了。'; left.classList.toggle('ok', !free);
     if (state.kind === 'bat') fit.textContent = `守位適性：${positionFit(state.pos, { def: state.points.def, arm: state.points.arm })}`;   /* display points = his ratings (freeagents.check) */
     const typedWhy = typed.value.trim() ? nameProblem(typed.value) : '';
     typedMsg.textContent = typedWhy ? NAME_WHY(typedWhy) : ''; typedMsg.classList.toggle('err', !!typedWhy);
@@ -241,7 +241,7 @@ function buildMaker(key, state) {
   /* #442: body mix (whole percents, sum <= CREATE.bodyMax) and height (whole cm) sliders; presets above fill them */
   function bodyFields() {
     const box = el('fieldset', 'field'), grid = el('div', 'pts'), hgrid = el('div', 'pts'), fine = el('details', 'fine'), keys = CREATE.bodyKeys, [lo, hi] = CREATE.htRange.map(h => Math.round(h * 100));
-    box.appendChild(el('legend', null, `身形與身高（身高 ${lo} 到 ${hi} 公分）`));
+    box.appendChild(el('legend', null, '身形'));
     const slider = (label, min, max, value, aria, onset, unit, g = grid) => {
       const row = el('div', 'pt'), input = el('input'), out = el('output', 'num', value + unit);
       input.type = 'range'; input.min = min; input.max = max; input.step = 1; input.value = value; input.setAttribute('aria-label', aria);
@@ -251,7 +251,7 @@ function buildMaker(key, state) {
     for (const k of keys) slider(BODY[k], 0, CREATE.bodyMax, state.body[k], BODY[k], v => {   /* stops where the other two leave room */
       const others = keys.reduce((t, o) => t + (o === k ? 0 : state.body[o]), 0); return (state.body[k] = Math.min(v, CREATE.bodyMax - others)); }, '%');
     slider('身高', lo, hi, Math.round(state.ht * 100), '身高（公分）', v => { state.ht = v / 100; return v; }, ' cm', hgrid);
-    fine.append(el('summary', null, `細調（瘦、壯、重加起來不超過 ${CREATE.bodyMax}%）`), grid);   /* #1137: the three body sliders sit behind 細調 */
+    fine.append(el('summary', null, '細調'), el('p', 'left', `三項加起來最多 ${CREATE.bodyMax}%`), grid);   /* #1137: the three body sliders sit behind 細調 */
     box.append(hgrid, fine); return box;
   }
   /* #1153: 球種. 直球 is fixed on; up to CREATE.starterPitches - 1 others toggle. A tap over the limit does nothing and says why. */
@@ -299,7 +299,7 @@ function buildMaker(key, state) {
       /* #441: 外觀 chips, only the look numbers the preview and the game draw (ui/preview-spec.js LOOK_CHIPS); look.skin stays 0 (draws nothing off max) */
       ...Object.entries(LOOK_CHIPS).map(([k, labels]) => chipGroup(LOOK_LEGEND[k], labels.map((l, i) => [i, l]), state.look[k], edit(v => { state.look = { ...state.look, [k]: Number(v) }; }))));
     const pts = el('fieldset', 'field'), grid = el('div', 'pts'), cap = CREATE.cap[state.kind], budget = budgetOf(state), keys = pointKeys(state);
-    pts.appendChild(el('legend', null, `能力點數（共 ${budget} 點，每項 ${CREATE.floor} 到 ${cap}）`));
+    pts.appendChild(el('legend', null, `把 ${budget} 點分給這幾項（每項 ${CREATE.floor} 到 ${cap}）`));
     for (const k of keys) {
       const row = el('div', 'pt'), input = el('input'), out = el('output', 'num', state.points[k]);
       input.type = 'range'; input.min = CREATE.floor; input.max = cap; input.step = 1; input.value = state.points[k]; input.setAttribute('aria-label', (bat ? BAT_RATINGS : PIT_RATINGS)[k]);
@@ -326,7 +326,7 @@ function buildMaker(key, state) {
   };
   const placeRow = chipGroup('一建立就去哪裡', PLACES.map(p => [p, placeLabel(p)]), place, v => { place = v; }, 'place');
   /* #1137 part 1: five steps, one visible at a time. The panels stay in the DOM, so values survive moving between steps and a failed submit. */
-  const panels = [nameField, el('div', 'pos-wrap'), more, abil, el('div')]; panels[1].append(card, side); panels[4].append(placeRow, blockBox, make, msg, el('p', 'left', KEY_WARN), el('p', 'left', PRIVACY_NOTE));
+  const panels = [nameField, el('div', 'pos-wrap'), more, abil, el('div')]; panels[1].append(card, side); panels[4].append(placeRow, blockBox, make, msg, el('p', 'left', KEY_WARN), (() => { const p = el('p', 'left', PRIVACY_NOTE), a = el('a', null, '詳細'); a.href = PRIVACY_HREF; a.target = '_blank'; a.rel = 'noopener'; p.append(' ', a); return p; })());
   const pills = el('ol', 'wiz-pills'), kick = el('div', 'wiz-kick'), head = el('h2'), nav = el('div', 'wiz-nav'), back = el('button', 'btn ghost'), next = el('button', 'btn');
   back.type = next.type = 'button'; back.onclick = () => go(step - 1); next.onclick = () => go(step + 1);
   const pillBtns = STEP_NAME.map((n, i) => { const li = el('li'), b = el('button', null, `${i + 1} ${n}`); b.type = 'button'; b.onclick = () => go(i); li.appendChild(b); pills.appendChild(li); return b; });
@@ -345,9 +345,10 @@ function buildMaker(key, state) {
 }
 
 /* ---- account (#350): no button, no heading. A browser without a key makes one and signs up by itself, then shows the maker. ---- */
-const KEY_WARN = '不用密碼、不用信箱。這個瀏覽器會留一把隨機的鑰匙，伺服器只記它的雜湊。換瀏覽器或清掉資料就找不回來。';
+const KEY_WARN = '不用註冊。你的球員只記在這個裝置的這個瀏覽器，換裝置或清除資料就找不回來。';
 /* #1152: the page footer note moved here, under 「建立球員」 */
-const PRIVACY_NOTE = '沒有 cookie。3D 預覽用的 three.js 和比賽頁一樣，從 jsDelivr 載入。為了擋濫用，註冊當下會把網路位址加鹽雜湊，只記一天、不跟帳號放在一起。';
+const PRIVACY_NOTE = '不用 cookie、不追蹤你。為了防止灌帳號，建立時會把你的網路位址打亂成一串代碼記一天，不會跟你的球員連在一起。';
+const PRIVACY_HREF = 'https://github.com/sunososobro-hub/cloudball#privacy';
 async function register(key0) {
   const key = key0 || newKey();
   if (!store.set(key)) { say('這個瀏覽器不讓我們存資料（無痕視窗？），暫時不能建立帳號。', true); return; }
