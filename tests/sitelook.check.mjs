@@ -10,9 +10,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DARK_PAGES = ['play.html', 'park.html'];                       // the 3D views stay dark
 /* front-page vars in ui/site-look.css that are dark surfaces: the navy score bug (--sb-*) and its text colours */
 const DARK_SURFACES = { 'ui/site-look.css': /^--(sb-|win$|hero-bg$|nf$|hf$)/ };
-/* pending, not yet on the look: baseball9.html brings ui/baseball9/screen.css with its own dark-green palette
- * (the 9-grid field stays dark; the page chrome moves in the baseball9 follow-up of #1144) */
-const PENDING = { 'baseball9.html': ['ui/baseball9/screen.css'] };
+/* pending, not yet on the look: page -> stylesheets skipped (none left: baseball9.html moved onto the look in #1142) */
+const PENDING = {};
+/* ui/site-look.css is the front page's own file (#1144 part 2); every shared rule lives in ui/guide.css */
+const FRONT_ONLY = { 'ui/site-look.css': ['index.html'] };
 
 const problems = [];
 const pages = readdirSync(ROOT).filter(f => f.endsWith('.html') && !DARK_PAGES.includes(f));
@@ -28,6 +29,7 @@ for (const page of pages) {
   const links = [...src.matchAll(/<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map(m => m[1]).filter(h => !/^https?:/.test(h)).map(h => h.split(/[?#]/)[0]);
   const pending = PENDING[page] || [];
   if (!links.includes('ui/guide.css') && !pending.length) problems.push(`${page} does not link ui/guide.css`);
+  for (const [css, owners] of Object.entries(FRONT_ONLY)) if (links.includes(css) && !owners.includes(page)) problems.push(`${page} links ${css} (front page only; shared rules are in ui/guide.css)`);
   for (const m of src.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) for (const v of paletteOf(m[1])) problems.push(`${page}: inline <style> declares ${v}`);
   for (const css of links) {
     if (css === 'ui/guide.css' || pending.includes(css)) continue;

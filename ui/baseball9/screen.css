@@ -1,4 +1,4 @@
-/* 九宮格 page (#1142): no own palette. Colours come from the shared look: ui/guide.css vars re-coloured by ui/site-look.css
+/* 九宮格 page (#1142): no own palette. Colours come from the shared look in ui/guide.css
  * (清爽白底 #1025: light page, white panels, navy primary, red accent). Only the play field keeps its dark green surface. */
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Noto Sans TC", system-ui, sans-serif; padding: 0 16px 32px; }
