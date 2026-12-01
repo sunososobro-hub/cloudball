@@ -13,7 +13,7 @@
  *     disagrees with makePlayer's draws,
  *   - a pitch list (#378 part 2) off the rules is accepted (pitch not in the engine's PITCH_TYPES, repeat, no fastball,
  *     more than CREATE.starterPitches, on a batter), a legal one refused, the created pitcher does not carry each pitch at
- *     his stuff points with a split holding every pitch (default: PITCH_SHARE each, the rest in his role's ratio), a pitch
+ *     his stuff points (#1154: 直球 only, each extra CREATE.extraPitchDrop under it) with a split holding every pitch (default: PITCH_SHARE each, the rest in his role's ratio), a pitch
  *     does not grow with its share, a pitch moves the overall, or train_sim's 5-pitch pitchers reach the 一軍 sooner than 1-pitch ones,
  *   - the same seed does not give the same days (determinism), or a bonus makes a player slower,
  *   - the sim targets are not the nearest-rank median and bottom quartile of the 一軍 in league/site/players.json,
@@ -75,7 +75,7 @@ for (const role of ['RP', 'CL']) if (!(ROLE_SPLIT.SP.stuff < ROLE_SPLIT[role].st
     const c = { ...PIT, role: 'RP', pitches: list }, w = validateCreate(c);
     if (w.length) { bad(`legal pitch list ${list} refused: ${w.join('; ')}`); continue; }
     const p = makePlayer(9, c).player, want = defaultSplit('pit', 'RP', Object.keys(p.pitches));
-    if (Object.keys(p.pitches).length !== list.length || Object.values(p.pitches).some(v => v !== PIT.points.stuff)) bad(`pitches ${JSON.stringify(p.pitches)} not each at stuff ${PIT.points.stuff}`);
+    if (Object.keys(p.pitches).length !== list.length || Object.entries(p.pitches).some(([n, v]) => v !== (n === FB ? PIT.points.stuff : Math.max(CREATE.floor, PIT.points.stuff - CREATE.extraPitchDrop)))) bad(`pitches ${JSON.stringify(p.pitches)}: 直球 not at stuff ${PIT.points.stuff} or an extra not CREATE.extraPitchDrop under it (#1154)`);
     if (JSON.stringify(p.train) !== JSON.stringify(want) || validateSplit(trainKeys('pit', list), p.train).length) bad(`pitch-list split ${JSON.stringify(p.train)} is not the legal default ${JSON.stringify(want)}`);
     if (list.some(n => p.train[n] !== PITCH_SHARE)) bad(`default split does not give each pitch ${PITCH_SHARE} %`);
     const rest = kp.map(k => p.train[k]);

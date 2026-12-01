@@ -1,5 +1,5 @@
 /* #1147 (part of #1143): guild.html content sits in white A2 panels (#1137), controls 44 px, navy primary, visible input borders.
- * Look only: same data, API calls and texts. Linked after site-look.css so it wins. Navy #0d2a5c, crimson #b8123e as in agent.css. */
+ * Look only: same data, API calls and texts. Linked after ui/guide.css and agent.css so it wins. Navy #0d2a5c, crimson #b8123e as in agent.css. */
 #guildMain{width:min(100%,980px);margin-inline:auto}
 #maker,#mine{margin-top:16px;padding:16px;border-radius:18px;background:#fff;color:#0f1c33;--ink:#0f1c33;--muted:#3d4a63;--line:#b9c4d6;box-shadow:0 1px 3px #0d2a5c1f}
 #maker[hidden],#mine[hidden]{display:none}

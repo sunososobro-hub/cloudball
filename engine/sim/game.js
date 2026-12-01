@@ -124,6 +124,17 @@ export function simGame(seed, decisions, opts) {
     }
     return mixes.get(p);
   };
+  /* #1154: variety factor on the stuff of a pitcher with his own list (constants.js VARIETY_*); exactly 1 without a list or with one pitch */
+  const varieties = new Map();
+  const varietyOf = p => {
+    if (!p.pitches) return 1;
+    if (!varieties.has(p)) {
+      const m = mixOf(p); let prev = 0, sq = 0;   /* a list with no known name plays the factory table: factor 1 like a factory pitcher */
+      for (const t of m) { sq += (t[1] - prev) * (t[1] - prev); prev = t[1]; }
+      varieties.set(p, m.length < 2 || m === K.PITCH_TYPES ? 1 : 1 + Math.min(K.VARIETY_MAX, K.VARIETY_PER_PITCH * (1 / sq - 1)));
+    }
+    return varieties.get(p);
+  };
   const addRun = n => { const o = st.half; st.sc[o] += n; st.ls[o][st.inn - 1] = (st.ls[o][st.inn - 1] || 0) + n; };
 
   /* A decision the fans (or anyone outside the engine) may make. Without an entry in
@@ -388,7 +399,7 @@ export function simGame(seed, decisions, opts) {
         const pq = look(), PT = fbMix(mixOf(pit0), K.AGENT_FASTBALL_SHARE_MULT[lvFb]).find(p => pq < p[1]);
         const kmh = Math.round(K.KMH_BASE + (pit.stuff - K.KMH_STUFF_REF) * K.KMH_PER_STUFF + PT[2] + (look() - K.HALF) * K.KMH_JITTER);
         /* #1100 part 8: a pitch rating the league turned into a factor (`pitchF` { name: factor }, exactly 1 or absent for an untrained pitch) scales the stuff the thrown pitch is hit against; no new draw, pt is drawn above */
-        const pf = clamp((pit0.pitchF && pit0.pitchF[PT[0]]) || 1, K.PITCH_F_MIN, K.PITCH_F_MAX), stuffP = pit.stuff * pf;
+        const pf = clamp((pit0.pitchF && pit0.pitchF[PT[0]]) || 1, K.PITCH_F_MIN, K.PITCH_F_MAX), stuffP = pit.stuff * pf * varietyOf(pit0);
         const e = { t, k: 'P', bat: [off, bi], pit: [def, pitIdx(def)], pc: st.pc[def], c0, inZ, zx, zy, line, pline, pt: PT[0], kmh, s0, swing: false, ...(pf !== 1 ? { pf } : {}) };
         let foulFly = false;
         /* #614 part 6: a check swing the catcher appeals to the base umpire on the batter's open side (first for a right-handed
