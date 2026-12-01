@@ -1,0 +1,22 @@
+/* #1147 (part of #1143): guild.html content sits in white A2 panels (#1137), controls 44 px, navy primary, visible input borders.
+ * Look only: same data, API calls and texts. Linked after site-look.css so it wins. Navy #0d2a5c, crimson #b8123e as in agent.css. */
+#guildMain{width:min(100%,980px);margin-inline:auto}
+#maker,#mine{margin-top:16px;padding:16px;border-radius:18px;background:#fff;color:#0f1c33;--ink:#0f1c33;--muted:#3d4a63;--line:#b9c4d6;box-shadow:0 1px 3px #0d2a5c1f}
+#maker[hidden],#mine[hidden]{display:none}
+#maker h2,#mine h2{margin:0 0 8px;padding-left:10px;font-size:24px;letter-spacing:.08em}
+#maker h3,#mine h3{margin:22px 0 8px;padding-top:14px;border-top:1px solid #e3e8f1;font-size:17px;letter-spacing:.08em}
+#mine h2+.left{margin-top:0}
+#maker .btn,#mine .btn{min-height:44px;padding:0 18px;border:1px solid #0d2a5c;border-radius:10px;background:#0d2a5c;color:#fff;font:700 15px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
+#maker .btn.ghost,#mine .btn.ghost{background:#fff;color:#0f1c33;border-color:var(--line)}
+#maker .btn:disabled,#mine .btn:disabled{opacity:.4;cursor:default}
+#maker .seg button,#mine .seg button,#mine .recruit nav button,#mine .recruit button:not(.btn){min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fff;color:#0f1c33;font:600 15px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
+#maker .seg button[aria-pressed="true"],#mine .seg button[aria-pressed="true"]{border-color:#0d2a5c;background:#0d2a5c;color:#fff}
+#maker input[type=text],#mine input[type=text],#maker select,#mine select{box-sizing:border-box;width:100%;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fff;color:#0f1c33;font:600 16px 'Noto Sans TC',system-ui,sans-serif}
+#mine .roster{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#mine .roster>li.p{padding:12px 14px;background:#f6f8fc}
+#mine .p>.btn,#mine .p .acts .btn{min-height:44px;background:#fff;color:#0d2a5c;border:1px solid var(--line)}
+#mine .p>.btn:hover{border-color:#0d2a5c}
+#mine dl.r{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:10px 0}
+#mine dl.r dt{color:var(--muted);font-size:13px;letter-spacing:.15em}#mine dl.r dd{margin:0;font-weight:700}
+#mine .left,#maker .left{font-size:14px}
+@media(min-width:900px){#maker,#mine{padding:26px 30px}}
