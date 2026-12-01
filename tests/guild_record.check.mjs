@@ -43,9 +43,9 @@ const night = JSON.parse(files[nightUrl('2026-12-02')]), lock = JSON.parse(files
 lock.guilds.forEach(g => { g.name = '會' + g.id; });
 for (const game of night.games) for (const [id, k] of [[game.home, 1], [game.away, 0]]) {
   const t = lastNightText(night, lock, id), opp = id === game.home ? game.away : game.home;
-  eq(t, `上一場公會賽（2026-12-02）：會${id} ${game.score[k]} : ${game.score[1 - k]} 會${opp}，${game.score[k] > game.score[1 - k] ? '贏了' : '輸了'}。`, `last night of ${id}`);
+  eq(t, `上一場球團賽（2026-12-02）：會${id} ${game.score[k]} : ${game.score[1 - k]} 會${opp}，${game.score[k] > game.score[1 - k] ? '贏了' : '輸了'}。`, `last night of ${id}`);
 }
-eq(lastNightText({ ...night, marks: { gz: 'bye' } }, lock, 'gz'), '上一場公會賽（2026-12-02）：這晚輪空。', 'bye line');
+eq(lastNightText({ ...night, marks: { gz: 'bye' } }, lock, 'gz'), '上一場球團賽（2026-12-02）：這晚輪空。', 'bye line');
 eq(lastNightText(null, lock, 'ga'), null, 'no night file');
 const rows = standingsRows(st, lock, st.rank[3].id, 2);
 eq(rows.map(r => r.place).join(), '1,2,4', 'top 2 + own row 4');
