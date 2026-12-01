@@ -146,6 +146,12 @@ export const PITCH_NAMES = PITCH_TYPES.map(t => t[0]);
 export const LEARN_AT = 40;
 export const LEARN_SPEED = 4;
 export const LEARN_SHARE = 15;
+/* #1165 part 3: a thrown pitch (LEARN_AT or above) also gains PITCH_FOLLOW times what his stuff gains in the same step, on top
+ * of its own split share. A pitch is a display rating of his stuff (league/pitch_factor.js: factor = pitch / stuff), so
+ * without it a season of stuff training left every pitch behind (extras 43-44 vs stuff 68-75) and pitchF < 1 took back part
+ * of the stuff gain, even from a one-pitch pitcher. 1 = the gap to his stuff only closes by the pitch's own share
+ * (data: league/tools/pitch_mix_sim.mjs in the PR). A pitch being learned does not follow; nothing follows a decline. */
+export const PITCH_FOLLOW = 1;
 const isPitch = k => PITCH_NAMES.includes(k);
 export const knownPitches = s => PITCH_NAMES.filter(n => n in s.abil && s.abil[n] >= LEARN_AT);
 export const trainKeys = (kind, pitches) => [...KEYS[kind], ...(kind === 'pit' && pitches ? pitches : [])];
@@ -230,6 +236,9 @@ export function trainDay(s, r, bonus = 0) {
         const add = Math.max(0, Math.min(g * (learning ? LEARN_SPEED : room) * pct / SPLIT_TOTAL, ABIL_MAX - v));
         next[k] = v + add; got += add;
       }
+      /* #1165 part 3: thrown pitches follow the stuff gain of this step (not counted in `used`: it is no split share) */
+      const sg = 'stuff' in next ? next.stuff - s.abil.stuff : 0;
+      if (sg > 0) for (const k of Object.keys(next)) if (isPitch(k) && s.abil[k] >= LEARN_AT) next[k] = Math.min(ABIL_MAX, next[k] + PITCH_FOLLOW * sg);
       return { next, got };
     };
     let part = grow(() => true);
