@@ -30,7 +30,7 @@ st.rank.forEach((row, i) => {
 });
 eq(games, 8, 'four guilds x two nights = 8 decisions');
 const top = guildRecord(st, st.rank[0].id), text = recordText(top);
-for (const part of [`${top.w} 勝`, `${top.l} 敗`, '第 1 名', '共 4 隊', '試跑']) eq(text.includes(part), true, `text has ${part}`);
+for (const part of [`${top.w} 勝`, `${top.l} 敗`, '第 1 名', '共 4 隊', '熱身賽季']) eq(text.includes(part), true, `text has ${part}`);
 
 for (const [name, s, id] of [['missing guild', st, 'gz'], ['null file', null, 'ga'], ['no rank', { season: 1 }, 'ga'], ['no season', { rank: st.rank }, 'ga'],
   ['bad row', { season: 1, rank: [{ id: 'ga', w: 'x', l: 0, rf: 0, ra: 0 }] }, 'ga'], ['negative', { season: 1, rank: [{ id: 'ga', w: -1, l: 0, rf: 0, ra: 0 }] }, 'ga']])

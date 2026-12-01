@@ -6,7 +6,7 @@
 import { GUILD_DIR } from './guild_night.js';
 
 export const STANDINGS_URL = `${GUILD_DIR}/standings.json`;
-export const RECORD_NONE = '公會賽戰績：還沒有比賽紀錄。';
+export const RECORD_NONE = '球團賽：還沒出賽。';
 const whole = v => Number.isInteger(v) && v >= 0;
 
 export function guildRecord(st, id) {
@@ -20,5 +20,5 @@ export function guildRecord(st, id) {
 }
 
 export const recordText = rec => (rec
-  ? `公會賽戰績（試跑，第 ${rec.season} 季）：${rec.w} 勝 ${rec.l} 敗，得 ${rec.rf} 失 ${rec.ra}，第 ${rec.rank} 名（共 ${rec.of} 隊）。`
+  ? `球團賽戰績（熱身賽季）：${rec.w} 勝 ${rec.l} 敗，得 ${rec.rf} 失 ${rec.ra}，第 ${rec.rank} 名（共 ${rec.of} 隊）。`
   : RECORD_NONE);

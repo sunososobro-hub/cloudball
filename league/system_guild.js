@@ -28,7 +28,7 @@ export const placeFan = (taken, seats, who) => {
  * A 系統工會 has no member row for its NPC 領隊 / 總教練, so the page must not read the missing row as "you". `nameOf(member)` names a fan member. */
 export const NPC_LEADER_TEXT = '電腦領隊';
 export const NPC_COACH_TEXT = '電腦總教練';
-export const SYSTEM_NOTE = '這是系統工會：領隊和總教練是電腦，打序自動排，不能改名、移除隊員或存打序。你隨時可以離團，再創自己的球團。';
+export const SYSTEM_NOTE = '這是系統球團：領隊和總教練由電腦擔任，打序自動排，不能改名、移除隊員或存打序。你隨時可以離團，再創自己的球團。';
 export const guildRoles = (g, nameOf) => {
   if (g && g.system) return { leader: NPC_LEADER_TEXT, coach: NPC_COACH_TEXT, note: SYSTEM_NOTE };
   const who = role => g.members.find(m => m[role]);

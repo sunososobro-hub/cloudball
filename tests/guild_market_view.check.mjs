@@ -14,7 +14,7 @@ const M = days => ({ days, after: RECOMMEND_AFTER_DAYS, wanted: [g('a', '先發'
 eq(marketView(null), null, 'no market'); eq(marketView('x'), null, 'bad market');
 eq(marketView(M(RECOMMEND_AFTER_DAYS - 1)).recommend, [], 'recommend before N days');
 eq(marketView(M(RECOMMEND_AFTER_DAYS)).recommend.map(r => r.id), ['a', 'c'], 'recommend at N days');
-eq(marketView(M(0)).wanted.map(r => r.text), ['na・先發', 'nb・板凳（系統工會）'], 'wanted rows keep order and seat');
+eq(marketView(M(0)).wanted.map(r => r.text), ['na・先發', 'nb・板凳（系統球團）'], 'wanted rows keep order and seat');
 eq(marketView({ days: 'x', wanted: 'x', recommend: 5 }), { days: 0, wait: '自由市場只是等候室，你已經等了 0 天。', wanted: [], recommend: [] }, 'bad fields');
 const src = readFileSync(new URL('../ui/guild.js', import.meta.url), 'utf8');
 if (!/marketBox\(market\)/.test(src) || !/r\.body\.market/.test(src)) bad('guild.js does not pass market into the maker');

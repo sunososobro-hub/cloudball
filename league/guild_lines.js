@@ -9,7 +9,7 @@
 import { LINE_COLS, PIT_COLS, GUILD_DIR, shardOf } from './guild_night.js';
 import { tally, lineText, pitchTally, pitchText } from './player_stats.js';
 
-export const GUILD_NONE = '公會賽還沒有出賽紀錄。';
+export const GUILD_NONE = '球團賽：還沒出賽。';
 export const memberKey = (guildId, name) => `${guildId}:${name}`;
 export const shardUrl = (season, key) => `${GUILD_DIR}/lines/${season}/${String(shardOf(key)).padStart(3, '0')}.json`;
 export function memberLine(shard, key) {
