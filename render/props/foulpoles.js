@@ -128,6 +128,7 @@ export function buildFoulPoles(o){const {GLOW,MESH_GLOW,PRIMER,RUST,WIRE,MESH_FA
   /* round 2: the wire grid fades to its mean coverage once an opening is under ~8 px (mip levels alone left moire at mid range) */
   const wa=wireAlpha(),cov=1-(1-WIRE)**2,fw=TSL.max(TSL.fwidth(TSL.uv().x),TSL.fwidth(TSL.uv().y)).mul(4);
   const meshM=keepBehind(new THREE.MeshStandardNodeMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,roughness:.5,metalness:.3,emissiveIntensity:MESH_GLOW}));
+  meshM.forceSinglePass=true; /* #236 part 13: thin wire screen; one pass for both sides = one pipeline (three's default is back pass + front pass) */
   meshM.opacityNode=TSL.mix(TSL.texture(wa).g,TSL.float(cov),TSL.smoothstep(MESH_FADE[0],MESH_FADE[1],fw));
   const M={pole,paint,mesh:meshM,galv:mat('galvSteel'),conc:mat('concrete')};
   for(const s of [-1,1])g.add(buildPole(s,M));
