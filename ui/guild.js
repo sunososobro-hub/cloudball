@@ -6,7 +6,7 @@ import { baseFor, tierMedian } from '../league/guild_base.js';
 import { TEAMS } from '../league/teams.js';
 import { ENGINE_PIN } from '../league/engine_pin.js';
 import { practiceMembers, practiceLink, versusLink } from '../league/practice_guild.js';
-import { gamesLeft, takeGame, dayKey, PRACTICE_PER_DAY } from './practice_limit.js';
+import { dayKey } from './day_key.js';
 import { pickOpponent } from '../league/practice_opponent.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL } from '../league/guild_record.js';
@@ -44,7 +44,7 @@ async function api(method, body, path = '') {
     return { status: res.status, body: json && typeof json === 'object' ? json : null };
   } catch (e) { return { status: 0, body: null }; }
 }
-/* #1073: 汗水. One small POST per started 練習賽 / 開打 (the same moment takeGame spends one of the day's games) credits his daily growth bonus on the server
+/* #1073: 汗水. One small POST per started 練習賽 / 開打 (at the moment a game starts) credits his daily growth bonus on the server
  * (POST /api/player/game, league/effort.js: 3 games = a full day, more add nothing). The game itself is never sent. No key / no player / closed = no count, the game still plays. */
 const sweat = { n: 0 };
 const authHeader = () => ({ authorization: `Bearer ${getKey()}` });
@@ -53,11 +53,11 @@ async function loadSweat() {
   try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) sweat.n = gamesToday(p, utc8Day(Date.now())); } catch (e) { /* no count */ }
 }
 const creditPlay = () => {
-  if (!getKey() || isMirror()) return;
+  if (!getKey() || isMirror() || sweat.n >= EFFORT_GAMES_FULL) return;   /* bonus already full: nothing to credit, skip the request (#1171) */
   sweat.n = Math.min(EFFORT_GAMES_FULL, sweat.n + 1);
   try { fetch('/api/player/game', { method: 'POST', headers: authHeader(), keepalive: true, cache: 'no-store' }).catch(() => {}); } catch (e) { /* the page leaves anyway */ }
 };
-const sweatLine = () => el('p', 'left', `今天 ${sweat.n} / ${EFFORT_GAMES_FULL} 場有汗水`);
+const sweatLine = () => el('p', 'left', `今天的成長加成 ${sweat.n} / ${EFFORT_GAMES_FULL} 場；之後想打幾場都可以，只是不再加成。`);
 const isClosed = r => !r.body || [0, 405, 501].includes(r.status) || (r.status === 404 && !r.body.why) || r.body.why === 'closed';
 
 const joinCode = () => { const c = new URLSearchParams(location.search).get('join'); return c && /^([0-9a-f]{12}|sys-[a-z]+)$/.test(c) ? c : ''; };
@@ -260,7 +260,7 @@ function restBox(parent, g) {
 const savedOrder = g => (g.lineup && g.lineup.saved ? g.lineup.batting : undefined);
 
 /* 練習賽 (#800 part 7, #810): any member plays his guild's lineup against an NPC team, computed in the browser by play.html from a link that carries the members.
- * Zero server calls, never counted (rule 24); the daily limit lives in this browser only (ui/practice_limit.js). The guild is the home side, its starter is the saved one. */
+ * Zero server calls, never counted (rule 24); no daily game limit (#1171). The guild is the home side, its starter is the saved one. */
 /* #1001 part 7: a guild with no base team plays on stand-ins (median 一軍 overall from players.json, frozen into the link); the home team index only names the side */
 async function practiceBox(parent, g) {
   const box = el('div', 'practice');
@@ -275,16 +275,15 @@ async function practiceBox(parent, g) {
   if (standin !== undefined) base = TEAMS.findIndex((t, i) => i !== opp);
   const draw = () => {
     box.replaceChildren(el('p', 'left', `對手：電腦球隊。用你們現在的打序和先發${standin !== undefined ? '（空位由替補球員上場）' : ''}，在這個瀏覽器裡馬上算出來，不算戰績、不花錢。`), el('p', 'left', `今天對手：${TEAMS[opp].short}`));
-    const left = gamesLeft(), go = el('button', 'btn', '開始練習賽'); go.type = 'button'; go.disabled = base < 0 || left <= 0;
+    const go = el('button', 'btn', '開始練習賽'); go.type = 'button'; go.disabled = base < 0;
     go.onclick = () => {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
       const r = practiceLink({ members: practiceMembers(g), base, opp, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit, standin });
       if (!r.link) { say('這支球團放不進練習賽連結。', true); return; }
-      if (!takeGame().ok) { draw(); return; }
       creditPlay();
       location.href = r.link;
     };
-    box.append(go, sweatLine(), el('p', 'left', left > 0 ? `今天還能開 ${left} 場（每天 ${PRACTICE_PER_DAY} 場，只記在這個瀏覽器）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
+    box.append(go, sweatLine());
   };
   await loadSweat();
   draw();
@@ -312,17 +311,16 @@ async function versusBox(parent, g, seats) {
     const sel = el('select'); sel.setAttribute('aria-label', '對手公會');
     opps.forEach((o, i) => { const x = el('option', null, `${o.name}（${o.members.length} 人）`); x.value = String(i); x.selected = i === pick; sel.appendChild(x); });
     sel.onchange = () => { pick = Number(sel.value); };
-    const left = gamesLeft(), go = el('button', 'btn', '開打'); go.type = 'button'; go.disabled = left <= 0;
+    const go = el('button', 'btn', '開打'); go.type = 'button';
     go.onclick = () => {
       const o = opps[pick], seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0, t = versusTeams(g.base ? g.base.id : '', o.base, teamIds);
       if (!t) { say('這場放不進連結。', true); return; }
       const r = versusLink({ mine: practiceMembers(g), theirs: o.members, baseMine: t.mine, baseTheirs: t.theirs, spMine: (g.lineup && g.lineup.sp) || 0, spTheirs: o.sp, boMine: savedOrder(g), boTheirs: o.bo, standinMine: g.base ? undefined : median, standinTheirs: o.base ? undefined : median, seed, commit: ENGINE_PIN.commit });
       if (!r.link) { say('這場放不進連結。', true); return; }
-      if (!takeGame().ok) { draw(); return; }
       creditPlay();
       location.href = r.link;
     };
-    box.append(sel, go, sweatLine(), el('p', 'left', left > 0 ? `今天還能開 ${left} 場（和練習賽共用）。` : `今天的 ${PRACTICE_PER_DAY} 場用完了，明天再來。`));
+    box.append(sel, go, sweatLine());
   };
   await loadSweat();
   draw();
