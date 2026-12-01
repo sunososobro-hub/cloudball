@@ -428,7 +428,7 @@ function setupPost(){try{const {int,pass,mrt,output,normalView,velocity,screenUV
     if(sr){const r=FX.ssr(sp.getTextureNode('output'),dep,nor,{metalnessNode:nor.a,roughnessNode:sp.getTextureNode('diffuse').a,camera});
       r.resolutionScale=MAX_SSR_RES;r.maxDistance.value=MAX_SSR_DIST;r.thickness.value=MAX_SSR_THICK;r.quality.value=MAX_SSR_Q;c=blendColor(c,r)}
     if(df)c=FX.dof(c,sp.getViewZNode('depth'),dofU.focus,dofU.len,dofU.scale);/* #211 item 4: scale 0 outside the tight and plate shots = pass-through */
-    if(mb){const v=sp.getTextureNode('velocity').xy.mul(mbU.scale);c=FX.motionBlur(c,v.mul(mbU.cap.div(length(v).max(mbU.cap))),int(MB_SAMPLES))}/* #211 item 4: scale 0 outside the shots = pass-through; streak capped */
+    if(mb){const v=sp.getTextureNode('velocity').xy.mul(mbU.scale);c=FX.motionBlur(mbM?mbM.mbSource(c,TSL.convertToTexture):TSL.convertToTexture(c),v.mul(mbU.cap.div(length(v).max(mbU.cap))),int(MB_SAMPLES))}/* #211 item 4: scale 0 outside the shots = pass-through; streak capped */
     if(mx)c=FX.traa(c,dep,sp.getTextureNode('velocity'),camera)}
   else c=sp.getTextureNode();
   c=c.add(FX.bloom(c,.3,.3,1.6));
