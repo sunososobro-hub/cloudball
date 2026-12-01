@@ -42,6 +42,22 @@ for (const h of NEVER_MIRROR_HOSTS) { const r = siteOf(h); if (r.mark === 'mirro
   const w = sampleApi('/api/player', { method: 'POST' });
   if (w.status !== 403 || w.body.ok || w.body.why !== PREVIEW_WHY) bad('a write on the mirror must be refused with why "preview"');
 }
+/* #1141 part 2: 我的球員 (index.html#me) on the mirror draws the sample player from the sample list; no other host gets him, and its writes are refused */
+{
+  const { sampleApi, mirrorMyId, SAMPLE_ME_ID, SAMPLE_PLAYERS } = await import('../ui/sample-api.js');
+  const { combine, mergeCreated, render } = await import('../ui/site-data.js');
+  const siteFor = h => { const ctx = { location: { hostname: h }, document: { documentElement: { dataset: {} } } }; ctx.globalThis = ctx; vm.runInNewContext(siteJs, ctx); return ctx.SITE; };
+  const mirror = siteFor(MIRROR_HOSTS[0]);
+  if (mirrorMyId(mirror, '') !== SAMPLE_ME_ID) bad('the mirror must show the sample player on 我的球員 when none is remembered');
+  if (mirrorMyId(mirror, 'abc') !== 'abc') bad('the mirror must keep a remembered player id');
+  for (const h of NEVER_MIRROR_HOSTS) if (mirrorMyId(siteFor(h), '') !== '') bad(`host "${h}" must never get the sample player on 我的球員`);
+  const d = mergeCreated(combine({}), sampleApi('/api/freeagents?sort=new').body.players);
+  const html = render('me', d, mirrorMyId(mirror, ''));
+  if (!html.includes(SAMPLE_PLAYERS[0].name)) bad('我的球員 on the mirror must draw the sample player');
+  for (const w of ['/api/player/release', '/api/player/place']) if (sampleApi(w, { method: 'POST' }).status !== 403) bad(`${w} must be refused on the mirror`);
+}
+const pageJs = read('ui/site-page.js');
+if (!/mirrorMyId\(globalThis\.SITE/.test(pageJs) || (pageJs.match(/mirrorRefused\('/g) || []).length < 2) bad('ui/site-page.js must use the mirror player id and refuse both writes on the mirror');
 const agentJs = read('ui/agent.js');
 if (!/sampleOr\(globalThis\.SITE,\s*path/.test(agentJs)) bad('ui/agent.js api() must ask sampleOr first (mirror only)');
 for (const h of PRODUCTION_HOSTS) { const r = siteOf(h); if (r.dev !== false || r.mark !== 'production') bad(`host "${h}" must be production, got ${JSON.stringify(r)}`); }
