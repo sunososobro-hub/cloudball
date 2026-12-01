@@ -1,9 +1,9 @@
-/* League guide page. Same night palette as play.html; no build step, no framework. */
-:root{color-scheme:dark;--bg:#070b16;--ink:#eef2f8;--muted:#9aa6bd;--glass:rgba(255,255,255,.05);--line:rgba(255,255,255,.14);--gold:#f2c230;--tc:#fff}
+/* Site look 清爽白底 (#1025, #1144): light is the base for every page except the 3D views play.html / park.html. Navy = selected / primary, red (--gold) = accent. No build step, no framework. */
+:root{color-scheme:light;--bg:#f4f6f9;--panel:#fff;--glass:#fff;--ink:#0d1b2a;--muted:#5d6878;--soft:#364152;--line:#dde2e9;--line2:#e9edf2;--gold:#bf0d3e;--accent:#0b2a5b;--on-accent:#fff;--r:10px;--tc:#fff}
 *{box-sizing:border-box;min-width:0}
 html{background:var(--bg);color:var(--ink);font:15px/1.5 'Noto Sans TC',system-ui,sans-serif;scroll-padding-top:64px}
 body{margin:0;padding:0 max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left))}
-a{color:var(--gold)}
+a{color:#0b5cad}
 .num{font-family:'Barlow Condensed','Noto Sans TC',sans-serif;font-variant-numeric:tabular-nums}
 .top,main,#staff,#box,footer{width:min(100%,980px);margin-inline:auto}
 .top{padding-top:max(16px,env(safe-area-inset-top))}
@@ -31,7 +31,7 @@ h1{font:700 clamp(26px,5vw,40px)/1.15 'Barlow Condensed','Noto Sans TC',sans-ser
 .r>div{display:grid;grid-template-columns:3em 1fr 3ch;align-items:center;gap:10px;font-size:14px}
 .r dt{color:var(--muted)}
 .r dd{margin:0;text-align:right;font-weight:600;color:var(--ink);font-size:16px}
-.r .bar{height:8px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}
+.r .bar{height:8px;border-radius:4px;background:#e6eaf0;overflow:hidden}
 .r .bar i{display:block;height:100%;background:var(--bc,var(--tc));border-radius:4px}
 .r .ovr{grid-template-columns:3em 1fr 3.2ch;margin-bottom:3px;padding-bottom:7px;border-bottom:1px solid var(--line)}
 .r .ovr dt{color:var(--ink);font-weight:600;font-size:15px}
@@ -50,7 +50,7 @@ footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);color:v
 .p .who .cmp-add{margin-left:auto;color:var(--ink);font-size:14px}
 .p .who .see+.cmp-add{margin-left:0}
 .cmp-add[aria-pressed="true"]{border-color:var(--gold);background:rgba(242,194,48,.16);color:var(--gold)}
-.cmp{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:50vh;max-height:50svh;overflow:auto;padding:8px max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));border-top:2px solid var(--gold);background:#0d1424;box-shadow:0 -8px 24px rgba(0,0,0,.5)}
+.cmp{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:50vh;max-height:50svh;overflow:auto;padding:8px max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));border-top:2px solid var(--gold);background:#fff;box-shadow:0 -8px 24px rgba(13,27,42,.18)}
 .cmp[hidden]{display:none}
 .cmp>*{width:min(100%,640px);margin-inline:auto}
 .cmp-head{display:flex;align-items:center;gap:8px}
@@ -67,7 +67,7 @@ footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);color:v
 .cmp-row .lab{text-align:center;color:var(--muted)}
 .cmp-row .num{font-size:18px;font-weight:600}
 .cmp-row .n-l{text-align:left}.cmp-row .n-r{text-align:right}
-.cmp-row .bar{display:flex;height:8px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}
+.cmp-row .bar{display:flex;height:8px;border-radius:4px;background:#e6eaf0;overflow:hidden}
 .cmp-row .bar.l{justify-content:flex-end}
 .cmp-row .bar i{display:block;height:100%;border-radius:4px}
 .cmp-row[data-win="l"] .n-l,.cmp-row[data-win="r"] .n-r{color:var(--gold);font-weight:700;text-decoration:underline;text-underline-offset:3px}
@@ -97,12 +97,12 @@ body.cmp-open{padding-bottom:calc(50vh + 24px)}
 .tbl thead button{padding:2px 0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
 .tbl thead th[aria-sort="descending"] button{color:var(--gold)}
 .tbl thead th[aria-sort="descending"] button::after{content:" ▼";font-size:10px}
-.tbl tr.row{cursor:pointer;border-top:1px solid rgba(255,255,255,.07)}
+.tbl tr.row{cursor:pointer;border-top:1px solid var(--line2)}
 .tbl tr.row:hover{background:var(--glass)}
 .tbl .rowtog{display:flex;align-items:baseline;gap:8px;padding:0;border:0;background:none;color:var(--ink);font:inherit;cursor:pointer;text-align:left}
 .tbl .rowtog b{font-size:15px}
 .tbl .no,.tbl .mt,.tbl .ag{color:var(--muted)}
-.tbl .mini{display:inline-block;width:36px;height:6px;margin-right:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;vertical-align:middle}
+.tbl .mini{display:inline-block;width:36px;height:6px;margin-right:6px;border-radius:3px;background:#e6eaf0;overflow:hidden;vertical-align:middle}
 .tbl .mini i{display:block;height:100%;border-radius:3px}
 .tbl td .num{font-size:15px;font-weight:600;display:inline-block;min-width:2ch;text-align:right}
 .tbl td.ov .mini{width:52px;height:10px;border-radius:5px}
@@ -147,7 +147,7 @@ table.box{width:100%;border-collapse:collapse;font-size:14px}
 table.box caption{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 table.box th,table.box td{padding:6px 8px;text-align:left;white-space:nowrap}
 table.box thead th{color:var(--muted);font-weight:600;font-size:13px;border-bottom:1px solid var(--line)}
-table.box tbody tr{border-top:1px solid rgba(255,255,255,.07)}
+table.box tbody tr{border-top:1px solid var(--line2)}
 table.box tfoot th,table.box tfoot td{border-top:1px solid var(--line);font-weight:700}
 table.box th[scope=row]{font-weight:600}
 table.box th[scope=row] small{margin-left:6px;color:var(--muted);font-weight:400;font-size:12px}
