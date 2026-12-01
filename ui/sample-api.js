@@ -1,8 +1,9 @@
 /* Sample answers for the GitHub Pages mirror (#1141): the mirror rebuilds on every dev merge but has no /api, so a page that
  * needs the backend draws with these few hand-written rows. Used ONLY when SITE.name === 'mirror' (`sampleOr` below); on every
  * other host the page's own api() runs as before. No network call, no state kept between page loads. Shapes follow functions/lib/agents.js
- * (publicRow, list, draw, register). A GET with no sample answers like a closed API (404, no body); a write is refused with
+ * (publicRow, list, draw, register) and functions/lib/guild.js (mine). A GET with no sample answers like a closed API (404, no body); a write is refused with
  * why 'preview'. The one exception is the silent sign-up (POST /api/agent): the maker only shows after it, and it saves nothing. */
+import { GUILD_SEATS } from '../league/guild_seats.js';
 export const PREVIEW_WHY = 'preview';
 export const PREVIEW_NOTE = '預覽站只能看畫面，不能存。';
 
@@ -25,6 +26,7 @@ export function sampleApi(path, { method = 'GET' } = {}) {
   if (p === '/api/freeagents') return { status: 200, body: { ok: true, page: 0, sort: url.searchParams.get('sort') || 'ovr', more: false, players: SAMPLE_PLAYERS } };
   if (p === '/api/agent/draw') { const n = Math.max(0, Number(url.searchParams.get('n')) || 0); return { status: 200, body: { ok: true, n, name: NAMES[n % NAMES.length], taken: false } }; }
   if (p === '/api/player') return { status: 200, body: { ok: true, player: null } };
+  if (p === '/api/guild') return { status: 200, body: { ok: true, guild: SAMPLE_GUILD, market: null, invite: null, systemGuilds: [], seats: GUILD_SEATS, nameMax: 12, colors: SAMPLE_COLORS } };
   return { status: 404, body: null };
 }
 /* #1141 part 2: 我的球員 (index.html#me) on the mirror shows this sample player when the browser remembers none (no sign-up is saved there) */
@@ -32,3 +34,20 @@ export const SAMPLE_ME_ID = SAMPLE_PLAYERS[0].id;
 export const mirrorMyId = (site, stored) => site && site.name === 'mirror' ? stored || SAMPLE_ME_ID : stored;
 /* the page's api() asks here first: a sample answer on the mirror, null everywhere else */
 export const sampleOr = (site, path, opts) => site && site.name === 'mirror' ? sampleApi(path, opts) : null;
+/* #1141 part 3: guild.html on the mirror shows this sample guild (shape of viewOf in functions/lib/guild.js): the sample player leads and coaches it,
+ * one more sample fan and three 系統 fillers sit in it, the other seats are open, so the 領隊 tools (招募, 團名顏色, 休團, 打序) all draw.
+ * Its writes (sign, autofill, style, rest, lineup, leave, ...) are refused like every other write here. */
+const SAMPLE_COLORS = ['#c0392b', '#2980b9', '#27ae60', '#8e44ad'];
+const member = (ref, sp, extra = {}) => ({ ref, me: false, leader: false, coach: false, ...extra, player: { name: sp.name, kind: sp.kind, ovr: sp.ovr, pos: sp.player.pos || sp.player.role } });
+const filler = (ref, name, kind, ovr, pos) => ({ ref, me: false, leader: false, coach: false, npc: true, player: { name, kind, ovr, pos } });
+export const SAMPLE_GUILD = {
+  id: 'sample0guild', name: '樣本球團', system: false, seats: GUILD_SEATS, ready: false, color: SAMPLE_COLORS[1], rest: false, base: null, created: 0,
+  lineup: { batting: [0, 1, 2, 3, 4, 5, 6, 7, 8], sp: 0, saved: false },
+  members: [
+    member('s1', SAMPLE_PLAYERS[0], { me: true, leader: true, coach: true }),
+    member('s2', SAMPLE_PLAYERS[1]),
+    filler('s3', '系統・趙一壘', 'bat', 52, '1B'),
+    filler('s4', '系統・錢捕手', 'bat', 50, 'C'),
+    filler('s5', '系統・孫中繼', 'pit', 49, 'MR'),
+  ],
+};

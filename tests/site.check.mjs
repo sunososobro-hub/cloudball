@@ -56,6 +56,33 @@ for (const h of NEVER_MIRROR_HOSTS) { const r = siteOf(h); if (r.mark === 'mirro
   if (!html.includes(SAMPLE_PLAYERS[0].name)) bad('我的球員 on the mirror must draw the sample player');
   for (const w of ['/api/player/release', '/api/player/place']) if (sampleApi(w, { method: 'POST' }).status !== 403) bad(`${w} must be refused on the mirror`);
 }
+/* #1141 part 3: guild.html on the mirror draws a sample guild (the sample player leads it, open seats left so the 領隊 tools show); its writes are refused,
+ * and no other host gets it */
+{
+  const { sampleApi, sampleOr, SAMPLE_GUILD, SAMPLE_ME_ID, SAMPLE_PLAYERS, PREVIEW_WHY } = await import('../ui/sample-api.js');
+  const { guildRoles } = await import('../league/system_guild.js');
+  const { GUILD_SEATS } = await import('../league/guild_seats.js');
+  const siteFor = h => { const ctx = { location: { hostname: h }, document: { documentElement: { dataset: {} } } }; ctx.globalThis = ctx; vm.runInNewContext(siteJs, ctx); return ctx.SITE; };
+  const r = sampleOr(siteFor(MIRROR_HOSTS[0]), '/api/guild', {});
+  const g = r && r.body && r.body.guild;
+  if (!g || !r.body.ok || r.body.seats !== GUILD_SEATS) bad('GET /api/guild on the mirror must answer the sample guild with the seat count');
+  else {
+    const me = g.members.find(m => m.me);
+    if (!me || !me.leader || !me.coach || me.player.name !== SAMPLE_PLAYERS[0].name) bad(`the sample guild must be led and coached by the sample player ${SAMPLE_ME_ID}`);
+    if (g.members.length >= GUILD_SEATS || g.ready) bad('the sample guild must keep open seats (recruiting view draws)');
+    if (!g.members.some(m => m.npc)) bad('the sample guild must hold a 系統 filler');
+    const rl = guildRoles(g, m => (m && m.player ? m.player.name : '你'));
+    if (!rl.leader || !rl.coach) bad('guildRoles must read the sample guild');
+  }
+  for (const w of ['', '/sign', '/autofill', '/style', '/rest', '/lineup', '/leave', '/join', '/remove', '/leader', '/coach']) {
+    const x = sampleApi('/api/guild' + w, { method: 'POST' });
+    if (x.status !== 403 || x.body.why !== PREVIEW_WHY) bad(`POST /api/guild${w} must be refused on the mirror`);
+  }
+  for (const h of NEVER_MIRROR_HOSTS) if (sampleOr(siteFor(h), '/api/guild', {}) !== null) bad(`host "${h}" must never get the sample guild`);
+  if (SAMPLE_GUILD !== g) bad('the mirror guild must be SAMPLE_GUILD');
+}
+const guildJs = read('ui/guild.js');
+if (!/sampleOr\(globalThis\.SITE,\s*'\/api\/guild'\s*\+\s*path/.test(guildJs) || !/\[PREVIEW_WHY\]:\s*PREVIEW_NOTE/.test(guildJs)) bad('ui/guild.js api() must ask sampleOr first (mirror only) and say PREVIEW_NOTE for a refused write');
 const pageJs = read('ui/site-page.js');
 if (!/mirrorMyId\(globalThis\.SITE/.test(pageJs) || (pageJs.match(/mirrorRefused\('/g) || []).length < 2) bad('ui/site-page.js must use the mirror player id and refuse both writes on the mirror');
 const agentJs = read('ui/agent.js');
