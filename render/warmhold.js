@@ -16,7 +16,11 @@
  *     end(tok, sp, late) that warm-up ends (ignored when a newer one began): no late builds -> own target back; `late` (a promise of the late builds) -> keep sp held until it
  *                     settles, unless a newer warm-up took over meanwhile
  *     draw(fn)        runs fn (one frame) on the renderer's own target, then puts a late hold back
- *     held()          'warm' | 'late' | '' */
+ *     held()          'warm' | 'late' | ''
+ *   bare(renderer, fn) runs fn (a side render into another target: the sky's PMREM, part 15) with no MRT on the renderer, then puts the MRT back.
+ *                     three builds a material for the renderer's MRT matched by name against the current target's textures; a held scene-pass
+ *                     MRT on a PMREM target matches none, so the fragment's OutputType struct was empty ("structures must have at least one
+ *                     member", renderPipeline_MeshBasicNodeMaterial, owner's ?q=max 2026-12-02 06:13 TPE). */
 (function (root) {
   'use strict';
   const PIN_DEPTH = 'scenepass'; /* any key no real call depth uses; -1 (three's clear context) is left alone */
@@ -53,6 +57,12 @@
     }
     return { begin, end, draw, held: () => mode };
   }
-  const api = { create, PIN_DEPTH };
+  function bare(r, fn) {
+    const m = r.getMRT();
+    if (!m) return fn();
+    r.setMRT(null);
+    try { return fn(); } finally { r.setMRT(m); }
+  }
+  const api = { create, bare, PIN_DEPTH };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.WARMHOLD = api;
 })(typeof window !== 'undefined' ? window : globalThis);
