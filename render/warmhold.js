@@ -20,7 +20,14 @@
  *   bare(renderer, fn) runs fn (a side render into another target: the sky's PMREM, part 15) with no MRT on the renderer, then puts the MRT back.
  *                     three builds a material for the renderer's MRT matched by name against the current target's textures; a held scene-pass
  *                     MRT on a PMREM target matches none, so the fragment's OutputType struct was empty ("structures must have at least one
- *                     member", renderPipeline_MeshBasicNodeMaterial, owner's ?q=max 2026-12-02 06:13 TPE). */
+ *                     member", renderPipeline_MeshBasicNodeMaterial, owner's ?q=max 2026-12-02 06:13 TPE).
+ *   queue(ms)        part 16: one warm-up compiles at a time. A newer warm-up (maxLoad's setTier(0), a max drop to tier 0) used to begin
+ *                     while the older one's compileAsync calls were still building: those builds kept the older render context (the
+ *                     pipeline's colour targets, e.g. max: output, diffuse, normal, velocity) but read the newer hold (tier 0: output,
+ *                     normal), so a real GPU refused them ("Color target has no corresponding fragment stage output ... targets[2]",
+ *                     plain MeshStandardMaterial x6 on the owner's ?q=max, 2026-12-02 06:13 TPE).
+ *     enter()          -> { ready, leave(p) }: ready resolves 'ok' once the previous warm-up left, or 'timeout' after ms;
+ *                     leave(p) frees the next one after p (its late builds) settles, one task later (so end()'s release runs first). */
 (function (root) {
   'use strict';
   const PIN_DEPTH = 'scenepass'; /* any key no real call depth uses; -1 (three's clear context) is left alone */
@@ -63,6 +70,21 @@
     r.setMRT(null);
     try { return fn(); } finally { r.setMRT(m); }
   }
-  const api = { create, bare, PIN_DEPTH };
+  function queue(ms) {
+    let last = Promise.resolve();
+    function enter() {
+      const prev = last; let done, timer, left = false;
+      last = new Promise(res => { done = res; });
+      const ready = Promise.race([prev.then(() => 'ok'), new Promise(res => { timer = setTimeout(() => res('timeout'), ms); })])
+        .then(v => { clearTimeout(timer); return v; });
+      function leave(p) {
+        if (left) return; left = true;
+        Promise.resolve(p).then(() => {}, () => {}).then(() => setTimeout(done, 0));
+      }
+      return { ready, leave };
+    }
+    return { enter };
+  }
+  const api = { create, bare, queue, PIN_DEPTH };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.WARMHOLD = api;
 })(typeof window !== 'undefined' ? window : globalThis);

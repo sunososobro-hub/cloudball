@@ -9,7 +9,10 @@
  *   - (part 11) the warm-up's compile (call depth 0) and the nested scene-pass draw (depth 2) get different render contexts for the
  *     scene pass's target (three then builds every object twice), or the pin leaks onto other targets or three's clear context (-1);
  *   - (part 15) a side render (the sky's PMREM) run through bare() during a hold still sees the scene pass's MRT (three then builds an
- *     empty WGSL OutputType for the PMREM target: "structures must have at least one member"), or the hold's MRT is not back after it.
+ *     empty WGSL OutputType for the PMREM target: "structures must have at least one member"), or the hold's MRT is not back after it;
+ *   - (part 16) a newer warm-up begins its hold while the older one's builds are still running (they then read the newer scene pass:
+ *     "targets[2]" on the owner's ?q=max), the queue waits forever on an older warm-up that never ends, or a waiter that gave up does
+ *     not free the next one.
  * Usage: node tests/warmhold.check.mjs */
 import { createRequire } from 'node:module';
 const W = createRequire(import.meta.url)('../render/warmhold.js');
@@ -102,6 +105,37 @@ const tick = () => new Promise(res => setTimeout(res, 0));
   }
   const r = fake(); let n = 0; W.bare(r, () => { n++; });
   if (n !== 1 || !isOwn(r)) bad('bare with no MRT: the side render did not run once on the own state');
+}
+{ /* part 16: one warm-up compiles at a time */
+  const later = ms => new Promise(res => setTimeout(res, ms));
+  { /* max boot: run 1 still building when maxLoad's setTier(0) starts run 2 */
+    const r = fake(), h = W.create(r), q = W.queue(1000), a = pass(1), b = pass(2);
+    const qa = q.enter();
+    if (await qa.ready !== 'ok') bad('queue: the first warm-up waited');
+    const ta = h.begin(a);
+    let readA = null; const build = later(20).then(() => { readA = r.getMRT(); });
+    const qb = q.enter(); let bIn = false;
+    const runB = qb.ready.then(v => { bIn = true; const tb = h.begin(b); h.end(tb, b, null); return v; });
+    await tick();
+    if (bIn) bad('queue: a newer warm-up began while the older one was still building');
+    h.end(ta, a, build); qa.leave(build);
+    const vb = await runB;
+    if (readA !== a.getMRT()) bad('queue: an older build read the newer warm-up\'s scene pass (targets[2] on max)');
+    if (vb !== 'ok') bad('queue: the newer warm-up timed out although the older one left');
+    if (!isOwn(r) || h.held()) bad('queue: the own target is not back after both warm-ups');
+  }
+  { /* an older warm-up that never leaves holds a newer one for ms only */
+    const q = W.queue(30); q.enter();
+    const t0 = Date.now(), v = await q.enter().ready;
+    if (v !== 'timeout' || Date.now() - t0 > 500) bad('queue: a stuck older warm-up is not let go after ms');
+  }
+  { /* a waiter that was superseded frees the next one; leaving twice is harmless */
+    const q = W.queue(1000), a = q.enter(), b = q.enter(), c = q.enter();
+    await a.ready; a.leave(); a.leave();
+    if (await b.ready !== 'ok') bad('queue: the second warm-up did not get in');
+    b.leave();
+    if (await c.ready !== 'ok') bad('queue: a superseded waiter did not free the next one');
+  }
 }
 
 if (problems.length) { console.error('warmhold check FAILED:\n- ' + problems.join('\n- ')); process.exit(1); }

@@ -2631,11 +2631,12 @@ function warmBarTick(now){const busy=warming||warmFramesLeft>0;if(!busy){if(!wba
 const WARM_PARALLEL=true,WARM_PAR_SHARE=.8;/* share of the compile part of the bar given to the parallel phase */
 /* #236: a warm-up phase that has not finished after WARM_STALL_MS is let go (the objects still building are named in BOOT.t.stall) so the
    buttons never wait for the 30 s READY_MAX_MS timeout; WARM_FAIL_N failed pipelines are named in BOOT.t.pf (count) and pf1 .. pfN. */
-const WARM_STALL_MS=12000,WARM_FAIL_N=3;const WH=WARMHOLD.create(renderer);/* #236 part 8 (render/warmhold.js): holds the scene pass's target and MRT on the renderer during a warm-up, after a stall until the late builds settle */
+const WARM_STALL_MS=12000,WARM_FAIL_N=3;const WH=WARMHOLD.create(renderer);const WQ=WARMHOLD.queue(WARM_STALL_MS);/* #236 part 16: a warm-up waits until the older one's builds are done (they read the newer hold: targets[2] on max) *//* #236 part 8 (render/warmhold.js): holds the scene pass's target and MRT on the renderer during a warm-up, after a stall until the late builds settle */
 async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=performance.now();warmT0=w0;warmLoaded=warmTotal=0;warmFramesLeft=WARM_FRAMES;
   let parF=0,serF=0,nObj=0;const setF=()=>{warmTotal=1;warmLoaded=WARM_PAR_SHARE*parF+(1-WARM_PAR_SHARE)*serF;if(run===1)for(const q of BOOT_COMPILE_Q)if(warmLoaded>=q-1e-9)BOOT_MARK(`c${Math.round(q*100)}`);warmBarTick(performance.now())};
   const prog=ev=>{if(run!==warmRun)return;nObj=ev.total;serF=ev.total?ev.loaded/ev.total:1;setF()};
   if(run===1)BOOT_MARK('w0');
+  const wq=WQ.enter();if(await wq.ready==='timeout')entryNote('wq');if(run!==warmRun){wq.leave();return}/* #236 part 16: one warm-up compiles at a time; a newer one took over while this waited */
   /* #162: time each compiled object of the first warm-up: from getForRenderAsync to its new pipelines done (or to the pipeline lookup when nothing
      new is made); the BOOT_SLOW_N slowest go into BOOT.t as s1..sN = "material name or type / object name or type, xN = instances / vN = vertices:ms".
      The same wrapper makes concurrent builds of one node cache key wait for the first one (no duplicate shader builds in the parallel phase). */
@@ -2678,7 +2679,7 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
   catch(e){console.warn('warm-up failed',e)}finally{for(const o of off)o.frustumCulled=true;
     const unwrap=()=>{if(gfr&&gpr&&nd.getForRenderAsync!==gfr){nd.getForRenderAsync=gfr;pl.getForRender=gpr}};
     if(stalled)Promise.allSettled(jobs).then(unwrap);else unwrap();/* after a stall the wrappers stay until the late builds end (they mark them) */
-    WH.end(tok,sp,stalled?Promise.allSettled(jobs):null)}/* a newer warm-up holds on; after a stall the hold stays until the late builds end (part 8: they built 1 output for a 2-4 target pipeline, targets[1]) */
+    {const late=stalled?Promise.allSettled(jobs):null;WH.end(tok,sp,late);wq.leave(late)}}/* a newer warm-up holds on; after a stall the hold stays until the late builds end (part 8: they built 1 output for a 2-4 target pipeline, targets[1]) */
   {const B=window.BOOT,nm=x=>x.replace(/[,@]/g,'_');if(B&&B.t){
     if(run===1){slow.sort((a,b)=>b[0]-a[0]);slow.slice(0,BOOT_SLOW_N).forEach(([ms,n],i)=>B.t[`s${i+1}`]=`${nm(n)}:${Math.round(ms)}`)}
     if(failed.length){B.t.pf=failed.length;[...new Set(failed)].slice(0,WARM_FAIL_N).forEach((n,i)=>B.t[`pf${i+1}`]=nm(n));console.warn('#236 pipelines refused by the GPU:',failed)}
