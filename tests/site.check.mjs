@@ -81,6 +81,17 @@ for (const h of NEVER_MIRROR_HOSTS) { const r = siteOf(h); if (r.mark === 'mirro
   for (const h of NEVER_MIRROR_HOSTS) if (sampleOr(siteFor(h), '/api/guild', {}) !== null) bad(`host "${h}" must never get the sample guild`);
   if (SAMPLE_GUILD !== g) bad('the mirror guild must be SAMPLE_GUILD');
 }
+/* #1141 part 4: the claim box and the 經紀人 box answer on the mirror only, with their writes refused */
+{
+  const { sampleApi, sampleOr, SAMPLE_CLAIMABLE, PREVIEW_WHY } = await import('../ui/sample-api.js');
+  const siteFor = h => { const ctx = { location: { hostname: h }, document: { documentElement: { dataset: {} } } }; ctx.globalThis = ctx; vm.runInNewContext(siteJs, ctx); return ctx.SITE; };
+  const c = sampleOr(siteFor(MIRROR_HOSTS[0]), '/api/player/claimable', {});
+  if (!c || !c.body.ok || c.body.players !== SAMPLE_CLAIMABLE || !c.body.players.length || c.body.players.some(r => !r.player || !r.id)) bad('GET /api/player/claimable on the mirror must answer a few sample rows');
+  const a = sampleOr(siteFor(MIRROR_HOSTS[0]), '/api/player/agentset', {});
+  if (!a || !a.body.ok || !a.body.set || a.body.set.kind !== a.body.kind || a.body.used > a.body.pool) bad('GET /api/player/agentset on the mirror must answer a valid default set');
+  for (const w of ['/api/player/claim', '/api/player/agentset']) { const x = sampleApi(w, { method: 'POST' }); if (x.status !== 403 || x.body.why !== PREVIEW_WHY) bad(`POST ${w} must be refused on the mirror`); }
+  for (const h of NEVER_MIRROR_HOSTS) for (const w of ['/api/player/claimable', '/api/player/agentset']) if (sampleOr(siteFor(h), w, {}) !== null) bad(`host "${h}" must never get sample ${w}`);
+}
 const guildJs = read('ui/guild.js');
 if (!/sampleOr\(globalThis\.SITE,\s*'\/api\/guild'\s*\+\s*path/.test(guildJs) || !/\[PREVIEW_WHY\]:\s*PREVIEW_NOTE/.test(guildJs)) bad('ui/guild.js api() must ask sampleOr first (mirror only) and say PREVIEW_NOTE for a refused write');
 const pageJs = read('ui/site-page.js');
