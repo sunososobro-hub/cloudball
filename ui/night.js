@@ -23,10 +23,10 @@ async function run() {
   try { res = await replayFromLock({ lockText: found.text, night, pairs, fetch: (...a) => fetch(...a), nowSec: Math.floor(Date.now() / 1000), play, rosterOf }); }
   catch (e) { say('重播沒成功：' + ((e && e.message) || e)); return; }
   const v = nightView(res, found.lock);
-  say(v.state === 'delayed' ? '' : `${date} 的公會賽${v.state === 'mismatch' ? '（和公布的結果不一致）' : ''}`);
+  say(v.state === 'delayed' ? '' : `${date} 的球團賽${v.state === 'mismatch' ? '（和公布的結果不一致）' : ''}`);
   if (v.state === 'delayed') { const d = $('delayed'); d.textContent = `${v.label}：還拿不到開賽亂數（${v.note}）。`; d.hidden = false; $('again').hidden = false; }
   else if (v.note) { const d = $('delayed'); d.textContent = v.note; d.hidden = false; }
-  if (v.state === 'ok' && !v.rows.length) say(`${date} 的對戰表還沒公布。`);
+  if (v.state === 'ok' && !v.rows.length) say(`${date} 的對戰還沒排出來。`);
   for (const r of v.rows) { const li = document.createElement('li'); li.textContent = r.text; $('games').appendChild(li); }
 }
 $('again').addEventListener('click', run);

@@ -15,7 +15,7 @@
 <script src="ui/sitebar.js"></script>
 <header class="top">
   <h1>友誼賽</h1>
-  <p class="lead">自己安排一場比賽：選兩隊、先發投手、種子，在你的瀏覽器裡用引擎打一場，看 3D 轉播。友誼賽不是正式比賽，不會寫進戰績、聯盟紀錄或任何球員的成績與成長。</p>
+  <p class="lead">自己排一場：選兩隊和先發投手，馬上看 3D 轉播。不算戰績，也不影響任何球員。</p>
 </header>
 <main id="friendlyMain">
   <p id="status" class="status" role="status">載入中…</p>
@@ -25,10 +25,10 @@
     <fieldset class="field" id="ownBox" hidden><legend>我的球員</legend>
       <p class="status" id="ownWho"></p>
       <div class="chips" id="ownSlot"></div>
-      <p class="status">只在這場友誼賽的連結裡用他現在的數字，不算他的成績，也不影響他的成長。</p></fieldset>
-    <div class="field"><label class="t" for="seed">種子（同一個種子、同樣安排＝同一場比賽）</label>
+      <p class="status">借他現在的能力打這一場，不算他的成績。</p></fieldset>
+    <div class="field"><label class="t" for="seed">場次號碼（號碼和安排一樣，比賽就一模一樣）</label>
       <div class="namebox"><input id="seed" type="text" inputmode="numeric" autocomplete="off" maxlength="10"><button type="button" class="btn ghost" id="dice">換一個</button></div></div>
-    <div class="field"><label class="t" for="share">分享連結（朋友打開就是同一場，同一版引擎）</label>
+    <div class="field"><label class="t" for="share">分享連結（朋友打開，看到的是同一場）</label>
       <div class="namebox"><input id="share" type="text" readonly><button type="button" class="btn ghost" id="copy">複製</button></div>
       <p id="copied" class="status" role="status"></p></div>
     <p id="need" class="status err" role="alert"></p>
