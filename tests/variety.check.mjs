@@ -1,0 +1,29 @@
+/* #1154: a created pitcher's pitch list matters in games, both ways.
+ * Fails when
+ *   - a one-pitch list plays differently from a factory pitcher (variety must be exactly 1 for one pitch),
+ *   - three pitches at creation (extras CREATE.extraPitchDrop under his stuff) are not worse than one pitch (RA9),
+ *   - three trained pitches are not better than one, or better by more than MAX_EDGE,
+ *   - makePlayer does not start the extras lower, or sitePlayer drops the list or throws a pitch still being learned.
+ * Factory games stay byte-identical: run.mjs. static.mjs runs this file. Usage: node tests/variety.check.mjs */
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import path from 'node:path';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const { BUILDS, measure } = await import(pathToFileURL(path.join(ROOT, 'league/tools/pitch_mix_sim.mjs')));
+const { makePlayer, CREATE } = await import(pathToFileURL(path.join(ROOT, 'league/freeagents.js')));
+const { sitePlayer } = await import(pathToFileURL(path.join(ROOT, 'league/site_roster.js')));
+const { LEARN_AT } = await import(pathToFileURL(path.join(ROOT, 'league/training.js')));
+const GAMES = 150, MAX_EDGE = 0.08, problems = [];
+const m = Object.fromEntries(Object.entries(BUILDS).map(([k, b]) => [k, measure(b, GAMES)]));
+if (JSON.stringify(m.one) !== JSON.stringify(m.factory)) problems.push(`one pitch ${JSON.stringify(m.one)} != factory ${JSON.stringify(m.factory)}`);
+if (!(m['three new'].ra9 > m.one.ra9)) problems.push(`three at creation RA9 ${m['three new'].ra9.toFixed(2)} not worse than one ${m.one.ra9.toFixed(2)}`);
+if (!(m['three trained'].ra9 < m.one.ra9)) problems.push(`three trained RA9 ${m['three trained'].ra9.toFixed(2)} not better than one ${m.one.ra9.toFixed(2)}`);
+if (!(m['three trained'].ra9 > m.one.ra9 * (1 - MAX_EDGE))) problems.push(`three trained beats one by more than ${MAX_EDGE * 100} %`);
+const c = { kind: 'pit', role: 'SP', throws: 'R', build: 'normal', look: { head: 0, skin: 0, hair: 0 }, points: { stuff: 66, ctrl: 66, arm: 51 }, pitches: ['直球', '滑球', '曲球'] };
+let p = null; try { p = makePlayer(7, c).player; } catch (e) { problems.push('makePlayer: ' + e.message); }
+if (p && JSON.stringify(p.pitches) !== JSON.stringify({ 直球: 66, 滑球: 66 - CREATE.extraPitchDrop, 曲球: 66 - CREATE.extraPitchDrop })) problems.push(`created pitches ${JSON.stringify(p && p.pitches)}`);
+const row = { name: 'x', num: 1, age: 25, role: 'P', pos: 'SP', hand: 'R', abilities: { stuff: 60, ctrl: 60, arm: 60, pot: 50 }, pitches: { 直球: 60, 滑球: 45, 曲球: LEARN_AT - 1 } };
+const sp = sitePlayer('p', row);
+if (JSON.stringify(sp.pitches) !== JSON.stringify(['直球', '滑球'])) problems.push(`sitePlayer pitches ${JSON.stringify(sp.pitches)}`);
+if (problems.length) { console.log('FAIL variety'); for (const q of problems) console.log('  ' + q); process.exit(1); }
+const f = k => `${k} RA9 ${m[k].ra9.toFixed(2)} K ${(m[k].k * 100).toFixed(1)}% BB ${(m[k].bb * 100).toFixed(1)}%`;
+console.log(`ok variety (${GAMES} games): ${f('one')}; ${f('three new')}; ${f('three trained')}`);
