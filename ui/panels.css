@@ -1,5 +1,5 @@
 /* #1149 (part 4 of #1143): night.html and guide.html content in white A2 panels (#1137): white, radius 18, padding 16.
- * One page title style; chips and buttons 44 px, navy = selected / primary, red = the one main action. Linked after site-look.css. */
+ * One page title style; chips and buttons 44 px, navy = selected / primary, red = the one main action. Linked after ui/guide.css. */
 .top h1{font:800 24px/1.2 'Noto Sans TC',sans-serif;letter-spacing:.06em;color:var(--accent);margin:8px 0 6px}
 .top .lead{color:var(--soft)}
 /* night.html: title + lead and the replay list each in a panel */
