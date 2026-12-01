@@ -11,10 +11,11 @@ concurrency:
   group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # The required PR check: a quick smoke (about 20 s). Rates and the browser are left to `full`.
+  # The required PR check: 200 games + static + commentary. Rates and the browser are left to `full`.
+  # Runs took up to ~610 s of the last 30 (#1159), so the limit is 20 min (>= 30% headroom, one run was cancelled at 10).
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
