@@ -653,3 +653,9 @@ export const AGENT_PICKOFF_BALK_MULT = [0.5, 0.75, 1, 1.5, 2];          /* BK_P 
 /* #1100 part 8: bounds of the per-pitch stuff factor the league hands the engine (pitcher.pitchF); 1 = the pitcher's own stuff, so an untrained pitch plays as before */
 export const PITCH_F_MIN = 0.5;
 export const PITCH_F_MAX = 1.6;
+/* #1154: variety. A pitcher with his own `pitches` list is harder to time the more different pitches he really throws:
+ * his stuff is multiplied by 1 + min(VARIETY_MAX, VARIETY_PER_PITCH * (n - 1)), n = 1 / (sum of his mix shares squared),
+ * the effective number of pitches (5 equal pitches = 5, one pitch taking most of the mix = close to 1). No list (every
+ * factory pitcher) = factor 1, byte-identical. Tuned with league/tools/pitch_mix_sim.mjs (numbers in the PR of #1154). */
+export const VARIETY_PER_PITCH = 0.04;
+export const VARIETY_MAX = 0.08;

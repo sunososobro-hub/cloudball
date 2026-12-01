@@ -165,7 +165,9 @@ function chipRow(label, options, current, onPick) {
 const evenPoints = kind => { const c = { kind, points: kind === 'bat' ? { [CREATE.defKey]: 0 } : {} }, keys = pointKeys(c);
   return Object.fromEntries(keys.map(k => [k, budgetOf(c) / keys.length])); };
 const defaults = kind => ({ kind, [kind === 'bat' ? 'pos' : 'role']: kind === 'bat' ? 'SS' : 'SP', [kind === 'bat' ? 'bats' : 'throws']: 'R', body: presetBody('normal'), ht: presetHt('normal'),
-  look: { head: 0, skin: 0, hair: 0 }, points: evenPoints(kind) });
+  look: { head: 0, skin: 0, hair: 0 }, points: evenPoints(kind), ...(kind === 'pit' ? { pitches: [CREATE.pitches[0]] } : {}) });   /* #1153: a new pitcher starts with the fastball only */
+/* #1153: one line on the trade-off, by how many pitches he starts with (no numbers the code cannot back) */
+export const PITCH_LINE = n => n <= 1 ? '只練直球：升得最快。' : n === 2 ? '兩種球：比較多變，升一軍慢一點。' : '三種球：最多變，升一軍最慢。';
 
 function buildMaker(key, state) {
   const s = $('maker'); s.replaceChildren();
@@ -199,6 +201,7 @@ function buildMaker(key, state) {
       const names = state.kind === 'bat' ? BAT_RATINGS : PIT_RATINGS, box = $('cardStats'); box.replaceChildren();
       for (const k of Object.keys(names)) { const cell = el('div', 'pc-stat'); cell.append(el('dt', null, names[k]), el('dd', 'num', state.points[k])); box.appendChild(cell); }
     }
+    if ($('cardPitches')) { $('cardPitches').textContent = state.kind === 'pit' && state.pitches ? `球種：${CREATE.pitches.filter(n => state.pitches.includes(n)).join('・')}` : ''; $('cardPitches').hidden = state.kind !== 'pit'; }   /* #1153 */
   };
   const shownName = () => typed.value.trim() || draw.name;
   const choice = () => typed.value.trim() ? { ...state, name: typed.value.trim() } : { ...state, nameDraw: draw.n };
@@ -251,6 +254,26 @@ function buildMaker(key, state) {
     fine.append(el('summary', null, `細調（瘦、壯、重加起來不超過 ${CREATE.bodyMax}%）`), grid);   /* #1137: the three body sliders sit behind 細調 */
     box.append(hgrid, fine); return box;
   }
+  /* #1153: 球種. 直球 is fixed on; up to CREATE.starterPitches - 1 others toggle. A tap over the limit does nothing and says why. */
+  function pitchBlock() {
+    const box = el('fieldset', 'field pitches'), row = el('div', 'chips'), line = el('p', 'left pitch-line'), warn = el('p', 'left need'), max = CREATE.starterPitches;
+    warn.setAttribute('role', 'status'); box.append(el('legend', null, `球種（直球固定，最多再加 ${max - 1} 種）`), row, line, warn);
+    const paint = () => {
+      for (const b of row.children) { const on = state.pitches.includes(b.dataset.v); b.setAttribute('aria-pressed', String(on)); }
+      line.textContent = PITCH_LINE(state.pitches.length);
+    };
+    for (const n of CREATE.pitches) {
+      const b = el('button', 'chip', n); b.type = 'button'; b.dataset.v = n;
+      if (n === CREATE.pitches[0]) { b.disabled = true; b.title = '直球一定有'; }
+      else b.onclick = () => {
+        const on = state.pitches.includes(n);
+        if (!on && state.pitches.length >= max) { warn.textContent = `最多 ${max} 種球（含直球）。先取消一種再選。`; return; }
+        warn.textContent = ''; state.pitches = CREATE.pitches.filter(x => x === n ? !on : state.pitches.includes(x)); paint(); refresh();
+      };
+      row.appendChild(b);
+    }
+    paint(); return box;
+  }
   function buildFields() {
     const bat = state.kind === 'bat'; fields.replaceChildren(); more.replaceChildren(); abil.replaceChildren(); for (const k of Object.keys(tags)) delete tags[k];
     const handRow = chipRow(bat ? '打擊方向' : '投球手', CREATE.hands.map(h => [h, bat ? `${HAND[h]}打` : `${HAND[h]}投`]), bat ? state.bats : state.throws, edit(v => { state[bat ? 'bats' : 'throws'] = v; }));
@@ -289,6 +312,7 @@ function buildMaker(key, state) {
     }
     if (bat) pts.appendChild(el('p', 'left', RBI_NOTE));
     pts.append(grid, left); if (bat) pts.appendChild(fit); abil.appendChild(pts);
+    if (!bat) abil.appendChild(pitchBlock());
   }
   buildFields();
   make.onclick = async () => {
