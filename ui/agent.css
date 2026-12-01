@@ -158,3 +158,8 @@ main h2{margin:0 0 10px;font-size:20px}
 .fp-c{left:50%;top:246px}
 @media(min-width:900px){.field-pos{height:330px}.field-dia{top:150px;width:150px;height:150px;margin-left:-75px}.field-pos .fp{min-width:76px;padding:0 14px;font-size:15px}
   .fp-cf{top:14px}.fp-lf{left:12%;top:58px}.fp-rf{left:88%;top:58px}.fp-ss{top:124px}.fp-2b{top:124px}.fp-3b{left:13%;top:200px}.fp-1b{left:87%;top:200px}.fp-c{top:270px}}
+
+/* #1153: pitcher's 球種 */
+.pc-pitches{margin:8px 0 0;font-size:14px;font-weight:600}
+.chip:disabled{opacity:.75;cursor:default}
+.pitch-line{font-weight:600}
