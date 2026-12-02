@@ -9,6 +9,7 @@ import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, is
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league/growth.js';
 import { POT_START } from '../../league/training.js';
+import { withExperience } from '../../league/experience.js';
 import { creditGame, utc8Day, lockRound, EFFORT_GAMES_FULL } from '../../league/effort.js';
 import { PRED_P_MIN, PRED_P_MAX } from '../../league/predict.js';
 import { PITCHER_GROUPS } from '../../league/guild_seats.js';
@@ -263,7 +264,9 @@ const FREE = pid => 'free:' + pid;        /* players.agent_id of a released play
 /* #564: a created player grows lazily. `ratings` in the row stay his creation ratings (the replay base); each read advances them by
  * one training day per whole day since created_at (league/growth.js, seeded from his id and the day, so the same day is the same numbers).
  * player.ckpt = { day, abil } is a checkpoint written back at most every CKPT_EVERY days; it never leaves the server. 系統 fillers do not grow but their age follows the same clock (#1035). */
-const grow = (r, now) => {
+/* #1061 part 5: `played` = { "<growth day>": units } of his 公會賽 (league/experience.js playedByGrowthDay), computed per read from the real night lines, never stored:
+ * growTo gets withExperience(pl, played) but the save keeps `pl` without exp. A day before the stored checkpoint is not replayed, so a late line for it is simply not counted. No `played` (free market, no shard yet) = training only. */
+export const grow = (r, now, played = null) => {
   const player = JSON.parse(r.player), ratings = JSON.parse(r.ratings);
   if (player.system) return { player: { ...player, age: npcAgeAt(player.age, Math.floor((now - r.created_at) / DAY_MS)) }, ratings, save: null };   /* #1035: ages, does not grow */
   if (!player.train) return { player, ratings, save: null };
@@ -272,7 +275,7 @@ const grow = (r, now) => {
    * (guarded: only a row still without one takes it) and never leaves the server. Later reads use the stored secret and the checkpoint as before. */
   const minted = player.rollSeed === undefined ? randomSeed() : null, pl = minted === null ? player : { ...player, rollSeed: minted };
   const base = minted === null ? ratings : { ...ratings, pot: Math.max(ratings.pot, POT_START) };
-  const ckpt = minted === null ? player.ckpt || null : null, s = growTo(pl, base, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
+  const ckpt = minted === null ? player.ckpt || null : null, s = growTo(played ? withExperience(pl, played) : pl, base, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
   const view = viewOf(pl, ratings, s), { ckpt: hidden, rollSeed: secret, ...shown } = view.player;
   /* write back: the day count moved CKPT_EVERY past the stored checkpoint (or a secret was just minted); ovr (the sort column) follows */
   const save = minted !== null || s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...pl, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null, mint: minted !== null } : null;

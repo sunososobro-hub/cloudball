@@ -101,5 +101,27 @@ if (guildBeat < N * 0.5) bad(`guild beat the free market for only ${guildBeat} o
   if (total(a) < total(b) - TOL) bad('guild nights lowered growth');
 }
 
+/* part 5: server grow() takes the played days; exp is never stored, a free-market read (no played) is unchanged */
+{
+  const { grow } = await import('../functions/lib/agents.js');
+  const created = Date.UTC(2026, 10, 1), now = created + 10 * 86400000;
+  const played = {}; for (let d = 0; d < 10; d++) played[d] = 4;
+  const sum = r => Object.values(r).filter(Number.isFinite).reduce((a, b) => a + b, 0);
+  let ahead = 0, seen = 0;
+  for (let i = 0; seen < 12 && i < 60; i++) {
+    const m = makePlayer(1061777 + i, choiceOf(i, rng(9)));
+    if (m.player.role || !m.player.train) continue;
+    seen++;
+    const row = { pid: m.player.id, created_at: created, player: JSON.stringify(m.player), ratings: JSON.stringify(m.ratings) };
+    const free = grow(row, now), same = grow(row, now, {}), guild = grow(row, now, played);
+    if (JSON.stringify(free.ratings) !== JSON.stringify(same.ratings)) bad('empty played changed the free-market read');
+    if (sum(guild.ratings) < sum(free.ratings) - TOL) bad('guild read below free market');
+    if (sum(guild.ratings) > sum(free.ratings)) ahead++;
+    if (guild.save && guild.save.player.includes('"exp"')) bad('exp was stored in the saved player');
+    if (JSON.stringify(guild.player).includes('"exp"')) bad('exp leaked into the public player');
+  }
+  if (!seen || !ahead) bad(`guild never grew more than free market (${ahead} of ${seen})`);
+}
+
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log(`experience: ok (${N} players, guild ahead for ${guildBeat})`);
