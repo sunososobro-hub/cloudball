@@ -15,13 +15,13 @@ const sql = async q => {
 };
 const since = `timestamp > NOW() - INTERVAL '${days}' DAY`;
 const [counts, leaves, innings, sums, visits] = await Promise.all([
-  sql(`SELECT blob1 AS site, blob2 AS ev, count(DISTINCT blob3) AS n FROM ${DATASET} WHERE ${since} GROUP BY site, ev`),
+  sql(`SELECT blob1 AS site, blob2 AS ev, sum(if(double7 > 0, double7, 1)) AS n FROM ${DATASET} WHERE ${since} GROUP BY site, ev`),
   sql(`SELECT blob1 AS site, blob3 AS id, max(double2) AS w FROM ${DATASET} WHERE ${since} AND blob2 IN ('leave', 'summary') GROUP BY site, id LIMIT 100000`),
-  sql(`SELECT blob1 AS site, double1 AS inn, count(DISTINCT blob3) AS n FROM ${DATASET} WHERE ${since} AND blob2 = 'inning' GROUP BY site, inn ORDER BY inn LIMIT 1000`),
+  sql(`SELECT blob1 AS site, double1 AS inn, sum(if(double7 > 0, double7, 1)) AS n FROM ${DATASET} WHERE ${since} AND blob2 = 'inning' GROUP BY site, inn ORDER BY inn LIMIT 1000`),
   /* #805: the one 'summary' row per visit that entered: last inning reached by playing, game end, sound, top speed */
-  sql(`SELECT blob1 AS site, double1 AS inn, double4 AS ge, double5 AS snd, double6 AS spd, count(DISTINCT blob3) AS n FROM ${DATASET} WHERE ${since} AND blob2 = 'summary' GROUP BY site, inn, ge, snd, spd LIMIT 100000`),
+  sql(`SELECT blob1 AS site, double1 AS inn, double4 AS ge, double5 AS snd, double6 AS spd, sum(if(double7 > 0, double7, 1)) AS n FROM ${DATASET} WHERE ${since} AND blob2 = 'summary' GROUP BY site, inn, ge, snd, spd LIMIT 100000`),
   /* a visit is a page load: old clients sent 'view' at load, new ones send 'view' only when they leave before entering, else 'enter' */
-  sql(`SELECT blob1 AS site, count(DISTINCT blob3) AS n FROM ${DATASET} WHERE ${since} AND blob2 IN ('view', 'enter') GROUP BY site`),
+  sql(`SELECT blob1 AS site, sum(if(double7 > 0, double7, 1)) AS n FROM ${DATASET} WHERE ${since} AND blob2 IN ('view', 'enter') GROUP BY site`),
 ]);
 const median = a => { if (!a.length) return 0; a.sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 const sites = [...new Set([...counts, ...innings, ...sums].map(r => r.site))].sort();

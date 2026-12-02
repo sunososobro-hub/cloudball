@@ -8,19 +8,23 @@
      * 'enter' (or 'view' when the visitor leaves before entering) and one 'summary' on the first hide. Friendly / practice
      * games (play.html?x=, #751) send nothing: PRACTICE_SAMPLE is the share of them that report (0 = none). */
     const BEACONS_PER_PAGE = 2, PRACTICE_SAMPLE = 0;
+    /* #1226: 1 page load in VIEW_SAMPLE reports at all (decided once from the random id); every post carries k = VIEW_SAMPLE so
+     * ui/stats-report.mjs scales the counts back. Watch-only visitors otherwise spend the daily Functions quota. */
+    const VIEW_SAMPLE = 10;
     if (/[?&]x=/.test(location.search) && !(PRACTICE_SAMPLE > 0 && Math.random() < PRACTICE_SAMPLE)) return;
     if (globalThis.SITE && globalThis.SITE.name === 'mirror') return;   /* #1141: the GitHub Pages mirror has no /api, nothing to count there */
     const host = location.hostname;
     if (!/^https?:$/.test(location.protocol) || /^(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(host)) return;
     const arr = new Uint8Array(6); crypto.getRandomValues(arr);
     const id = Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
+    if (parseInt(id.slice(0, 4), 16) % VIEW_SAMPLE !== 0) return;
     const t0 = performance.now(); let tEnter = 0, entered = false, seed = '';
     const sent = new Set();
     let posts = 0, left = false, maxInning = 0, gameEnd = 0, soundOn = 0, topSpeed = 0;
     const post = body => {
       try {
         if (posts >= BEACONS_PER_PAGE) return; posts++;
-        const data = JSON.stringify(body);
+        const data = JSON.stringify(Object.assign({ k: VIEW_SAMPLE }, body));
         if (!(navigator.sendBeacon && navigator.sendBeacon('/api/v', data))) fetch('/api/v', { method: 'POST', body: data, keepalive: true }).catch(() => {});
       } catch (e) {}
     };

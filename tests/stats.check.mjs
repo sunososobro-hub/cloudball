@@ -16,7 +16,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const problems = [], bad = m => problems.push(m);
 const src = readFileSync(path.join(ROOT, 'ui/stats.js'), 'utf8');
 
-function page(search) {
+function page(search, sampled = true) {
   const posts = [], els = {}, listeners = {}, observers = {};
   const el = id => els[id] || (els[id] = { id, textContent: '', attrs: {}, getAttribute(k) { return this.attrs[k]; } });
   for (const id of ['seedTag', 'bin', 'snd', 'spd', 'enter', 'enterMute']) el(id);
@@ -27,7 +27,7 @@ function page(search) {
     addEventListener: (t, f) => (listeners['d:' + t] ||= []).push(f),
   };
   const ctx = {
-    location: { hostname: 'cloudball.example', protocol: 'https:', search }, crypto: { getRandomValues: a => { a.fill(171); return a; } },
+    location: { hostname: 'cloudball.example', protocol: 'https:', search }, crypto: { getRandomValues: a => { a.fill(sampled ? 0 : 171); return a; } },
     performance: { now: () => now }, document: doc, navigator: { sendBeacon: (u, d) => { posts.push(JSON.parse(d)); return true; } },
     fetch: (u, o) => { posts.push(JSON.parse(o.body)); return Promise.resolve(); },
     MutationObserver: class { constructor(fn) { this.fn = fn; } observe(el) { (observers[el.id] ||= []).push(this.fn); } },
@@ -75,6 +75,13 @@ function page(search) {
   const p = page(''); p.tick(3); p.hide(); p.hide();
   if (p.posts.length !== 1 || p.posts[0].e !== 'view') bad('leaving before enter must send exactly one view: ' + JSON.stringify(p.posts));
 }
+/* #1226: only 1 page load in 10 reports, and its posts say k=10 */
+{
+  const p = page('', false); p.tick(5); p.enter(); p.set('bin', '▲1'); p.hide();
+  if (p.posts.length) bad(`an unsampled page load sent ${p.posts.length} posts`);
+  const q = page(''); q.tick(5); q.enter(); q.hide();
+  if (!q.posts.length || q.posts.some(x => x.k !== 10)) bad('a sampled page must send k=10 on every post: ' + JSON.stringify(q.posts));
+}
 /* load alone sends nothing; friendly / practice sends nothing */
 { const p = page(''); if (p.posts.length) bad('page load alone posted'); }
 {
@@ -89,8 +96,10 @@ function page(search) {
   const req = body => ({ text: async () => JSON.stringify(body), url: 'https://x.example/api/v' });
   await onRequestPost({ request: req({ id: 'abababababab', e: 'summary', n: 9, s: '1a2b3c4d', w: 97, p: 102, g: 1, a: 1, f: 4 }), env: { VIEWS: { writeDataPoint: d => pts.push(d) } } });
   await onRequestPost({ request: req({ id: 'abababababab', e: 'inning', n: 3, s: '' }), env: { VIEWS: { writeDataPoint: d => pts.push(d) } } });
-  if (pts.length !== 2) bad('v.js dropped a summary or an old event');
-  else if (JSON.stringify(pts[0].doubles) !== '[9,97,102,1,1,4]' || pts[0].blobs[1] !== 'summary') bad('v.js summary columns wrong: ' + JSON.stringify(pts[0]));
+  await onRequestPost({ request: req({ id: 'abababababab', e: 'enter', n: 1, s: '', k: 10 }), env: { VIEWS: { writeDataPoint: d => pts.push(d) } } });
+  if (pts.length === 3 && pts[2].doubles[6] !== 10) bad('v.js did not keep k in double7');
+  if (pts.length !== 3) bad('v.js dropped a summary or an old event');
+  else if (JSON.stringify(pts[0].doubles) !== '[9,97,102,1,1,4,0]' || pts[0].blobs[1] !== 'summary') bad('v.js summary columns wrong: ' + JSON.stringify(pts[0]));
 }
 
 /* _routes.json covers every route under functions/ */

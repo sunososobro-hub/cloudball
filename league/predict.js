@@ -26,8 +26,22 @@
  *                             { p, pay? } (pay locked at the pick; missing = pay(p)) or null / { void: true } (void: no lineup,
  *                             pulled, not recomputable, 開打 in phase 1); only the first PRED_GAMES count. hits[i] true = hit.
  *   dayBonus(picks, hits)     dayShare * ACTIVE_BONUS, rounded to 4 places: the plain number trainDay takes.
- *   oddsOf(pay)               the multiplier shown to fans: pay / (PRED_POOL / PRED_GAMES), 2.0 at p 0.5. */
-import { ACTIVE_BONUS } from './training.js';
+ *   oddsOf(pay)               the multiplier shown to fans: pay / (PRED_POOL / PRED_GAMES), 2.0 at p 0.5.
+ *
+ * Roles and 覺醒 payouts (#1230, T2b; design #1210, decided 2026-12-02). A verified hit at odds p pays, besides the day bonus:
+ *   own        his own player's 大覺醒 chance jackChance(p) = JK_PER_GAME / p (fair: p * JK_PER_GAME per counted game, any pick),
+ *   reshape    RESHAPE_STEP display points onto the pick's ability at or near his cap (league/training.js reshape, #1231),
+ *   teamJk     for a 總教練-style row: every OTHER member who played that day draws a 大覺醒 at share * TEAM_JK_FULL * jackChance(p),
+ *   teamSmall  for a 領隊-style row: every other member who played gets +1 with chance share * TEAM_SMALL_FULL / p (inside SMALL_CAP,
+ *              outside the pity count; the fold applies the cap, #1232),
+ *   pop        for the 'pop' row: 人氣 round(pay(p) * POP_SCALE), summed over POP_DAYS days (#1233).
+ * Roles are data rows (ROLES); adding one is one row whose share comes out of the others, and the member-facing shares sum to at
+ * most TEAM_POOL (poolUsed, checked). A holder of LEAD_ROLE is paid on its rows only (holding 總教練 too adds nothing until another
+ * real person holds it). Role payouts never reach the holder's own player (the fold skips him). No speed or aging payout.
+ *   jackChance(p)             own 大覺醒 chance of a hit at odds p.
+ *   payouts(roles, p, table)  { own, reshape, teamJk, teamSmall, pop } for a holder of `roles` (array of role names) and a hit at p.
+ *   poolUsed(table)           sum of the member-facing shares of a role table. */
+import { ACTIVE_BONUS, ROLL_EVERY } from './training.js';
 import { EFFORT_GAMES_FULL } from './effort.js';
 
 export const PRED_GAMES = EFFORT_GAMES_FULL;   /* D1 of #1200: the same 3 a day as today; later games are just for fun */
@@ -37,7 +51,26 @@ export const PRED_DAY_MAX = 1.5;               /* x ACTIVE_BONUS: DAILY_CAP is 3
 export const PRED_P_MIN = 0.2;                 /* see the header: 0.15 has no fair pay under PRED_DAY_MAX */
 export const PRED_P_MAX = 0.8;
 export const PRED_VOID = (PRED_FLOOR + PRED_POOL) / PRED_GAMES;   /* a void game pays its expected value: neither punish nor reward */
-const PAY_ITER = 60;                           /* bisection steps for the cap correction (exact to far below the 4-place rounding) */
+const PAY_ITER = 60;
+/* #1098 verdict constant (Opus pass 1 on #1210): lifetime 大覺醒 chance per 14-effort-day roll; #1104 retunes the roll itself */
+export const JACKPOT_P = 0.023;
+export const JK_PER_GAME = JACKPOT_P / (ROLL_EVERY * EFFORT_GAMES_FULL);   /* 0.000548: same lifetime rate at daily pace */
+export const TEAM_POOL = 1.0;             /* member-facing role shares add up to at most this */
+export const TEAM_JK_FULL = 0.4;          /* team 大覺醒 draw at a full share, x jackChance(p) */
+export const TEAM_SMALL_FULL = 0.008;     /* team 小覺醒 chance at a full share, / p */
+export const POP_DAYS = 14;               /* 人氣 window */
+export const POP_SCALE = 100;             /* 人氣 per hit = round(pay(p) * POP_SCALE): whole numbers */
+export const RESHAPE_STEP = 0.5;          /* display points onto the hit's ability per verified hit at the cap */
+export const RESHAPE_SEASON_MAX = 3;      /* most one ability gains from reshapes in a season */
+export const TEAM_STAR_GAP_MAX = 4.0;     /* predict_sim: daily star share, both real vs 系統, at most +4 pt */
+export const TEAM_PEAK_GAP_MAX = 1.0;     /* predict_sim: mean peak overall, both real vs 系統, at most +1 */
+export const LEAD_ROLE = '領隊';
+export const ROLES = Object.freeze([
+  Object.freeze({ role: '總教練', pays: 'jk', share: 0.5 }),
+  Object.freeze({ role: LEAD_ROLE, pays: 'small', share: 0.5 }),
+  Object.freeze({ role: LEAD_ROLE, pays: 'pop' }),        /* the 球團 itself, outside the pool */
+]);
+export const PAYS = Object.freeze(['jk', 'small', 'pop']);                           /* bisection steps for the cap correction (exact to far below the 4-place rounding) */
 
 const round4 = x => Math.round(x * 10000) / 10000;
 const binom = (n, k) => { let c = 1; for (let i = 1; i <= k; i++) c = c * (n - k + i) / i; return c; };
@@ -102,3 +135,26 @@ export function dayShare(picks, hits = []) {
   return Math.min(PRED_DAY_MAX, s);
 }
 export const dayBonus = (picks, hits) => round4(ACTIVE_BONUS * dayShare(picks, hits));
+
+const round8 = x => Math.round(x * 1e8) / 1e8;
+export const jackChance = p => {
+  if (!inRange(p)) throw new Error(`jackChance: p must be in [${PRED_P_MIN}, ${PRED_P_MAX}], got ${p}`);
+  return JK_PER_GAME / p;
+};
+export const poolUsed = (table = ROLES) => table.filter(r => r.pays !== 'pop').reduce((a, r) => a + (r.share || 0), 0);
+
+export function payouts(roles, p, table = ROLES) {
+  const own = jackChance(p), held = new Set(roles || []);
+  if (poolUsed(table) > TEAM_POOL + 1e-9) throw new Error(`payouts: role shares ${poolUsed(table)} exceed TEAM_POOL ${TEAM_POOL}`);
+  const paid = held.has(LEAD_ROLE) ? new Set([LEAD_ROLE]) : held;
+  const out = { own: round8(own), reshape: RESHAPE_STEP, teamJk: 0, teamSmall: 0, pop: 0 };
+  for (const r of table) {
+    if (!paid.has(r.role)) continue;
+    if (!PAYS.includes(r.pays)) throw new Error(`payouts: unknown pays '${r.pays}' for ${r.role}`);
+    if (r.pays === 'jk') out.teamJk += r.share * TEAM_JK_FULL * own;
+    else if (r.pays === 'small') out.teamSmall += r.share * TEAM_SMALL_FULL / p;
+    else out.pop += Math.round(pay(p) * POP_SCALE);
+  }
+  out.teamJk = round8(out.teamJk); out.teamSmall = round8(out.teamSmall);
+  return out;
+}
