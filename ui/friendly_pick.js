@@ -6,11 +6,17 @@
  *                               seating the game itself uses) or null when the link does not parse. The seed is not read.
  *   whoOf(matchup, view)        view = the guild view -> { slot, isSP, roles } for league/../ui/pick_box.js pickChoices:
  *                               slot = his batting spot 1..9 (null = not in the nine), isSP = he is the starter, roles = 領隊 / 總教練 he holds.
- *   pickBody(choice)            #1207 part 3: the JSON body of POST /api/player/game that locks the pick with the game: '{"pick":{"id","p"}}'
+ *   pickBody(choice, game)      #1207 part 3: the JSON body of POST /api/player/game that locks the pick with the game: '{"pick":{"id","p"}}'
  *                               (server: cleanPick, #1206), or undefined for no pick / a choice without id and p (the game still counts, unpredicted).
+ *                               game (optional, lockGame) rides along as pick.game so the nightly recompute can rebuild the matchup (#1208).
+ *   lockGame(matchup, view, a)  #1208: what the nightly replay needs to rebuild and judge a locked game, a = { oppId, guildId, date, commit }
+ *                               -> { opp, guild, date, hash, slot, sp, commit }: hash = league/odds.js lineupHash of his nine (the odds seed
+ *                               input), slot / sp = whoOf. Data only: the server stores it, the nightly job checks it against the export and
+ *                               voids a game it cannot rebuild (a changed lineup = a different hash). Never a payout input by itself.
  */
 import { guildPlay } from '../league/practice_guild.js';
 import { parseFriendly } from '../league/friendly.js';
+import { lineupHash } from '../league/odds.js';
 
 const query = link => { const s = String(link || ''), i = s.indexOf('?'); return new URLSearchParams(i >= 0 ? s.slice(i + 1) : s); };
 
@@ -35,4 +41,11 @@ export function whoOf(matchup, view) {
   return { slot: k >= 0 ? k + 1 : null, isSP: !!sp && isMe(sp.name, name), roles };
 }
 
-export const pickBody = c => (c && typeof c.id === 'string' && typeof c.p === 'number' && Number.isFinite(c.p) ? JSON.stringify({ pick: { id: c.id, p: c.p } }) : undefined);
+export function lockGame(matchup, view, { oppId, guildId, date, commit } = {}) {
+  if (!matchup) return null;
+  const w = whoOf(matchup, view);
+  return { opp: String(oppId), guild: String(guildId), date: String(date), hash: lineupHash(matchup.rosters[0]), slot: w.slot, sp: w.isSP, commit: String(commit) };
+}
+
+export const pickBody = (c, game = null) => (c && typeof c.id === 'string' && typeof c.p === 'number' && Number.isFinite(c.p)
+  ? JSON.stringify({ pick: { id: c.id, p: c.p, ...(game && typeof game === 'object' ? { game } : {}) } }) : undefined);

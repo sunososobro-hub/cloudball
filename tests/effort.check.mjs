@@ -117,7 +117,10 @@ await call(lib.game, env, { k: ka, now: T0 + DAY + 1000 });
   const bad1 = await call(lib.game, env, { k: kc, now: t + 1000, body: { pick: { id: 'win', p: 0.01 } } });
   const pl2 = JSON.parse((await rowOf(kc)).player);
   if (bad1.status !== 200 || bad1.body.games !== 2 || 'round' in bad1.body || pl2.preds[d8].length !== 1) bad(`a pick out of range was stored or the game not counted: ${JSON.stringify(bad1.body)}`);
-  await call(lib.game, env, { k: kc, now: t + 2000, body: { pick: { id: 'hit', p: 0.6 } } });
+  const gm = { opp: 'guild:0123456789ab', guild: 'sys-owls', date: '2026-12-02', hash: '0a1b2c3d', slot: 4, sp: false, commit: 'f'.repeat(40) };   /* #1208 */
+  await call(lib.game, env, { k: kc, now: t + 2000, body: { pick: { id: 'hit', p: 0.6, game: gm } } });
+  const g3 = JSON.parse((await rowOf(kc)).player).preds[d8][1];
+  if (!g3 || JSON.stringify(g3.pick.game) !== JSON.stringify(gm)) bad(`the lock game was not stored with the pick: ${JSON.stringify(g3)}`);
   const past = await call(lib.game, env, { k: kc, now: t + 3000, body: { pick: { id: 'hit', p: 0.6 } } });
   const pl3 = JSON.parse((await rowOf(kc)).player);
   if ('round' in past.body || pl3.preds[d8].length !== 2 || pl3.preds[d8][1].n !== 3) bad(`a pick past the cap was stored: ${JSON.stringify(pl3.preds)}`);

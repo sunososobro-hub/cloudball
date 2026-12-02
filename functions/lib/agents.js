@@ -429,9 +429,22 @@ export const list = guarded(async ({ request, db }) => {
  * { n, pick, lockedAt, roles } (roles = 'leader' / 'coach' he holds right now, read here, never from the client; #1210). The answer adds
  * { n, round }: the browser fetches drand `round` (the one after the lock, league/effort.js lockRound) and seeds the game with
  * predSeed(beacon, pid, n); drand unreachable = void. A bad pick is ignored (the game still counts, unpredicted). The credit is unchanged. */
+/* #1208: an optional pick.game = ui/friendly_pick.js lockGame { opp, guild, date, hash, slot, sp, commit } is stored with the pick when every
+ * field has its shape (else dropped: the nightly recompute voids a pick it cannot rebuild). Data only, checked against the export at night. */
 const PICK_ID = /^[a-z0-9.-]{1,32}$/;
-export const cleanPick = x => (x && typeof x === 'object' && typeof x.id === 'string' && PICK_ID.test(x.id) && typeof x.p === 'number'
-  && x.p >= PRED_P_MIN - 1e-9 && x.p <= PRED_P_MAX + 1e-9 ? { id: x.id, p: Math.round(x.p * 10000) / 10000 } : null);
+const GAME_SHAPE = { opp: /^(team:\d{1,2}|guild:([0-9a-f]{12}|sys-[a-z]+))$/, guild: /^([0-9a-f]{12}|sys-[a-z]+)$/, date: /^\d{4}-\d{2}-\d{2}$/,
+  hash: /^[0-9a-f]{8}$/, commit: /^[0-9a-f]{40}$/ };
+export const cleanGame = x => {
+  if (!x || typeof x !== 'object' || typeof x.sp !== 'boolean' || !(x.slot === null || (Number.isInteger(x.slot) && x.slot >= 1 && x.slot <= 9))) return null;
+  for (const [k, re] of Object.entries(GAME_SHAPE)) if (typeof x[k] !== 'string' || !re.test(x[k])) return null;
+  return { opp: x.opp, guild: x.guild, date: x.date, hash: x.hash, slot: x.slot, sp: x.sp, commit: x.commit };
+};
+export const cleanPick = x => {
+  if (!(x && typeof x === 'object' && typeof x.id === 'string' && PICK_ID.test(x.id) && typeof x.p === 'number'
+    && x.p >= PRED_P_MIN - 1e-9 && x.p <= PRED_P_MAX + 1e-9)) return null;
+  const game = cleanGame(x.game);
+  return { id: x.id, p: Math.round(x.p * 10000) / 10000, ...(game ? { game } : {}) };
+};
 export const game = guarded(async ({ request, db, agent, now = Date.now() }) => {
   const r = await db.prepare('SELECT pid, player, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
   if (!r) return fail(404, 'none');

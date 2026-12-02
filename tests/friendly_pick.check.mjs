@@ -2,7 +2,9 @@
  * Fails when: a link with a guild side does not seat the guild's members (his batter is not in mine.bat); the computer opponent is not
  * rosters[away]; the starters are not [mine home SP, their away SP]; a bad link gives a matchup; whoOf misses his batting slot, the SP,
  * the 領隊 / 總教練 roles, or finds a slot for someone who does not play; the input is changed. */
-import { matchupOf, whoOf, pickBody } from '../ui/friendly_pick.js';
+import { matchupOf, whoOf, pickBody, lockGame } from '../ui/friendly_pick.js';
+import { lineupHash } from '../league/odds.js';
+import { cleanPick } from '../functions/lib/agents.js';
 import { practiceLink } from '../league/practice_guild.js';
 import { ROSTERS } from '../league/players.js';
 import { SAMPLE_ODDS, mirrorOdds } from '../ui/sample-api.js';
@@ -38,6 +40,17 @@ else {
   if (none.slot !== null || none.isSP) fail('someone who does not play got a slot');
   const watcher = whoOf(m, { members: [{ player: members[0].player }] });
   if (watcher.slot !== null || watcher.roles.length) fail('a view without `me` got a slot');
+  /* #1208: the lock carries what the nightly replay needs; the server keeps it whole, and drops a malformed one but keeps the pick */
+  const a = { oppId: 'team:2', guildId: 'sys-owls', date: '2026-12-02', commit: 'a'.repeat(40) }, lg = lockGame(m, view, a);
+  if (!lg || lg.opp !== 'team:2' || lg.guild !== 'sys-owls' || lg.date !== '2026-12-02' || lg.hash !== lineupHash(mine) || lg.slot !== w.slot || lg.sp !== false || lg.commit !== a.commit) fail('lockGame: ' + JSON.stringify(lg));
+  if (lockGame(m, { members: [{ me: true, player: members[1].player }] }, a).sp !== wp.isSP) fail('lockGame sp is not whoOf isSP');
+  const sent = JSON.parse(pickBody({ id: 'hit', p: 0.31 }, lg)), kept = cleanPick({ ...sent.pick, p: 0.5 });
+  if (!kept || JSON.stringify(kept.game) !== JSON.stringify(lg)) fail('server cleanPick lost the lock game: ' + JSON.stringify(kept));
+  for (const bad1 of [{ hash: 'zz' }, { slot: 10 }, { sp: 'no' }, { opp: 'team:x' }, { commit: 'abc' }, { guild: '../x' }, { date: 'today' }]) {
+    const c = cleanPick({ id: 'hit', p: 0.5, game: { ...lg, ...bad1 } });
+    if (!c || 'game' in c || c.id !== 'hit') fail('a malformed lock game was kept or dropped the pick: ' + JSON.stringify(bad1));
+  }
+  if (lockGame(null, view, a) !== null) fail('lockGame without a matchup');
 }
 for (const link of ['', 'play.html?x=bad', 'play.html?x=1-2-0-0-5&m=nonsense', null]) if (matchupOf(link, ROSTERS)) fail('bad link gave a matchup: ' + link);
 if (whoOf(null, { members: [] }).slot !== null) fail('no matchup must give no slot');

@@ -10,7 +10,8 @@
  *                                (changed false: the server writes nothing). Cells older than his checkpoint are dropped, so the
  *                                row never grows beyond a few cells. A 系統 filler or a player with no training split is never changed.
  *                                a.lock = { pick: { id, p }, lockedAt, roles } (#1206, 預測 T4): a game that counts also stores the lock
- *                                `{ n, pick, lockedAt, roles }` under `preds[day8]` in the same row (no extra write, #808); days older than
+ *                                `{ n, pick, lockedAt, roles }` under `preds[day8]` in the same row (no extra write, #808; pick.game = the
+ *                                matchup for the nightly replay, #1208, functions/lib/agents.js cleanGame); days older than
  *                                PRED_KEEP_DAYS are dropped. The credit is unchanged: until the nightly recompute (T6) every predicted game
  *                                pays PRED_VOID (league/predict.js), which is exactly today's 1/EFFORT_GAMES_FULL, so nobody's growth moves.
  *                                A game past the cap stores no lock (later games are just for fun). The pick never reaches the engine (rule 10).

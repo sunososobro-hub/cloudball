@@ -11,7 +11,7 @@ import { opponentForGame } from '../league/friendly_slate.js';
 import { ROSTERS } from '../league/players.js';
 import { oddsFor } from './odds_client.js';
 import { pickChoices, pickBox } from './pick_box.js';
-import { matchupOf, whoOf, pickBody } from './friendly_pick.js';
+import { matchupOf, whoOf, pickBody, lockGame } from './friendly_pick.js';
 import { pickParam } from './pick_end.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows } from '../league/guild_record.js';
@@ -54,10 +54,10 @@ async function loadSweat() {
   sweat.n = 0; if (!getKey() || isMirror()) return;
   try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) sweat.n = gamesToday(p, utc8Day(Date.now())); } catch (e) { /* no count */ }
 }
-const creditPlay = pick => {
+const creditPlay = (pick, game) => {
   if (!getKey() || isMirror() || sweat.n >= EFFORT_GAMES_FULL) return;   /* bonus already full: nothing to credit, skip the request (#1171) */
   sweat.n = Math.min(EFFORT_GAMES_FULL, sweat.n + 1);
-  const body = pickBody(pick);   /* #1207 part 3: the pick is locked in the same request (server cleanPick; a bad one is ignored) */
+  const body = pickBody(pick, game);   /* #1207 part 3: the pick is locked in the same request (server cleanPick; a bad one is ignored) */
   try { fetch('/api/player/game', { method: 'POST', headers: body ? { ...authHeader(), 'content-type': 'application/json' } : authHeader(), body, keepalive: true, cache: 'no-store' }).catch(() => {}); } catch (e) { /* the page leaves anyway */ }
 };
 const sweatLine = () => el('p', 'left', `汗水 ${sweat.n}／${EFFORT_GAMES_FULL}：今天打滿 ${EFFORT_GAMES_FULL} 場，成長加成全拿。`);
@@ -291,15 +291,16 @@ function opponentPanel(box, o) {
 /* 預測 (#1207 part 2, owner 2026-12-02 #1216): the pick box sits after the drawn opponent's lineup panel. The table comes from ui/odds_client.js (算賠率中…, kept per matchup);
  * the choice is held here (`picked`) and goes with the game's /api/player/game call (part 3); the end-of-game line is the next part. A table that fails = a plain line, the game still starts.
  * On the mirror the table is ui/sample-api.js SAMPLE_ODDS (part 4): no engine worker there, nothing is locked. */
-let picked = null;
+let picked = null, pickedGame = null;   /* #1208: the matchup the pick is locked on (ui/friendly_pick.js lockGame), for the nightly recompute */
 async function predictBox(box, before, g, r, pick) {
   const m = r && r.link ? matchupOf(r.link, ROSTERS) : null;
   if (!m) return;
   const holder = el('div'), line = el('p', 'left', '算賠率中…');
   holder.append(line); box.insertBefore(holder, before);
   try {
-    const odds = mirrorOdds(globalThis.SITE) || await oddsFor({ rosters: m.rosters, starters: m.starters, date: dayKey(), guildId: g.id, oppId: `${pick.kind}:${pick.id}` }, { onProgress: t => { line.textContent = t; } });
-    picked = null;
+    const date = dayKey(), oppId = `${pick.kind}:${pick.id}`;
+    const odds = mirrorOdds(globalThis.SITE) || await oddsFor({ rosters: m.rosters, starters: m.starters, date, guildId: g.id, oppId }, { onProgress: t => { line.textContent = t; } });
+    picked = null; pickedGame = lockGame(m, g, { oppId, guildId: g.id, date, commit: ENGINE_PIN.commit });
     holder.replaceChildren(pickBox(document, pickChoices(odds, whoOf(m, g)), c => { picked = c; }));
   } catch (e) { holder.replaceChildren(el('p', 'left', '賠率暫時算不出來，直接開始也可以。')); }
 }
@@ -336,7 +337,7 @@ async function friendlyBox(parent, g) {
   go.onclick = () => {
     const r = linkFor(crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
     if (!r || !r.link) { say('這場開不了，等一下再試。', true); return; }
-    creditPlay(picked);
+    creditPlay(picked, pickedGame);
     const pk = pickParam(picked);   /* #1207 part 4: play.html words the end line from it (display only) */
     location.href = pk ? `${r.link}${r.link.includes('?') ? '&' : '?'}pk=${pk}` : r.link;
   };
