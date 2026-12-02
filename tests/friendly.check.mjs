@@ -4,7 +4,7 @@
  *   - building and playing games changes any official file (league/site/*.json, league/preseason/*), rule 24,
  *   - a share link does not carry the arrangement and the engine pin, a bad pin is ignored instead of refused, the pinned engine is not the one asked for,
  *     or a link with a pin and the same link played twice (or with the page's own engine of the same commit) give different games,
- *   - league/friendly.js imports anything or uses Math.random, Date, fetch or the ledger; friendly.html is not reachable from index.html.
+ *   - league/friendly.js imports anything or uses Math.random, Date, fetch or the ledger; index.html does not link friendly.html (#1216).
    - (part 4) a pitcher as own player: malformed refused, must be that side's starter, replaces only that SP place, starts and pitches in the game, same link = same game.
    - (part 6) the own player's look (body weights + height) is refused when malformed, round-trips in the link, reaches his engine roster entry,
      leaves the game byte for byte the same, comes from the factory player of his id when the row has none, and old links still parse.
@@ -62,7 +62,7 @@ const src = readFileSync(path.join(ROOT, 'league/friendly.js'), 'utf8').replace(
 if (/^\s*import\b|\bimport\s*\(/m.test(src)) fail('league/friendly.js imports something');
 if (/Math\.random|Date\b|fetch\(|XMLHttpRequest|ledger|farm_games|localStorage/.test(src)) fail('league/friendly.js uses a clock, randomness, the network, storage or the ledger');
 const idx = readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-if (!idx.includes('href="friendly.html"')) fail('index.html does not link friendly.html');
+if (idx.includes('href="friendly.html"')) fail('index.html still links the friendly.html sandbox (#1216: a visitor\'s entry is watching replays)');
 const page = readFileSync(path.join(ROOT, 'friendly.html'), 'utf8');
 if (!page.includes('id="share"')) fail('friendly.html has no share button');
 if (!page.includes('友誼賽') || !page.includes('不算戰績')) fail('friendly.html does not say it is not official');
