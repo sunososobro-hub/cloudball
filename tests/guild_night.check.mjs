@@ -58,6 +58,11 @@ const st = JSON.parse(a[`${G.GUILD_DIR}/standings.json`]);
 const wins = st.rank.reduce((s, r) => s + r.w, 0), losses = st.rank.reduce((s, r) => s + r.l, 0);
 if (wins !== losses || wins !== st.games.length) bad(`standings do not add up: ${wins} W, ${losses} L, ${st.games.length} games`);
 if (st.games.some(g => g.homeRuns === g.awayRuns)) bad('a tied game');
+/* #1061 part 6: standings carry { night: date } of the season so far; a new season starts over */
+{ const d0 = new Date(Date.UTC(2026, 11, 1)).getTime(), want = Object.fromEntries(Array.from({ length: 30 }, (_, n) => [n, new Date(d0 + n * 86400000).toISOString().slice(0, 10)]));
+  if (JSON.stringify(st.dates) !== JSON.stringify(want)) bad(`standings dates: got ${JSON.stringify(st.dates)}`);
+  const s2 = JSON.parse(G.guildNight({ exp, date: '2027-01-05', commit: 'abc1234', season: 2, night: 0, prev: { standings: st }, play, rosterOf })[`${G.GUILD_DIR}/standings.json`]);
+  if (JSON.stringify(s2.dates) !== '{"0":"2027-01-05"}') bad(`a new season kept the old dates: ${JSON.stringify(s2.dates)}`); }
 if (st.games.length !== 30) bad(`3 guilds, 30 nights = 30 games (one bye each night), got ${st.games.length}`);
 
 /* pairings: no guild twice a night; even count plays everyone; a full cycle meets every pair */

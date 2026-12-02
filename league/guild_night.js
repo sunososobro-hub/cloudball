@@ -9,7 +9,7 @@
  *   files written by guildNight (path -> text), `<date>` = YYYY-MM-DD, `<season>` = a whole number:
  *     league/site/guilds/lock-<date>.json      the frozen guilds of that night, sorted by id
  *     league/site/guilds/night-<date>.json     that night's games: { date, commit, games: [ { home, away, seed, replays, score, lines } ] }
- *     league/site/guilds/standings.json        guild standings after that night, rank() order
+ *     league/site/guilds/standings.json        guild standings after that night, rank() order; `dates` = { "<night>": date } of the season (#1061 part 6)
  *     league/site/guilds/lines/<season>/<NNN>.json  one of LINE_SHARDS files: { <player key>: [ [night, ...LINE_COLS], ... ] }; a pitcher's rows are [night, ...PIT_COLS]
  *       (`play` may return `pitchers` next to `players`: per side { <name>: [bf, outs, k, bb, r] }, the engine's own count, rule 10)
  *   A fan adds rows to one shard of one season, never a file: the file count is fixed (Pages limit 20,000 files).
@@ -160,7 +160,9 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, plan, 
   files[lf.path] = lf.text;
   const marks = plan ? { marks: Object.fromEntries(ids.map(id => [id, markOf(plan, id)])) } : {};
   put(`${GUILD_DIR}/night-${date}.json`, { date, commit, season, night, ...(lh ? { round, beacon, lockHash: lh } : {}), games, ...marks, ...(Array.isArray(moves) && moves.length ? { moves } : {}) });
-  put(`${GUILD_DIR}/standings.json`, { season, night, date, commit, rank: S.rank(table).map(id => ({ id, ...table.teams[id] })), teams: table.teams, games: table.games });
+  /* #1061 part 6: `dates` = { "<night>": date } of every night of this season so far, so a reader maps a shard row's night to its date with this one file */
+  const dates = { ...(prev.standings && prev.standings.season === season && prev.standings.dates && typeof prev.standings.dates === 'object' ? prev.standings.dates : {}), [night]: date };
+  put(`${GUILD_DIR}/standings.json`, { season, night, date, commit, rank: S.rank(table).map(id => ({ id, ...table.teams[id] })), teams: table.teams, games: table.games, dates });
   for (const i of Object.keys(shards).sort((a, b) => a - b)) put(`${GUILD_DIR}/lines/${season}/${String(i).padStart(3, '0')}.json`, sortKeys(shards[i]));
   return files;
 }
