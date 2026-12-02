@@ -645,12 +645,14 @@ export const TONE_STEPS = [1.22, 1.11, 1, .88, .76], TONE_MID = 2;
 /* #541: skin colour off max. The skin maps load on max only, so every player had one plain colour. A plain material is the base colour times his map's
    factor (light / dark / old) times his tone step, cached per base material (the game shares one skin material, so it is never edited in place). */
 export const PLAIN_MAP_K = { light: 1, dark: .62, old: .94 };
+/* #541 part 6: off max nothing but this factor tells two bodies apart (face paint and the cap shade the face, the neck and chest in the shirt V show the bare factor), so the plain spread is wider than TONE_STEPS: lightest .. deepest, same order. */
+export const PLAIN_TONE_STEPS = [1.3, 1.12, .96, .78, .6];
 const PLAIN_TINTS = new WeakMap();
 function plainTint(base, key, step) {
   if (!base || !base.isMaterial) return base;
   let m = PLAIN_TINTS.get(base); if (!m) PLAIN_TINTS.set(base, m = new Map());
   const id = key + step; if (m.has(id)) return m.get(id);
-  const t = base.clone(), k = (PLAIN_MAP_K[key] ?? 1) * (TONE_STEPS[step] ?? 1); t.color.multiplyScalar(k); t.color.r = Math.min(1, t.color.r); t.color.g = Math.min(1, t.color.g); t.color.b = Math.min(1, t.color.b); m.set(id, t); return t;
+  const t = base.clone(), k = (PLAIN_MAP_K[key] ?? 1) * (PLAIN_TONE_STEPS[step] ?? 1); t.color.multiplyScalar(k); t.color.r = Math.min(1, t.color.r); t.color.g = Math.min(1, t.color.g); t.color.b = Math.min(1, t.color.b); m.set(id, t); return t;
 }
 export const toneStepOf = head => { let h = 2166136261 ^ ((((head | 0) >>> 0) % (HEAD_SHAPES.length * SKIN_KEYS.length * FACE_LOOKS * GEAR_SPAN)) >>> 0);   /* #559: the hair-style digit on top does not move the tone */ h = Math.imul(h ^ (h >>> 15), 2246822519); h = Math.imul(h ^ (h >>> 13), 3266489917); return ((h ^ (h >>> 16)) >>> 0) % TONE_STEPS.length };
 const skinKeyOf = head => SKIN_KEYS[Math.floor((head | 0) / HEAD_SHAPES.length) % SKIN_KEYS.length];
