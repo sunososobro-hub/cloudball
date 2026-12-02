@@ -1,6 +1,12 @@
 /* #1216 part 1: the 友誼賽 opponent is drawn, never chosen. Each day every 球團 gets FRIENDLY_SLATE opponents from a public seed (day + guild id);
    game 1/2/3 of the day meets slate 1/2/3 (the odds table prices exactly those); game 4+ draws again, no prediction. Pure: no DOM, no clock, no Math.random. */
-import { dayCount } from './practice_opponent.js';
+const MS_PER_DAY = 86400000;
+
+/** Whole days since 1970-01-01 of a 'YYYY-MM-DD' key. */
+export function dayCount(day) {
+  const [y, m, d] = String(day).split('-').map(Number);
+  return Math.floor(Date.UTC(y, m - 1, d) / MS_PER_DAY);
+}
 
 export const FRIENDLY_SLATE = 3;
 
