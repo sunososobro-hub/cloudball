@@ -7,11 +7,13 @@
  * Who counts: the owner's word in #179. Game outcomes are never touched here (rule 10): a created player is a row. */
 import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, isPlace } from '../../league/freeagents.js';
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
-import { withExperience } from '../../league/experience.js';
+import { withExperience, playedByGrowthDay, dateOfStandings } from '../../league/experience.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league/growth.js';
 import { POT_START } from '../../league/training.js';
 import { creditGame, utc8Day, lockRound, EFFORT_GAMES_FULL } from '../../league/effort.js';
 import { PRED_P_MIN, PRED_P_MAX } from '../../league/predict.js';
+import { memberKey, shardUrl } from '../../league/guild_lines.js';
+import { GUILD_DIR } from '../../league/guild_night.js';
 import { PITCHER_GROUPS } from '../../league/guild_seats.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
 import { refusal as claimRefusal, claimPlayer, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
@@ -330,10 +332,26 @@ export const sweepInactive = async (db, now = Date.now()) => {
   return take;
 };
 
+/* #1061 part 6: the 比賽經驗 map { "<growth day>": units } of a guild member, from the published files of the nightly run (static, no server state):
+ * standings.json gives the season and its `dates` (night -> date), the member's line shard gives his real PA / BF per night. `getJson(url)` is injected
+ * (the route reads the site's own files); any missing or bad file = {} = plain training. Pure reads, nothing stored. */
+export const guildPlayed = async (guildId, r, getJson) => {
+  if (!guildId || !r) return {};
+  try {
+    const st = await getJson(`${GUILD_DIR}/standings.json`);
+    if (!st || !Number.isInteger(st.season) || st.season < 1) return {};
+    const key = memberKey(guildId, r.name), shard = await getJson(shardUrl(st.season, key));
+    return playedByGrowthDay(shard, key, JSON.parse(r.player).role ? 'pit' : 'bat', r.created_at, dateOfStandings(st, st.season));
+  } catch (e) { return {}; }
+};
+const siteJson = request => async url => { const x = await fetch(new URL('/' + url, request.url)); return x.ok ? x.json() : null; };
+
 /* GET /api/player: the player of this agent, or null */
-export const mine = guarded(async ({ db, agent }) => {
+export const mine = guarded(async ({ request, db, agent }) => {
   const r = await db.prepare('SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
-  const saves = [], row = r ? publicRow(r, Date.now(), saves) : null;
+  const gm = r ? await db.prepare('SELECT guild_id FROM guild_members WHERE agent_id = ?1').bind(agent.id).first() : null;
+  const played = gm ? await guildPlayed(gm.guild_id, r, siteJson(request)) : null;
+  const saves = [], row = r ? publicRow(r, Date.now(), saves, played) : null;
   if (saves.length) await db.batch(saves.map(x => saveStep(db, x)));
   return json(200, { ok: true, player: row });
 }, { needKey: true });
