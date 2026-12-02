@@ -74,6 +74,7 @@ btns[0].onclick();
 if (btns[2].getAttribute('aria-pressed') !== 'false' || btns[0].getAttribute('aria-pressed') !== 'true') fail('a second click moves the pick');
 const all = text(box);
 if (!all.includes('預測') || all.includes('下注')) fail('wording: 預測, never 下注');
+if (!all.includes('預測場用昨晚鎖定的陣容')) fail('the box must say predicted games use the nightly locked lineup (#1207)');
 const empty = pickBox(doc, [], null);
 if (empty.children.some(n => n.tag === 'button')) fail('no choice -> no button');
 
