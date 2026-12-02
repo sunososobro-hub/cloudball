@@ -1,0 +1,33 @@
+/* 預測 inside the 友誼賽 box (#1207 part 2, #1200). Pure: no DOM, no network, no clock. Turns the game link the box would start
+ * into what the odds table and the pick box need. Display only (rule 10): nothing here reaches the engine or the payout.
+ *
+ *   matchupOf(link, base)       link = the play.html URL / query of the game (x, m, n); base = league/players.js ROSTERS.
+ *                               -> { rosters: [mine, theirs], starters: [mySP, theirSP] } (league/guild_roster.js shape, the same
+ *                               seating the game itself uses) or null when the link does not parse. The seed is not read.
+ *   whoOf(matchup, view)        view = the guild view -> { slot, isSP, roles } for league/../ui/pick_box.js pickChoices:
+ *                               slot = his batting spot 1..9 (null = not in the nine), isSP = he is the starter, roles = 領隊 / 總教練 he holds. */
+import { guildPlay } from '../league/practice_guild.js';
+import { parseFriendly } from '../league/friendly.js';
+
+const query = link => { const s = String(link || ''), i = s.indexOf('?'); return new URLSearchParams(i >= 0 ? s.slice(i + 1) : s); };
+
+export function matchupOf(link, base) {
+  const q = query(link), x = q.get('x'), a = parseFriendly(x);
+  if (!a) return null;
+  const gp = guildPlay(x, q.get('m'), base, q.get('n'));
+  if (gp.status !== 'ok') return null;
+  const mine = gp.rosters[a.home], theirs = gp.rosters[a.away];
+  if (!mine || !theirs) return null;
+  return { rosters: [mine, theirs], starters: [a.sp[1], a.sp[0]] };
+}
+
+const isMe = (name, mine) => name === mine || String(name).startsWith(`${mine}·`);   /* guild_roster.js renames a clash `<name>·<n>` */
+
+export function whoOf(matchup, view) {
+  const me = ((view && view.members) || []).find(m => m && m.me), name = me && me.player ? me.player.name : null;
+  const roles = me ? [...(me.leader ? ['領隊'] : []), ...(me.coach ? ['總教練'] : [])] : [];
+  if (!matchup || !name) return { slot: null, isSP: false, roles };
+  const [mine] = matchup.rosters, k = mine.bat.slice(0, 9).findIndex(b => isMe(b.name, name));
+  const sp = mine.pit[matchup.starters[0]];
+  return { slot: k >= 0 ? k + 1 : null, isSP: !!sp && isMe(sp.name, name), roles };
+}
