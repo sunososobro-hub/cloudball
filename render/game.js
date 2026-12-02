@@ -2668,6 +2668,7 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
       if(WARM_PARALLEL&&!OFF.has('par')){
         /* one object per distinct (material, geometry layout, mesh kind); objects holding lights are left to the whole-scene pass (a light passed
            twice would change the light set of the shader) */
+        if(run===1){let n=0;cs.traverseVisible(o=>{if(o.isMesh)n++});BOOT_MARK(`m${n}`)}/* #236 part 17: visible meshes when the parallel phase picks (the park still loading) */
         const reps=new Map();cs.traverseVisible(o=>{if(!(o.isMesh||o.isLine||o.isPoints||o.isSprite)||!o.material)return;let lit=false;o.traverse(c=>{if(c.isLight)lit=true});if(lit)return;
           const g=o.geometry,ms=Array.isArray(o.material)?o.material:[o.material],key=ms.map(m=>m.uuid).join('+')+'|'+(g?Object.keys(g.attributes).sort().join(',')+(g.index?'i':'')+Object.keys(g.morphAttributes||{}).join(','):'')+'|'+(o.isInstancedMesh?'I':'')+(o.isBatchedMesh?'B':'')+(o.isSkinnedMesh?'S':'')+(o.isSprite?'P':'')+(o.isLine?'L':'')+(o.isPoints?'O':'');
           if(!reps.has(key))reps.set(key,o)});
@@ -2675,6 +2676,7 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
         await stall(Promise.all([...reps.values()].map(o=>inTarget(()=>renderer.compileAsync(o,cc,cs)).catch(e=>console.warn('warm-up part failed',e)).finally(()=>{if(run!==warmRun)return;parF=++nd2/N;setF()}))));
         if(run===1)BOOT_MARK(`wp/${reps.size}`)}
       else parF=1;
+      if(run===1&&!stalled){let n=0;cs.traverseVisible(o=>{if(o.isMesh)n++});BOOT_MARK(`ms${n}`)}/* #236 part 17: and when the whole-scene pass starts: the difference compiles one by one there */
       if(run===warmRun&&!stalled){setF();await stall(inTarget(()=>renderer.compileAsync(cs,cc,null,prog)))}}}
   catch(e){console.warn('warm-up failed',e)}finally{for(const o of off)o.frustumCulled=true;
     const unwrap=()=>{if(gfr&&gpr&&nd.getForRenderAsync!==gfr){nd.getForRenderAsync=gfr;pl.getForRender=gpr}};
