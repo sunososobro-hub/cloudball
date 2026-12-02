@@ -445,7 +445,21 @@ export const exportPage = guarded(async ({ request, db }) => {
       const npc = /^(sys|free):/.test(r.agent_id) || /"system":\s*true/.test(r.player || '') ? { npc: true } : {};
       return { leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos, ...npc, joined: Math.floor(r.joined_at / EXPORT_DAY_MS), ...tactics } : null };
     }) }));
-  return json(200, { ok: true, guilds, next: gs.length === EXPORT_PAGE ? gs[gs.length - 1].id : null });
+  return json(200, { ok: true, guilds, preds: predsOf(mem), next: gs.length === EXPORT_PAGE ? gs[gs.length - 1].id : null });
 });
+/* #1208 part 3: the 預測 locks of this page's members (player.preds, league/effort.js creditGame, kept PRED_KEEP_DAYS) for the nightly replay
+ * (league/pred_hits.js locksOf). A page-level list, so the guild objects the nightly lock freezes stay as they were. One row per lock:
+ * { pid, guild, d (UTC+8 day), n, pick, lockedAt, roles }, sorted by pid, d, n. A member without locks adds nothing. */
+export const predsOf = mem => {
+  const out = [];
+  for (const r of mem) {
+    if (!r.pid || !r.player || !r.player.includes('"preds"')) continue;
+    let p = null; try { p = JSON.parse(r.player); } catch (e) { continue; }
+    for (const [d, list] of Object.entries((p && p.preds) || {})) for (const x of Array.isArray(list) ? list : []) {
+      if (x && Number.isInteger(x.n) && x.pick) out.push({ pid: r.pid, guild: r.guild_id, d: Number(d), n: x.n, pick: x.pick, lockedAt: x.lockedAt, roles: x.roles || [] });
+    }
+  }
+  return out.sort((a, b) => (a.pid < b.pid ? -1 : a.pid > b.pid ? 1 : a.d - b.d || a.n - b.n));
+};
 
 export { methodNotAllowed };

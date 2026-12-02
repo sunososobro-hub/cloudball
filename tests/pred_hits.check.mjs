@@ -6,7 +6,11 @@
  *   - the shard is not keyed by guild and role: a hit of a 'coach' lock misses guilds[g].coach, a holder of both roles is not paid as
  *     leader only, a miss lands in a role list, a member with a counted game misses `played`,
  *   - a game that could not be recomputed is not void, a game past PRED_GAMES or a duplicate game n is kept,
- *   - the same entries in another order give other bytes, or league/pred_hits.js touches Math.random, Date, fetch or the network.
+ *   - the same entries in another order give other bytes, or league/pred_hits.js touches Math.random, Date, fetch or the network,
+ *   - locksOf (part 3) keeps a lock of another day or a second lock of the same (pid, n), or its round is not lockRound(lockedAt),
+ *   - replayLock judges a game it cannot rebuild as locked (no game, other guild / commit, no beacon, no matchup, changed lineup hash,
+ *     a pick the nightly table does not offer) instead of voiding it, pays the browser's p instead of the nightly table's,
+ *     or its outcome is not the engine game seeded predSeed(beacon, pid, n).
  * Usage: node tests/pred_hits.check.mjs */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +18,8 @@ import path from 'node:path';
 import * as engine from '../engine/index.js';
 import { computeOdds, oddsSeed, gameSeed, lineupHash } from '../league/odds.js';
 import { menu, PRED_GAMES } from '../league/predict.js';
-import { gameOutcome, pickHit, paidRoles, hitsShard } from '../league/pred_hits.js';
+import { gameOutcome, pickHit, paidRoles, hitsShard, locksOf, replayLock } from '../league/pred_hits.js';
+import { lockRound, predSeed } from '../league/effort.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bad = [], fail = m => bad.push(m);
@@ -72,6 +77,36 @@ if (!s.players.pf || Object.keys(s.guilds).includes('null')) fail('a guildless p
 if (JSON.stringify(paidRoles(['coach', 'leader', 'admin'])) !== '["leader"]' || JSON.stringify(paidRoles(['coach'])) !== '["coach"]' || paidRoles(undefined).length) fail('paidRoles');
 const shuffled = hitsShard('2026-12-02', 'abc1234', [...entries.slice(0, 4).reverse(), ...entries.slice(4)]);
 if (JSON.stringify(shuffled) !== JSON.stringify(s)) fail('entry order changed the shard bytes');
+
+/* 4. part 3: the export locks and the replay of one lock */
+const T = Date.UTC(2026, 11, 2, 3), D8 = 20789, COMMIT = 'c'.repeat(40), BEACON = 'ab'.repeat(32);
+const GAME = { opp: M.oppId, guild: M.guildId, date: M.date, hash: lineupHash(rosters[0]), slot: SLOT, sp: true, commit: COMMIT };
+const row = (pid, n, d = D8, extra = {}) => ({ pid, guild: 'g1', d, n, pick: { id: 'win', p: 0.31, game: GAME }, lockedAt: T + n, roles: ['coach'], ...extra });
+const locks = locksOf([{ guilds: [], preds: [row('pb', 2), row('pa', 1), row('pa', 1, D8, { lockedAt: T + 99 }), row('pa', 2, D8 - 1)] }, { guilds: [] }], D8);
+if (JSON.stringify(locks.map(l => `${l.pid}${l.n}`)) !== '["pa1","pb2"]') fail(`locksOf: ${JSON.stringify(locks.map(l => `${l.pid}${l.n}`))}`);
+if (locks[0].lockedAt !== T + 1 || locks[0].round !== lockRound(T + 1) || locks[0].guildId !== 'g1') fail('locksOf: the first lock of a game wins and carries lockRound');
+const mu = { rosters, starters: M.starters }, A = { engine, commit: COMMIT, beacon: BEACON, matchup: mu, sims: SIMS };
+const ok = replayLock(locks[0], A);
+const want = gameOutcome(engine.simGame(predSeed(BEACON, 'pa', 1), {}, { teams: [0, 1], starters: M.starters, rosters }));
+if (JSON.stringify(ok.outcome) !== JSON.stringify(want)) fail('replayLock: the outcome is not the game seeded predSeed(beacon, pid, n)');
+if (ok.pick.p !== odds.team.win || ok.slot !== SLOT || ok.guildId !== 'g1') fail(`replayLock: p must be the nightly table's ${odds.team.win}, got ${ok.pick.p} (browser said 0.31)`);
+if (JSON.stringify(replayLock(locks[0], A)) !== JSON.stringify(ok)) fail('replayLock: the same lock replayed twice differs (rule 11)');
+const other = [rosters[0], engine.ROSTERS[2]], swapped = { ...rosters[0], bat: [rosters[0].bat[1], rosters[0].bat[0], ...rosters[0].bat.slice(2, 9)] };
+const voids = {
+  'no game': [{ ...locks[0], pick: { id: 'win', p: 0.3 } }, A],
+  'other guild': [{ ...locks[0], guildId: 'g2' }, A],
+  'other commit': [locks[0], { ...A, commit: 'd'.repeat(40) }],
+  'no beacon': [locks[0], { ...A, beacon: null }],
+  'no matchup': [locks[0], { ...A, matchup: null }],
+  'changed lineup': [locks[0], { ...A, matchup: { rosters: [swapped, rosters[1]], starters: M.starters } }],
+  'not offered': [{ ...locks[0], pick: { id: 'hit', p: 0.5, game: { ...GAME, slot: null } } }, A],
+};
+for (const [why, [l, a]] of Object.entries(voids)) {
+  const e = replayLock(l, a);
+  if (e.outcome !== null || e.pick.p !== null) fail(`replayLock must void a game with ${why}`);
+  if (!hitsShard(M.date, COMMIT, [e]).players[e.pid][0].void) fail(`${why}: the shard must record a void game`);
+}
+if (replayLock(locks[0], { ...A, matchup: { rosters: other, starters: M.starters } }).outcome === null) fail('replayLock: another opponent lineup is still a rebuilt game (only his nine is hashed)');
 
 const src = readFileSync(path.join(ROOT, 'league/pred_hits.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 for (const w of ['Math.random', 'Date.now', 'new Date', 'fetch(', 'localStorage', 'XMLHttpRequest', 'import(']) if (src.includes(w)) fail(`league/pred_hits.js uses ${w}`);
