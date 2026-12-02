@@ -2,7 +2,7 @@
 import { esc, empty, teamName, pos, abilityText, TIER_LABEL, ABILITY_LABEL } from './shared.js';
 import { trainShell, callupText } from './train.js';
 import { LIFT_MAX, ROLL_EVERY, ROLL_LAST_AGE, rollsLeft } from '../../league/training.js';
-import { minorsDays } from '../../league/minors_report.js';
+import { avgText, minorsDays } from '../../league/minors_report.js';
 import { farmGameOn, farmUrl } from '../../league/farm.js';
 import { TEAMS } from '../../league/teams.js';
 import { seasonAt, nightDate } from '../../league/season_site.js';
@@ -15,7 +15,8 @@ import { seasonLine, lineText, pitchLine, pitchText, batLog, pitLog, batGameText
 export const REPORT_DAY = 30, REPLAY_LABEL = '看重播';
 const replayOf = (d, p, day) => { const g = farmGameOn(d.farm, TEAMS.findIndex(t => t.id === p.team), day - 1); return g ? ` <a class="farm-replay" href="${esc(farmUrl(g.id))}">${REPLAY_LABEL}</a>` : ''; };
 const reportBox = (d, id, p) => { if (p.tier !== 2) return ''; const day = Number.isInteger(d.day) && d.day >= 1 ? d.day : REPORT_DAY;
-  return `<section class="minors-report"><h3>二軍日報（最近 7 天）</h3><ul>${minorsDays(id, p, day).map(l => `<li>第 ${l.day} 天　${esc(l.text)}${replayOf(d, p, l.day)}</li>`).join('')}</ul></section>`; };
+  const lines = minorsDays(id, p, day), avg = avgText(lines);
+  return `<section class="minors-report"><h3>二軍日報（最近 7 天）</h3><ul>${lines.map(l => `<li>第 ${l.day} 天　${esc(l.text)}${replayOf(d, p, l.day)}</li>`).join('')}</ul>${avg ? `<p class="minors-avg">${esc(avg)}</p>` : ''}</section>`; };
 /* #804 part 1: the 試跑 season line of a batter, summed from league/site/player_stats.json (the engine's box lines of the recorded scheduled games;
  * the page only adds rows, rule 10) over the nights already before today. Practice and friendly games are never in that file. Part 2: pitchers get BF / RA9 / K9 / BB9 from the `pitchers` rows. */
 export const STAT_NONE = '本季還沒有出賽紀錄。';

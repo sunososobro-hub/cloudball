@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { minorsLine, minorsDays, REPORT_DAYS } from '../league/minors_report.js';
+import { minorsLine, minorsDays, avgText, REPORT_DAYS } from '../league/minors_report.js';
 import { myPlayerView, combine } from '../ui/site-data.js';
 import { farmGameOn } from '../league/farm.js';
 
@@ -43,6 +43,14 @@ const d2 = { teams: [], players: { m2: { ...players['pheasants-b1'], tier: 2 }, 
 const v2 = myPlayerView(d2, 'm2'), v3 = myPlayerView(d2, 'm3');
 if ((v2.match(/<li>第 /g) || []).length !== REPORT_DAYS) fail('tier-2 player page must show 7 report days');
 if (v3.includes('二軍日報')) fail('tier-3 player page must not show the report');
+/* #1290: 7-day AVG line: batters get it (H / AB of the 7 lines), pitchers and a 0-AB window do not */
+{ const bp = players['pheasants-b1'], ls = minorsDays('pheasants-b1', bp, REPORT_DAYS), ab = ls.reduce((t, l) => t + l.stat.ab, 0), h = ls.reduce((t, l) => t + l.stat.h, 0);
+  const want = `${(h / ab).toFixed(3).replace(/^0/, '')}（${ab} 打數 ${h} 安打）`;
+  if (!avgText(ls).includes(want)) fail(`avg line: got ${avgText(ls)}, want ${want}`);
+  if (!v2.includes('class="minors-avg"')) fail('tier-2 batter page must show the 7-day AVG line');
+  const pid = Object.keys(players).find(i => players[i].role === 'P');
+  if (avgText(minorsDays(pid, players[pid], REPORT_DAYS)) !== null) fail('pitcher must get no AVG line');
+  if (avgText([]) !== null) fail('empty window must give no AVG line'); }
 /* #600 part 3/5: replay links from the real farm file (season_run --farm, seed 1): every team plays exactly one 二軍 game a night,
  * so each night of the file links once per team and the report day after the last night stays plain text */
 const farm = JSON.parse(readFileSync(path.join(ROOT, 'league/site/farm_games.json'), 'utf8'));   /* empty after the owner's start (#750) */
