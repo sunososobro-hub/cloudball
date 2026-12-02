@@ -1,4 +1,4 @@
-/* 汗水 (#1073): playing 練習賽 / 開打 credits the player's daily growth bonus on the server (league/growth.js `bonusOn` reads it).
+/* 汗水 (#1073): playing 友誼賽 / 友誼賽 credits the player's daily growth bonus on the server (league/growth.js `bonusOn` reads it).
  * Pure: no DOM, network or clock; the caller hands in the player, the growth day (whole days since creation) and the UTC+8 day number.
  * Display only (rule 10): nothing here touches a game, a stat or the engine; the game itself is computed in the browser and never sent.
  *

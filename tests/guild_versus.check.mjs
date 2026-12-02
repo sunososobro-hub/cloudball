@@ -1,4 +1,4 @@
-/* 開打: a guild against another guild's published members (#918 part 9, league/guild_versus.js + league/practice_guild.js versusLink / guildPlay n=). Fails when
+/* 友誼賽: a guild against another guild's published members (#918 part 9, league/guild_versus.js + league/practice_guild.js versusLink / guildPlay n=). Fails when
  *   - the lock URL is built from anything but a YYYY-MM-DD standings date, or the opponent list keeps myself, my base team, an empty guild or a bad row,
  *   - versusLink accepts two guilds on one base team, or its m= / n= do not parse back to the two sides,
  *   - guildPlay patches only one team, accepts n without m or n on the same side as m,
@@ -72,7 +72,7 @@ if (guildPlay(x, '', ROSTERS, n).status !== 'invalid') fail('n without m accepte
 if (guildPlay(x, m, ROSTERS, m).status !== 'invalid') fail('n on the same side as m accepted');
 if (guildPlay(x, m, ROSTERS, 'junk').status !== 'invalid') fail('bad n accepted');
 if (guildPlay(x, '', ROSTERS).status !== 'none') fail('no m, no n is not none');
-/* #1001 part 9: 開打 with guilds that have no base team (stand-ins fill every seat) */
+/* #1001 part 9: 友誼賽 with guilds that have no base team (stand-ins fill every seat) */
 {
   const free = { id: 'gggggggggggg', name: '新團', base: '', members: [] }, free2 = { id: 'hhhhhhhhhhhh', name: '新團二', base: '', members: [p('阿新', 'bat', 'SS', 55)] };
   const lock2 = { guilds: [lock.guilds[0], lock.guilds[1], lock.guilds[3], free, free2, { id: 'iiiiiiiiiiii', name: '沒基地欄', members: [] }] };

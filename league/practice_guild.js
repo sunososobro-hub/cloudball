@@ -1,4 +1,4 @@
-/* 練習賽 with a guild lineup (#800 part 7, #810). Pure: no clock, no randomness, no DOM, no network, no storage, no engine import (rules 10, 11).
+/* 友誼賽 with a guild lineup (#800 part 7, #810). Pure: no clock, no randomness, no DOM, no network, no storage, no engine import (rules 10, 11).
  * Never official (rule 24): nothing here reads or writes the ledger, standings, line shards or any player's stats.
  *
  * The guild plays as its `base` team (league/guild_roster.js: each member takes a seat of that team's 一軍) against an NPC team. The members are
@@ -20,7 +20,7 @@
  *   practiceMembers(view)             the members of a guild page view ({ player } rows) as link members: only his own players, pitchers other than SP are RP, at most MEMBERS_MAX
  *   practiceLink({ members, base, opp, sp, bo, seed, commit, page })   the link of a guild's practice game: the guild is the HOME side on team index `base`, `opp` is the NPC team, `sp` the guild's starter place 0..4, `bo` its saved batting order (optional); { link } or { problem }
  *   guildPlay(x, m, base, n)          for play.html: { status: 'none' (no m) | 'invalid' | 'ok', reason, rosters, team, teams } (rosters = guildRosters; team = the side's team index to patch into the viewer's ENGINE.ROSTERS; n = the other guild's members, optional, teams = every patched team index)
- *   versusLink({ mine, theirs, baseMine, baseTheirs, spMine, spTheirs, boMine, boTheirs, seed, commit, page })   #918 part 9: the link of 開打, a guild against another guild's published members: mine = HOME on team `baseMine` (m=), theirs = AWAY on `baseTheirs` (n=); two guilds on one base team cannot meet; #1001 part 9: `standinMine` / `standinTheirs` for a guild with no base team
+ *   versusLink({ mine, theirs, baseMine, baseTheirs, spMine, spTheirs, boMine, boTheirs, seed, commit, page })   #918 part 9: the link of 友誼賽, a guild against another guild's published members: mine = HOME on team `baseMine` (m=), theirs = AWAY on `baseTheirs` (n=); two guilds on one base team cannot meet; #1001 part 9: `standinMine` / `standinTheirs` for a guild with no base team
  *   guildOpening(s, m, engine, base)  friendlyOpening with the guild's rosters: { status, reason, opening, names } (names = members who found a seat) */
 import { friendlyShare, friendlyProblem, parseFriendly, friendlyOpening } from './friendly.js';
 import { guildRoster, isOrder } from './guild_roster.js';
@@ -151,7 +151,7 @@ export function guildPlay(x, m, base, n) {
   } catch (e) { return bad((e && e.message) || String(e)); }
 }
 
-/* #918 part 9: 開打, my guild (home, the saved starter) against another guild's published members (away, starter 1). Both sides are frozen into the link: m= mine, n= theirs. */
+/* #918 part 9: 友誼賽, my guild (home, the saved starter) against another guild's published members (away, starter 1). Both sides are frozen into the link: m= mine, n= theirs. */
 /* #1001 part 9: `standinMine` / `standinTheirs` (optional, 1..100) = that guild has no base team and plays on stand-ins around that overall (guild may carry 0 members; its team index only names the side) */
 export function versusLink({ mine, theirs, baseMine, baseTheirs, spMine = 0, spTheirs = 0, boMine, boTheirs, standinMine, standinTheirs, seed, commit, page = 'play.html' }) {
   const a = { away: baseTheirs, home: baseMine, sp: [spTheirs, spMine], seed }, g = { side: 1, members: mine, batting: boMine }, h = { side: 0, members: theirs, batting: boTheirs };
