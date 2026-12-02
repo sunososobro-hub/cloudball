@@ -1,4 +1,4 @@
-/* #1188: a selected chip / segment button must never lose to a stronger unselected rule (friendly.css once set
+/* #1188: a selected chip / segment button must never lose to a stronger unselected rule (a friendly page stylesheet once set
  * `#friendlyMain .chip{background:#fff}`, which beat `.chip[aria-pressed="true"]{background:navy;color:#fff}`: white on white).
  * Static check, plain Node: in every CSS file, a rule that sets a background on `.chip` / `.seg button` and does not name
  * aria-pressed must be weaker (ids, then classes / attributes / pseudo-classes) than `.chip[aria-pressed="true"]`

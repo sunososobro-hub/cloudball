@@ -56,8 +56,8 @@ if (/Math\.random|Date\b|fetch\(|XMLHttpRequest|sendBeacon|ledger|farm_games|loc
 /* part 2: the pages carry no daily limit, nothing leaves the browser (#1171) */
 {
   if (existsSync(path.join(ROOT, 'ui/practice_limit.js'))) fail('ui/practice_limit.js is back');
-  const fj = readFileSync(path.join(ROOT, 'ui/friendly.js'), 'utf8'), gj = readFileSync(path.join(ROOT, 'ui/guild.js'), 'utf8');
-  for (const [n, t] of [['ui/friendly.js', fj], ['ui/guild.js', gj]]) if (/takeGame|gamesLeft|PRACTICE_PER_DAY|practice_limit/.test(t)) fail(`${n} still uses the daily limit`);
+  const gj = readFileSync(path.join(ROOT, 'ui/guild.js'), 'utf8');
+  for (const [n, t] of [['ui/guild.js', gj]]) if (/takeGame|gamesLeft|PRACTICE_PER_DAY|practice_limit/.test(t)) fail(`${n} still uses the daily limit`);
   const D = await import('../ui/day_key.js');
   if (D.dayKey(new Date(2026, 10, 5)) !== '2026-11-05' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(D.dayKey())) fail(`dayKey ${D.dayKey(new Date(2026, 10, 5))}`);
   if (!/sweat\.n >= EFFORT_GAMES_FULL\) return/.test(gj)) fail('guild page still sends POST /api/player/game after the bonus is full');

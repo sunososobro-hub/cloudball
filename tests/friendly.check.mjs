@@ -10,7 +10,7 @@
      leaves the game byte for byte the same, comes from the factory player of his id when the row has none, and old links still parse.
    - (part 3) the own player in a link is refused when malformed, is frozen in the link (o=), changes the game, replaces only his slot, and never touches the factory rosters or an official file.
  * Usage: node tests/friendly.check.mjs */
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -64,21 +64,19 @@ if (/Math\.random|Date\b|fetch\(|XMLHttpRequest|ledger|farm_games|localStorage/.
 const idx = readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 if (idx.includes('href="friendly.html"')) fail('index.html still links the friendly.html sandbox (#1216: a visitor\'s entry is watching replays)');
 const page = readFileSync(path.join(ROOT, 'friendly.html'), 'utf8');
-if (!page.includes('id="share"')) fail('friendly.html has no share button');
-/* #1216 F3: run the page's inline redirect with a fake location: a plain visit (or any query without t=) goes to the videos tab,
- * the 試試看 link (?t=) stays on the picker. */
+/* #1216 F3: run the page's inline redirect with a fake location: every visit goes to the videos tab (the picker is gone). */
 {
   const code = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(c => /location\.replace/.test(c));
   if (!code) fail('friendly.html has no redirect to the replays (#1216 F3)');
-  else for (const [search, want] of [['', 'index.html#games'], ['?x=0-1-0-0-5', 'index.html#games'], ['?t=123', null], ['?t=', null]]) {
+  else for (const search of ['', '?x=0-1-0-0-5', '?t=123']) {
     let went = null;
     new Function('location', code)({ search, replace: u => { went = u; } });
-    if (went !== want) fail(`friendly.html${search || ''} goes to ${went}, want ${want}`);
+    if (went !== 'index.html#games') fail(`friendly.html${search} goes to ${went}, want index.html#games`);
   }
+  if (!/http-equiv="refresh"/.test(page)) fail('friendly.html has no no-script redirect');
+  for (const f of ['ui/friendly.js', 'ui/friendly.css']) if (existsSync(path.join(ROOT, f))) fail(`${f} is back (#1216 F3: the sandbox picker is gone)`);
 }
 if (!page.includes('友誼賽') || !page.includes('不算戰績')) fail('friendly.html does not say it is not official');
-const ui = readFileSync(path.join(ROOT, 'ui/friendly.js'), 'utf8');
-if (/fetch\(|XMLHttpRequest|localStorage|sendBeacon|method\s*:\s*['"]POST/i.test(ui)) fail('ui/friendly.js writes or calls the network');
 
 /* part 2: the share link */
 if (!/^[0-9a-f]{40}$/.test(ENGINE_PIN.commit) || ENGINE_PIN.version !== engine.ENGINE_VERSION && !/^\d+\.\d+\.\d+$/.test(ENGINE_PIN.version)) fail(`engine_pin.js: ${JSON.stringify(ENGINE_PIN)}`);
@@ -104,8 +102,6 @@ if (!friendlyCommitPin(null).ok || friendlyCommitPin('').commit !== null) fail('
 }
 const play = readFileSync(path.join(ROOT, 'play.html'), 'utf8');
 if (!/friendlyOpeningAt\(xp,q\.get\('e'\)/.test(play) || !/engineUrl/.test(play)) fail('play.html does not play ?x= with the pinned ?e= engine');
-if (!/friendlyShare/.test(ui) || !/ENGINE_PIN/.test(ui)) fail('ui/friendly.js does not build the pinned share link');
-if (!/id="share"/.test(page) || !/id="copy"/.test(page)) fail('friendly.html has no share link field');
 if (/Math\.random|Date\b|fetch\(/.test(readFileSync(path.join(ROOT, 'league/engine_pin.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))) fail('league/engine_pin.js is not pure data');
 
 /* part 3: own player in the lineup */
@@ -147,7 +143,6 @@ if (/Math\.random|Date\b|fetch\(/.test(readFileSync(path.join(ROOT, 'league/engi
   if (/Math\.random|Date\b|fetch\(|localStorage|document\./.test(own3)) fail('league/friendly_own.js uses a clock, randomness, the network, storage or the DOM');
   if (/setItem|removeItem|sendBeacon|method\s*:|ledger|farm_games/.test(me3)) fail('ui/friendly_me.js writes or touches the ledger');
   if (!/friendlyOpeningAt\(xp,q\.get\('e'\),[^;]*,ros(?:,ag\?[^;]*)?\)/.test(play) || !/parseOwn\(op\)/.test(play)) fail('play.html does not play ?o= with the own player');
-  if (!/id="ownBox"/.test(page) || !/myBatter/.test(ui) || !/ownOf/.test(ui)) fail('friendly.html / ui/friendly.js has no own player choice');
 }
 
 /* part 4: own pitcher takes a starter place */
@@ -185,7 +180,6 @@ if (/Math\.random|Date\b|fetch\(/.test(readFileSync(path.join(ROOT, 'league/engi
   if (await myPitcher(() => '', async () => ({}))) fail('myPitcher without an id');
   if (digest() !== before) fail('own pitcher games changed an official file (rule 24)');
   if (!/k=own\.role==='P'\?'pit':'bat'/.test(play)) fail('play.html does not patch the own pitcher into the engine rosters');
-  if (!/myPitcher/.test(ui) || !/ownOfPitcher/.test(ui)) fail('ui/friendly.js has no own pitcher choice');
 }
 
 /* part 6: his look travels in the link; appearance only */
