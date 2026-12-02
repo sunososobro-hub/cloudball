@@ -15,7 +15,7 @@ import { agentParam, parseAgent, ownKind, friendlyAgents, withAgent } from '../l
 import { friendlyShare, friendlyOpening, friendlyParam, parseOwn } from '../league/friendly.js';
 import { ownRosters } from '../league/friendly_own.js';
 import { ENGINE_PIN } from '../league/engine_pin.js';
-import { tryLink } from '../ui/agentset-box.js';
+import { tryGame } from '../ui/friendly_try.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bad = [], fail = m => bad.push(m);
@@ -60,7 +60,14 @@ for (const [own, set, a0] of [[batter, batSet, { away: 0, home: 1, sp: [0, 0] }]
   if (withAgent(link, own, A.defaultSet(set.kind)) !== link || withAgent(link, undefined, set) !== link) fail('a neutral set or no own player adds t=');
 }
 
-if (tryLink(batSet) !== `friendly.html?t=${agentParam(batSet)}`) fail(`試試看 link ${tryLink(batSet)}`);
+{ /* #1216 part 7: 試試看 is a game link, no picker */
+  const me = { team: 2, row: { name: '劉立偉', num: 58, age: 30, role: 'B', pos: '2B', hand: 'R', overall: 75, abilities: { con: 56, pow: 70, eye: 90, spd: 46, arm: 82, pot: 76 } } };
+  const l = tryGame(batSet, me, 7, ENGINE_PIN.commit), q = l && new URLSearchParams(l.split('?')[1]);
+  if (!l || !l.startsWith('play.html?x=3-2-0-0-7&') || parseOwn(q.get('o')).name !== '劉立偉' || q.get('t') !== agentParam(batSet)) fail(`試試看 link ${l}`);
+  if (tryGame(batSet, null, 7, ENGINE_PIN.commit) !== null || tryGame(batSet, { ...me, team: 9 }, 7, ENGINE_PIN.commit) !== null) fail('試試看 builds a game without his player');
+  const pm = { team: 0, row: { name: '投手甲', num: 11, age: 27, role: 'P', hand: 'L', overall: 70, abilities: { stuff: 70, ctrl: 60, arm: 80, pot: 70 } } }, pl = tryGame(A.defaultSet('pit'), pm, 5, ENGINE_PIN.commit);
+  if (!pl || !pl.startsWith('play.html?x=1-0-0-0-5&') || pl.includes('&t=')) fail(`試試看 pitcher link ${pl}`);
+}
 const [M, m] = ENGINE_PIN.version.split('.').slice(1).map(Number);
 if (M < 4 || (M === 4 && m < 37)) fail(`engine pin ${ENGINE_PIN.version} predates opts.agents (refresh: node league/tools/engine_pin.mjs --write)`);
 const src = readFileSync(path.join(ROOT, 'league/friendly_agent.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
