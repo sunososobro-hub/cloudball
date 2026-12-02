@@ -7,6 +7,7 @@
  * Who counts: the owner's word in #179. Game outcomes are never touched here (rule 10): a created player is a row. */
 import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, isPlace } from '../../league/freeagents.js';
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
+import { withExperience } from '../../league/experience.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league/growth.js';
 import { POT_START } from '../../league/training.js';
 import { creditGame, utc8Day, lockRound, EFFORT_GAMES_FULL } from '../../league/effort.js';
@@ -263,7 +264,7 @@ const FREE = pid => 'free:' + pid;        /* players.agent_id of a released play
 /* #564: a created player grows lazily. `ratings` in the row stay his creation ratings (the replay base); each read advances them by
  * one training day per whole day since created_at (league/growth.js, seeded from his id and the day, so the same day is the same numbers).
  * player.ckpt = { day, abil } is a checkpoint written back at most every CKPT_EVERY days; it never leaves the server. 系統 fillers do not grow but their age follows the same clock (#1035). */
-const grow = (r, now) => {
+const grow = (r, now, played = null) => {
   const player = JSON.parse(r.player), ratings = JSON.parse(r.ratings);
   if (player.system) return { player: { ...player, age: npcAgeAt(player.age, Math.floor((now - r.created_at) / DAY_MS)) }, ratings, save: null };   /* #1035: ages, does not grow */
   if (!player.train) return { player, ratings, save: null };
@@ -272,16 +273,17 @@ const grow = (r, now) => {
    * (guarded: only a row still without one takes it) and never leaves the server. Later reads use the stored secret and the checkpoint as before. */
   const minted = player.rollSeed === undefined ? randomSeed() : null, pl = minted === null ? player : { ...player, rollSeed: minted };
   const base = minted === null ? ratings : { ...ratings, pot: Math.max(ratings.pot, POT_START) };
-  const ckpt = minted === null ? player.ckpt || null : null, s = growTo(pl, base, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
-  const view = viewOf(pl, ratings, s), { ckpt: hidden, rollSeed: secret, ...shown } = view.player;
+  const ckpt = minted === null ? player.ckpt || null : null, s = growTo(played && Object.keys(played).length ? withExperience(pl, played) : pl, base, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
+  const view = viewOf(pl, ratings, s), { ckpt: hidden, rollSeed: secret, exp: hiddenExp, ...shown } = view.player;   /* #1061 part 5: exp is computed per read from the real lines, never stored or shown */
   /* write back: the day count moved CKPT_EVERY past the stored checkpoint (or a secret was just minted); ovr (the sort column) follows */
   const save = minted !== null || s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...pl, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null, mint: minted !== null } : null;
   return { player: shown, ratings: view.ratings, save };
 };
 /* #807: only the reader that still sees the checkpoint day it grew from writes (`was` = that day, null = none yet); a concurrent reader finds it moved and writes nothing */
+export const growRow = grow;   /* #1061 part 5: for tests/experience_server.check.mjs */
 const saveStep = (db, x) => db.prepare(`UPDATE players SET player = ?2, ovr = ?3, ${ACOL_SET} WHERE pid = ?1 AND ${x.mint ? "json_extract(player, '$.rollSeed') IS NULL" : `json_extract(player, '$.ckpt.day') IS ?${ABILS.length + 4}`}`).bind(...(x.mint ? [x.pid, x.player, x.ovr, ...x.abils] : [x.pid, x.player, x.ovr, ...x.abils, x.was]));
-const publicRow = (r, now = Date.now(), saves = []) => {
-  const g = grow(r, now); if (g.save) saves.push(g.save);
+const publicRow = (r, now = Date.now(), saves = [], played = null) => {
+  const g = grow(r, now, played); if (g.save) saves.push(g.save);
   return { id: r.pid, name: r.name, kind: r.kind, ovr: g.ratings.ovr, player: g.player, ratings: g.ratings, created: r.created_at, free: !!r.free, ...(r.seated ? { seated: true } : {}) };   /* #1040: seated = a 系統 filler already signed by a guild */
 };
 
