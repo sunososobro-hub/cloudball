@@ -388,7 +388,7 @@ export const list = guarded(async ({ request, db }) => {
   return json(200, { ok: true, page, sort, more, active: actN, ...(more ? { next: cols.map(c => last[c]).join('~') } : {}), players }, { 'cache-control': 'public, max-age=10' });
 });
 
-/* POST /api/player/game (#1073): one started 練習賽 / 開打 of this fan's player credits his daily bonus (league/effort.js creditGame: 1 game = 1/3,
+/* POST /api/player/game (#1073): one started 友誼賽 / 友誼賽 of this fan's player credits his daily bonus (league/effort.js creditGame: 1 game = 1/3,
  * 3 games = a full day, more add nothing, a new UTC+8 day starts at 0). The client is trusted up to that cap. At the cap nothing is written; below it
  * one UPDATE of his own row, guarded by the text it read (a concurrent call finds it moved: 409 busy). The first game of a day also bumps the public
  * counter meta 'active_games' = '<UTC+8 day>:<players>' (shown by GET /api/freeagents as `active`). The game itself is never sent (rule 24). */

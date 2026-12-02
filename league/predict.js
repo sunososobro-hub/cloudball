@@ -1,4 +1,4 @@
-/* 預測 before a 練習賽 (#1200 T2, #1204). Pure: no DOM, network, clock or randomness; the caller hands in the odds table and
+/* 預測 before a 友誼賽 (#1200 T2, #1204). Pure: no DOM, network, clock or randomness; the caller hands in the odds table and
  * the hits. Display only (rule 10): a pick is never an engine input and nothing here touches a game, a stat or the engine;
  * it only sizes the day's growth bonus (league/effort.js, league/training.js trainDay). Wording for players: 「預測」, never 「下注」.
  *
@@ -24,7 +24,7 @@
  *   feasible(p)               true when some payout makes the mean day 1 at p (the cap leaves room).
  *   dayShare(picks, hits)     the day in ACTIVE_BONUS units. picks: one entry per predicted game of the day in order,
  *                             { p, pay? } (pay locked at the pick; missing = pay(p)) or null / { void: true } (void: no lineup,
- *                             pulled, not recomputable, 開打 in phase 1); only the first PRED_GAMES count. hits[i] true = hit.
+ *                             pulled, not recomputable, 友誼賽 in phase 1); only the first PRED_GAMES count. hits[i] true = hit.
  *   dayBonus(picks, hits)     dayShare * ACTIVE_BONUS, rounded to 4 places: the plain number trainDay takes.
  *   oddsOf(pay)               the multiplier shown to fans: pay / (PRED_POOL / PRED_GAMES), 2.0 at p 0.5.
  *

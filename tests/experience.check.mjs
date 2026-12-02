@@ -7,7 +7,7 @@
 import { makePlayer } from '../league/freeagents.js';
 import { growTo } from '../league/growth.js';
 import { DAILY_CAP, DAYS_PER_SEASON } from '../league/training.js';
-import { experienceBonus, withExperience, playedFromLines, EXP_BONUS } from '../league/experience.js';
+import { experienceBonus, withExperience, playedFromLines, growthDayOfNight, playedByGrowthDay, EXP_BONUS } from '../league/experience.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
 
 const problems = [], bad = m => problems.push(m);
@@ -61,6 +61,26 @@ if (guildBeat < N * 0.5) bad(`guild beat the free market for only ${guildBeat} o
   const { player: p } = makePlayer(1061999, choiceOf(0, r));
   const w = withExperience(p, playedFromLines(shard, 'g1:Ann', p.role ? 'pit' : 'bat'));
   if (!(Object.keys(w.bonus).length)) bad('rows did not reach player.bonus');
+}
+
+/* part 3: night -> growth day */
+{
+  const made = Date.parse('2026-12-01T00:00:00Z');
+  if (growthDayOfNight(made, '2026-12-01') !== 0) bad('night of the creation day is not day 0');
+  if (growthDayOfNight(made, '2026-12-04') !== 3) bad('night 3 days later is not day 3');
+  if (growthDayOfNight(made, '2026-11-30') !== null) bad('a night before creation counts');
+  for (const d of [undefined, null, 'x', '2026-13-45', '2026-12-4', 5]) if (growthDayOfNight(made, d) !== null) bad(`bad date ${d} gives a day`);
+  if (growthDayOfNight(NaN, '2026-12-04') !== null) bad('bad createdAt gives a day');
+  const shard = { 'g1:Ann': [[0, 5, 4, 2, 1, 0, 0, 1, 0, 0], [1, 3, 3, 0, 0, 0, 0, 0, 0, 0], [2, 4, 4, 1, 0, 0, 0, 0, 0, 0], [9, 4, 4, 1, 0, 0, 0, 0, 0, 0]] };
+  const dates = { 0: '2026-11-30', 1: '2026-12-01', 2: '2026-12-02' };
+  const got = playedByGrowthDay(shard, 'g1:Ann', 'bat', made, n => dates[n]);
+  if (JSON.stringify(got) !== JSON.stringify({ 0: 3, 1: 4 })) bad(`playedByGrowthDay: got ${JSON.stringify(got)}`);
+  if (JSON.stringify(playedByGrowthDay(shard, 'g1:Ann', 'bat', made)) !== '{}') bad('no dateOf gives days');
+  let made2 = makePlayer(1061998, choiceOf(0, rng(7)));
+  for (let i = 1; made2.player.role && i < 8; i++) made2 = makePlayer(1061998 + i, choiceOf(i, rng(7)));
+  const { player: p, ratings: R } = made2;
+  const a = growTo(withExperience(p, got), R, 3), b = growTo(p, R, 3);
+  if (total(a) < total(b) - TOL) bad('guild nights lowered growth');
 }
 
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }

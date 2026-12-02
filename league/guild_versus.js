@@ -1,11 +1,11 @@
-/* 開打 opponents (#800 part 8, #918 part 9). Pure: no DOM, network, clock or randomness. Never official (rule 24).
+/* 友誼賽 opponents (#800 part 8, #918 part 9). Pure: no DOM, network, clock or randomness. Never official (rule 24).
  * Reads the published lock of the last nightly run (league/site/guilds/lock-<date>.json, the date comes from standings.json) and lists the guilds
  * a guild may play a friendly against. The lock carries each guild's saved starter `sp` (#918 part 10; missing or bad = slot 0).
  *   lockUrl(standings)              the lock file of the newest night, or null (no file, bad file, bad date)
  *   versusOpponents(lock, mine)     [{ id, name, base, members, sp, bo }] (bo = saved batting order #918 part 11, missing or bad = 0..8) guilds of the lock that are not `mine` ({ id, base: { id } or null }), sit on another base team,
  *                                   and have 1..MEMBERS_MAX members who fit a link; sorted by name (then id). #1001 part 9: a guild with no base team (`base` '') may meet any guild
  *                                   and may have 0 members (its seats are stand-ins); two guilds on the same base team still never meet
- *   versusTeams(mineBase, theirsBase, teamIds)   #1001 part 9: { mine, theirs } team indexes for a 開打 link: a real base keeps its own index, a guild with no base takes any other index (it only names the side), null when the two bases are one team */
+ *   versusTeams(mineBase, theirsBase, teamIds)   #1001 part 9: { mine, theirs } team indexes for a 友誼賽 link: a real base keeps its own index, a guild with no base takes any other index (it only names the side), null when the two bases are one team */
 import { GUILD_DIR } from './guild_night.js';
 import { practiceMembers } from './practice_guild.js';
 import { isOrder } from './guild_roster.js';

@@ -1,4 +1,4 @@
-/* 練習賽 (#810 part 1, league/practice.js). Fails when
+/* 友誼賽 (#810 part 1, league/practice.js). Fails when
  *   - one practice game (fetch stubbed) makes any call, `/api/` or other,
  *   - any game count stops a practice game (no daily limit, #1171), an invalid arrangement is played,
  *   - the share link does not replay the same game byte for byte, or needs the server (the link is only a URL),
