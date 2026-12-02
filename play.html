@@ -104,6 +104,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 button:focus-visible{outline:2px solid #f2c230;outline-offset:2px}
 #tag{position:fixed;right:max(12px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 54px);font-size:12px;color:var(--muted);text-align:right;max-width:46vw}
 #note{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);padding:8px 14px;display:none;max-width:90vw;text-align:center}
+/* #1207 part 5: the 預測 end line of a guild 友誼賽 (ui/pick_end.js), shown once the scorebug says 終 */
+#pickEnd{position:fixed;left:50%;bottom:max(72px,calc(env(safe-area-inset-bottom) + 56px));transform:translateX(-50%);padding:8px 14px;max-width:min(90vw,520px);text-align:center;z-index:20}
 #big{position:fixed;top:30%;left:50%;transform:translate(-50%,-50%);font:700 clamp(40px,8vw,84px)/1 'Barlow Condensed','Noto Sans TC',sans-serif;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.6);pointer-events:none;opacity:0;transition:opacity .4s;white-space:nowrap}
 .over{position:fixed;inset:0;z-index:50;display:grid;place-items:center;overflow:auto;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:radial-gradient(circle at 50% 45%,rgba(7,11,22,.74),rgba(7,11,22,.95));-webkit-backdrop-filter:blur(14px) saturate(.7);backdrop-filter:blur(14px) saturate(.7)}
 /* Intro = a broadcast matchup card: two big team marks with VS between them. Layout idea only, nothing borrowed from any channel. */
@@ -139,7 +141,7 @@ body.studio #bug,body.studio #feed{display:none}#studio.fold .srow.x{display:non
 [hidden]{display:none!important}
 /* Development tools: shown on the dev site and localhost only (ui/site.js sets data-site; tests/site.check.mjs guards the list). */
 html[data-site="production"] .dev-only{display:none!important}
-body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo){visibility:hidden!important}
+body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,#pickEnd){visibility:hidden!important}
 @media(max-width:700px){#vote{bottom:146px}#sb{flex-direction:column;gap:6px;right:max(12px,env(safe-area-inset-right))}.sit{border-left:0;padding-left:0;grid-template-columns:auto auto auto auto;grid-auto-flow:column}.sit .inn{grid-column:auto;grid-row:auto}.bases{grid-row:auto;grid-column:auto;width:38px;height:38px;transform:scale(.85)}
 #who{top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:auto;max-width:56vw;padding:6px 10px}#matchup{display:none}#pinfo{top:calc(max(12px,env(safe-area-inset-top)) + 214px);max-width:64vw}#feed{bottom:208px;max-width:calc(100vw - 24px);font-size:13px}#vr:disabled{display:none}#feed li:nth-child(n+3){display:none}#tag{display:none}button{font-size:14px;padding:0 10px}}
 #land{position:fixed;top:max(12px,env(safe-area-inset-top));right:calc(max(12px,env(safe-area-inset-right)) + 196px);z-index:6;display:none}
@@ -181,6 +183,7 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo)
 <div id="tag"><span class="dev-only">開發版，</span>成績不列入正史<br class="dev-only"><span id="seedTag" class="dev-only"></span></div>
 <div id="big"></div>
 <div id="note" class="panel"></div>
+<div id="pickEnd" class="panel" hidden></div>
 <div id="vote" class="panel" hidden></div>
 <button id="bugTag" aria-label="顯示記分板" hidden></button>
 <button id="gear" aria-label="設定">⚙ 設定</button>
@@ -257,6 +260,15 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo)
   </div>
 </div>
 <script src="ui/stats.js" defer></script>
+<script type="module">
+/* #1207 part 5: `pk=` (the 預測 picked on guild.html) + `m=` (the guild's side) on a 友誼賽 link: when the scorebug shows 終, one line says
+   hit / miss and 今晚結算入帳 (display only, rule 10: the score comes from the engine's END frame; the nightly recompute pays). */
+const q=new URLSearchParams(location.search);
+if(q.get('x')&&q.get('pk')){const M=await import('./ui/pick_end.js'),pick=M.parsePick(q.get('pk')),side=M.sideOf(q.get('m'));
+  if(pick&&side!==null&&window.READY){await window.READY;const O=window.FRIENDLY&&window.OPENING,score=O&&M.finalOf(O.game&&O.game.ev,side),line=score?M.endLine(pick,score):'';
+    const bin=document.getElementById('bin'),box=document.getElementById('pickEnd');
+    if(line&&bin&&box){box.textContent=line;const look=()=>{box.hidden=bin.textContent!=='終'};new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});look()}}}
+</script>
 <script type="module">
 /* The intro line comes straight from league/ and does not wait for three.js. */
 import {TEAMS as LEAGUE_TEAMS} from './league/teams.js';
