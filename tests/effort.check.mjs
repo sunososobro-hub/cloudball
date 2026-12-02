@@ -4,11 +4,16 @@
  *   - league/growth.js does not read the written cell (a credited day grows more than the same player with no credit),
  *   - the row grows: more than one cell per growth day, or cells older than the checkpoint stay,
  *   - a call with no key / no player is accepted, or a 系統 filler is changed,
+ *   - #1206 預測 lock: a game with a pick does not store { n, pick, lockedAt, roles } in the same row, answers no drand round after
+ *     the lock, takes roles from the client, changes the credit, stores a bad pick or a pick past the cap, keeps more than PRED_KEEP_DAYS
+ *     days of locks, or predSeed is not a pure 32-bit function of (beacon, pid, n),
  *   - the public counter `active` (GET /api/freeagents) is not the number of players with a game today, or counts a second game of the same player.
  * Usage: node tests/effort.check.mjs */
 import { createRequire } from 'node:module';
 import * as lib from '../functions/lib/agents.js';
-import { EFFORT_GAMES_FULL, utc8Day, gamesToday, creditGame } from '../league/effort.js';
+import { EFFORT_GAMES_FULL, utc8Day, gamesToday, creditGame, lockRound, predSeed, PRED_KEEP_DAYS } from '../league/effort.js';
+import { PRED_VOID } from '../league/predict.js';
+import { roundAt, timeOf } from '../league/kickoff_seed.js';
 import { ACTIVE_BONUS } from '../league/training.js';
 import { growTo } from '../league/growth.js';
 import { drawName } from '../league/freeagents.js';
@@ -97,6 +102,35 @@ await call(lib.game, env, { k: ka, now: T0 + DAY + 1000 });
 { const k = key(); await call(lib.register, env, { k }); const r = await call(lib.game, env, { k, now: T0 }); if (r.status !== 404) bad(`a fan with no player: expected 404, got ${r.status}`); }
 { const sys = db.sql.prepare("SELECT * FROM players WHERE agent_id LIKE 'sys:%' LIMIT 1").get();
   const c = creditGame(JSON.parse(sys.player), { growthDay: 5, day8: 5 }); if (c.changed) bad('creditGame changed a 系統 filler'); }
+
+/* #1206: the 預測 lock rides on the same guarded UPDATE */
+{ const kc = await fan(); db.sql.prepare('UPDATE players SET created_at = ? WHERE agent_id = ?').run(T0 - 100 * DAY, await sha(kc));
+  const id = await sha(kc), pid = (await rowOf(kc)).pid, t = T0 + 5 * DAY + 1234;
+  db.sql.prepare("INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES ('gx', '測試團', 'none', ?1, ?1, 0)").run(id);
+  const p1 = await call(lib.game, env, { k: kc, now: t, body: { pick: { id: 'win', p: 0.55 }, roles: ['evil'] } });
+  const pl = JSON.parse((await rowOf(kc)).player), d8 = utc8Day(t), rec = pl.preds && pl.preds[d8] && pl.preds[d8][0];
+  if (p1.status !== 200 || p1.body.n !== 1 || p1.body.round !== lockRound(t)) bad(`lock answer: ${JSON.stringify(p1.body)}`);
+  if (!(timeOf(p1.body.round) * 1000 > t)) bad(`drand round ${p1.body?.round} is not after the lock ${t}`);
+  if (lockRound(t) !== roundAt(Math.ceil(t / 1000)) + 1) bad('lockRound is not the round after roundAt(lock)');
+  if (!rec || rec.n !== 1 || rec.pick.id !== 'win' || rec.pick.p !== 0.55 || rec.lockedAt !== t || rec.roles.join() !== 'leader,coach') bad(`lock record: ${JSON.stringify(pl.preds)}`);
+  if (!near(pl.bonus[100 + 5], ACTIVE_BONUS * PRED_VOID)) bad(`a predicted game does not pay PRED_VOID: ${JSON.stringify(pl.bonus)}`);
+  const bad1 = await call(lib.game, env, { k: kc, now: t + 1000, body: { pick: { id: 'win', p: 0.01 } } });
+  const pl2 = JSON.parse((await rowOf(kc)).player);
+  if (bad1.status !== 200 || bad1.body.games !== 2 || 'round' in bad1.body || pl2.preds[d8].length !== 1) bad(`a pick out of range was stored or the game not counted: ${JSON.stringify(bad1.body)}`);
+  await call(lib.game, env, { k: kc, now: t + 2000, body: { pick: { id: 'hit', p: 0.6 } } });
+  const past = await call(lib.game, env, { k: kc, now: t + 3000, body: { pick: { id: 'hit', p: 0.6 } } });
+  const pl3 = JSON.parse((await rowOf(kc)).player);
+  if ('round' in past.body || pl3.preds[d8].length !== 2 || pl3.preds[d8][1].n !== 3) bad(`a pick past the cap was stored: ${JSON.stringify(pl3.preds)}`);
+  db.sql.prepare("UPDATE guilds SET coach = 'someone' WHERE id = 'gx'").run();
+  for (let k = 1; k <= PRED_KEEP_DAYS + 1; k++) await call(lib.game, env, { k: kc, now: t + k * DAY, body: { pick: { id: 'lose', p: 0.45 } } });
+  const pl4 = JSON.parse((await rowOf(kc)).player), days = Object.keys(pl4.preds).map(Number);
+  if (days.length !== PRED_KEEP_DAYS || Math.min(...days) !== d8 + 3 - PRED_KEEP_DAYS + 1) bad(`lock days kept: ${days}`);
+  if (pl4.preds[d8 + 3][0].roles.join() !== 'leader') bad(`roles not read at lock time: ${JSON.stringify(pl4.preds[d8 + 3])}`);
+  const B = 'ab'.repeat(32), s1 = predSeed(B, pid, 1);
+  if (s1 !== predSeed(B, pid, 1) || s1 === predSeed(B, pid, 2) || s1 === predSeed(B, 'other', 1) || !(s1 >= 0 && s1 < 2 ** 32)) bad('predSeed is not a pure 32-bit function of (beacon, pid, n)');
+  let threw = false; try { predSeed('', pid, 1); } catch (e) { threw = true; } if (!threw) bad('predSeed accepts a missing beacon');
+  /* no pick: the row is as before #1206 (no preds key) */
+  const plain = creditGame({ train: { a: 1 } }, { growthDay: 1, day8: 1 }); if ('preds' in plain.player || plain.lock) bad('a game with no pick stores a lock'); }
 
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log('effort.check ok');

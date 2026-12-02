@@ -9,7 +9,8 @@ import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, is
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league/growth.js';
 import { POT_START } from '../../league/training.js';
-import { creditGame, utc8Day, EFFORT_GAMES_FULL } from '../../league/effort.js';
+import { creditGame, utc8Day, lockRound, EFFORT_GAMES_FULL } from '../../league/effort.js';
+import { PRED_P_MIN, PRED_P_MAX } from '../../league/predict.js';
 import { PITCHER_GROUPS } from '../../league/guild_seats.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
 import { refusal as claimRefusal, claimPlayer, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
@@ -385,10 +386,23 @@ export const list = guarded(async ({ request, db }) => {
  * 3 games = a full day, more add nothing, a new UTC+8 day starts at 0). The client is trusted up to that cap. At the cap nothing is written; below it
  * one UPDATE of his own row, guarded by the text it read (a concurrent call finds it moved: 409 busy). The first game of a day also bumps the public
  * counter meta 'active_games' = '<UTC+8 day>:<players>' (shown by GET /api/freeagents as `active`). The game itself is never sent (rule 24). */
-export const game = guarded(async ({ db, agent, now = Date.now() }) => {
+/* #1206 (預測 T4): an optional body { pick: { id, p } } locks his pick in the same guarded UPDATE: player.preds[day8] gets
+ * { n, pick, lockedAt, roles } (roles = 'leader' / 'coach' he holds right now, read here, never from the client; #1210). The answer adds
+ * { n, round }: the browser fetches drand `round` (the one after the lock, league/effort.js lockRound) and seeds the game with
+ * predSeed(beacon, pid, n); drand unreachable = void. A bad pick is ignored (the game still counts, unpredicted). The credit is unchanged. */
+const PICK_ID = /^[a-z0-9.-]{1,32}$/;
+export const cleanPick = x => (x && typeof x === 'object' && typeof x.id === 'string' && PICK_ID.test(x.id) && typeof x.p === 'number'
+  && x.p >= PRED_P_MIN - 1e-9 && x.p <= PRED_P_MAX + 1e-9 ? { id: x.id, p: Math.round(x.p * 10000) / 10000 } : null);
+export const game = guarded(async ({ request, db, agent, now = Date.now() }) => {
   const r = await db.prepare('SELECT pid, player, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
   if (!r) return fail(404, 'none');
-  const c = creditGame(JSON.parse(r.player), { growthDay: Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), day8: utc8Day(now) });
+  const body = request ? await readBody(request) : null, pick = cleanPick(body && body.pick);
+  let lock = null;
+  if (pick) {
+    const g = await db.prepare('SELECT leader, coach FROM guilds WHERE leader = ?1 OR coach = ?1').bind(agent.id).first();
+    lock = { pick, lockedAt: now, roles: g ? [...(g.leader === agent.id ? ['leader'] : []), ...(g.coach === agent.id ? ['coach'] : [])] : [] };
+  }
+  const c = creditGame(JSON.parse(r.player), { growthDay: Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), day8: utc8Day(now), lock });
   if (!c.changed) return json(200, { ok: true, games: c.games, full: c.games >= EFFORT_GAMES_FULL, ...(c.player && c.player.train ? {} : { grows: false }) });
   const done = await db.prepare('UPDATE players SET player = ?2 WHERE agent_id = ?1 AND player = ?3').bind(agent.id, JSON.stringify(c.player), r.player).run();
   if (!done.meta.changes) return fail(409, 'busy');
@@ -396,7 +410,7 @@ export const game = guarded(async ({ db, agent, now = Date.now() }) => {
     const d = String(utc8Day(now));
     await db.prepare("INSERT INTO meta (k, v) VALUES ('active_games', ?1 || ':1') ON CONFLICT(k) DO UPDATE SET v = CASE WHEN v LIKE ?1 || ':%' THEN ?1 || ':' || (CAST(substr(v, length(?1) + 2) AS INTEGER) + 1) ELSE ?1 || ':1' END").bind(d).run().catch(() => {});
   }
-  return json(200, { ok: true, games: c.games, full: c.games >= EFFORT_GAMES_FULL });
+  return json(200, { ok: true, games: c.games, full: c.games >= EFFORT_GAMES_FULL, ...(c.lock ? { n: c.lock.n, round: lockRound(c.lock.lockedAt) } : {}) });
 }, { needKey: true });
 
 /* POST /api/player/release: this agent lets his player go (解約). The row stays (records are append-only); he loses his agent,

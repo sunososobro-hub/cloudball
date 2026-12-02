@@ -8,21 +8,45 @@
  *   creditGame(player, a)        { player, games, first, changed }: one started game. The player gets `games = {d, n}` and
  *                                `bonus[growthDay] = ACTIVE_BONUS * min(1, n / EFFORT_GAMES_FULL)`; at EFFORT_GAMES_FULL nothing changes
  *                                (changed false: the server writes nothing). Cells older than his checkpoint are dropped, so the
- *                                row never grows beyond a few cells. A 系統 filler or a player with no training split is never changed. */
+ *                                row never grows beyond a few cells. A 系統 filler or a player with no training split is never changed.
+ *                                a.lock = { pick: { id, p }, lockedAt, roles } (#1206, 預測 T4): a game that counts also stores the lock
+ *                                `{ n, pick, lockedAt, roles }` under `preds[day8]` in the same row (no extra write, #808); days older than
+ *                                PRED_KEEP_DAYS are dropped. The credit is unchanged: until the nightly recompute (T6) every predicted game
+ *                                pays PRED_VOID (league/predict.js), which is exactly today's 1/EFFORT_GAMES_FULL, so nobody's growth moves.
+ *                                A game past the cap stores no lock (later games are just for fun). The pick never reaches the engine (rule 10).
+ *   lockRound(lockedAtMs)        the drand round whose randomness seeds the predicted game: the round after the lock (advisor R4 on #1200)
+ *   predSeed(beacon, pid, n)     the game seed (32-bit unsigned) = sha256(beacon | pid | n); no beacon = the game is void, never a client seed */
 import { ACTIVE_BONUS } from './training.js';
+import { roundAt, sha256Hex, isBeacon } from './kickoff_seed.js';
 
 export const EFFORT_GAMES_FULL = 3;
 const DAY_MS = 86400000, UTC8_MS = 8 * 3600000;
 export const utc8Day = ms => Math.floor((ms + UTC8_MS) / DAY_MS);
 export const gamesToday = (player, day8) => (player && player.games && player.games.d === day8 && Number.isInteger(player.games.n) ? Math.min(EFFORT_GAMES_FULL, Math.max(0, player.games.n)) : 0);
+export const PRED_KEEP_DAYS = 2;   /* UTC+8 days of locks kept in the row: today and yesterday, so the nightly export still sees yesterday's */
+const SEED_HEX_DIGITS = 8;         /* 32 bits, the engine's seed width (as league/kickoff_seed.js) */
+export const lockRound = lockedAtMs => roundAt(Math.ceil(lockedAtMs / 1000)) + 1;
+export function predSeed(beacon, pid, n) {
+  if (!isBeacon(beacon)) throw new Error('predSeed: beacon must be a drand randomness (64 hex digits)');
+  return parseInt(sha256Hex(`${beacon}|${pid}|${n}`).slice(0, SEED_HEX_DIGITS), 16) >>> 0;
+}
 const round4 = x => Math.round(x * 10000) / 10000;
 
-export function creditGame(player, { growthDay, day8 }) {
+export function creditGame(player, { growthDay, day8, lock = null }) {
   if (!player || player.system || !player.train) return { player, games: 0, first: false, changed: false };
   const n = gamesToday(player, day8);
   if (n >= EFFORT_GAMES_FULL) return { player, games: n, first: false, changed: false };
   const keep = player.ckpt ? player.ckpt.day : 0, bonus = {};
   for (const [d, v] of Object.entries(player.bonus || {})) if (Number(d) >= keep && typeof v === 'number') bonus[d] = v;
   bonus[growthDay] = round4(ACTIVE_BONUS * Math.min(1, (n + 1) / EFFORT_GAMES_FULL));
-  return { player: { ...player, bonus, games: { d: day8, n: n + 1 } }, games: n + 1, first: n === 0, changed: true };
+  const out = { ...player, bonus, games: { d: day8, n: n + 1 } };
+  let rec = null;
+  if (lock && lock.pick) {
+    const preds = {};
+    for (const [d, list] of Object.entries(player.preds || {})) if (Number(d) > day8 - PRED_KEEP_DAYS && Array.isArray(list)) preds[d] = list;
+    rec = { n: n + 1, pick: lock.pick, lockedAt: lock.lockedAt, roles: lock.roles || [] };
+    preds[day8] = [...(preds[day8] || []), rec];
+    out.preds = preds;
+  }
+  return { player: out, games: n + 1, first: n === 0, changed: true, lock: rec };
 }
