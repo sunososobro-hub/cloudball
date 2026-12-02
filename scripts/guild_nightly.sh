@@ -5,6 +5,7 @@
 #   1. fetch the export (league/tools/guild_nightly.mjs fetch), pick date / season / night / kickoff round (`when`; SKIP when dev already has the night)
 #   2. write the lock alone (guild_night.mjs --round, no game played) and push it on branch fix/1060-s<UTC yyyymmddHHMM>: public before kickoff
 #   3. sleep to kickoff, fetch the beacon of that round (beacon.mjs), play the night (--round --beacon; refuses a lock that changed)
+#   3b. 預測 hits of the day before (league/tools/pred_hits.mjs, #1208), committed with the night
 #   4. write .deploy-stamp (#817: Cloudflare builds dev only when it changes), push, open the PR into dev, auto-merge on
 # No beacon after BEACON_TRIES: the PR carries the lock alone (the page says 延播) and the next night plays the same night number.
 #
@@ -26,6 +27,13 @@ eval "$(node league/tools/guild_nightly.mjs when)"
 if [ "${SKIP:-0}" = 1 ]; then echo "guild night $DATE is already on dev"; exit 0; fi
 TITLE="guild night $DATE (season $SEASON night $NIGHT)"
 if [ "$DRY" != 1 ] && gh api "repos/$R/pulls?state=open&base=dev&per_page=100" --jq '.[].title' | grep -qxF "$TITLE"; then echo "open PR already: $TITLE"; exit 0; fi
+
+# 預測 recompute (#1208): replay yesterday's (UTC+8) locked picks on this checkout's engine -> league/site/preds/hits-<date>.json.
+# A lock made on another engine commit is void, never replayed here. A failure here never stops the night.
+git fetch -q --unshallow origin 2>/dev/null || true
+ENG=$(git log -1 --format=%H -- engine)
+PDATE=$(date -u -d "$DATE -1 day" +%F)
+node league/tools/pred_hits.mjs --export "$EXP" --date "$PDATE" --commit "$ENG" --write || echo "preds: hits-$PDATE not written"
 
 B="fix/1060-s$(date -u +%Y%m%d%H%M)"
 ARGS=(--export "$EXP" --date "$DATE" --season "$SEASON" --night "$NIGHT" --commit "$DEV" --round "$ROUND" --plan --write)
@@ -52,6 +60,7 @@ else
 fi
 echo "$(date -u +%Y-%m-%dT%H:%MZ) $DEV" > .deploy-stamp
 git add league/site/guilds .deploy-stamp
+git add league/site/preds 2>/dev/null || true
 git commit -q -m "guild night $DATE: $STATE, deploy stamp (#1060)"
 push
 if [ "$DRY" = 1 ]; then git show --stat --format=%s HEAD~1 HEAD; exit 0; fi
