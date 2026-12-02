@@ -16,6 +16,8 @@
  *   playedByGrowthDay(shard, key, kind, createdAt, dateOf)  { "<growth day>": units } of a member: playedFromLines with each night mapped through
  *                                  `dateOf(night)` (night files: { season, night, date }) to its growth day; an unknown night, a night before he
  *                                  existed or a bad date gives nothing. Feed it to withExperience. The server wiring (agents.js) is left.
+ *   dateOfStandings(standings, season)  part 6: the `dateOf` for playedByGrowthDay from guilds/standings.json `dates` ({ "<night>": date }, written by
+ *                                  guild_night.js); another season, no `dates` or a bad file gives a function that knows no night.
  * growTo's own DAILY_CAP still limits the whole day (training + mini-game + experience). */
 import { BASE_GAIN } from './training.js';
 import { LINE_COLS, PIT_COLS } from './guild_night.js';
@@ -67,4 +69,11 @@ export function playedByGrowthDay(shard, key, kind, createdAt, dateOf) {
     if (day !== null) out[day] = (out[day] || 0) + units;
   }
   return out;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+export function dateOfStandings(standings, season) {
+  const ok = standings && typeof standings === 'object' && standings.season === season && standings.dates && typeof standings.dates === 'object' && !Array.isArray(standings.dates);
+  const dates = ok ? standings.dates : {};
+  return night => (Number.isInteger(night) && night >= 0 && Object.prototype.hasOwnProperty.call(dates, night) && DATE.test(dates[night]) ? dates[night] : undefined);
 }
