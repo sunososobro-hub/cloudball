@@ -81,7 +81,7 @@ const placeInSystem = async (db, agent) => {
   return done.meta.changes ? myGuild(db, agent) : null;
 };
 
-/* #1046 (owner 2026-11-29): a guild enters 開打 (games against other guilds) only with every seat taken; 練習賽 stays open (stand-ins fill empty spots).
+/* #1046 (owner 2026-11-29): a guild enters 友誼賽 (games against other guilds) only with every seat taken; 友誼賽 stays open (stand-ins fill empty spots).
  * `ready` in the guild view; a future 報名 route answers `entryRefusal(<members>)` when it is not null (409 notfull with have / need). */
 export const NOT_FULL = 'notfull';
 export const isReady = members => members >= GUILD_SEATS;

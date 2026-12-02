@@ -57,7 +57,7 @@ const tacticsOf = p => {
   return { tactics: freezeSet(t) };
 };
 
-/* #918 part 10: the guild's saved starter (rotation slot 0..SP_SLOTS-1) rides in the lock so another guild's 開打 can use it; no valid `sp` = no key (an old lock stays byte for byte) */
+/* #918 part 10: the guild's saved starter (rotation slot 0..SP_SLOTS-1) rides in the lock so another guild's 友誼賽 can use it; no valid `sp` = no key (an old lock stays byte for byte) */
 const SP_SLOTS = 5;
 const BAT_SLOTS = 9;
 const spOf = g => (Number.isInteger(g.sp) && g.sp >= 0 && g.sp < SP_SLOTS ? { sp: g.sp } : {});

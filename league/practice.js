@@ -1,4 +1,4 @@
-/* 練習賽 (#810 part 1): a practice game is computed in the browser at $0 and never touches the server.
+/* 友誼賽 (#810 part 1): a practice game is computed in the browser at $0 and never touches the server.
  * Pure: no imports of the network, no clock, no randomness, no DOM. The caller hands in the engine.
  * Never official (rule 24): nothing here reads or writes the ledger, standings or any player's stats.
  *

@@ -1,4 +1,4 @@
-/* 練習賽 with a guild lineup (#800 part 7, league/practice_guild.js). Fails when
+/* 友誼賽 with a guild lineup (#800 part 7, league/practice_guild.js). Fails when
  *   - the members do not survive link -> parse, or a bad link is accepted,
  *   - the same link does not replay the same game byte for byte, or one game makes any network call,
  *   - the guild's members do not actually play (names missing from the box score) or the other team's roster is touched,
@@ -123,12 +123,12 @@ for (const [what, o] of [['same team', { base: 0, opp: 0 }], ['no members', { me
   const q = vl.link ? new URL(vl.link, 'https://example.test/').searchParams : null;
   if (!q || !q.get('m').endsWith('~o.876543210') || !q.get('n').endsWith('~o.102345678')) fail(`versusLink does not carry both orders: ${vl.link || vl.problem}`);
   else { const v = guildPlay(q.get('x'), q.get('m'), ROSTERS, q.get('n')), vp = guildPlay(q.get('x'), memberParam({ side: 1, members: G.members }), ROSTERS, memberParam({ side: 0, members: G.members }));
-    if (v.status !== 'ok' || v.rosters[2].bat[0].name !== vp.rosters[2].bat[1].name || v.rosters[0].bat[0].name !== vp.rosters[0].bat[8].name) fail('開打 link does not play both saved orders'); }
+    if (v.status !== 'ok' || v.rosters[2].bat[0].name !== vp.rosters[2].bat[1].name || v.rosters[0].bat[0].name !== vp.rosters[0].bat[8].name) fail('友誼賽 link does not play both saved orders'); }
   const pl2 = practiceLink({ members: G.members, base: 0, opp: 2, bo: rev, seed: 77, commit: 'abcdef1' });
   if (!pl2.link || !new URL(pl2.link, 'https://example.test/').searchParams.get('m').endsWith('~o.876543210')) fail('practiceLink does not carry the saved order');
   const o1 = guildOpening(friendlyParam(A), mo, engine, ROSTERS), o2 = guildOpening(friendlyParam(A), mo, engine, ROSTERS);
   if (o1.status !== 'ok' || JSON.stringify(o1.opening.game.stream) !== JSON.stringify(o2.opening.game.stream)) fail('an ordered link does not replay the same game'); }
-/* #1001 part 7: a guild with no base team plays its 練習賽 on generated stand-ins (`s.<median>` in m=): 0, 3 and 9 members all play a full game, the
+/* #1001 part 7: a guild with no base team plays its 友誼賽 on generated stand-ins (`s.<median>` in m=): 0, 3 and 9 members all play a full game, the
  * stand-ins never come from the named team, the same link replays byte for byte, and links without the item stay as they were */
 { const NINE = [...['C', '1B', '2B', '3B', 'SS', 'LF', 'CF'].map((pos, i) => ({ player: { name: `員${i}`, kind: 'bat', pos, ovr: 60 } })), { player: { name: '投一', kind: 'pit', pos: 'SP', ovr: 70 } }, { player: { name: '投二', kind: 'pit', pos: 'RP', ovr: 65 } }];
   const official = new Set(ROSTERS[0].bat.concat(ROSTERS[0].pit, ROSTERS[0].bench || []).map(p => p.name));
