@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>友誼賽・雲端職棒</title>
+<script>/* #1216 F3: friendly.html is no longer a sandbox. A visitor's entry is watching, so a plain visit goes to the videos tab of the
+ * front page. Only the 試試看 link of the 經紀人 box (agent.html, `?t=`) still opens the picker until F2 moves it into the 友誼賽 box.
+ * Shared games are play.html?x=... links and never pass through here, so they keep working. */
+(function () { if (!new URLSearchParams(location.search).has('t')) location.replace('index.html#games'); })();</script>
 <script src="ui/site.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;600;700;800&display=swap" rel="stylesheet">

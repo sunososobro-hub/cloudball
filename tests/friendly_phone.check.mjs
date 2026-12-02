@@ -22,7 +22,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const server = createServer(async (req, res) => {
   const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '') || 'index.html', file = path.resolve(ROOT, rel);
   if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403).end(); return; }
-  try { res.writeHead(200, { 'content-type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream' }).end(await readFile(file)); } catch { res.writeHead(404).end(); }
+  let body; try { body = await readFile(file); } catch { res.writeHead(404).end(); return; }
+  res.writeHead(200, { 'content-type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream' }).end(body);
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const ORIGIN = `http://127.0.0.1:${server.address().port}`;
@@ -35,7 +36,9 @@ try {
   page.on('pageerror', e => bad(`page error: ${e.message}`));
   await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: CPU_SLOWDOWN });
   const t0 = Date.now();
-  await page.goto(`${ORIGIN}/friendly.html`);
+  await page.goto(`${ORIGIN}/friendly.html`);   /* #1216 F3: a plain visit goes to the videos tab */
+  await page.waitForURL(u => u.pathname.endsWith('/index.html') && u.hash === '#games', { timeout: READY_MS }).catch(() => bad(`plain friendly.html stays on ${page.url()}`));
+  await page.goto(`${ORIGIN}/friendly.html?t=1`);   /* the 試試看 link of the 經紀人 box still opens the picker */
   await page.waitForSelector('#form:not([hidden])', { timeout: READY_MS });
   const bootMs = Date.now() - t0;
   const lay = await page.evaluate(() => ({
