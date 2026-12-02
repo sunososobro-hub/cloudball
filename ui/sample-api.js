@@ -5,6 +5,7 @@
  * why 'preview'. The one exception is the silent sign-up (POST /api/agent): the maker only shows after it, and it saves nothing. */
 import { GUILD_SEATS } from '../league/guild_seats.js';
 import { defaultSet, pointsUsed, AGENT_POOL } from '../league/agentset.js';
+import { ODDS_SIMS, RUNS_LINES, K_LINES, RA_MAX } from '../league/odds.js';
 export const PREVIEW_WHY = 'preview';
 export const PREVIEW_NOTE = '預覽站只能看畫面，不能存。';
 
@@ -60,3 +61,14 @@ export const SAMPLE_CLAIMABLE = [
   { ...bat('sample-c1', '樣本・周小星', 31, '2B', { con: 50, pow: 44, eye: 51, spd: 57, arm: 49, def: 53, ovr: 50 }), free: false },
   { ...pit('sample-c2', '樣本・鄭小浪', 41, 'RP', { stuff: 52, ctrl: 50, arm: 53, ovr: 52 }) },
 ];
+/* #1207 part 4: 預測 on the mirror. The 友誼賽 pick box shows this hand-written table (league/odds.js computeOdds shape, lines from its
+ * constants) at once instead of running ODDS_SIMS engine games in a worker; nothing is locked or paid there (creditPlay skips the mirror). */
+const keyed = (lines, ps) => Object.fromEntries(lines.map((l, i) => [String(l), ps[i]]));
+const sampleBat = [[0.66, 0.27, 0.06], [0.63, 0.25, 0.05], [0.68, 0.36, 0.13], [0.65, 0.38, 0.16], [0.61, 0.31, 0.11], [0.58, 0.24, 0.07], [0.55, 0.2, 0.05], [0.52, 0.17, 0.04], [0.5, 0.15, 0.03]];
+export const SAMPLE_ODDS = {
+  sims: ODDS_SIMS, seed: 0, hash: '00000000',
+  team: { win: 0.47, runsOver: keyed(RUNS_LINES, [0.56, 0.45, 0.35]) },
+  bat: sampleBat.map(([hit, tb2, hr]) => ({ hit, tb2, hr })),
+  sp: { kOver: keyed(K_LINES, [0.51, 0.36]), raMax: keyed(RA_MAX, [0.42, 0.58]) },
+};
+export const mirrorOdds = site => site && site.name === 'mirror' ? SAMPLE_ODDS : null;
