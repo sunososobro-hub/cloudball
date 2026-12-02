@@ -20,3 +20,8 @@
 #mine dl.r dt{color:var(--muted);font-size:13px;letter-spacing:.15em}#mine dl.r dd{margin:0;font-weight:700}
 #mine .left,#maker .left{font-size:14px}
 @media(min-width:900px){#maker,#mine{padding:26px 30px}}
+/* #1207 part 2: 預測 pick box inside the 友誼賽 box (ui/pick_box.js); the chosen one is aria-pressed */
+#mine .pick{display:grid;gap:8px;margin:12px 0}#mine .pick h4{margin:0}
+#mine .pick .pick-choice{display:grid;gap:2px;min-height:44px;padding:8px 14px;text-align:left;background:#fff;color:#0f1c33;border:1px solid var(--line);border-radius:10px}
+#mine .pick .pick-choice[aria-pressed=true]{border:2px solid #0d2a5c;background:#eef3fb}
+#mine .pick .pick-label{font-weight:700}#mine .pick .pick-mult{font-weight:700;color:#0d2a5c}#mine .pick .pick-ability,#mine .pick .pick-line{font-size:13px;color:var(--muted)}

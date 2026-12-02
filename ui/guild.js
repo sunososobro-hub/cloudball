@@ -18,6 +18,10 @@ import { GUILD_SEATS } from '../league/guild_seats.js';
 import { EFFORT_GAMES_FULL, utc8Day, gamesToday } from '../league/effort.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
 import { sampleOr, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
+import { ROSTERS } from '../league/players.js';
+import { oddsFor } from './odds_client.js';
+import { pickBox, pickChoices } from './pick_box.js';
+import { matchupOf, whoOf } from './friendly_pick.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
 const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', handover: '先交棒領隊：球團還有其他球迷，請先把領隊交給其中一位。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', autolimit: '今天自動招募的建團名額已用完，明天再試，或改選手動招募。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
@@ -299,22 +303,38 @@ async function friendlyBox(parent, g) {
   const opp = guildOpp || { name: TEAMS[Number(pick.id)].short, team: Number(pick.id) };
   box.replaceChildren(el('p', 'left', '跟抽到的對手馬上打一場，不算戰績。'));
   opponentPanel(box, opp);
+  /* the seed is drawn once, before the start, so the 預測 odds (#1207 part 2) see the very rosters the game plays (stand-ins depend on it) */
+  const seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
+  let r;
+  if (guildOpp) {
+    const t = versusTeams(g.base ? g.base.id : '', guildOpp.base, teamIds);
+    r = t && versusLink({ mine: practiceMembers(g), theirs: guildOpp.members, baseMine: t.mine, baseTheirs: t.theirs, spMine: (g.lineup && g.lineup.sp) || 0, spTheirs: guildOpp.sp, boMine: savedOrder(g), boTheirs: guildOpp.bo, standinMine: g.base ? undefined : median, standinTheirs: guildOpp.base ? undefined : median, seed, commit: ENGINE_PIN.commit });
+  } else {
+    const home = mineBase >= 0 ? mineBase : TEAMS.findIndex((t, i) => i !== opp.team);
+    r = practiceLink({ members: practiceMembers(g), base: home, opp: opp.team, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit, standin: g.base ? undefined : median });
+  }
+  const pickSlot = el('div', 'pick-slot');
+  box.append(pickSlot);
+  if (r && r.link) predictBox(pickSlot, g, r.link, guildOpp ? `guild:${guildOpp.id}` : `team:${opp.team}`);
   const go = el('button', 'btn', '開始友誼賽'); go.type = 'button';
   go.onclick = () => {
-    const seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
-    let r;
-    if (guildOpp) {
-      const t = versusTeams(g.base ? g.base.id : '', guildOpp.base, teamIds);
-      r = t && versusLink({ mine: practiceMembers(g), theirs: guildOpp.members, baseMine: t.mine, baseTheirs: t.theirs, spMine: (g.lineup && g.lineup.sp) || 0, spTheirs: guildOpp.sp, boMine: savedOrder(g), boTheirs: guildOpp.bo, standinMine: g.base ? undefined : median, standinTheirs: guildOpp.base ? undefined : median, seed, commit: ENGINE_PIN.commit });
-    } else {
-      const home = mineBase >= 0 ? mineBase : TEAMS.findIndex((t, i) => i !== opp.team);
-      r = practiceLink({ members: practiceMembers(g), base: home, opp: opp.team, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit, standin: g.base ? undefined : median });
-    }
     if (!r || !r.link) { say('這場開不了，等一下再試。', true); return; }
     creditPlay();
     location.href = r.link;
   };
   box.append(go, sweatLine());
+}
+
+/* 預測 (#1207 part 2): after the opponent panel, the odds of this matchup (「算賠率中…」 while the worker runs, cached per matchup) and the
+ * pick box. Display only (rule 10): the game link is the same with or without a pick. Not yet locked or settled (left for the next part). */
+function predictBox(slot, g, link, oppId) {
+  const m = matchupOf(link, ROSTERS, { date: dayKey(), guildId: g.id, oppId });
+  if (!m) return;
+  const line = el('p', 'left', '算賠率中…');
+  slot.replaceChildren(line);
+  oddsFor(m, { onProgress: t => { line.textContent = t; } })
+    .then(odds => slot.replaceChildren(pickBox(document, pickChoices(odds, whoOf(g, m)), c => { slot.dataset.pick = c.id; })))
+    .catch(() => { line.textContent = '預測：賠率暫時算不出來，直接開始也可以。'; });
 }
 
 /* 打序: the nine batting slots in batting order + the starting pitcher's rotation slot (#800 part 3); only the 總教練 edits, everyone sees it.
