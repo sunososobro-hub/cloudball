@@ -4,6 +4,7 @@ import { DATA_FILES, MY_PLAYER_KEY, TABS, combine, mergeCreated, mergeLeavers, r
 import { lockPaths } from '../league/practice_lock.js';
 import { movesFrom, freeLeavers } from '../league/npc_leave.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
+import { loadCreated } from './site/created.js';
 import { SEEN_KEY, lastRoll } from './site/me.js';
 import { sampleOr, mirrorMyId, PREVIEW_NOTE } from './sample-api.js';
 const $ = id => document.getElementById(id);
@@ -59,9 +60,8 @@ $('view').addEventListener('click', e => { const m = e.target.closest && e.targe
   const b = e.target.closest && e.target.closest('button[data-act]'); return b ? releaseMine(b.dataset.act, $('view').querySelector('.switch-msg')) : undefined; });
 addEventListener('hashchange', draw);
 draw();
-/* created players (#399): the D1 list, ONE call per load (#806: D1 bills the rows read; the newest PAGE_SIZE players show); no answer (closed, offline, no API on this host) = no rows, no error screen */
-const FA_PAGES = 1;
-async function created() { const rows = []; let after = ''; for (let pg = 0; pg < FA_PAGES; pg++) { const r = await get(`/api/freeagents?sort=new${after}`); if (!r || !r.ok || !Array.isArray(r.players)) break; rows.push(...r.players); if (!r.more || !r.next) break; after = `&after=${encodeURIComponent(r.next)}`; } return rows; }
+/* created players (#399, #1226): static league/site/created.json first, the D1 list through the API as fallback (ui/site/created.js); no answer = no rows, no error screen */
+const created = () => loadCreated(get);
 const KEYS = Object.keys(DATA_FILES); /* teams, players, games, farm (#600 part 3: 二軍 replays), trial (#743: 試跑 season) */
 /* today's date in Taipei (the league's night), for the 試跑 season panel */
 const taipeiDay = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);

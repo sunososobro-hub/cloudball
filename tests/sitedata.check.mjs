@@ -5,6 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { temperOf } from '../league/temper.js';
+import { loadCreated, CREATED_FILE } from '../ui/site/created.js';
 import { DATA_FILES, TABS, FILTERS, combine, mergeCreated, render, myPlayerView, replayLink, safeUrl, seasonLabel } from '../ui/site-data.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -159,6 +160,18 @@ if (any) { const d = combine(real); for (const [tab] of TABS) { const h = render
   if (riv(open(full)).length || nem(open(full)).length || riv(open({ ...full, trial: { ...trial, seasons: [{ n: 1 }, { n: 2 }] }, today: '2026-11-02' })).length) bad('rivals: no file, no date or no rivals key -> no line');
   for (const tab of ['minors', 'fa']) { const id = tab === 'minors' ? 'a2' : 'a3', d = { ...at('2026-11-02'), trial: { ...trial, seasons: [{ n: 1, rivals: { nemesis: {}, top: { [id]: [{ id: 'a1', points: 2 }] } } }, { n: 2 }] } };
     if (!(riv(render(tab, d, '', 'all', id))[0] || '').includes('&lt;b&gt;王大明')) bad(`rivals: the ${tab} open card shows its grudge line, names escaped`); }
+}
+/* #1226 part 2: created players come from the static file when it is usable (no API request), else from the API pages */
+{
+  const row = id => ({ id, kind: 'bat', player: { name: id }, ratings: {} });
+  const run = async files => { const seen = []; const rows = await loadCreated(async u => { seen.push(u); return files[u] ?? null; }); return { seen, ids: rows.map(r => r.id).join() }; };
+  const st = await run({ [CREATED_FILE]: { ok: true, players: [row('s1'), row('s2')] }, '/api/freeagents?sort=new&page=0': { ok: true, players: [row('api')] } });
+  if (st.ids !== 's1,s2' || st.seen.some(u => u.startsWith('/api/'))) bad(`#1226: a usable static file is the whole list and makes no API request (got ${st.ids} via ${st.seen})`);
+  for (const [nm, f] of [['missing', null], ['bad shape', { ok: true }], ['not ok', { ok: false, players: [row('x')] }]]) {
+    const r = await run({ [CREATED_FILE]: f, '/api/freeagents?sort=new&page=0': { ok: true, players: [row('a1')], more: true }, '/api/freeagents?sort=new&page=1': { ok: true, players: [row('a2')] } });
+    if (r.ids !== 'a1,a2') bad(`#1226: static file ${nm} falls back to the API pages (got ${r.ids})`);
+  }
+  if ((await run({})).ids !== '') bad('#1226: no static file and no API = no rows');
 }
 const html = readFileSync(path.join(ROOT, 'index.html'), 'utf8'), page = readFileSync(path.join(ROOT, 'ui/site-page.js'), 'utf8');
 if (!/ui\/site-page\.js/.test(html)) bad('index.html must load ui/site-page.js');
