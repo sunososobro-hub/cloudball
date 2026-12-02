@@ -7,7 +7,7 @@ import { TEAMS } from '../league/teams.js';
 import { ENGINE_PIN } from '../league/engine_pin.js';
 import { practiceMembers, practiceLink, versusLink } from '../league/practice_guild.js';
 import { dayKey } from './day_key.js';
-import { pickOpponent } from '../league/practice_opponent.js';
+import { opponentForGame } from '../league/friendly_slate.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL } from '../league/guild_record.js';
 import { lockUrl, versusOpponents, versusTeams } from '../league/guild_versus.js';
@@ -24,10 +24,7 @@ const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了
 /* #1046: 創團 choices (the server's RECRUIT_AUTO / RECRUIT_MANUAL, functions/lib/guild.js), the form's default first */
 const RECRUIT_AUTO = 'auto', RECRUIT_MANUAL = 'manual';
 const RECRUIT = [[RECRUIT_AUTO, '自動招募', '創團時馬上用系統球員把空位補滿。'], [RECRUIT_MANUAL, '手動招募', '空位先留著，之後自己簽系統球員、複製邀請或按自動補滿。']];
-/* #1046: 開打 (and any future 報名) only with every seat taken; `ready` comes from the server, the count is the fallback */
-const isReady = (g, seats) => (typeof g.ready === 'boolean' ? g.ready : g.members.length >= seats);
 const countText = (g, seats) => `${g.members.length}／${seats}`;
-const entryText = (g, seats) => `滿 ${seats} 人才能報名（目前 ${countText(g, seats)}）。`;
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const say = (text, err) => { const s = $('status'); s.textContent = text; s.hidden = !text; s.classList.toggle('err', !!err); };
@@ -44,7 +41,7 @@ async function api(method, body, path = '') {
     return { status: res.status, body: json && typeof json === 'object' ? json : null };
   } catch (e) { return { status: 0, body: null }; }
 }
-/* #1073: 汗水. One small POST per started 練習賽 / 開打 (at the moment a game starts) credits his daily growth bonus on the server
+/* #1073: 汗水. One small POST per started 友誼賽 (at the moment a game starts) credits his daily growth bonus on the server
  * (POST /api/player/game, league/effort.js: 3 games = a full day, more add nothing). The game itself is never sent. No key / no player / closed = no count, the game still plays. */
 const sweat = { n: 0 };
 const authHeader = () => ({ authorization: `Bearer ${getKey()}` });
@@ -143,8 +140,7 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
   s.appendChild(ul);
   s.appendChild(el('p', 'left', g.base ? `其他位置由電腦球員補上（最多 ${seats} 位隊員）。` : `空著的位置比賽時由替補球員上場（最多 ${seats} 位隊員）。`));
   lineupBox(s, g, iAmCoach);
-  practiceBox(s, g);
-  versusBox(s, g, seats);
+  friendlyBox(s, g);
   if (iAmLeader) recruitBox(s, g, seats);
   const link = el('input'); link.type = 'text'; link.readOnly = true; link.value = inviteUrl(g); link.setAttribute('aria-label', '邀請連結');
   const copy = el('button', 'btn', '複製邀請連結'); copy.type = 'button';
@@ -259,74 +255,55 @@ function restBox(parent, g) {
   box.append(b);
 }
 
-/* #918 part 12: the saved batting order goes into the 練習賽 / 開打 link (nothing saved = the automatic order, no link item) */
+/* #918 part 12: the saved batting order goes into the 友誼賽 link (nothing saved = the automatic order, no link item) */
 const savedOrder = g => (g.lineup && g.lineup.saved ? g.lineup.batting : undefined);
 
-/* 練習賽 (#800 part 7, #810): any member plays his guild's lineup against an NPC team, computed in the browser by play.html from a link that carries the members.
- * Zero server calls, never counted (rule 24); no daily game limit (#1171). The guild is the home side, its starter is the saved one. */
-/* #1001 part 7: a guild with no base team plays on stand-ins (median 一軍 overall from players.json, frozen into the link); the home team index only names the side */
-async function practiceBox(parent, g) {
-  const box = el('div', 'practice');
-  parent.append(el('h3', null, '練習賽'), box);
-  let base = g.base ? TEAMS.findIndex(t => t.id === g.base.id) : -1, standin;
-  if (!g.base) {
-    const players = await getJson('league/site/players.json');
-    if (!players) { box.appendChild(el('p', 'left', '練習賽：暫時開不了，等一下再試。')); return; }
-    standin = tierMedian(players, FIRST_TIER);
-  }
-  const opp = pickOpponent({ teamCount: TEAMS.length, base, day: dayKey(), guildId: g.id });
-  if (standin !== undefined) base = TEAMS.findIndex((t, i) => i !== opp);
-  const draw = () => {
-    box.replaceChildren(el('p', 'left', '跟電腦球隊打一場，馬上開打，不算戰績。'), el('p', 'left', `今天對手：${TEAMS[opp].short}`));
-    const go = el('button', 'btn', '開始練習賽'); go.type = 'button'; go.disabled = base < 0;
-    go.onclick = () => {
-      const seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
-      const r = practiceLink({ members: practiceMembers(g), base, opp, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit, standin });
-      if (!r.link) { say('這場開不了，等一下再試。', true); return; }
-      creditPlay();
-      location.href = r.link;
-    };
-    box.append(go, sweatLine());
-  };
-  await loadSweat();
-  draw();
+/* 友誼賽 (#1216 part 4, owner 2026-12-02): ONE instant mode, replaces 練習賽 and 開打. The 球團 plays its own lineup against a DRAWN opponent
+ * (league/friendly_slate.js: computer teams + the locked 球團, seeded by day + guild id, game n of the day meets slate n; nobody chooses). The opponent's lineup is shown
+ * before the start. Empty seats on both sides are stand-ins (no 26-seat requirement). Computed in the browser by play.html from a link: zero server calls, never counted (rule 24), no daily limit (#1171). */
+const lineupLine = m => `${m.player.name}（${POS[m.player.pos] || m.player.pos}・綜合 ${m.player.ovr}）`;
+function opponentPanel(box, o) {
+  if (!o.members) { box.append(el('p', 'left', `對手：${o.name}（電腦球隊，陣容由球隊名單上場）`)); return; }
+  const bats = o.members.filter(m => m.player.kind === 'bat'), pits = o.members.filter(m => m.player.pos === 'SP');
+  const order = o.bo.filter(i => i < bats.length).map(i => bats[i]);
+  box.append(el('p', 'left', `對手：${o.name}（${o.members.length} 人）`));
+  const ol = el('ol', 'roster');
+  order.forEach((m, i) => ol.appendChild(el('li', 'p', `第 ${i + 1} 棒：${lineupLine(m)}`)));
+  box.append(ol, el('p', 'left', `先發投手：${pits[o.sp] || pits[0] ? lineupLine(pits[o.sp] || pits[0]) : '替補投手'}`));
 }
-
-/* 開打 (#918 part 9): a friendly against another guild's published members (last nightly lock), computed in the browser like 練習賽: zero server calls, never counted (rule 24),
- * the same daily limit. The other guild's starter is its saved one (`sp` in the lock). */
-async function versusBox(parent, g, seats) {
+async function friendlyBox(parent, g) {
   const box = el('div', 'practice versus'), teamIds = TEAMS.map(t => t.id);
-  parent.append(el('h3', null, '開打（跟別的球團打）'), box);
-  if (!isReady(g, seats)) { box.append(el('p', 'left', entryText(g, seats)), el('p', 'left', '練習賽不受影響：空位由替補球員上場。')); return; }
-  box.appendChild(el('p', 'left', '讀取對手…'));
-  /* #1001 part 9: a guild with no base team (mine or theirs) plays on stand-ins around the 一軍 median of players.json, frozen into the link */
+  parent.append(el('h3', null, '友誼賽'), box);
+  box.appendChild(el('p', 'left', '抽對手…'));
   const url = lockUrl(await getJson(STANDINGS_URL)), opps = url ? versusOpponents(await getJson(url), g) : [];
-  if (!opps.length) { box.replaceChildren(el('p', 'left', '還沒有可以挑戰的球團，等今晚的球團賽打完再來。')); return; }
-  let median;
-  if (!g.base || opps.some(o => !o.base)) {
-    const players = await getJson('league/site/players.json');
-    if (!players) { box.replaceChildren(el('p', 'left', '開打：暫時開不了，等一下再試。')); return; }
-    median = tierMedian(players, FIRST_TIER);
-  }
-  let pick = 0;
-  const draw = () => {
-    box.replaceChildren(el('p', 'left', '用你們現在的打序和先發，挑一支球團馬上開打，不算戰績。'));
-    const sel = el('select'); sel.setAttribute('aria-label', '對手球團');
-    opps.forEach((o, i) => { const x = el('option', null, `${o.name}（${o.members.length} 人）`); x.value = String(i); x.selected = i === pick; sel.appendChild(x); });
-    sel.onchange = () => { pick = Number(sel.value); };
-    const go = el('button', 'btn', '開打'); go.type = 'button';
-    go.onclick = () => {
-      const o = opps[pick], seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0, t = versusTeams(g.base ? g.base.id : '', o.base, teamIds);
-      if (!t) { say('這場開不了，等一下再試。', true); return; }
-      const r = versusLink({ mine: practiceMembers(g), theirs: o.members, baseMine: t.mine, baseTheirs: t.theirs, spMine: (g.lineup && g.lineup.sp) || 0, spTheirs: o.sp, boMine: savedOrder(g), boTheirs: o.bo, standinMine: g.base ? undefined : median, standinTheirs: o.base ? undefined : median, seed, commit: ENGINE_PIN.commit });
-      if (!r.link) { say('這場開不了，等一下再試。', true); return; }
-      creditPlay();
-      location.href = r.link;
-    };
-    box.append(sel, go, sweatLine());
-  };
+  const players = await getJson('league/site/players.json');
+  if (!players && (!g.base || opps.some(o => !o.base))) { box.replaceChildren(el('p', 'left', '友誼賽：暫時開不了，等一下再試。')); return; }
+  const median = players ? tierMedian(players, FIRST_TIER) : undefined;
+  const mineBase = g.base ? TEAMS.findIndex(t => t.id === g.base.id) : -1;
+  const pool = [...TEAMS.map((t, i) => ({ kind: 'team', id: i })), ...opps.map(o => ({ kind: 'guild', id: o.id }))];
   await loadSweat();
-  draw();
+  const pick = opponentForGame({ pool, day: dayKey(), guildId: g.id, exclude: mineBase >= 0 ? [`team:${mineBase}`] : [] }, sweat.n + 1);
+  if (!pick) { box.replaceChildren(el('p', 'left', '友誼賽：暫時沒有對手，等一下再試。')); return; }
+  const guildOpp = pick.kind === 'guild' ? opps.find(o => o.id === pick.id) : null;
+  const opp = guildOpp || { name: TEAMS[Number(pick.id)].short, team: Number(pick.id) };
+  box.replaceChildren(el('p', 'left', '跟抽到的對手馬上打一場，不算戰績。'));
+  opponentPanel(box, opp);
+  const go = el('button', 'btn', '開始友誼賽'); go.type = 'button';
+  go.onclick = () => {
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
+    let r;
+    if (guildOpp) {
+      const t = versusTeams(g.base ? g.base.id : '', guildOpp.base, teamIds);
+      r = t && versusLink({ mine: practiceMembers(g), theirs: guildOpp.members, baseMine: t.mine, baseTheirs: t.theirs, spMine: (g.lineup && g.lineup.sp) || 0, spTheirs: guildOpp.sp, boMine: savedOrder(g), boTheirs: guildOpp.bo, standinMine: g.base ? undefined : median, standinTheirs: guildOpp.base ? undefined : median, seed, commit: ENGINE_PIN.commit });
+    } else {
+      const home = mineBase >= 0 ? mineBase : TEAMS.findIndex((t, i) => i !== opp.team);
+      r = practiceLink({ members: practiceMembers(g), base: home, opp: opp.team, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit, standin: g.base ? undefined : median });
+    }
+    if (!r || !r.link) { say('這場開不了，等一下再試。', true); return; }
+    creditPlay();
+    location.href = r.link;
+  };
+  box.append(go, sweatLine());
 }
 
 /* 打序: the nine batting slots in batting order + the starting pitcher's rotation slot (#800 part 3); only the 總教練 edits, everyone sees it.
@@ -338,7 +315,7 @@ function lineupBox(parent, g, edit) {
   let order = lu.batting.slice(), sp = lu.sp, seats = null;
   const box = el('div', 'lineup'); parent.append(el('h3', null, '打序與先發'), box);
   const draw = () => {
-    box.replaceChildren(el('p', 'left', lu.saved ? '已儲存的打序。' : '還沒排打序，開打時由電腦自動排。'));
+    box.replaceChildren(el('p', 'left', lu.saved ? '已儲存的打序。' : '還沒排打序，開賽時由電腦自動排。'));
     const ol = el('ol', 'roster');
     order.forEach((slot, i) => {
       const seat = seats && seats.bat[slot], li = el('li', 'p');
