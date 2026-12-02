@@ -1,7 +1,9 @@
 /* ui/pick_end.js (#1207 part 4): the end-of-game line of a 預測. Fails when: a pick does not survive the play.html link (pickParam -> parsePick,
  * including ids with a dot like runs-over-8.5); a bad id / p is accepted; a team pick is judged wrong (win, lose, runs over / under, exact line is not over
  * and not under); a player pick is judged at all (the nightly recompute reads those); the line lacks 今晚結算入帳; no pick gives a line. */
-import { pickParam, parsePick, judge, endLine } from '../ui/pick_end.js';
+import { pickParam, parsePick, judge, endLine, sideOf, finalOf } from '../ui/pick_end.js';
+import * as ENGINE from '../engine/index.js';
+import { friendlyOpening } from '../league/friendly.js';
 
 let bad = 0;
 const fail = m => { bad++; console.error('pick_end.check FAIL: ' + m); };
@@ -29,5 +31,24 @@ if (/猜中/.test(pl) || !/你的球員/.test(pl)) fail('player pick line says h
 if (!/總分/.test(tot) || !/猜中了/.test(tot)) fail('total line: ' + tot);
 for (const l of [hit, miss, pl, tot]) { if (!l.endsWith('今晚結算入帳。')) fail('no 結算 ending: ' + l); if (/下注/.test(l)) fail('says 下注: ' + l); }
 
+/* part 5: play.html reads the guild's side from `m=` and the final score from the engine's END frame of the game it plays.
+ * Fails when: a bad m gives a side; the score is not the END frame's for that side (sc = [away, home]); side 0 and 1 are not mirror images;
+ * a stream without END, or no side, gives a score; the line for a real game disagrees with who won. */
+for (const [m, want] of [['1~a~b', 1], ['0~x', 0], ['2~a', null], ['', null], [null, null], ['1', null], ['x~1~a', null]]) if (sideOf(m) !== want) fail(`sideOf ${m} gave ${sideOf(m)}, want ${want}`);
+let games = 0;
+for (const seed of [7, 1207, 99]) {
+  const r = friendlyOpening(`0-1-0-0-${seed}`, ENGINE);
+  if (!r.opening) { fail(`friendly game ${seed} did not play: ${r.reason}`); continue; }
+  games++;
+  const ev = r.opening.game.ev, end = ev[ev.length - 1], sc = end.s1.sc, home = finalOf(ev, 1), away = finalOf(ev, 0);
+  if (end.k !== 'END') fail(`game ${seed}: last frame is ${end.k}`);
+  if (!home || home.mine !== sc[1] || home.theirs !== sc[0]) fail(`game ${seed}: home score ${JSON.stringify(home)} vs sc ${sc}`);
+  if (!away || away.mine !== home.theirs || away.theirs !== home.mine) fail(`game ${seed}: away is not the mirror of home`);
+  const won = sc[1] > sc[0], line = endLine({ id: 'win', p: 0.5 }, home);
+  if (sc[0] !== sc[1] && /沒猜中/.test(line) === won) fail(`game ${seed}: home won=${won} but line says ${line}`);
+  if (finalOf(ev.filter(e => e.k !== 'END'), 1) !== null) fail(`game ${seed}: no END frame still gave a score`);
+  if (finalOf(ev, null) !== null || finalOf(ev, 2) !== null || finalOf(null, 1) !== null) fail('no side / no stream gave a score');
+}
+
 if (bad) process.exit(1);
-console.log('pick_end.check OK');
+console.log(`pick_end.check OK (${games} real games judged)`);
