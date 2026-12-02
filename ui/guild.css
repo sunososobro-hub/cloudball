@@ -20,3 +20,14 @@
 #mine dl.r dt{color:var(--muted);font-size:13px;letter-spacing:.15em}#mine dl.r dd{margin:0;font-weight:700}
 #mine .left,#maker .left{font-size:14px}
 @media(min-width:900px){#maker,#mine{padding:26px 30px}}
+/* #1216 part 10: the 預測 choices of the 友誼賽 box (ui/pick_box.js) read as rows, not one run of text: label + multiplier + ability tag on the first line, one small line per payout under it. Checked at 390 and 1280 px (ui/friendly-390.png, ui/friendly-1280.png). */
+#mine .pick{margin-top:10px}
+#mine .pick h4{margin:0 0 4px}
+#mine .pick .btn.pick-choice{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;width:100%;max-width:560px;box-sizing:border-box;margin:0 0 8px;padding:10px 14px;text-align:left;background:#fff;color:#0f1c33;border:1px solid var(--line)}
+#mine .pick .btn.pick-choice:hover{border-color:#0d2a5c}
+#mine .pick .btn.pick-choice[aria-pressed="true"]{background:#0d2a5c;color:#fff;border-color:#0d2a5c}
+#mine .pick-label{font-weight:700}
+#mine .pick-mult{font-weight:800;color:#b45309}
+#mine .pick .btn.pick-choice[aria-pressed="true"] .pick-mult{color:#fcd34d}
+#mine .pick-ability{font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid currentColor;opacity:.8}
+#mine .pick-line{flex-basis:100%;font-size:13px;font-weight:400;line-height:1.45}
