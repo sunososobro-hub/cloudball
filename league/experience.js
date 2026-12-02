@@ -5,8 +5,9 @@
  *   experienceBonus(kind, units)   the plain bonus number of one day (same unit as the mini-game bonus, league/growth.js bonusOn):
  *                                  EXP_BONUS * min(1, units / full game), so a day is capped at EXP_BONUS however many games he plays
  *                                  (owner rule 2026-11-22: frequent visitors gain no edge); 0 units = 0.
- *   withExperience(player, played) a copy of the player whose `bonus` holds the mini-game bonus plus the experience of each day:
- *                                  played = { "<day>": units }. Free market: leave `played` empty (or do not call this).
+ *   withExperience(player, played) a copy of the player whose `exp` holds the experience of each day (part 4: apart from the mini-game
+ *                                  `bonus`, so guild games give growth but never 汗水 / 覺醒 rolls; growth.js expOn): played = { "<day>": units }.
+ *                                  It is computed on each read from the real lines and never stored. Free market: leave `played` empty.
  *   playedFromLines(shard, key, kind, dayOf)  part 2: { "<day>": units } from a guild_night line shard (guild_lines.js shape): [night, ...LINE_COLS] rows give `pa`
  *                                  (kind 'bat'), [night, ...PIT_COLS] rows give `bf` (kind 'pit'); rows of the same day add up; a bad row, shard or
  *                                  key gives nothing. `dayOf(night)` maps a night to the growth day (default: the night itself).
@@ -30,12 +31,12 @@ export function experienceBonus(kind, units) {
 }
 
 export function withExperience(player, played = {}) {
-  const kind = player.role ? 'pit' : 'bat', bonus = { ...(player.bonus || {}) };
+  const kind = player.role ? 'pit' : 'bat', exp = {};
   for (const [day, units] of Object.entries(played)) {
     const e = experienceBonus(kind, units);
-    if (e > 0) bonus[day] = (typeof bonus[day] === 'number' && bonus[day] > 0 ? bonus[day] : 0) + e;
+    if (e > 0) exp[day] = (exp[day] || 0) + e;
   }
-  return { ...player, bonus };
+  return { ...player, exp };
 }
 
 const UNIT_COL = { bat: LINE_COLS.indexOf('pa') + 1, pit: PIT_COLS.indexOf('bf') + 1 };   /* +1: column 0 of a shard row is the night */

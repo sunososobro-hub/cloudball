@@ -32,7 +32,7 @@ for (let i = 0; i < N; i++) {
   const guild = withExperience(p, played);
   if (JSON.stringify(p) !== snap) bad(`${tag}: withExperience changed its input`);
   const free = growTo(p, R, DAYS_PER_SEASON), inGuild = growTo(guild, R, DAYS_PER_SEASON);
-  if (JSON.stringify(withExperience(p, {})) !== JSON.stringify({ ...p, bonus: {} })) bad(`${tag}: no games must leave the player as he was`);
+  if (JSON.stringify(withExperience(p, {})) !== JSON.stringify({ ...p, exp: {} })) bad(`${tag}: no games must leave the player as he was`);
   if (JSON.stringify(growTo(withExperience(p, {}), R, DAYS_PER_SEASON)) !== JSON.stringify(free)) bad(`${tag}: free market (no games) is not plain training`);
   const g = total(inGuild) - total(free);
   if (g < -TOL) bad(`${tag}: guild ended below the free market by ${-g}`);
@@ -43,6 +43,23 @@ for (let i = 0; i < N; i++) {
     if (gained > DAILY_CAP * DAYS_PER_SEASON + 1e-9) bad(`${tag}: ${m} gained ${gained} in ${DAYS_PER_SEASON} days, over DAILY_CAP`);
   }
 }
+/* part 4: guild games give growth, never 汗水 (effort) or 覺醒 rolls; the mini-game days keep their own effort */
+{
+  const ACT = { bat: 5, pit: 25 };
+  for (let i = 0; i < 12; i++) {
+    const { player: p0, ratings: R } = makePlayer(1061500 + i, choiceOf(i, r)), kind = p0.role ? 'pit' : 'bat';
+    const bonus = {}, played = {};
+    for (let d = 0; d < DAYS_PER_SEASON; d++) { if (d % 3 === 0) bonus[d] = 0.3; if (d % 2 === 0) played[d] = ACT[kind]; }
+    const p = { ...p0, bonus, rollSeed: 1061 + i }, g = withExperience(p, played);
+    const a = growTo(g, R, DAYS_PER_SEASON), b = growTo(p, R, DAYS_PER_SEASON);
+    if (Math.abs(a.effort - b.effort) > 1e-12) bad(`${p.id}: guild games changed 汗水 ${b.effort} -> ${a.effort}`);
+    if (JSON.stringify(a.rolls) !== JSON.stringify(b.rolls)) bad(`${p.id}: guild games changed the 覺醒 rolls`);
+    if (total(a) < total(b) - TOL) bad(`${p.id}: guild games lowered growth with mini-games`);
+    const mid = growTo(g, R, 7), on = growTo(g, R, DAYS_PER_SEASON, mid);   /* checkpoint-safe: the same from a checkpoint */
+    if (JSON.stringify(on.abil) !== JSON.stringify(a.abil)) bad(`${p.id}: experience from a checkpoint differs from a full replay`);
+  }
+}
+
 if (guildBeat < N * 0.5) bad(`guild beat the free market for only ${guildBeat} of ${N} players (those with room to grow must gain more)`);
 
 /* part 2: real box-line rows -> units per day */
@@ -60,7 +77,8 @@ if (guildBeat < N * 0.5) bad(`guild beat the free market for only ${guildBeat} o
   if (JSON.stringify(shard) !== snap) bad('playedFromLines changed its input');
   const { player: p } = makePlayer(1061999, choiceOf(0, r));
   const w = withExperience(p, playedFromLines(shard, 'g1:Ann', p.role ? 'pit' : 'bat'));
-  if (!(Object.keys(w.bonus).length)) bad('rows did not reach player.bonus');
+  if (!(Object.keys(w.exp).length)) bad('rows did not reach player.exp');
+  if (JSON.stringify(w.bonus) !== JSON.stringify(p.bonus)) bad('experience changed the mini-game bonus');
 }
 
 /* part 3: night -> growth day */
