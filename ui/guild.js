@@ -12,6 +12,7 @@ import { ROSTERS } from '../league/players.js';
 import { oddsFor } from './odds_client.js';
 import { pickChoices, pickBox } from './pick_box.js';
 import { matchupOf, whoOf, pickBody } from './friendly_pick.js';
+import { pickParam } from './pick_end.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows } from '../league/guild_record.js';
 import { lockUrl, versusOpponents, versusTeams } from '../league/guild_versus.js';
@@ -336,7 +337,8 @@ async function friendlyBox(parent, g) {
     const r = linkFor(crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
     if (!r || !r.link) { say('這場開不了，等一下再試。', true); return; }
     creditPlay(picked);
-    location.href = r.link;
+    const pk = pickParam(picked);   /* #1207 part 4: play.html words the end line from it (display only) */
+    location.href = pk ? `${r.link}${r.link.includes('?') ? '&' : '?'}pk=${pk}` : r.link;
   };
   box.append(go, sweatLine());
   predictBox(box, go, g, linkFor(0), pick);   /* not awaited: 開始 works while the table is computed */
