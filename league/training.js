@@ -22,6 +22,10 @@
  *   npcSplit(state)              the even split an NPC / 系統 player trains with (#923): no targeted split, bonus 0.
  *   declineFactor(age)           decline multiplier of that age (DECLINE_CURVE, straight lines between its points, #433).
  *   declineDay(age, key)         display points that ability loses in one day at that age, before DECLINE_FLOOR.
+ *   reshape(state, key, step)    (#1231) at or near the cap: add step display points to ability key and take the weight-matched
+ *                                amount from his lowest-split other ability, so the overall reads the same; returns the points
+ *                                added to key (0 = skipped). A capped key, an exhausted RESHAPE_SEASON_MAX, a donor at DECLINE_FLOOR
+ *                                or a move the overall would feel is skipped.
  *
  * The model, in display points (the 1 to 100 scale of league/ratings.js):
  *   gain of the day = min(DAILY_CAP, BASE_GAIN * ageFactor(age) * jitter + bonus), jitter uniform in 1 +- JITTER;
@@ -262,6 +266,42 @@ export function trainDay(s, r, bonus = 0, effort) {
     s.abil[k] = Math.max(DECLINE_FLOOR, v - declineDay(age, k));
   }
   return used;
+}
+
+/* #1231 (N3 of #1210): the reshape a verified member hit pays once he is at his cap, where more points on an ability would be
+ * erased. RESHAPE_STEP is the caller's usual step (0.5 display points per hit); RESHAPE_SEASON_MAX is the most one ability can gain
+ * from reshapes in one season (a season = DAYS_PER_SEASON days of `s.day`). No RNG, no clock: the same state gives the same move. */
+export const RESHAPE_STEP = 0.5;
+export const RESHAPE_SEASON_MAX = 3;
+const RESHAPE_TRIES = 40;   /* donor amounts tried around the weight-matched one when whole-number rounding of the display moves the overall */
+export function reshape(s, key, step = RESHAPE_STEP) {
+  const W = s.pit ? PIT_WEIGHTS : BAT_WEIGHTS;
+  if (!(key in W) || !(step > 0) || !(key in s.abil) || s.abil[key] >= ABIL_MAX) return 0;
+  const season = Math.floor(s.day / DAYS_PER_SEASON);
+  const used = s.reshaped && s.reshaped.season === season ? (s.reshaped[key] || 0) : 0;
+  const add = Math.min(step, ABIL_MAX - s.abil[key], RESHAPE_SEASON_MAX - used);
+  if (!(add > 0)) return 0;
+  /* donor: the lowest split among his other overall abilities, key order breaks ties; one that cannot give is passed over */
+  const donors = Object.keys(W).filter(k => k !== key && k in s.abil && s.abil[k] > DECLINE_FLOOR)
+    .sort((a, b) => (s.split[a] ?? 0) - (s.split[b] ?? 0) || Object.keys(W).indexOf(a) - Object.keys(W).indexOf(b));
+  const before = overallOf(s);
+  for (const d of donors) {
+    const nominal = add * W[key] / W[d];   /* Δfrom · w_from = Δto · w_to */
+    for (let i = 0; i <= RESHAPE_TRIES; i++) {
+      /* nominal first, then a little under / over it (0.05 steps, alternating): the displayed overall reads whole ability numbers */
+      const take = nominal + (i === 0 ? 0 : (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.05);
+      if (take <= 0 || s.abil[d] - take < DECLINE_FLOOR) continue;
+      const a0 = s.abil[key], d0 = s.abil[d];
+      s.abil[key] = a0 + add; s.abil[d] = d0 - take;
+      if (overallOf(s) === before) {
+        if (!s.reshaped || s.reshaped.season !== season) s.reshaped = { season };
+        s.reshaped[key] = used + add;
+        return add;
+      }
+      s.abil[key] = a0; s.abil[d] = d0;
+    }
+  }
+  return 0;
 }
 
 export function overallOf(s) {
