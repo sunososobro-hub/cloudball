@@ -71,7 +71,7 @@ export function trialPanel(d) {
   const ixOf = id => TEAMS.findIndex(t => t.id === id);
   const farmOf = g => { const r = s.lastSeason === 1 ? farmGameOn(d.farm, ixOf(g.away), s.day - 1) : null; return r && r.teams[0] === ixOf(g.away) && r.teams[1] === ixOf(g.home) ? r : null; };
   const score = (g, k) => { const r = farmOf(g); return `<li><span class="pr">${nm(g.away)} <b class="num">${esc(g.score[0])} : ${esc(g.score[1])}</b> ${nm(g.home)}</span><span class="rl"><a class="farm-replay trial-replay" href="${esc(trialUrl(s.day - 1, k))}">一軍重播</a>${r ? `<a class="farm-replay" href="${esc(farmUrl(r.id))}">二軍重播</a>` : ''}</span></li>`; };
-  const dayLine = s.state === 'before' ? `賽季尚未開始・${esc(d.trial.start)} 開打` : s.state === 'over' ? `賽季結束${s.champion ? `・冠軍 ${nm(s.champion)}` : ''}`
+  const dayLine = s.state === 'before' ? `賽季尚未開始・${esc(d.trial.start)} 開賽` : s.state === 'over' ? `賽季結束${s.champion ? `・冠軍 ${nm(s.champion)}` : ''}`
     : `第 ${s.season} 季・第 ${s.seasonDay + 1} 天，共 ${s.seasonTotal} 天${s.phase === 'final' ? '・冠軍賽' : ''}`;
   const parts = [`<p class="eyebrow">${dayLine}</p>`];
   /* #743 part 3: one health line; red when the newest night is older than 36 h (the precomputed file ran out) */
