@@ -21,7 +21,7 @@ import { lineupSeats, ROTATION_SLOTS } from '../league/guild_lineup_view.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
 import { EFFORT_GAMES_FULL, utc8Day, gamesToday } from '../league/effort.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
-import { sampleOr, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
+import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
 const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', handover: '先交棒領隊：球團還有其他球迷，請先把領隊交給其中一位。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', autolimit: '今天自動招募的建團名額已用完，明天再試，或改選手動招募。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
@@ -288,7 +288,8 @@ function opponentPanel(box, o) {
   box.append(ol, el('p', 'left', `先發投手：${pits[o.sp] || pits[0] ? lineupLine(pits[o.sp] || pits[0]) : '替補投手'}`));
 }
 /* 預測 (#1207 part 2, owner 2026-12-02 #1216): the pick box sits after the drawn opponent's lineup panel. The table comes from ui/odds_client.js (算賠率中…, kept per matchup);
- * the choice is held here (`picked`) and goes with the game's /api/player/game call (part 3); the end-of-game line is the next part. A table that fails = a plain line, the game still starts. */
+ * the choice is held here (`picked`) and goes with the game's /api/player/game call (part 3); the end-of-game line is the next part. A table that fails = a plain line, the game still starts.
+ * On the mirror the table is ui/sample-api.js SAMPLE_ODDS (part 4): no engine worker there, nothing is locked. */
 let picked = null;
 async function predictBox(box, before, g, r, pick) {
   const m = r && r.link ? matchupOf(r.link, ROSTERS) : null;
@@ -296,7 +297,7 @@ async function predictBox(box, before, g, r, pick) {
   const holder = el('div'), line = el('p', 'left', '算賠率中…');
   holder.append(line); box.insertBefore(holder, before);
   try {
-    const odds = await oddsFor({ rosters: m.rosters, starters: m.starters, date: dayKey(), guildId: g.id, oppId: `${pick.kind}:${pick.id}` }, { onProgress: t => { line.textContent = t; } });
+    const odds = mirrorOdds(globalThis.SITE) || await oddsFor({ rosters: m.rosters, starters: m.starters, date: dayKey(), guildId: g.id, oppId: `${pick.kind}:${pick.id}` }, { onProgress: t => { line.textContent = t; } });
     picked = null;
     holder.replaceChildren(pickBox(document, pickChoices(odds, whoOf(m, g)), c => { picked = c; }));
   } catch (e) { holder.replaceChildren(el('p', 'left', '賠率暫時算不出來，直接開始也可以。')); }

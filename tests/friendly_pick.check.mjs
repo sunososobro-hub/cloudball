@@ -5,6 +5,8 @@
 import { matchupOf, whoOf, pickBody } from '../ui/friendly_pick.js';
 import { practiceLink } from '../league/practice_guild.js';
 import { ROSTERS } from '../league/players.js';
+import { SAMPLE_ODDS, mirrorOdds } from '../ui/sample-api.js';
+import { pickChoices } from '../ui/pick_box.js';
 
 let bad = 0;
 const fail = m => { bad++; console.error('friendly_pick.check FAIL: ' + m); };
@@ -43,6 +45,17 @@ if (whoOf(null, { members: [] }).slot !== null) fail('no matchup must give no sl
   const b = JSON.parse(pickBody({ id: 'hit', p: 0.31, label: '有安打', mult: '×3.2' }) || 'null');
   if (!b || Object.keys(b).join() !== 'pick' || Object.keys(b.pick).join() !== 'id,p' || b.pick.id !== 'hit' || b.pick.p !== 0.31) fail('pickBody: ' + JSON.stringify(b));
   for (const c of [null, undefined, {}, { id: 'hit' }, { id: 'hit', p: NaN }, { id: 5, p: 0.3 }]) if (pickBody(c) !== undefined) fail('bad choice gave a body: ' + JSON.stringify(c));
+}
+{ /* #1207 part 4: the mirror's sample table goes through the real pick box: team picks first for the sample 領隊, his batter picks, every × finite > 1; only on the mirror */
+  if (mirrorOdds({ name: 'mirror' }) !== SAMPLE_ODDS) fail('mirror does not get the sample odds');
+  for (const site of [null, undefined, { name: 'production' }, { name: 'preview' }]) if (mirrorOdds(site) !== null) fail('sample odds outside the mirror: ' + JSON.stringify(site));
+  const cs = pickChoices(SAMPLE_ODDS, { slot: 1, isSP: false, roles: ['領隊', '總教練'] });
+  if (cs.length < 4) fail('sample odds give ' + cs.length + ' choices');
+  if (!/^(win|lose|runs-)/.test(cs[0].id)) fail('sample 領隊 does not see team picks first: ' + cs[0].id);
+  if (!cs.some(c => /hit|hr|tb/.test(c.id))) fail('no batter pick from the sample odds: ' + cs.map(c => c.id).join());
+  for (const c of cs) { const x = Number(c.mult.slice(1)); if (!(x > 1 && Number.isFinite(x)) || !(c.p > 0 && c.p < 1)) fail('sample choice ' + JSON.stringify({ id: c.id, p: c.p, mult: c.mult })); }
+  const sp = pickChoices(SAMPLE_ODDS, { slot: null, isSP: true, roles: [] });
+  if (!sp.some(c => /^(k-over|ra-max)/.test(c.id))) fail('no starter pick from the sample odds: ' + sp.map(c => c.id).join());
 }
 if (bad) process.exit(1);
 console.log('friendly_pick.check OK');
