@@ -123,3 +123,5 @@
 
 - #1205 part 1: `odds.js` (pure) = predict odds computed on the spot: `computeOdds` plays `ODDS_SIMS` (1000) seeded engine games (seed public, from date + guild + opponent + `lineupHash`), returns the table `predict.js menu()` reads; same function for the browser Web Worker and the nightly recompute (#1208). `tests/odds.check.mjs` (1000 games = ~2.7 s in Node). Left: the Web Worker + 「算賠率中…」 line + per-matchup cache, the lock storing hash + opponent id (#1206), measure on a mid phone.
 - #1205 part 2: `ui/odds_worker.js` (module Worker, `handle()` exported for Node) + `ui/odds_client.js` `oddsFor(m, { onProgress, engineUrl })` (「算賠率中… N%」, cache per `oddsKey` in memory + localStorage, `ODDS_CACHE_MAX` 12, failures not cached) + `tests/odds_client.check.mjs`. Left: a screen that calls it (no 預測 UI yet), the lock storing hash + opponent id (#1206), measure on a mid phone (沒驗到).
+
+- #1209 part 1: `predict_text.js` (pure) = the player-facing formula section of the odds page, every number read from `predict.js`; `tests/predict_text.check.mjs`. Left: mount it on the #1099 odds page (blocked on #1099) and show the table.
