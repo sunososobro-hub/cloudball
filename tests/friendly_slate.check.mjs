@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { FRIENDLY_SLATE, drawOrder, friendlySlate, opponentForGame } from '../league/friendly_slate.js';
+import { FRIENDLY_SLATE, dayCount, drawOrder, friendlySlate, opponentForGame } from '../league/friendly_slate.js';
 const teams = [0, 1, 2, 3].map((id) => ({ kind: 'team', id }));
 const guilds = ['g1', 'g2', 'g3', 'g42'].map((id) => ({ kind: 'guild', id }));
 const pool = [...teams, ...guilds];
@@ -23,4 +23,5 @@ assert.equal(g4.predicted, false, 'game 4+ has no prediction');
 assert.deepEqual(g4, opponentForGame(a, 4), 'game 4 is seeded too');
 assert.equal(opponentForGame({ ...a, pool: [] }, 1), null);
 assert.equal(friendlySlate({ ...a, pool: teams.slice(0, 2), exclude: [] }).length, 2, 'small pool: fewer than 3');
+assert.equal(dayCount('1970-01-02'), 1, 'dayCount: whole days since 1970-01-01');
 console.log('friendly_slate ok');
