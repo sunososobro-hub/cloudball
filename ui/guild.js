@@ -8,6 +8,10 @@ import { ENGINE_PIN } from '../league/engine_pin.js';
 import { practiceMembers, practiceLink, versusLink } from '../league/practice_guild.js';
 import { dayKey } from './day_key.js';
 import { opponentForGame } from '../league/friendly_slate.js';
+import { ROSTERS } from '../league/players.js';
+import { oddsFor } from './odds_client.js';
+import { pickChoices, pickBox } from './pick_box.js';
+import { matchupOf, whoOf } from './friendly_pick.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows } from '../league/guild_record.js';
 import { lockUrl, versusOpponents, versusTeams } from '../league/guild_versus.js';
@@ -282,6 +286,21 @@ function opponentPanel(box, o) {
   order.forEach((m, i) => ol.appendChild(el('li', 'p', `第 ${i + 1} 棒：${lineupLine(m)}`)));
   box.append(ol, el('p', 'left', `先發投手：${pits[o.sp] || pits[0] ? lineupLine(pits[o.sp] || pits[0]) : '替補投手'}`));
 }
+/* 預測 (#1207 part 2, owner 2026-12-02 #1216): the pick box sits after the drawn opponent's lineup panel. The table comes from ui/odds_client.js (算賠率中…, kept per matchup);
+ * the choice is only held here (`picked`): locking it with the game (#1206 API) and the end-of-game line are the next part. A table that fails = a plain line, the game still starts. */
+let picked = null;
+async function predictBox(box, before, g, r, pick) {
+  const m = r && r.link ? matchupOf(r.link, ROSTERS) : null;
+  if (!m) return;
+  const holder = el('div'), line = el('p', 'left', '算賠率中…');
+  holder.append(line); box.insertBefore(holder, before);
+  try {
+    const odds = await oddsFor({ rosters: m.rosters, starters: m.starters, date: dayKey(), guildId: g.id, oppId: `${pick.kind}:${pick.id}` }, { onProgress: t => { line.textContent = t; } });
+    picked = null;
+    holder.replaceChildren(pickBox(document, pickChoices(odds, whoOf(m, g)), c => { picked = c; }));
+  } catch (e) { holder.replaceChildren(el('p', 'left', '賠率暫時算不出來，直接開始也可以。')); }
+}
+
 async function friendlyBox(parent, g) {
   const box = el('div', 'practice versus'), teamIds = TEAMS.map(t => t.id);
   parent.append(el('h3', null, '友誼賽'), box);
@@ -300,8 +319,7 @@ async function friendlyBox(parent, g) {
   box.replaceChildren(el('p', 'left', '跟抽到的對手馬上打一場，不算戰績。'));
   opponentPanel(box, opp);
   const go = el('button', 'btn', '開始友誼賽'); go.type = 'button';
-  go.onclick = () => {
-    const seed = crypto.getRandomValues(new Uint32Array(1))[0] >>> 0;
+  const linkFor = seed => {
     let r;
     if (guildOpp) {
       const t = versusTeams(g.base ? g.base.id : '', guildOpp.base, teamIds);
@@ -310,11 +328,16 @@ async function friendlyBox(parent, g) {
       const home = mineBase >= 0 ? mineBase : TEAMS.findIndex((t, i) => i !== opp.team);
       r = practiceLink({ members: practiceMembers(g), base: home, opp: opp.team, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit, standin: g.base ? undefined : median });
     }
+    return r;
+  };
+  go.onclick = () => {
+    const r = linkFor(crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
     if (!r || !r.link) { say('這場開不了，等一下再試。', true); return; }
     creditPlay();
     location.href = r.link;
   };
   box.append(go, sweatLine());
+  predictBox(box, go, g, linkFor(0), pick);   /* not awaited: 開始 works while the table is computed */
 }
 
 /* 打序: the nine batting slots in batting order + the starting pitcher's rotation slot (#800 part 3); only the 總教練 edits, everyone sees it.

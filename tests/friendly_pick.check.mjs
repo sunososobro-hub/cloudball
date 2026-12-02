@@ -1,0 +1,43 @@
+/* ui/friendly_pick.js (#1207 part 2): the game link of the 友誼賽 box -> the two rosters + starters the odds need, and who the picker is.
+ * Fails when: a link with a guild side does not seat the guild's members (his batter is not in mine.bat); the computer opponent is not
+ * rosters[away]; the starters are not [mine home SP, their away SP]; a bad link gives a matchup; whoOf misses his batting slot, the SP,
+ * the 領隊 / 總教練 roles, or finds a slot for someone who does not play; the input is changed. */
+import { matchupOf, whoOf } from '../ui/friendly_pick.js';
+import { practiceLink } from '../league/practice_guild.js';
+import { ROSTERS } from '../league/players.js';
+
+let bad = 0;
+const fail = m => { bad++; console.error('friendly_pick.check FAIL: ' + m); };
+
+const bat = ROSTERS[1].bat[3], members = [
+  { player: { name: 'Ann Tester', kind: 'bat', pos: bat.pos, ovr: 77 } },
+  { player: { name: 'Bo Tester', kind: 'pit', pos: 'SP', ovr: 70 } },
+];
+const r = practiceLink({ members, base: 1, opp: 2, sp: 1, seed: 7, commit: 'a'.repeat(40) });
+if (!r.link) fail('practiceLink gave no link: ' + JSON.stringify(r));
+const m = matchupOf(r.link, ROSTERS);
+if (!m) fail('matchupOf did not parse its own link');
+else {
+  const [mine, theirs] = m.rosters;
+  if (!mine.bat.some(b => b.name === 'Ann Tester')) fail('his batter is not seated in mine');
+  if (JSON.stringify(theirs) !== JSON.stringify(ROSTERS[2])) fail('the computer opponent is not the factory roster of its team');
+  if (m.starters.length !== 2 || m.starters[0] !== 1 || m.starters[1] !== 0) fail('starters ' + JSON.stringify(m.starters) + ', want [1, 0]');
+  const view = { members: [{ me: true, leader: true, coach: true, player: members[0].player }, { player: members[1].player }] };
+  const snap = JSON.stringify(view), w = whoOf(m, view);
+  if (!(w.slot >= 1 && w.slot <= 9)) fail('his batting slot is ' + w.slot);
+  if (m.rosters[0].bat[w.slot - 1].name !== 'Ann Tester') fail('slot does not point at him');
+  if (w.isSP) fail('a batter is not the SP');
+  if (w.roles.join() !== '領隊,總教練') fail('roles ' + w.roles.join());
+  if (JSON.stringify(view) !== snap) fail('whoOf changed its input');
+  const wp = whoOf(m, { members: [{ me: true, player: members[1].player }] });
+  if (wp.slot !== null || wp.roles.length) fail('pitcher: ' + JSON.stringify(wp));
+  if (!wp.isSP && m.rosters[0].pit[m.starters[0]].name === 'Bo Tester') fail('the starting pitcher is not found');
+  const none = whoOf(m, { members: [{ me: true, player: { name: 'Nobody Else', kind: 'bat', pos: 'C', ovr: 50 } }] });
+  if (none.slot !== null || none.isSP) fail('someone who does not play got a slot');
+  const watcher = whoOf(m, { members: [{ player: members[0].player }] });
+  if (watcher.slot !== null || watcher.roles.length) fail('a view without `me` got a slot');
+}
+for (const link of ['', 'play.html?x=bad', 'play.html?x=1-2-0-0-5&m=nonsense', null]) if (matchupOf(link, ROSTERS)) fail('bad link gave a matchup: ' + link);
+if (whoOf(null, { members: [] }).slot !== null) fail('no matchup must give no slot');
+if (bad) process.exit(1);
+console.log('friendly_pick.check OK');
