@@ -79,7 +79,8 @@ if (db.sql.prepare("SELECT base FROM guilds WHERE name = '雲端隊'").get()?.ba
 if (g?.members.length !== 1 || !g.members[0].leader || !g.members[0].coach || g.members[0].player !== null) bad('the founder must be the only member, 領隊 and 總教練, with no player yet');
 if ('leader' in (g || {}) || /[0-9a-f]{64}/.test(JSON.stringify(made.body))) bad('an agent id must never be in an answer');
 const again = await call(guild.mine, env, { k: ka });
-if (JSON.stringify(again.body?.guild) !== JSON.stringify(g)) bad('GET must show the guild just founded');
+if (JSON.stringify({ ...again.body?.guild, pop: undefined }) !== JSON.stringify(g))   /* GET adds 球團人氣 (#1233) */
+  bad('GET must show the guild just founded');
 is('a second guild of one fan', await post(ka, { name: '另一隊', base: BASE }), 409, 'already');
 is('a taken name', await post(kb, { name: '雲端隊', base: BASE }), 409, 'name');
 if (db.sql.prepare("SELECT COUNT(*) AS n FROM guilds WHERE id NOT LIKE 'sys-%'").get().n !== 1) bad('exactly one guild must exist');
