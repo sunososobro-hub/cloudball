@@ -65,6 +65,17 @@ const idx = readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 if (idx.includes('href="friendly.html"')) fail('index.html still links the friendly.html sandbox (#1216: a visitor\'s entry is watching replays)');
 const page = readFileSync(path.join(ROOT, 'friendly.html'), 'utf8');
 if (!page.includes('id="share"')) fail('friendly.html has no share button');
+/* #1216 F3: run the page's inline redirect with a fake location: a plain visit (or any query without t=) goes to the videos tab,
+ * the 試試看 link (?t=) stays on the picker. */
+{
+  const code = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(c => /location\.replace/.test(c));
+  if (!code) fail('friendly.html has no redirect to the replays (#1216 F3)');
+  else for (const [search, want] of [['', 'index.html#games'], ['?x=0-1-0-0-5', 'index.html#games'], ['?t=123', null], ['?t=', null]]) {
+    let went = null;
+    new Function('location', code)({ search, replace: u => { went = u; } });
+    if (went !== want) fail(`friendly.html${search || ''} goes to ${went}, want ${want}`);
+  }
+}
 if (!page.includes('友誼賽') || !page.includes('不算戰績')) fail('friendly.html does not say it is not official');
 const ui = readFileSync(path.join(ROOT, 'ui/friendly.js'), 'utf8');
 if (/fetch\(|XMLHttpRequest|localStorage|sendBeacon|method\s*:\s*['"]POST/i.test(ui)) fail('ui/friendly.js writes or calls the network');
