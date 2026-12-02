@@ -17,8 +17,20 @@
  *                             never floor-only). Only games n <= PRED_GAMES count. Result, sorted so the same input gives the same bytes:
  *                             { date, commit, players: { pid: [{ n, p, hit } | { n, void: true }] },
  *                               guilds: { guildId: { played: [pid], leader: [{ pid, n, p }], coach: [{ pid, n, p }] } } }
- *                             `played` = members with a counted game that day (team draws need it, #1210); role lists hold verified hits only. */
-import { PRED_GAMES } from './predict.js';
+ *                             `played` = members with a counted game that day (team draws need it, #1210); role lists hold verified hits only.
+ *   locksOf(pages, day8)      #1208 part 3: the locks of UTC+8 day day8 in the export pages (page-level `preds`, functions/lib/guild.js predsOf),
+ *                             one per (pid, n), first wins: [{ pid, guildId, n, pick, lockedAt, roles, round }], round = the drand round
+ *                             that seeds the game (league/effort.js lockRound), sorted by pid, n.
+ *   replayLock(lock, a)       the hitsShard entry of one lock. a = { engine, commit, beacon (drand randomness of lock.round or null),
+ *                             matchup ({ rosters, starters } rebuilt from the export, or null), sims? }. The game is void (outcome null)
+ *                             when it cannot be rebuilt as locked: no pick.game, another guild or engine commit, no beacon, no matchup,
+ *                             a lineup whose hash is not the locked one, or a pick the nightly odds table does not offer. Otherwise
+ *                             p = the nightly computeOdds table for that pick (never the browser's number) and outcome = gameOutcome of
+ *                             the engine game seeded predSeed(beacon, pid, n), his side at index 0 as in the odds. */
+import { PRED_GAMES, menu } from './predict.js';
+import { computeOdds, lineupHash } from './odds.js';
+import { lockRound, predSeed } from './effort.js';
+import { isBeacon } from './kickoff_seed.js';
 
 const MINE = 0;
 const HIT_BASES = { single: 1, infield_single: 1, bunt_single: 1, double: 2, triple: 3, home_run: 4 };   /* as league/odds.js */
@@ -85,4 +97,25 @@ export function hitsShard(date, commit, entries) {
     outGuilds[id] = { played: [...g.played].sort(), leader: g.leader.sort(byPidN), coach: g.coach.sort(byPidN) };
   }
   return { date, commit, players: outPlayers, guilds: outGuilds };
+}
+
+export function locksOf(pages, day8) {
+  const out = [], seen = new Set();
+  for (const pg of Array.isArray(pages) ? pages : [pages]) for (const x of (pg && pg.preds) || []) {
+    if (!x || x.d !== day8 || typeof x.pid !== 'string' || !Number.isInteger(x.n) || !Number.isFinite(x.lockedAt) || seen.has(`${x.pid}|${x.n}`)) continue;
+    seen.add(`${x.pid}|${x.n}`);
+    out.push({ pid: x.pid, guildId: x.guild == null ? null : String(x.guild), n: x.n, pick: x.pick, lockedAt: x.lockedAt, roles: x.roles || [], round: lockRound(x.lockedAt) });
+  }
+  return out.sort(byPidN);
+}
+
+export function replayLock(lock, { engine, commit, beacon, matchup, sims } = {}) {
+  const g = lock.pick && lock.pick.game, slot = g && Number.isInteger(g.slot) ? g.slot : null;
+  const entry = (p, outcome) => ({ pid: lock.pid, guildId: lock.guildId, n: lock.n, pick: { id: lock.pick && lock.pick.id, p }, roles: lock.roles, slot, outcome });
+  if (!g || g.guild !== lock.guildId || g.commit !== commit || !isBeacon(beacon) || !matchup || !matchup.rosters || lineupHash(matchup.rosters[MINE]) !== g.hash) return entry(null, null);
+  const odds = computeOdds({ engine, rosters: matchup.rosters, starters: matchup.starters, date: g.date, guildId: g.guild, oppId: g.opp, ...(sims ? { sims } : {}) });
+  const offered = menu(odds, slot, g.sp === true).find(x => x.id === lock.pick.id);
+  if (!offered) return entry(null, null);
+  const game = engine.simGame(predSeed(beacon, lock.pid, lock.n), {}, { teams: [0, 1], starters: matchup.starters, rosters: matchup.rosters });
+  return entry(offered.p, gameOutcome(game));
 }

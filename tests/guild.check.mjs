@@ -284,6 +284,13 @@ if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the max
     if (gj.idleDays !== today - 10) bad(`a fan never seen counts from the day he joined, got ${gj.idleDays}`);
     const all = (await exp('')).body.guilds.filter(x => isSystemId(x.id));
     if (all.some(x => 'idleDays' in x)) bad('a 系統工會 never exports idleDays (never dormant)');
+    /* #1208 part 3: a member's 預測 locks (player.preds) export as page-level preds rows { pid, guild, d, n, pick, lockedAt, roles }; the guild objects stay as they were */
+    const lock = { n: 1, pick: { id: 'win', p: 0.5, game: { opp: 'team:1', guild: GI, date: '2026-12-02', hash: '0a1b2c3d', slot: 2, sp: false, commit: 'c'.repeat(40) } }, lockedAt: 5, roles: ['coach'] };
+    db.sql.prepare('UPDATE players SET player = ?2 WHERE agent_id = ?1').run('i2', JSON.stringify({ preds: { 20789: [lock, { ...lock, n: 2 }] } }));
+    const pg = (await exp('?after=ee0000000000')).body, pr = (pg.preds || []).filter(x => x.guild === GI);
+    if (JSON.stringify(pr.map(x => [x.pid, x.d, x.n])) !== '[["p-i2",20789,1],["p-i2",20789,2]]' || JSON.stringify(pr[0].pick) !== JSON.stringify(lock.pick) || pr[0].lockedAt !== 5 || pr[0].roles[0] !== 'coach') bad(`the export must list each lock as a preds row, got ${JSON.stringify(pr)}`);
+    if (JSON.stringify(pg.guilds.find(x => x.id === GI)).includes('preds')) bad('locks must not ride inside the guild objects (the nightly lock freezes them)');
+    if (pg.preds.some(x => x.pid !== 'p-i2')) bad('a member without locks must add no preds row');
     db.sql.prepare('DELETE FROM guild_members WHERE guild_id = ?1').run(GI);
     if ('idleDays' in (await exp('?after=ee0000000000')).body.guilds.find(x => x.id === GI)) bad('a guild with no member exports no idleDays');
   }

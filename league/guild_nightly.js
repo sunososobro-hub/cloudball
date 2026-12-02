@@ -43,7 +43,7 @@ export async function fetchExport(base, fetch) {
     if (!res.ok) throw new Error(`fetchExport: ${url} answered ${res.status}`);
     const page = await res.json();
     if (!page || page.ok !== true || !Array.isArray(page.guilds)) throw new Error(`fetchExport: ${url} is not an export page`);
-    pages.push({ guilds: page.guilds, next: page.next });
+    pages.push({ guilds: page.guilds, ...(Array.isArray(page.preds) ? { preds: page.preds } : {}), next: page.next });   /* preds: #1208 */
     if (!page.next) return pages;
     if (page.next <= after) throw new Error(`fetchExport: next ${page.next} does not move past ${after}`);
     after = page.next;
