@@ -2,7 +2,7 @@
  * Fails when: a link with a guild side does not seat the guild's members (his batter is not in mine.bat); the computer opponent is not
  * rosters[away]; the starters are not [mine home SP, their away SP]; a bad link gives a matchup; whoOf misses his batting slot, the SP,
  * the 領隊 / 總教練 roles, or finds a slot for someone who does not play; the input is changed. */
-import { matchupOf, whoOf } from '../ui/friendly_pick.js';
+import { matchupOf, whoOf, pickBody } from '../ui/friendly_pick.js';
 import { practiceLink } from '../league/practice_guild.js';
 import { ROSTERS } from '../league/players.js';
 
@@ -39,5 +39,10 @@ else {
 }
 for (const link of ['', 'play.html?x=bad', 'play.html?x=1-2-0-0-5&m=nonsense', null]) if (matchupOf(link, ROSTERS)) fail('bad link gave a matchup: ' + link);
 if (whoOf(null, { members: [] }).slot !== null) fail('no matchup must give no slot');
+{
+  const b = JSON.parse(pickBody({ id: 'hit', p: 0.31, label: '有安打', mult: '×3.2' }) || 'null');
+  if (!b || Object.keys(b).join() !== 'pick' || Object.keys(b.pick).join() !== 'id,p' || b.pick.id !== 'hit' || b.pick.p !== 0.31) fail('pickBody: ' + JSON.stringify(b));
+  for (const c of [null, undefined, {}, { id: 'hit' }, { id: 'hit', p: NaN }, { id: 5, p: 0.3 }]) if (pickBody(c) !== undefined) fail('bad choice gave a body: ' + JSON.stringify(c));
+}
 if (bad) process.exit(1);
 console.log('friendly_pick.check OK');
