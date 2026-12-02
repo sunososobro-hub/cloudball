@@ -345,6 +345,19 @@ export const guildPlayed = async (guildId, r, getJson) => {
   } catch (e) { return {}; }
 };
 const siteJson = request => async url => { const x = await fetch(new URL('/' + url, request.url)); return x.ok ? x.json() : null; };
+/* #1061 part 8: the same map for a page of rows (list / free agents). One read of each file per request (memo); a row of a guild member gets his own map, the rest stay null.
+ * `r.agent_id` is only used here, never sent out. Returns a Map pid -> played. */
+export const guildPlayedFor = async (db, rows, getJson) => {
+  const out = new Map(), ids = rows.map(r => r.agent_id).filter(Boolean);
+  if (!ids.length) return out;
+  try {
+    const memo = new Map(), get = u => memo.has(u) ? memo.get(u) : (memo.set(u, Promise.resolve().then(() => getJson(u))), memo.get(u));
+    const gms = (await db.prepare('SELECT agent_id, guild_id FROM guild_members WHERE agent_id IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(ids)).all()).results || [];
+    const gid = new Map(gms.map(g => [g.agent_id, g.guild_id]));
+    for (const r of rows) if (gid.has(r.agent_id)) out.set(r.pid, await guildPlayed(gid.get(r.agent_id), r, get));
+  } catch (e) { /* plain training */ }
+  return out;
+};
 
 /* GET /api/player: the player of this agent, or null */
 export const mine = guarded(async ({ request, db, agent }) => {
@@ -399,9 +412,9 @@ export const list = guarded(async ({ request, db }) => {
   const where = `WHERE ${parts ? `(${cols.join(', ')}) < (${cols.map((c, i) => `?${i + 2}`).join(', ')}) AND ` : ''}${notHeld}`;
   const args = parts ? parts.map((x, i) => i < parts.length - 1 ? Number(x) : x) : [];
   const saves = [], now = Date.now();
-  const rows = (await db.prepare(`SELECT pid, name, kind, ovr, player, ratings, created_at, (agent_id LIKE 'free:%') AS free, (agent_id LIKE 'sys:%' AND EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = players.agent_id)) AS seated, ${cols.filter(c => c !== 'pid').join(', ')} FROM players ${where} ORDER BY ${cols.map(c => c + ' DESC').join(', ')} LIMIT ?1`)
+  const rows = (await db.prepare(`SELECT pid, agent_id, name, kind, ovr, player, ratings, created_at, (agent_id LIKE 'free:%') AS free, (agent_id LIKE 'sys:%' AND EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = players.agent_id)) AS seated, ${cols.filter(c => c !== 'pid').join(', ')} FROM players ${where} ORDER BY ${cols.map(c => c + ' DESC').join(', ')} LIMIT ?1`)
     .bind(PAGE_SIZE + 1, ...args).all()).results;
-  const shown = rows.slice(0, PAGE_SIZE), players = shown.map(r => publicRow(r, now, saves));
+  const shown = rows.slice(0, PAGE_SIZE), playedBy = await guildPlayedFor(db, shown, siteJson(request)), players = shown.map(r => publicRow(r, now, saves, playedBy.get(r.pid) || null));
   if (saves.length) await db.batch(saves.map(x => saveStep(db, x)));
   const more = rows.length > PAGE_SIZE, last = shown[shown.length - 1];
   const act = await db.prepare("SELECT v FROM meta WHERE k = 'active_games'").first(), actN = act && act.v.startsWith(utc8Day(now) + ':') ? Number(act.v.split(':')[1]) : 0;   /* #1073: players with a game today (UTC+8) */
