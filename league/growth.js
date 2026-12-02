@@ -6,13 +6,14 @@
  *   dayRng(id, day)                 the RNG of one training day: seeded from the player id and the day number, so day N of a player
  *                                   is the same numbers whether it is replayed from creation or from a checkpoint.
  *   bonusOn(player, day)            the plain bonus number a mini-game gave on that day: player.bonus = { "<day>": n }; none = 0 (hands-off).
+ *   expOn(player, day)              #1061: the 比賽經驗 bonus of that day: player.exp = { "<day>": n }; adds growth, never 汗水 (effort or 覺醒 rolls).
  *   growTo(player, ratings, days, ckpt)  the training state after `days` whole days. ratings = his CREATION ratings (never overwritten);
  *                                   ckpt = { day, abil, effort, pot, wins } of an earlier run (floats, exact), or null. Stops at RETIRE_AGE.
  *   viewOf(player, ratings, state)  { player, ratings } with the grown whole numbers (ratings keys, ovr, pitches, age); pot stays hidden (#1092: the grown potential lives in the checkpoint only).
  *   checkpointOf(state)             { day, abil, effort, pot, wins } to store beside the player. */
 import { mulberry32 } from '../engine/rng.js';
 import { EFFORT_GAMES_FULL } from './effort.js';
-import { trainDay, overallOf, ageOn, liftOf, KEYS } from './training.js';
+import { trainDay, overallOf, ageOn, liftOf, KEYS, ACTIVE_BONUS } from './training.js';
 import { RETIRE_AGE } from './callup.js';
 
 export const CKPT_EVERY = 30;           /* days between written checkpoints (the replay from one is at most this long) */
@@ -20,6 +21,8 @@ const hashSeed = text => { let h = 2166136261; for (let i = 0; i < text.length; 
 export const dayRng = (id, day) => mulberry32(hashSeed(`${id}#${day}`));
 export const bonusOn = (player, day) => { const b = player.bonus && player.bonus[day]; return typeof b === 'number' && b > 0 ? b : 0; };
 /* #1203: the day's 汗水 share from the games counted that day (player.played = { "<day>": n }); none recorded = undefined, trainDay then derives it from the bonus (today's flat bonus: same result) */
+/* #1061 part 4: 比賽經驗 of a day (league/experience.js withExperience: player.exp = { "<day>": n }), kept apart from the mini-game bonus */
+export const expOn = (player, day) => { const x = player.exp && player.exp[day]; return typeof x === 'number' && x > 0 ? x : 0; };
 export const effortOn = (player, day) => { const n = player.played && player.played[day]; return Number.isInteger(n) && n >= 0 ? Math.min(1, n / EFFORT_GAMES_FULL) : undefined; };
 
 export function growTo(player, ratings, days, ckpt = null) {
@@ -27,7 +30,11 @@ export function growTo(player, ratings, days, ckpt = null) {
   const abil = ckpt ? { ...ckpt.abil } : Object.fromEntries(keys.map(k => [k, k in ratings ? ratings[k] : player.pitches[k]]));
   const s = { pit, age0: player.age, day: ckpt ? ckpt.day : 0, pot: ckpt && ckpt.pot !== undefined ? ckpt.pot : ratings.pot, split: player.train, abil, effort: ckpt && ckpt.effort || 0, wins: ckpt && ckpt.wins || 0, rolls: ckpt && ckpt.rolls ? ckpt.rolls.map(x => ({ ...x })) : [] };
   if (player.rollSeed !== undefined) s.rollSeed = player.rollSeed;   /* #1092: only a created player has the secret; without it no rolls */
-  while (s.day < days && ageOn(s) < RETIRE_AGE) trainDay(s, dayRng(player.id, s.day), bonusOn(player, s.day), effortOn(player, s.day));
+  while (s.day < days && ageOn(s) < RETIRE_AGE) {
+    /* #1061 part 4: 比賽經驗 adds growth only; the day's 汗水 still comes from the mini-game bonus (or played), never from guild games */
+    const b = bonusOn(player, s.day), x = expOn(player, s.day), e = effortOn(player, s.day);
+    trainDay(s, dayRng(player.id, s.day), b + x, e === undefined && x > 0 ? Math.min(1, b / ACTIVE_BONUS) : e);
+  }
   return s;
 }
 /* #1035: an NPC / 系統 player has no daily growth yet (#923) but ages on the same 14-day season clock as a created one:
