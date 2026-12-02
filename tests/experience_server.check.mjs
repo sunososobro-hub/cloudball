@@ -2,7 +2,9 @@
  * Fails when guild games do not lift the same player above the free market over 14 days, `exp` leaks into the shown player or the
  * written save, or an empty / missing map changes the result. static.mjs runs this file. Usage: node tests/experience_server.check.mjs */
 import { makePlayer } from '../league/freeagents.js';
-import { growRow } from '../functions/lib/agents.js';
+import { growRow, guildPlayed } from '../functions/lib/agents.js';
+import { dateOfStandings } from '../league/experience.js';
+import { memberKey, shardUrl } from '../league/guild_lines.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
 
 const problems = [], bad = m => problems.push(m), DAY = 86400000, NOW = Date.UTC(2026, 11, 2), DAYS = 14;
@@ -23,5 +25,25 @@ for (let i = 0; i < N; i++) {
   if (guild.save && JSON.stringify(guild.save).includes('"exp"')) bad(`${player.id}: exp is written to the save`);
 }
 if (beat === 0) bad('guild games never beat the free market');
+
+/* part 6: guildPlayed reads the published standings + line shard and gives the growth-day map */
+{
+  const dates = Object.fromEntries(Array.from({ length: 14 }, (_, n) => [n, new Date(Date.UTC(2026, 10, 19 + n)).toISOString().slice(0, 10)]));
+  const st = { season: 2, night: 13, date: '2026-12-02', dates };
+  const { player, ratings } = makePlayer(1061900, choiceOf(0, rng(7))), pit = !!player.role;
+  const r1 = { pid: player.id, name: player.name, player: JSON.stringify(player), ratings: JSON.stringify(ratings), created_at: NOW - DAYS * DAY };
+  const key = memberKey('g1', player.name), row = pit ? [0, 20, 60, 5, 1, 0, 0, 0, 0].slice(0, 6) : [0, 4, 4, 1, 1, 0, 0, 0, 0, 0];
+  const rows = Array.from({ length: 14 }, (_, n) => { const x = row.slice(); x[0] = n; return x; });
+  const files = { 'league/site/guilds/standings.json': st, [shardUrl(2, key)]: { [key]: rows } };
+  const get = async u => files[u] ?? null;
+  const played = await guildPlayed('g1', r1, get);
+  if (Object.keys(played).length !== 14) bad(`guildPlayed gave ${Object.keys(played).length} days, wanted 14`);
+  if (JSON.stringify(await guildPlayed(null, r1, get)) !== '{}') bad('no guild gave units');
+  if (JSON.stringify(await guildPlayed('g2', r1, get)) !== '{}') bad('another guild gave units');
+  if (JSON.stringify(await guildPlayed('g1', r1, async () => null)) !== '{}') bad('missing files gave units');
+  if (JSON.stringify(await guildPlayed('g1', r1, async () => { throw new Error('x'); })) !== '{}') bad('a failed read threw');
+  const free = growRow({ ...r1, player: JSON.stringify({ ...player, rollSeed: 7 }) }, NOW), guild = growRow({ ...r1, player: JSON.stringify({ ...player, rollSeed: 7 }) }, NOW, played);
+  if (sum(guild.ratings) < sum(free.ratings)) bad('real nights ended below the free market');
+}
 if (problems.length) { console.error('FAIL experience_server\n- ' + problems.join('\n- ')); process.exit(1); }
 console.log(`experience_server ok (${beat} of ${N} players grew more in the guild)`);

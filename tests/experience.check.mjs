@@ -7,7 +7,7 @@
 import { makePlayer } from '../league/freeagents.js';
 import { growTo } from '../league/growth.js';
 import { DAILY_CAP, DAYS_PER_SEASON } from '../league/training.js';
-import { experienceBonus, withExperience, playedFromLines, growthDayOfNight, playedByGrowthDay, EXP_BONUS } from '../league/experience.js';
+import { experienceBonus, withExperience, playedFromLines, growthDayOfNight, playedByGrowthDay, dateOfStandings, EXP_BONUS } from '../league/experience.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
 
 const problems = [], bad = m => problems.push(m);
@@ -99,6 +99,17 @@ if (guildBeat < N * 0.5) bad(`guild beat the free market for only ${guildBeat} o
   const { player: p, ratings: R } = made2;
   const a = growTo(withExperience(p, got), R, 3), b = growTo(p, R, 3);
   if (total(a) < total(b) - TOL) bad('guild nights lowered growth');
+}
+
+/* part 6: standings.json `dates` -> dateOf */
+{
+  const made = Date.parse('2026-12-01T00:00:00Z'), st = { season: 3, night: 2, date: '2026-12-02', dates: { 0: '2026-11-30', 1: '2026-12-01', 2: '2026-12-02' } };
+  const shard = { 'g1:Ann': [[0, 5, 4, 2, 1, 0, 0, 1, 0, 0], [1, 3, 3, 0, 0, 0, 0, 0, 0, 0], [2, 4, 4, 1, 0, 0, 0, 0, 0, 0], [9, 4, 4, 1, 0, 0, 0, 0, 0, 0]] };
+  const got = playedByGrowthDay(shard, 'g1:Ann', 'bat', made, dateOfStandings(st, 3));
+  if (JSON.stringify(got) !== JSON.stringify({ 0: 3, 1: 4 })) bad(`dateOfStandings: got ${JSON.stringify(got)}`);
+  for (const [tag, x, season] of [['other season', st, 2], ['no dates', { season: 3 }, 3], ['null', null, 3], ['array dates', { season: 3, dates: ['2026-12-01'] }, 3], ['bad date', { season: 3, dates: { 1: '2026-12-1' } }, 3]])
+    if (JSON.stringify(playedByGrowthDay(shard, 'g1:Ann', 'bat', made, dateOfStandings(x, season))) !== '{}') bad(`dateOfStandings ${tag} gives days`);
+  if (dateOfStandings(st, 3)('1') !== undefined || dateOfStandings(st, 3)(-1) !== undefined) bad('dateOfStandings takes a non-integer night');
 }
 
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }

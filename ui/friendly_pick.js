@@ -5,7 +5,10 @@
  *                               -> { rosters: [mine, theirs], starters: [mySP, theirSP] } (league/guild_roster.js shape, the same
  *                               seating the game itself uses) or null when the link does not parse. The seed is not read.
  *   whoOf(matchup, view)        view = the guild view -> { slot, isSP, roles } for league/../ui/pick_box.js pickChoices:
- *                               slot = his batting spot 1..9 (null = not in the nine), isSP = he is the starter, roles = 領隊 / 總教練 he holds. */
+ *                               slot = his batting spot 1..9 (null = not in the nine), isSP = he is the starter, roles = 領隊 / 總教練 he holds.
+ *   pickBody(choice)            #1207 part 3: the JSON body of POST /api/player/game that locks the pick with the game: '{"pick":{"id","p"}}'
+ *                               (server: cleanPick, #1206), or undefined for no pick / a choice without id and p (the game still counts, unpredicted).
+ */
 import { guildPlay } from '../league/practice_guild.js';
 import { parseFriendly } from '../league/friendly.js';
 
@@ -31,3 +34,5 @@ export function whoOf(matchup, view) {
   const sp = mine.pit[matchup.starters[0]];
   return { slot: k >= 0 ? k + 1 : null, isSP: !!sp && isMe(sp.name, name), roles };
 }
+
+export const pickBody = c => (c && typeof c.id === 'string' && typeof c.p === 'number' && Number.isFinite(c.p) ? JSON.stringify({ pick: { id: c.id, p: c.p } }) : undefined);
