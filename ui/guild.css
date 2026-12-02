@@ -20,3 +20,20 @@
 #mine dl.r dt{color:var(--muted);font-size:13px;letter-spacing:.15em}#mine dl.r dd{margin:0;font-weight:700}
 #mine .left,#maker .left{font-size:14px}
 @media(min-width:900px){#maker,#mine{padding:26px 30px}}
+/* #1216 (390 / 1280 px look): the 預測 pick box inside the 友誼賽 box (ui/pick_box.js). Each choice is a white card: label + multiplier on
+ * top, the trained ability as a chip, then one muted line per payout; the chosen card turns navy. One column on a phone, two from 900 px. */
+#mine .pick{display:grid;gap:8px;margin:14px 0}
+#mine .pick>h4{margin:0;font-size:15px;letter-spacing:.08em}
+#mine .pick>.left{margin:0 0 2px}
+#mine .pick .pick-choice{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:4px 12px;height:auto;padding:12px 14px;text-align:left;background:#fff;color:#0f1c33;border:1px solid var(--line)}
+#mine .pick .pick-choice:hover{border-color:#0d2a5c}
+#mine .pick .pick-choice:focus-visible{outline:3px solid #b8123e;outline-offset:2px}
+#mine .pick-label{font-size:16px;font-weight:800}
+#mine .pick-mult{font:700 22px/1 'Barlow Condensed',system-ui,sans-serif;color:#b8123e}
+#mine .pick-ability{grid-column:1/-1;justify-self:start;padding:2px 10px;border-radius:999px;background:#e7edf7;color:#0d2a5c;font-size:12px;font-weight:700}
+#mine .pick-line{grid-column:1/-1;color:var(--muted);font-size:13px;font-weight:500;line-height:1.45}
+#mine .pick .pick-choice[aria-pressed="true"]{background:#0d2a5c;border-color:#0d2a5c;color:#fff}
+#mine .pick-choice[aria-pressed="true"] .pick-mult,#mine .pick-choice[aria-pressed="true"] .pick-line{color:#fff}
+#mine .pick-choice[aria-pressed="true"] .pick-ability{background:#ffffff2e;color:#fff}
+#mine .versus>.btn{margin-top:10px}
+@media(min-width:900px){#mine .pick{grid-template-columns:1fr 1fr}#mine .pick>h4,#mine .pick>.left{grid-column:1/-1}}
