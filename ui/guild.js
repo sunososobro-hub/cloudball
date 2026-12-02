@@ -5,17 +5,17 @@ import { guildPower } from '../league/guild_power.js';
 import { baseFor, tierMedian } from '../league/guild_base.js';
 import { TEAMS } from '../league/teams.js';
 import { ENGINE_PIN } from '../league/engine_pin.js';
-import { practiceMembers, practiceLink, versusLink } from '../league/practice_guild.js';
 import { dayKey } from './day_key.js';
 import { opponentForGame } from '../league/friendly_slate.js';
 import { ROSTERS } from '../league/players.js';
 import { oddsFor } from './odds_client.js';
 import { pickChoices, pickBox } from './pick_box.js';
 import { matchupOf, whoOf, pickBody, lockGame } from './friendly_pick.js';
+import { friendlyLink } from '../league/friendly_link.js';
 import { pickParam } from './pick_end.js';
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows } from '../league/guild_record.js';
-import { lockUrl, versusOpponents, versusTeams } from '../league/guild_versus.js';
+import { lockUrl, versusOpponents } from '../league/guild_versus.js';
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
 import { guildRoles } from '../league/system_guild.js';
 import { lineupSeats, ROTATION_SLOTS } from '../league/guild_lineup_view.js';
@@ -272,8 +272,6 @@ function restBox(parent, g) {
   box.append(b);
 }
 
-/* #918 part 12: the saved batting order goes into the 友誼賽 link (nothing saved = the automatic order, no link item) */
-const savedOrder = g => (g.lineup && g.lineup.saved ? g.lineup.batting : undefined);
 
 /* 友誼賽 (#1216 part 4, owner 2026-12-02): ONE instant mode, replaces 練習賽 and 開打. The 球團 plays its own lineup against a DRAWN opponent
  * (league/friendly_slate.js: computer teams + the locked 球團, seeded by day + guild id, game n of the day meets slate n; nobody chooses). The opponent's lineup is shown
@@ -323,17 +321,7 @@ async function friendlyBox(parent, g) {
   box.replaceChildren(el('p', 'left', '跟抽到的對手馬上打一場，不算戰績。'));
   opponentPanel(box, opp);
   const go = el('button', 'btn', '開始友誼賽'); go.type = 'button';
-  const linkFor = seed => {
-    let r;
-    if (guildOpp) {
-      const t = versusTeams(g.base ? g.base.id : '', guildOpp.base, teamIds);
-      r = t && versusLink({ mine: practiceMembers(g), theirs: guildOpp.members, baseMine: t.mine, baseTheirs: t.theirs, spMine: (g.lineup && g.lineup.sp) || 0, spTheirs: guildOpp.sp, boMine: savedOrder(g), boTheirs: guildOpp.bo, standinMine: g.base ? undefined : median, standinTheirs: guildOpp.base ? undefined : median, seed, commit: ENGINE_PIN.commit });
-    } else {
-      const home = mineBase >= 0 ? mineBase : TEAMS.findIndex((t, i) => i !== opp.team);
-      r = practiceLink({ members: practiceMembers(g), base: home, opp: opp.team, sp: (g.lineup && g.lineup.sp) || 0, bo: savedOrder(g), seed, commit: ENGINE_PIN.commit, standin: g.base ? undefined : median });
-    }
-    return r;
-  };
+  const linkFor = seed => friendlyLink({ g, pick, opps, median, seed, commit: ENGINE_PIN.commit, teamIds });   /* #1208: the nightly recompute rebuilds the same game */
   go.onclick = () => {
     const r = linkFor(crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
     if (!r || !r.link) { say('這場開不了，等一下再試。', true); return; }
