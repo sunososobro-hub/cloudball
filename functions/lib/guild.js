@@ -6,6 +6,9 @@
 import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers, sysRange } from './agents.js';
 import { moveStep, limited, dayOf } from './caps.js';
 import { wantedBy, recommendFor, RECOMMEND_AFTER_DAYS } from '../../league/guild_wanted.js';
+import { popOf } from '../../league/guild_pop.js';
+import { POP_DAYS } from '../../league/predict.js';
+import { utc8Day } from '../../league/effort.js';
 import { TEAMS } from '../../league/teams.js';
 import { NAME_MAX as PLAYER_NAME_MAX, nameProblem as playerNameProblem } from '../../league/freeagents.js';
 import { storedSet } from './agentset_store.js';
@@ -98,7 +101,20 @@ const systemList = async (db, except) => {
  * (league/guild_wanted.js wantedBy: 先發 / 板凳) and, after RECOMMEND_AFTER_DAYS whole days since his last guild move (guild_fans.moved_day, the
  * day he left), the 推薦球團 (recommendFor: real fan guilds only, not full). Display only: a join is his own tap on POST /api/guild/join. */
 const playerPos = raw => { try { const p = JSON.parse(raw || 'null'); return (p && (p.pos || p.role)) || null; } catch (e) { return null; } };
-const marketOf = async (db, agent, now = Date.now()) => {
+/* #1233 part 2: the nightly hits shards (league/site/preds/hits-<date>.json, written by league/tools/pred_hits.mjs) of the POP_DAYS UTC+8 days ending yesterday,
+ * read from the site's own files. A missing / bad file is skipped (人氣 only decays or reads 0, never an error). Display and sort only (rule 10). */
+export const PREDS_DIR = 'league/site/preds';
+const isoOfDay = d => new Date(d * 86400000).toISOString().slice(0, 10);
+export const popShards = async (getJson, now = Date.now()) => {
+  const end = utc8Day(now) - 1;
+  const got = await Promise.all(Array.from({ length: POP_DAYS }, async (_, i) => {
+    const date = isoOfDay(end - i);
+    try { const s = await getJson(`${PREDS_DIR}/hits-${date}.json`); return s && typeof s === 'object' && s.guilds ? { date, guilds: s.guilds } : null; } catch (e) { return null; }
+  }));
+  return got.filter(Boolean);
+};
+const siteGetter = request => async url => { const x = await fetch(new URL('/' + url, request.url)); return x.ok ? x.json() : null; };
+const marketOf = async (db, agent, now = Date.now(), getJson = null) => {
   const me = await db.prepare('SELECT kind, player FROM players WHERE agent_id = ?1').bind(agent.id).first();
   if (!me) return null;
   const fan = await db.prepare('SELECT moved_day FROM guild_fans WHERE agent_id = ?1').bind(agent.id).first();
@@ -107,7 +123,8 @@ const marketOf = async (db, agent, now = Date.now()) => {
   const open = (await db.prepare(`SELECT g.id, g.name, g.base FROM guilds g WHERE ${notFull}`).bind(GUILD_SEATS).all()).results;
   const held = (await db.prepare(`SELECT m.guild_id, p.kind, p.player FROM guild_members m JOIN guilds g ON g.id = m.guild_id
     LEFT JOIN players p ON p.agent_id = m.agent_id WHERE ${notFull}`).bind(GUILD_SEATS).all()).results;
-  const byId = new Map(open.map(g => [g.id, { id: g.id, name: g.name, base: baseView(g.base)?.name || null, system: isSystemId(g.id), members: [] }]));
+  const shards = getJson ? await popShards(getJson, now) : [], day8 = isoOfDay(utc8Day(now) - 1);
+  const byId = new Map(open.map(g => [g.id, { id: g.id, name: g.name, base: baseView(g.base)?.name || null, system: isSystemId(g.id), pop: isSystemId(g.id) ? 0 : popOf(shards, g.id, day8), members: [] }]));
   for (const r of held) byId.get(r.guild_id)?.members.push({ kind: r.kind, pos: playerPos(r.player) });
   const guilds = [...byId.values()], mine = { kind: me.kind, pos: playerPos(me.player) };
   const view = list => list.map(({ guild, seat }) => ({ id: guild.id, name: guild.name, base: guild.base, system: guild.system, seat }));
@@ -123,7 +140,11 @@ export const mine = guarded(async ({ request, db, agent }) => {
   const invite = inv ? { id: inv.id, name: inv.name, base: baseView(inv.base)?.name || null, seats: GUILD_SEATS, taken: inv.n } : null;
   /* #916: the 系統工會 a fan may join by choice (name, base, seats taken), when he has none of his own; a placed fan sees the others to switch to */
   const systemGuilds = g && !isSystemId(g.id) ? [] : await systemList(db, g && g.id);
-  return json(200, { ok: true, guild: g ? await viewOf(db, g, agent.id) : null, market: g ? null : await marketOf(db, agent), invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
+  const getJson = siteGetter(request);
+  /* #1233: a fan guild's own page shows 球團人氣 N (a 系統工會 has none) */
+  const view = g ? await viewOf(db, g, agent.id) : null;
+  if (view && !view.system) view.pop = popOf(await popShards(getJson), g.id, isoOfDay(utc8Day(Date.now()) - 1));
+  return json(200, { ok: true, guild: view, market: g ? null : await marketOf(db, agent, Date.now(), getJson), invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
 }, { needKey: true });
 
 /* POST /api/guild { name, recruit? }: found a guild; the founder is 領隊 and 總教練 and the first member. No base team (#1001): a `base` in the body is ignored,

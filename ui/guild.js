@@ -119,6 +119,7 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
   const nameOf = m => (m && m.player ? m.player.name : '你');
   const rl = guildRoles(g, nameOf);   /* a 系統工會 has an NPC 領隊 / 總教練 (#916): never read as "你" */
   roles.append(el('dt', null, '領隊'), el('dd', null, rl.leader), el('dt', null, '總教練'), el('dd', null, rl.coach));
+  if (Number.isFinite(g.pop)) roles.append(el('dt', null, '球團人氣'), el('dd', null, String(g.pop)));   /* #1233: sum of the 領隊's verified 預測 hits, last 14 days */
   s.appendChild(roles);
   if (rl.note) s.appendChild(el('p', 'left', rl.note));
   if (iAmLeader) { styleBox(s, g); restBox(s, g); }
