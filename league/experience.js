@@ -10,9 +10,15 @@
  *   playedFromLines(shard, key, kind, dayOf)  part 2: { "<day>": units } from a guild_night line shard (guild_lines.js shape): [night, ...LINE_COLS] rows give `pa`
  *                                  (kind 'bat'), [night, ...PIT_COLS] rows give `bf` (kind 'pit'); rows of the same day add up; a bad row, shard or
  *                                  key gives nothing. `dayOf(night)` maps a night to the growth day (default: the night itself).
+ *   growthDayOfNight(createdAt, date)  part 3: the growth day (league/growth.js: whole 24 h days since created_at) a guild night counts on: the
+ *                                  kickoff of `date` (Taipei date of a night file, KICKOFF_UTC_HOUR 12 UTC). Before his creation = null.
+ *   playedByGrowthDay(shard, key, kind, createdAt, dateOf)  { "<growth day>": units } of a member: playedFromLines with each night mapped through
+ *                                  `dateOf(night)` (night files: { season, night, date }) to its growth day; an unknown night, a night before he
+ *                                  existed or a bad date gives nothing. Feed it to withExperience. The server wiring (agents.js) is left.
  * growTo's own DAILY_CAP still limits the whole day (training + mini-game + experience). */
 import { BASE_GAIN } from './training.js';
 import { LINE_COLS, PIT_COLS } from './guild_night.js';
+import { KICKOFF_UTC_HOUR } from './guild_nightly.js';
 
 export const EXP_BONUS = BASE_GAIN * 0.5;     /* first guess, not tuned: half a base training day on top of it, at most once a day */
 export const FULL_GAME = { bat: 4, pit: 18 };  /* a full game's worth of units: 4 plate appearances / 18 batters faced; more adds nothing */
@@ -42,6 +48,22 @@ export function playedFromLines(shard, key, kind, dayOf = n => n) {
     if (!Array.isArray(r) || r.length !== ROW_LEN[kind] || !r.every(Number.isInteger) || r[0] < 0) continue;
     const units = r[UNIT_COL[kind]], day = dayOf(r[0]);
     if (units > 0 && Number.isInteger(day) && day >= 0) out[day] = (out[day] || 0) + units;
+  }
+  return out;
+}
+
+const DAY_MS = 86400000;
+export function growthDayOfNight(createdAt, date) {
+  const t = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T${String(KICKOFF_UTC_HOUR).padStart(2, '0')}:00:00Z`) : NaN;
+  if (!Number.isFinite(t) || !Number.isFinite(createdAt) || t < createdAt) return null;
+  return Math.floor((t - createdAt) / DAY_MS);
+}
+
+export function playedByGrowthDay(shard, key, kind, createdAt, dateOf) {
+  const byNight = playedFromLines(shard, key, kind), out = {};
+  for (const [night, units] of Object.entries(byNight)) {
+    const day = growthDayOfNight(createdAt, typeof dateOf === 'function' ? dateOf(Number(night)) : undefined);
+    if (day !== null) out[day] = (out[day] || 0) + units;
   }
   return out;
 }
