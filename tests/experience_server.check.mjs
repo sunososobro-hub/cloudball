@@ -2,7 +2,7 @@
  * Fails when guild games do not lift the same player above the free market over 14 days, `exp` leaks into the shown player or the
  * written save, or an empty / missing map changes the result. static.mjs runs this file. Usage: node tests/experience_server.check.mjs */
 import { makePlayer } from '../league/freeagents.js';
-import { growRow, guildPlayed } from '../functions/lib/agents.js';
+import { growRow, guildPlayed, guildPlayedFor } from '../functions/lib/agents.js';
 import { dateOfStandings } from '../league/experience.js';
 import { memberKey, shardUrl } from '../league/guild_lines.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
@@ -44,6 +44,23 @@ if (beat === 0) bad('guild games never beat the free market');
   if (JSON.stringify(await guildPlayed('g1', r1, async () => { throw new Error('x'); })) !== '{}') bad('a failed read threw');
   const free = growRow({ ...r1, player: JSON.stringify({ ...player, rollSeed: 7 }) }, NOW), guild = growRow({ ...r1, player: JSON.stringify({ ...player, rollSeed: 7 }) }, NOW, played);
   if (sum(guild.ratings) < sum(free.ratings)) bad('real nights ended below the free market');
+}
+/* part 8: guildPlayedFor gives each guild member of a page his own map; others stay out; files are read once */
+{
+  const dates = Object.fromEntries(Array.from({ length: 14 }, (_, n) => [n, new Date(Date.UTC(2026, 10, 19 + n)).toISOString().slice(0, 10)]));
+  const st = { season: 2, night: 13, date: '2026-12-02', dates };
+  const mk = i => { const { player, ratings } = makePlayer(1061950 + i, choiceOf(i, rng(9))); return { pid: player.id, agent_id: 'a' + i, name: player.name, player: JSON.stringify(player), ratings: JSON.stringify(ratings), created_at: NOW - DAYS * DAY }; };
+  const rowsIn = [mk(0), mk(1), mk(2)];
+  const files = { 'league/site/guilds/standings.json': st };
+  for (const r0 of rowsIn.slice(0, 2)) { const key = memberKey('g1', r0.name); files[shardUrl(2, key)] = { [key]: Array.from({ length: 14 }, (_, n) => [n, 4, 4, 1, 1, 0, 0, 0, 0, 0]) }; }
+  const reads = {}, get = async u => { reads[u] = (reads[u] || 0) + 1; return files[u] ?? null; };
+  const db = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [{ agent_id: 'a0', guild_id: 'g1' }, { agent_id: 'a1', guild_id: 'g1' }] }) }) }) };
+  const m = await guildPlayedFor(db, rowsIn, get);
+  if (m.has(rowsIn[2].pid)) bad('a non-member got a map');
+  if (!m.has(rowsIn[0].pid) || !m.has(rowsIn[1].pid)) bad('a member got no map');
+  if (reads['league/site/guilds/standings.json'] !== 1) bad(`standings read ${reads['league/site/guilds/standings.json']} times, wanted 1`);
+  if ((await guildPlayedFor({ prepare: () => { throw new Error('x'); } }, rowsIn, get)).size !== 0) bad('a failed query did not fall back to plain training');
+  if ((await guildPlayedFor(db, [], get)).size !== 0) bad('empty page gave maps');
 }
 if (problems.length) { console.error('FAIL experience_server\n- ' + problems.join('\n- ')); process.exit(1); }
 console.log(`experience_server ok (${beat} of ${N} players grew more in the guild)`);
