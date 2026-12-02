@@ -42,7 +42,7 @@ export function pickBox(doc, choices, onPick) {
   const el = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const box = el('div', 'pick');
   box.append(el('h4', null, '預測'));
-  if (!choices || !choices.length) { box.append(el('p', 'left', '這場沒有可以預測的項目，直接開打也可以。')); return box; }
+  if (!choices || !choices.length) { box.append(el('p', 'left', '這場沒有可以預測的項目，直接開始也可以。')); return box; }
   box.append(el('p', 'left', `選一個預測，猜中加成長。每天前 ${PRED_GAMES} 場算數，之後的好玩而已。`));
   const buttons = choices.map(c => {
     const b = el('button', 'btn pick-choice'); b.type = 'button';
