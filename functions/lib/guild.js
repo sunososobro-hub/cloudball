@@ -3,7 +3,7 @@
  * (rule 10). An old guild plays on the roster of one league team (`base`); a member replaces the NPC at his position (part 2).
  * #1001 (owner 2026-11-29): a new guild has no base team (`base` = ''); its empty seats are stand-ins at the lock (league/guild_base.js).
  * One guild per fan: guilds.leader and guild_members.agent_id are unique. */
-import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers } from './agents.js';
+import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers, sysRange } from './agents.js';
 import { moveStep, limited, dayOf } from './caps.js';
 import { wantedBy, recommendFor, RECOMMEND_AFTER_DAYS } from '../../league/guild_wanted.js';
 import { TEAMS } from '../../league/teams.js';
@@ -133,6 +133,15 @@ export const NO_BASE = '';
 export const RECRUIT_AUTO = 'auto';
 export const RECRUIT_MANUAL = 'manual';
 export const RECRUIT_MODES = [RECRUIT_AUTO, RECRUIT_MANUAL];
+/* #1225: site-wide cap on 自動招募 foundings per UTC day (D1's daily limits reset at 00:00 UTC). One such founding writes about 430 rows
+ * (audit #1214), and D1 Free allows 100,000 rows written a day: 50 foundings stay near a fifth of that, so 300 throwaway keys cannot use the
+ * day's writes. Past it the answer is 429 `autolimit` and the form says to come back tomorrow or recruit by hand (a manual founding is a few rows). */
+export const AUTO_FOUNDINGS_PER_DAY = 50;
+export const AUTO_LIMIT = 'autolimit';
+/* one atomic step on the meta row 'auto_found' = '<day>:<count>': a new day restarts at 1, else +1 while under the cap. changes 0 = cap reached */
+const autoFoundStep = (db, now) => db.prepare(`INSERT INTO meta (k, v) VALUES ('auto_found', ?1 || ':1') ON CONFLICT(k) DO UPDATE
+  SET v = CASE WHEN v LIKE ?1 || ':%' THEN ?1 || ':' || (CAST(substr(v, length(?1) + 2) AS INTEGER) + 1) ELSE ?1 || ':1' END
+  WHERE NOT (v LIKE ?1 || ':%' AND CAST(substr(v, length(?1) + 2) AS INTEGER) >= ?2)`).bind(String(dayOf(now)), AUTO_FOUNDINGS_PER_DAY);
 export const create = guarded(async ({ request, db, agent }) => {
   const body = await readBody(request);
   if (!body) return fail(400, 'invalid', { reasons: ['no choice given'] });
@@ -146,6 +155,7 @@ export const create = guarded(async ({ request, db, agent }) => {
   const cur = await myGuild(db, agent);
   if (cur && !isSystemId(cur.id)) return fail(409, 'already');
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 12), name = body.name.trim(), now = Date.now();
+  if (recruit === RECRUIT_AUTO && !(await autoFoundStep(db, now).run()).meta.changes) return fail(429, AUTO_LIMIT);
   const picks = recruit === RECRUIT_AUTO ? autofillPicks(await freeFillers(db), await playersOf(db, 'SELECT kind, player FROM players WHERE agent_id = ?1', agent.id), GUILD_SEATS - 1) : [];
   try {
     await db.batch([
@@ -367,8 +377,8 @@ const leaderGuild = async (db, agent) => {
 /* the players ({ kind, player }) a guild already has, and every 系統 filler in no guild: what autofillPicks reads (autofill and an auto create) */
 const playersOf = async (db, sql, arg) => (await db.prepare(sql).bind(arg).all()).results;
 const freeFillers = async db => {
-  const free = await playersOf(db, `SELECT p.agent_id, p.kind, p.ovr, p.player FROM players p WHERE p.agent_id LIKE ?1
-    AND NOT EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = p.agent_id)`, FILLER_PREFIX + '%');
+  const free = (await db.prepare(`SELECT p.agent_id, p.kind, p.ovr, p.player FROM players p WHERE ${sysRange('p.agent_id')}
+    AND NOT EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = p.agent_id)`).all()).results;   /* #1225: a key range, not LIKE */
   return [...free, ...await refillFillers(db, free)];   /* #1048: the pool tops itself up, so every guild (autofill, 自動招募 create) can reach a full roster */
 };
 const seatsTaken = async (db, gid) => (await db.prepare('SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = ?1').bind(gid).first()).n;
