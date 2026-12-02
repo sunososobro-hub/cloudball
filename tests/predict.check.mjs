@@ -8,12 +8,14 @@
  *     a game past PRED_GAMES changes the day,
  *   - a pick outside [PRED_P_MIN, PRED_P_MAX] is offered, or a p with no fair payout is inside it (0.15: no fair pay exists),
  *   - menu offers batter picks to a player not in the lineup, or pitcher picks to a non-starter,
- *   - predict_sim's mean day paid in 90 days by a favourite / long-shot fan is off by more than 3 % (seeded draws).
+ *   - predict_sim's mean day paid in 90 days by a favourite / long-shot fan is off by more than 3 % (seeded draws),
+ *   - predict_sim's rungs (#1230) fail rungChecks: daily stars by pick style off 16.6 +- 0.5, a both-real gap over TEAM_*_GAP_MAX,
+ *     a one-role rung not between none and both, or the #1098 tiers moved.
  * Usage: node tests/predict.check.mjs */
 import { PRED_GAMES, PRED_FLOOR, PRED_DAY_MAX, PRED_P_MIN, PRED_P_MAX, PRED_VOID, pay, expectedDay, feasible, menu, dayShare, dayBonus, oddsOf } from '../league/predict.js';
 import { ACTIVE_BONUS, BASE_GAIN, DAILY_CAP, JITTER, AGE_CURVE } from '../league/training.js';
 import { creditGame } from '../league/effort.js';
-import { fanDays } from '../league/tools/predict_sim.mjs';
+import { fanDays, rungs, rungChecks } from '../league/tools/predict_sim.mjs';
 const problems = [], bad = m => problems.push(m);
 const P = [0.2, 0.35, 0.5, 0.65, 0.8], MIX_TOL = 0.02;
 
@@ -76,5 +78,6 @@ for (const fan of ['fav', 'long']) {
   for (let i = 0; i < 200; i++) { const f = fanDays(fan, 1204 + i, 90); s += f.shares.reduce((a, b) => a + b, 0); n += f.shares.length; }
   if (Math.abs(s / n - 1) > 0.03) bad(`predict_sim ${fan}: mean day paid ${(s / n).toFixed(4)}, want 1 within 3 %`);
 }
+for (const m of rungChecks(rungs())) bad(`rungs: ${m}`);
 if (problems.length) { console.error(problems.map(p => 'FAIL ' + p).join('\n')); process.exit(1); }
 console.log(`predict OK: mean day 1 within 1 % at p ${P.join(', ')}; worst mixed triple ${worst[1]} ${worst[0].toFixed(4)}; day max ${top}; voids = today's full bonus`);
