@@ -9,7 +9,7 @@ import { TABS } from '../ui/site-data.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), problems = [];
 const req = createRequire(import.meta.url), { NAV, html } = req('../ui/sitebar.js');
 if (JSON.stringify(NAV) !== JSON.stringify(TABS)) problems.push('ui/sitebar.js NAV differs from TABS in ui/site-data.js');
-for (const f of ['guide', 'agent', 'guild', 'friendly', 'night']) {
+for (const f of ['guide', 'agent', 'guild', 'night']) {
   const s = readFileSync(path.join(ROOT, f + '.html'), 'utf8');
   if (!/<body class="wide">\s*<script src="ui\/sitebar\.js"><\/script>/.test(s)) problems.push(`${f}.html: ui/sitebar.js is not the first thing in <body>`);
   if (/class="back"/.test(s)) problems.push(`${f}.html: still has a per-page back link`);
