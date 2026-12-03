@@ -10,7 +10,7 @@ import { opponentForGame } from '../league/friendly_slate.js';
 import { ROSTERS } from '../league/players.js';
 import { oddsFor } from './odds_client.js';
 import { pickChoices, pickBox } from './pick_box.js';
-import { matchupOf, whoOf, pickBody, lockGame } from './friendly_pick.js';
+import { matchupOf, whoOf, pickBody, lockGame, leadOnly, leadBody } from './friendly_pick.js';
 import { friendlyLink } from '../league/friendly_link.js';
 import { pickParam } from './pick_end.js';
 import { myMemberIndex } from '../league/practice_guild.js';   /* #1299 part c: his seat in the 友誼賽 link (me=), for 「看他的精華」 */
@@ -65,13 +65,24 @@ async function api(method, body, path = '') {
 /* #1073: 汗水. One small POST per started 友誼賽 (at the moment a game starts) credits his daily growth bonus on the server
  * (POST /api/player/game, league/effort.js: 3 games = a full day, more add nothing). The game itself is never sent. No key / no player / closed = no count, the game still plays. */
 const sweat = { n: 0, id: null, created: null };
+/* #1303 part 5b: a playerless 領隊 (one account = one role) plays his guild's 友誼賽 with team picks only; the lock goes to POST /api/guild/pred
+ * (no growth credit, no 汗水). role = what GET /api/guild said (hasPlayer, leadGames = his locks today); lead = this box is in that mode. */
+const role = { hasPlayer: null, leadGames: 0 };
+let lead = false;
 const authHeader = () => ({ authorization: `Bearer ${getKey()}` });
 async function loadSweat() {
-  sweat.n = 0; if (!getKey() || isMirror()) return;
+  sweat.n = 0; sweat.id = null; if (!getKey() || isMirror()) return;
+  if (lead) { sweat.n = Math.min(EFFORT_GAMES_FULL, role.leadGames); return; }   /* his slate game n = his locks today + 1 */
   try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) { sweat.n = gamesToday(p, utc8Day(Date.now())); sweat.id = b.player.id ?? p.id ?? null; sweat.created = Number.isFinite(b.player.created) ? b.player.created : null; } } catch (e) { /* no count */ }
 }
 const creditPlay = (pick, game) => {
   if (!getKey() || isMirror() || sweat.n >= EFFORT_GAMES_FULL) return false;   /* bonus already full: nothing to credit, skip the request (#1171) */
+  if (lead) {   /* #1303 part 5b: only a team pick is sent; no pick = the game plays, nothing is locked or counted */
+    const lb = leadBody(pick, game); if (!lb) return false;
+    sweat.n = role.leadGames = Math.min(EFFORT_GAMES_FULL, sweat.n + 1);
+    try { fetch('/api/guild/pred', { method: 'POST', headers: { ...authHeader(), 'content-type': 'application/json' }, body: lb, keepalive: true, cache: 'no-store' }).catch(() => {}); } catch (e) { /* the page leaves anyway */ }
+    return true;
+  }
   sweat.n = Math.min(EFFORT_GAMES_FULL, sweat.n + 1);
   const body = pickBody(pick, game);   /* #1207 part 3: the pick is locked in the same request (server cleanPick; a bad one is ignored) */
   try { fetch('/api/player/game', { method: 'POST', headers: body ? { ...authHeader(), 'content-type': 'application/json' } : authHeader(), body, keepalive: true, cache: 'no-store' }).catch(() => {}); } catch (e) { /* the page leaves anyway */ }
@@ -336,7 +347,7 @@ async function predictBox(box, before, g, r, pick) {
     const date = dayKey(), oppId = `${pick.kind}:${pick.id}`;
     const odds = mirrorOdds(globalThis.SITE) || await oddsFor({ rosters: m.rosters, starters: m.starters, date, guildId: g.id, oppId }, { onProgress: t => { line.textContent = t; } });
     picked = null; pickedGame = lockGame(m, g, { oppId, guildId: g.id, date, commit: ENGINE_PIN.commit });
-    holder.replaceChildren(pickBox(document, pickChoices(odds, whoOf(m, g)), c => { picked = c; }));
+    holder.replaceChildren(pickBox(document, pickChoices(odds, whoOf(m, g)), c => { picked = c; }, { lead }));
   } catch (e) { holder.replaceChildren(el('p', 'left', '賠率 –')); }
 }
 
@@ -344,6 +355,7 @@ async function friendlyBox(parent, g) {
   const box = el('div', 'practice versus'), teamIds = TEAMS.map(t => t.id);
   parent.append(el('h3', null, '友誼賽'), el('p', 'left fine seats-cpu', EMPTY_SEATS_LINE), box);
   box.appendChild(el('p', 'left', '抽籤…'));
+  lead = leadOnly(g, role.hasPlayer);
   const url = lockUrl(await getJson(STANDINGS_URL)), opps = url ? versusOpponents(await getJson(url), g) : [];
   const players = await getJson('league/site/players.json');
   if (!players && (!g.base || opps.some(o => !o.base))) { box.replaceChildren(el('p', 'left', '⚠ 稍後再試')); return; }
@@ -369,7 +381,7 @@ async function friendlyBox(parent, g) {
     if (counted) keepRollClip(href, me);
     location.href = href;
   };
-  box.append(go, movedRow(spotOf(g, players), sweat.id != null && players ? callupOf(players, sweat.id) : null));
+  box.append(go, ...(lead ? [] : [movedRow(spotOf(g, players), sweat.id != null && players ? callupOf(players, sweat.id) : null)]));   /* a 領隊 has no 汗水 / spot / 一軍 queue */
   predictBox(box, go, g, linkFor(0), pick);   /* not awaited: 開始 works while the table is computed */
 }
 
@@ -486,7 +498,8 @@ async function start() {
   const code = joinCode(), r = await api('GET', null, code ? `?join=${code}` : '');
   if (isClosed(r)) { say('還沒開放。'); return; }
   if (!r.body.ok) { say(WHY[r.body.why] || '讀不到你的球團，等一下再試。', true); return; }
-  palette = Array.isArray(r.body.colors) ? r.body.colors : []; say(''); $('mine').hidden = true; $('maker').hidden = true;
+  palette = Array.isArray(r.body.colors) ? r.body.colors : []; say('');
+  role.hasPlayer = typeof r.body.hasPlayer === 'boolean' ? r.body.hasPlayer : null; role.leadGames = Number.isInteger(r.body.leadGames) ? r.body.leadGames : 0; $('mine').hidden = true; $('maker').hidden = true;
   if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : [], r.body.market, r.body.hasPlayer === true);
 }
 start();
