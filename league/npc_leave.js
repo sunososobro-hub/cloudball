@@ -40,6 +40,7 @@ const OFFERED = new Set(['play', 'rest', 'dormant']);
 
 export function markOf(plan, id) {
   for (const d of plan.divisions || []) if (d.games.some(g => g.home === id || g.away === id)) return 'play';
+  if ((plan.npcGames || []).some(g => g.guild === id)) return 'play';   /* #1308: a game against a computer team is a game played */
   if ((plan.rest || []).includes(id)) return 'rest';
   if ((plan.dormant || []).includes(id)) return 'dormant';
   return (plan.divisions || []).some(d => d.ids.includes(id)) ? 'bye' : 'off';
