@@ -28,7 +28,7 @@ import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_
 import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
-const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', handover: '先交棒領隊：球團還有其他球迷，請先把領隊交給其中一位。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', autolimit: '今天自動招募的建團名額已用完，明天再試，或改選手動招募。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
+const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', handover: '先交棒領隊：球團還有其他球迷，請先把領隊交給其中一位。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', autolimit: '今天自動招募的建團名額已用完，明天再試，或改選手動招募。', invalid: '團名或球隊有誤，請重新選。', role: '一個帳號只能當領隊或球員，不能兩個都當。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
 /* #1046: 創團 choices (the server's RECRUIT_AUTO / RECRUIT_MANUAL, functions/lib/guild.js), the form's default first */
 const RECRUIT_AUTO = 'auto', RECRUIT_MANUAL = 'manual';
 const RECRUIT = [[RECRUIT_AUTO, '自動招募', '創團時馬上用系統球員把空位補滿。'], [RECRUIT_MANUAL, '手動招募', '空位先留著，之後自己簽系統球員、複製邀請或按自動補滿。']];
@@ -37,6 +37,16 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const say = (text, err) => { const s = $('status'); s.textContent = text; s.hidden = !text; s.classList.toggle('err', !!err); };
 const getKey = () => { try { return localStorage.getItem(KEY_NAME); } catch (e) { return null; } };
+/* #1303: a 領隊 needs no player, so this page makes the account key itself when the browser has none (the same sign-up as agent.html: POST /api/agent) */
+const newKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+/* false = the browser keeps no storage; a refused or closed sign-up drops the key and the page's GET then says why (closed, limit, ...) */
+async function register() {
+  const k = newKey();
+  try { localStorage.setItem(KEY_NAME, k); if (localStorage.getItem(KEY_NAME) !== k) return false; } catch (e) { return false; }
+  try { const res = await fetch('/api/agent', { method: 'POST', headers: { authorization: `Bearer ${k}` }, cache: 'no-store' }); if (res.ok) return true; } catch (e) { /* below */ }
+  try { localStorage.removeItem(KEY_NAME); } catch (e) { /* storage blocked */ }
+  return true;
+}
 
 /* #1141 part 3: on the GitHub Pages mirror every /api call answers from ui/sample-api.js (a sample guild, writes refused) and never leaves the browser */
 const isMirror = () => !!sampleOr(globalThis.SITE, '/api/guild', {});
@@ -427,8 +437,10 @@ function marketBox(market) {
   return out;
 }
 
-function buildMaker(nameMax, system = [], market = null) {
+function buildMaker(nameMax, system = [], market = null, hasPlayer = false) {
   const m = $('maker'); m.replaceChildren(el('h2', null, '成立球團'));
+  /* #1303: one account = one role; a fan with a player does not found a guild (the server answers 409 role too) */
+  if (hasPlayer) { m.appendChild(el('p', 'left', '你已經是球員，不能再當領隊。')); if (system.length) m.append(...systemPicker(system)); m.prepend(...marketBox(market)); m.hidden = false; return; }
   const label = el('label', null, `團名（最多 ${nameMax} 個字）`), input = el('input'); input.type = 'text'; input.maxLength = nameMax; input.autocomplete = 'off';
   label.appendChild(input); m.appendChild(label);
   /* #1001: no base team; every seat starts empty and players come from the 自由市場 */
@@ -463,11 +475,11 @@ function buildJoin(inv) {
 }
 
 async function start() {
-  if (!getKey() && !isMirror()) { say('先捏一位你的球員，再回來創團。', true); return; }
+  if (!getKey() && !isMirror() && !(await register())) { say('這個瀏覽器存不了帳號（無痕視窗？），暫時不能創團。', true); return; }
   const code = joinCode(), r = await api('GET', null, code ? `?join=${code}` : '');
   if (isClosed(r)) { say('還沒開放。'); return; }
   if (!r.body.ok) { say(WHY[r.body.why] || '讀不到你的球團，等一下再試。', true); return; }
   palette = Array.isArray(r.body.colors) ? r.body.colors : []; say(''); $('mine').hidden = true; $('maker').hidden = true;
-  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : [], r.body.market);
+  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : [], r.body.market, r.body.hasPlayer === true);
 }
 start();

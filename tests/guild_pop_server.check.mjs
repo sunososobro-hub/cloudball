@@ -41,7 +41,13 @@ const fan = async pos => {
   if (pos) { let c; for (let nameDraw = 0; nameDraw <= CREATE.maxNameDraw; nameDraw++) { c = await call(agents.create, { k, body: { ...BAT(pos), nameDraw } }); if (!(c.status === 409 && c.body?.why === 'name')) break; } is('create ' + pos, c, 201); }
   return k;
 };
-const found = async (name, pos) => { const k = await fan(pos); is('found ' + name, await call(guild.create, { k, body: { name } }), 201); return { k, id: (await mine(k)).guild.id }; };
+/* #1303: one account = one role: a playerless 領隊 founds, and the fan with the `pos` player joins */
+const found = async (name, pos) => {
+  const k = await fan(null); is('found ' + name, await call(guild.create, { k, body: { name } }), 201);
+  const id = (await mine(k)).guild.id;
+  if (pos) is('join ' + name, await call(guild.join, { k: await fan(pos), body: { guild: id } }), 200);
+  return { k, id };
+};
 
 
 const iso = d => new Date(d * 86400000).toISOString().slice(0, 10);

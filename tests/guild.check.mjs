@@ -180,13 +180,40 @@ for (let i = 0; i < 12 && !capped; i++) { const r = await call(guild.join, env, 
 if (!capped || capped.body?.why !== 'limit') bad('moves past GUILD_MOVES_PER_DAY must answer 429 limit');
 if (db.sql.prepare('SELECT COUNT(*) AS n FROM guild_fans').get().n > 2) bad('the counter is one row per fan, never one row per move');
 
-/* a founder who has a player: he is listed as a member with his player */
+/* #1303: one account = one role. A fan with a player cannot found a guild (409 role); a 領隊 cannot make a player (409 role); the founder has no player */
 const PIT = { kind: 'pit', role: 'SP', throws: 'R', build: 'power', look: { head: 3, skin: 2, hair: 5 }, points: { stuff: 66, ctrl: 62, arm: 55 }, nameDraw: 0 };
 /* the agent's seed is random, so draw 0 can name him like a player made earlier (409 name, ~1 in 25 runs, #1059): take the next name draw, as the page does */
-let pc; for (let nameDraw = 0; nameDraw <= CREATE.maxNameDraw; nameDraw++) { pc = await call(agents.create, env, { method: 'POST', k: kc, body: { ...PIT, nameDraw } }); if (!(pc.status === 409 && pc.body?.why === 'name')) break; }
-is('create a player', pc, 201);
+const makePit = async k => { let r; for (let nameDraw = 0; nameDraw <= CREATE.maxNameDraw; nameDraw++) { r = await call(agents.create, env, { method: 'POST', k, body: { ...PIT, nameDraw } }); if (!(r.status === 409 && r.body?.why === 'name')) break; } return r; };
+const kp = key(); is('register', await call(agents.register, env, { method: 'POST', k: kp }), 201);
+is('create a player', await makePit(kp), 201);
+const guildsBefore = db.sql.prepare('SELECT COUNT(*) AS n FROM guilds').get().n;
+is('a player owner founds a guild', await post(kp, { name: '球員的團', base: BASE }), 409, agents.ROLE);
+if (db.sql.prepare('SELECT COUNT(*) AS n FROM guilds').get().n !== guildsBefore) bad('a refused founding must write no guild');
+if ((await call(guild.mine, env, { k: kp })).body?.hasPlayer !== true) bad('GET /api/guild must say hasPlayer for a player owner (the maker hides 創團)');
 const gc = (await post(kc, { name: '十二個字十二個字十二個字', base: TEAMS[1].id })).body?.guild;
-if (!gc || gc.members[0].player?.name !== pc.body?.player?.name || gc.members[0].player?.pos !== 'SP') bad('the founder\'s player must be listed with his role');
+if (!gc || gc.members[0].player !== null || !gc.members[0].leader) bad('the founder must be the 領隊 with no player');
+if ((await call(guild.mine, env, { k: kc })).body?.hasPlayer !== false) bad('GET /api/guild must say hasPlayer:false for a 領隊');
+is('a 領隊 creates a player', await makePit(kc), 409, agents.ROLE);
+if (db.sql.prepare('SELECT COUNT(*) AS n FROM players WHERE agent_id = (SELECT leader FROM guilds WHERE id = ?)').get(gc?.id ?? '').n) bad('a refused create must write no player');
+/* #1303: a player create and a guild founding at the same moment (two tabs) leave exactly one role: the test sits inside each INSERT */
+for (let round = 0; round < 4; round++) {
+  const kr = key(); is('register', await call(agents.register, env, { method: 'POST', k: kr }), 201);
+  const [pr, gr] = await Promise.all([makePit(kr), post(kr, { name: `同時${round}`, base: BASE })]);
+  const leads = db.sql.prepare('SELECT COUNT(*) AS n FROM guilds WHERE name = ?').get(`同時${round}`).n;
+  if ((pr.status === 201) === (gr.status === 201) || (gr.status === 201) !== (leads === 1)) bad(`two creates at once must leave exactly one role, got player ${pr.status} guild ${gr.status} (${leads} guild rows)`);
+  if (![pr, gr].some(r => r.status === 409 && r.body?.why === agents.ROLE)) bad(`the losing create must answer 409 role, got ${pr.status} ${pr.body?.why} / ${gr.status} ${gr.body?.why}`);
+}
+/* #1303: an account that already holds both roles (dev data from before the rule) keeps both, and both reads still answer */
+{
+  const kl = key(); is('register', await call(agents.register, env, { method: 'POST', k: kl }), 201);
+  const pl = await makePit(kl); is('create a player', pl, 201);
+  const aid = db.sql.prepare('SELECT agent_id FROM players WHERE name = ?').get(pl.body?.player?.name)?.agent_id;
+  db.sql.prepare("INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES ('dual00000000', '雙身份團', '', ?1, ?1, 1)").run(aid);
+  db.sql.prepare("INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, 'dual00000000', 1)").run(aid);
+  const gl = await call(guild.mine, env, { k: kl }), plr = await call(agents.mine, env, { k: kl });
+  if (gl.body?.guild?.id !== 'dual00000000' || gl.body.hasPlayer !== true || gl.body.guild.members[0]?.player?.name !== pl.body?.player?.name) bad('a legacy dual account must still read his guild with his player and hasPlayer');
+  if (plr.body?.player?.name !== pl.body?.player?.name) bad('a legacy dual account must still read his player');
+}
 if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the maximum length must be accepted');
 
 /* #1001 part 3: a fan who has a guild joins another one = he leaves the old one (one guild per fan, no cooldown); a 領隊 stays with his guild */

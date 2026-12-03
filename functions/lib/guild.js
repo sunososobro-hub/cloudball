@@ -3,7 +3,7 @@
  * (rule 10). An old guild plays on the roster of one league team (`base`); a member replaces the NPC at his position (part 2).
  * #1001 (owner 2026-11-29): a new guild has no base team (`base` = ''); its empty seats are stand-ins at the lock (league/guild_base.js).
  * One guild per fan: guilds.leader and guild_members.agent_id are unique. */
-import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers, sysRange } from './agents.js';
+import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers, sysRange, hasPlayer, ROLE } from './agents.js';
 import { moveStep, limited, dayOf } from './caps.js';
 import { wantedBy, recommendFor, RECOMMEND_AFTER_DAYS } from '../../league/guild_wanted.js';
 import { popOf } from '../../league/guild_pop.js';
@@ -152,7 +152,7 @@ export const mine = guarded(async ({ request, db, agent }) => {
   /* #1233: a fan guild's own page shows 球團人氣 N (a 系統工會 has none) */
   const view = g ? await viewOf(db, g, agent.id) : null;
   if (view && !view.system) view.pop = popOf(await popShards(getJson), g.id, isoOfDay(utc8Day(Date.now()) - 1));
-  return json(200, { ok: true, guild: view, market: g ? null : await marketOf(db, agent, Date.now(), getJson), invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
+  return json(200, { ok: true, guild: view, hasPlayer: await hasPlayer(db, agent.id), market: g ? null : await marketOf(db, agent, Date.now(), getJson), invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
 }, { needKey: true });
 
 /* POST /api/guild { name, recruit? }: found a guild; the founder is 領隊 and 總教練 and the first member. No base team (#1001): a `base` in the body is ignored,
@@ -183,20 +183,22 @@ export const create = guarded(async ({ request, db, agent }) => {
   /* a fan placed in a 系統工會 may found his own: his seat there is given up in the same batch (#916) */
   const cur = await myGuild(db, agent);
   if (cur && !isSystemId(cur.id)) return fail(409, 'already');
+  if (await hasPlayer(db, agent.id)) return fail(409, ROLE);   /* #1303: one account = one role; a 球員 does not found a guild */
   const id = crypto.randomUUID().replace(/-/g, '').slice(0, 12), name = body.name.trim(), now = Date.now();
   if (recruit === RECRUIT_AUTO && !(await autoFoundStep(db, now).run()).meta.changes) return fail(429, AUTO_LIMIT);
   const picks = recruit === RECRUIT_AUTO ? autofillPicks(await freeFillers(db), await playersOf(db, 'SELECT kind, player FROM players WHERE agent_id = ?1', agent.id), GUILD_SEATS - 1) : [];
   try {
     await db.batch([
       ...(cur ? [db.prepare('DELETE FROM guild_members WHERE agent_id = ?1 AND guild_id = ?2').bind(agent.id, cur.id)] : []),
-      db.prepare('INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES (?1, ?2, ?3, ?4, ?4, ?5)').bind(id, name, NO_BASE, agent.id, now),
+      /* #1303: the role test sits inside the INSERT: a player of this agent (made at the same moment) leaves leader NULL, the NOT NULL key fails and the batch writes nothing */
+      db.prepare('INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES (?1, ?2, ?3, CASE WHEN EXISTS (SELECT 1 FROM players WHERE agent_id = ?4) THEN NULL ELSE ?4 END, ?4, ?5)').bind(id, name, NO_BASE, agent.id, now),
       db.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, ?2, ?3)').bind(agent.id, id, now),
       ...picks.map(r => seatStep(db, id, r.agent_id, now)),
     ]);
   } catch (e) {
     /* a unique key said no: this fan already founded one (a second tap), or the name is taken */
     const now2 = await myGuild(db, agent);
-    return fail(409, now2 && !isSystemId(now2.id) ? 'already' : 'name');
+    return fail(409, now2 && !isSystemId(now2.id) ? 'already' : (await hasPlayer(db, agent.id)) ? ROLE : 'name');
   }
   return json(201, { ok: true, seats: GUILD_SEATS, guild: await viewOf(db, { id, name, base: NO_BASE, leader: agent.id, coach: agent.id, created_at: now }, agent.id) });
 }, { needKey: true });

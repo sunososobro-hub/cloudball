@@ -69,10 +69,10 @@ const ka = await fan();
 { const g = await mine(ka); if (!g || !isSystemId(g.id)) bad('the fan was not seated in a 系統工會'); }
 { const p = await play(ka, 1); if (p.teamDays?.[GD + 1] !== 1) bad('a 系統工會 seat is not a team day'); }
 
-/* a 二軍 player founds a guild, another 二軍 player joins it: both dimensions at once (owner 2026-12-03 10:38) */
+/* a playerless 領隊 founds a guild (#1303: one account = one role), a 二軍 player joins it: both dimensions at once (owner 2026-12-03 10:38) */
 const team = TEAMS[0].id;
-is('a moves to 二軍 of a team', await call(agents.place, { k: ka, body: { place: 'second', team } }), 200);
-is('a founds a guild', await call(guild.create, { k: ka, body: { name: '雙棲團' } }), 201);
+const kl = key(); is('register', await call(agents.register, { k: kl }), 201);
+is('the 領隊 founds a guild', await call(guild.create, { k: kl, body: { name: '雙棲團' } }), 201);
 const gid = sql.prepare("SELECT id FROM guilds WHERE name = '雙棲團'").get().id;
 const kb = await fan();
 if ((await playerOf(kb)).place !== 'second') bad('a new player does not start in 二軍');
@@ -87,9 +87,9 @@ is('a guild member moves to 二軍 of a team', await call(agents.place, { k: kb,
   if (teamOn(p, GD) !== true) bad('teamOn: a 二軍 + guild day is off-team'); }
 
 /* removed by the 領隊: guildless, not re-seated, his next game is an off-team day */
-{ const ref = (await mine(ka)).members.find(m => !m.me && !m.npc)?.ref;
+{ const ref = (await mine(kl)).members.find(m => !m.me && !m.npc)?.ref;
   sql.prepare('DELETE FROM guild_fans WHERE agent_id = ?').run(await sha(kb));   /* a member with no move row (seated before guild_fans counted moves) */
-  is('the 領隊 removes b', await call(guild.remove, { k: ka, body: { ref } }), 200);
+  is('the 領隊 removes b', await call(guild.remove, { k: kl, body: { ref } }), 200);
   if (await mine(kb)) bad('a removed fan was seated in a guild again by GET /api/guild');
   if (await mine(kb)) bad('a removed fan was seated on the second GET');
   const p = await play(kb, 1);
