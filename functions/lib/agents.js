@@ -463,7 +463,10 @@ export const game = guarded(async ({ request, db, agent, now = Date.now() }) => 
     const g = await db.prepare('SELECT leader, coach FROM guilds WHERE leader = ?1 OR coach = ?1').bind(agent.id).first();
     lock = { pick, lockedAt: now, roles: g ? [...(g.leader === agent.id ? ['leader'] : []), ...(g.coach === agent.id ? ['coach'] : [])] : [] };
   }
-  const c = creditGame(JSON.parse(r.player), { growthDay: Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), day8: utc8Day(now), lock });
+  /* #1307 part 2: a team day = he holds a guild seat (系統工會 included), or he never made a guild move (no guild_fans row: GET /api/guild seats him
+   * in a 系統工會, #916). Left or removed = 自由市場: the day stays off-team and its 覺醒 crossing is skipped (league/growth.js teamOn). */
+  const t = await db.prepare('SELECT (EXISTS (SELECT 1 FROM guild_members WHERE agent_id = ?1) OR NOT EXISTS (SELECT 1 FROM guild_fans WHERE agent_id = ?1)) AS on_team').bind(agent.id).first();
+  const c = creditGame(JSON.parse(r.player), { growthDay: Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), day8: utc8Day(now), lock, onTeam: !!(t && t.on_team) });
   if (!c.changed) return json(200, { ok: true, games: c.games, full: c.games >= EFFORT_GAMES_FULL, ...(c.player && c.player.train ? {} : { grows: false }) });
   const done = await db.prepare('UPDATE players SET player = ?2 WHERE agent_id = ?1 AND player = ?3').bind(agent.id, JSON.stringify(c.player), r.player).run();
   if (!done.meta.changes) return fail(409, 'busy');

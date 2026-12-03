@@ -83,14 +83,14 @@ export function makePlay(players) {
 
 /* #917 part 6: the night's plan from the export. power = guildPower(...).all on the guild's base team (一軍); rank = the standings' order of the
  * season (prev.standings.rank), ids it does not know last in the power order the plan already gives. */
-export function planFor({ exp, night, prev = {}, players }) {
+export function planFor({ exp, night, prev = {}, players, season }) {
   const guilds = exp.guilds.map(g => ({
     id: g.id, power: guildPower(g, baseFor(g, { players, tier: TEAM_ONE, teamIds: TEAMS.map(t => t.id), seed: `plan|${night}` })).all,
     rest: g.rest === true || !!(g.settings && g.settings.rest === true), idleDays: Number.isFinite(g.idleDays) ? g.idleDays : undefined,
   }));
   const order = ((prev.standings && prev.standings.rank) || []).map(r => r.id);
   const rank = ids => ids.slice().sort((a, b) => { const x = order.indexOf(a), y = order.indexOf(b); return (x < 0 ? Infinity : x) - (y < 0 ? Infinity : y); });
-  return nightPlan({ guilds, night, rank });
+  return nightPlan({ guilds, night, rank, teams: TEAMS.map(t => t.id), ...(Number.isInteger(season) ? { season } : {}) });   /* #1308: every active guild plays one game */
 }
 
 /* #917 part 7: the night files of `season` under <dir>/guilds/ (parsed, night order), the public history the NPC leave rule reads */
@@ -182,7 +182,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const exp = a.includes('--plan') ? withoutLeavers(plain, readNights(out, season), night, date) : plain;
   const moves = a.includes('--plan') ? leaverMoves(seatMoved(plain, movesFrom(readNights(out, season), night)), readNights(out, season), night, date) : [];
   for (const m of moves) console.log(`leaver ${m.guild} ${m.id} -> ${m.to}`);
-  const plan = a.includes('--plan') ? planFor({ exp, night, prev, players }) : undefined;
+  const plan = a.includes('--plan') ? planFor({ exp, night, prev, players, season }) : undefined;
   const files = nightFiles({ exp, date, commit, season, night, prev, plan, moves: moveRecords(plain, moves, night), play, rosterOf, round, beacon, published, last: isLastNight(night),
     /* #1310 part 3: close the 一軍 once; a season whose seasons file is already under <out> was closed by an earlier run */
     players: existsSync(path.join(out, `guilds/seasons/${season}.json`)) ? undefined : players });

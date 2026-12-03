@@ -125,7 +125,21 @@ const played = new Set(pl1.divisions.flatMap(d => d.games.flatMap(g => [g.home, 
 if (played.size !== 2 || ['qqqqqqqqqqq3', 'qqqqqqqqqqq4', 'qqqqqqqqqqq5'].some(id => played.has(id))) bad('planFor: a resting or dormant guild plays');
 const pn = guildNight({ exp: pex, date: '2026-12-11', commit: 'abc1234', season: 1, night: 0, prev: {}, plan: pl1, play, rosterOf });
 const pg = JSON.parse(pn[`${GUILD_DIR}/night-2026-12-11.json`]).games;
-if (pg.length !== 1 || pg.some(g => !played.has(g.home) || !played.has(g.away))) bad('the planned night did not play exactly the plan');
+const plGames = pg.filter(g => g.vs !== 'npc'), cpuG = pg.filter(g => g.vs === 'npc');
+if (plGames.length !== 1 || plGames.some(g => !played.has(g.home) || !played.has(g.away))) bad('the planned night did not play exactly the plan');
+/* #1308 part 1: the guild the plan left idle (bye of a division of 3) plays a computer team from the real tool roster; every active guild plays once */
+const once = pg.flatMap(g => [g.home, g.away]).filter(id => !id.startsWith('cpu:')).sort();
+if (cpuG.length !== 1 || once.join() !== ['qqqqqqqqqqq1', 'qqqqqqqqqqq2', 'qqqqqqqqqqq6'].join()) bad(`#1308: every active guild must play exactly one game, got ${once}`);
+if (cpuG.length && (!pl1.npcGames || cpuG[0].away !== 'cpu:' + pl1.npcGames[0].team || cpuG[0].score[0] === cpuG[0].score[1])) bad('#1308: the computer game is not the plan\'s team or ended tied');
+const pst = JSON.parse(pn[`${GUILD_DIR}/standings.json`]);
+if (cpuG.length && ((pst.teams[cpuG[0].home].w + pst.teams[cpuG[0].home].l) !== 0 || pst.teams[cpuG[0].away])) bad('#1308: a computer game counted in the standings');
+if (cpuG.length && Object.keys(cpuG[0].lines).some(k => k.startsWith('cpu:'))) bad('#1308: a computer team kept lines');
+/* #1308 owner tests: a guild of 1 member plays, a guild of 26 plays, a resting guild plays none (each alone in the league: the computer is the opponent) */
+for (const [tag, gx, want] of [['1 member', gq('qqqqqqqqqq01'), 1], ['26 members', gq('qqqqqqqqqq26', { members: Array.from({ length: 26 }, (_, i) => m(`Z${i}`, i < 13 ? 'bat' : 'pit', 60 + i, i < 13 ? ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'][i % 9] : (i < 18 ? 'SP' : 'RP'))) }), 1], ['resting', gq('qqqqqqqqqqrr', { rest: true }), 0]]) {
+  const ex = { guilds: [gx] }, pl = planFor({ exp: ex, night: 3, prev: {}, players, season: 1 });
+  const gs = JSON.parse(guildNight({ exp: ex, date: '2026-12-12', commit: 'abc1234', season: 1, night: 3, prev: {}, plan: pl, play, rosterOf })[`${GUILD_DIR}/night-2026-12-12.json`]).games;
+  if (gs.length !== want || gs.some(g => g.vs !== 'npc' || g.home !== gx.id)) bad(`#1308 ${tag}: ${gs.length} games, want ${want} against the computer`);
+}
 const fin = planFor({ exp: { guilds: pex.guilds.slice(0, 2) }, night: 1, prev: { standings: { rank: [{ id: 'qqqqqqqqqqq2' }, { id: 'qqqqqqqqqqq1' }] } }, players });
 if (fin.divisions[0].kind !== 'final' || fin.divisions[0].games[0].home !== 'qqqqqqqqqqq2') bad('the final did not use the standings order');
 
