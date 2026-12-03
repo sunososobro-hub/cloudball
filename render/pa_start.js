@@ -10,7 +10,7 @@
 import { lineupsByFrame } from './lineup.js';
 
 export const PA_LEAD_S = 1.5;            /* s of the batter walking up before the first pitch */
-export const PA_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+export const PA_ID_RE = /^[A-Za-z0-9_:-]{1,40}$/;   /* `:` = a guild member's seat id, `practice-<team>:<n>` (#1299 part c) */
 export const PA_PARAM = 'p';
 export const paLink = (href, id) => `${href}${href.includes('?') ? '&' : '?'}${PA_PARAM}=${encodeURIComponent(id)}`;
 
@@ -52,6 +52,14 @@ export const CLIP_TAIL_S = 1.5;          /* s after the play ends */
 export const CLIP_PLAY_MAX = 12;         /* s: a long play (a home-run trot) is followed at most this long */
 export const HL_CLIP_PARAM = 'hl';
 export const clipLink = (href, id) => `${href}${href.includes('?') ? '&' : '?'}${HL_CLIP_PARAM}=${encodeURIComponent(id)}`;
+/* the result card's 「看他的精華」 link (#1299 part c): the page's own query (location.search) with any earlier `hl=` / `p=` dropped and
+ * `hl=<id>` added, the other params kept as written (same game, rule 11). '' for a bad id. */
+export function clipSearch(search, id) {
+  if (!PA_ID_RE.test(String(id || ''))) return '';
+  const drop = new RegExp(`^(${HL_CLIP_PARAM}|${PA_PARAM})(=|$)`);
+  const keep = String(search || '').replace(/^\?/, '').split('&').filter(s => s && !drop.test(s));
+  return `?${[...keep, `${HL_CLIP_PARAM}=${encodeURIComponent(id)}`].join('&')}`;
+}
 
 const struckOut = e => /三振/.test(e.desc || '');
 const rank = e => (e.runs > 0 || struckOut(e) ? 0 : 1);

@@ -13,7 +13,8 @@ import * as engine from '../engine/index.js';
 import { ROSTERS } from '../league/players.js';
 import { friendlyParam, parseFriendly } from '../league/friendly.js';
 import { guildRoster } from '../league/guild_roster.js';
-import { MEMBERS_MAX, memberParam, parseMembers, guildProblem, guildRosters, guildShare, guildOpening, practiceMembers, practiceLink, guildPlay, versusLink } from '../league/practice_guild.js';
+import { MEMBERS_MAX, memberParam, parseMembers, guildProblem, guildRosters, guildShare, guildOpening, practiceMembers, practiceLink, guildPlay, versusLink, myMemberIndex, memberSeatId } from '../league/practice_guild.js';
+import { paClipSegments } from '../render/pa_start.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bad = [], fail = m => bad.push(m);
@@ -157,6 +158,32 @@ for (const [what, o] of [['same team', { base: 0, opp: 0 }], ['no members', { me
 if (digest() !== before) fail('a guild practice game changed an official file (rule 24)');
 const src = readFileSync(path.join(ROOT, 'league/practice_guild.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 if (/Math\.random|Date\b|fetch\(|XMLHttpRequest|sendBeacon|ledger|farm_games|localStorage|sessionStorage/.test(src)) fail('league/practice_guild.js uses a clock, randomness, the network, storage or the ledger by name');
+
+
+/* #1299 part c: 「看他的精華」 finds the viewer's own member in a guild 友誼賽: myMemberIndex (the `me: true` row in seating order) ->
+ * play.html `me=` -> memberSeatId = his engine id in the played game, and his clip is not empty; the other members are not him. */
+{
+  const view = { members: [
+    { player: { name: '甲', kind: 'bat', pos: 'C', ovr: 40 } }, { me: true, player: { name: '我', kind: 'bat', pos: 'SS', ovr: 70 } },
+    { player: { name: '乙', kind: 'pit', pos: 'SP', ovr: 55 } }, { player: null }, { player: { name: '丙', kind: 'bat', pos: 'SS', ovr: 80 } }] };
+  const me = myMemberIndex(view), mem = practiceMembers(view);
+  if (me < 0 || mem[me].player.name !== '我') bad.push(`myMemberIndex ${me} is not his place in practiceMembers (${mem.map(m => m.player.name)})`);
+  if (myMemberIndex({ members: view.members.map(({ me: _, ...m }) => m) }) !== -1) bad.push('myMemberIndex without a me row must be -1');
+  if (myMemberIndex({ members: [{ me: true, player: null }] }) !== -1) bad.push('myMemberIndex of a member with no player must be -1');
+  for (const seed of [11, 12]) {
+    const q = new URL(practiceLink({ members: mem, base: 1, opp: 3, sp: 0, seed, commit: 'abcdef1' }).link, 'https://example.test/').searchParams;
+    const x = q.get('x'), m = q.get('m'), a = parseFriendly(x), r = guildOpening(x, m, engine, ROSTERS), g = r.opening && r.opening.game;
+    if (!g) { bad.push(`me seed ${seed} does not play: ${r.reason}`); continue; }
+    const ros = guildRosters(parseMembers(m), a, ROSTERS), id = memberSeatId(x, m, String(me));
+    if (id !== `practice-${a.home}:${me}`) bad.push(`memberSeatId ${id}`);
+    const segs = paClipSegments(g, ros, id, [a.away, a.home]);
+    if (!segs.length) bad.push(`seed ${seed}: his clip (${id}) is empty`);
+    if (paClipSegments(g, ros, memberSeatId(x, m, String(mem.length + 3)), [a.away, a.home]).length) bad.push(`seed ${seed}: a member place with no member gave a clip`);
+  }
+  for (const [x, m, n] of [['bad', '1~b.C.50.a', '0'], ['0-1-0-0-5', 'x', '0'], ['0-1-0-0-5', '1~b.C.50.a', '-1'], ['0-1-0-0-5', '1~b.C.50.a', 'a'], ['0-1-0-0-5', '1~b.C.50.a', String(MEMBERS_MAX)], ['0-1-0-0-5', '1~b.C.50.a', null]])
+    if (memberSeatId(x, m, n) !== null) bad.push(`memberSeatId(${x}, ${m}, ${n}) must be null`);
+  if (memberSeatId('0-1-0-0-5', '0~b.C.50.a', '3') !== 'practice-0:3') bad.push('memberSeatId of an away guild names the away team');
+}
 
 if (bad.length) { console.log(`practice_guild FAIL (${bad.length})`); for (const b of bad) console.log(' - ' + b); process.exit(1); }
 console.log('practice_guild ok: members in the link, same link = same game, 0 calls, members play');
