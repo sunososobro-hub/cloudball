@@ -285,9 +285,11 @@ export const remove = guarded(async ({ request, db, agent }) => {
   for (const r of rows) if ((await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN) === body.ref) target = r.agent_id;
   if (!target || target === agent.id) return fail(404, 'member');
   if (!(await countMove(db, agent))) return limited();
+  /* #1307 part 2: a removed fan gets his guild_fans row (no move counted), so the next GET does not seat him in a 系統工會 again: he is 自由市場 */
   await db.batch([
     db.prepare('UPDATE guilds SET coach = leader WHERE id = ?1 AND coach = ?2').bind(g.id, target),
     db.prepare('DELETE FROM guild_members WHERE agent_id = ?1 AND guild_id = ?2').bind(target, g.id),
+    ...(isHeldSeat(target) ? [] : [db.prepare('INSERT OR IGNORE INTO guild_fans (agent_id) VALUES (?1)').bind(target)]),
   ]);
   return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });
 }, { needKey: true });
