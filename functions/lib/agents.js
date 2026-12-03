@@ -458,9 +458,10 @@ export const list = guarded(async ({ request, db }) => {
  * { n, round }: the browser fetches drand `round` (the one after the lock, league/effort.js lockRound) and seeds the game with
  * predSeed(beacon, pid, n); drand unreachable = void. A bad pick is ignored (the game still counts, unpredicted). The credit is unchanged. */
 /* #1208: an optional pick.game = ui/friendly_pick.js lockGame { opp, guild, date, hash, slot, sp, commit } is stored with the pick when every
- * field has its shape (else dropped: the nightly recompute voids a pick it cannot rebuild). Data only, checked against the export at night. */
+ * field has its shape (else dropped: the nightly recompute voids a pick it cannot rebuild). Data only, checked against the export at night.
+ * #1307 part 3a: `guild` may be 'free-<pid>' (league/friendly_free.js FREE_GUILD_RE), the one-member 球團 of a guildless player's 友誼賽. */
 const PICK_ID = /^[a-z0-9.-]{1,32}$/;
-const GAME_SHAPE = { opp: /^(team:\d{1,2}|guild:([0-9a-f]{12}|sys-[a-z]+))$/, guild: /^([0-9a-f]{12}|sys-[a-z]+)$/, date: /^\d{4}-\d{2}-\d{2}$/,
+const GAME_SHAPE = { opp: /^(team:\d{1,2}|guild:([0-9a-f]{12}|sys-[a-z]+))$/, guild: /^([0-9a-f]{12}|sys-[a-z]+|free-[a-z0-9][a-z0-9-]{0,39})$/, date: /^\d{4}-\d{2}-\d{2}$/,
   hash: /^[0-9a-f]{8}$/, commit: /^[0-9a-f]{40}$/ };
 export const cleanGame = x => {
   if (!x || typeof x !== 'object' || typeof x.sp !== 'boolean' || !(x.slot === null || (Number.isInteger(x.slot) && x.slot >= 1 && x.slot <= 9))) return null;
