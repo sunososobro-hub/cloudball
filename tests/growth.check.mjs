@@ -6,10 +6,13 @@
  *   - the server: a player created 100 days ago shows other numbers than at creation, two reads differ, the checkpoint is not
  *     written back or changes the numbers, it leaks into the public row, a 系統 filler moves, or the stored creation ratings change.
  *   - (#1203) effort from games played differs from the flat-bonus path, or an uneven bonus changes effort.
+ *   - (#1307) an old row (no `team` map) grows differently from before, a 覺醒 crossing on an off-team day draws or is banked, the
+ *     next team-day roll is not roll k+1 of the same secret, or a checkpoint loses the skipped count.
  * Usage: node tests/growth.check.mjs */
 import { createRequire } from 'node:module';
 import { CREATE, makePlayer } from '../league/freeagents.js';
-import { growTo, viewOf, checkpointOf, npcAgeAt, effortOn, CKPT_EVERY } from '../league/growth.js';
+import { growTo, viewOf, checkpointOf, npcAgeAt, effortOn, teamOn, dayRng, CKPT_EVERY } from '../league/growth.js';
+import { trainDay, rollK, ROLL_EVERY } from '../league/training.js';
 import { ABIL_MAX, DAYS_PER_SEASON, ACTIVE_BONUS, LIFT_MAX, LIFT_DAYS, overallOf, npcSplit } from '../league/training.js';
 import { EFFORT_GAMES_FULL } from '../league/effort.js';
 import { RETIRE_AGE } from '../league/callup.js';
@@ -139,6 +142,48 @@ if (!same(viewOf(JSON.parse(row.player), JSON.parse(row.ratings), full).ratings,
     if (Math.abs(a.effort - b.effort) > 1e-9) bad(`${p.id}: partial days: effort ${a.effort} vs ${b.effort}`);
   }
   if (!rolled) bad('#1203 test: no 覺醒 roll fired in 120 days, so it does not exercise the rolls');
+}
+
+/* #1307 part 1: 覺醒 only while on a team. Every day played in full (effort 1 a day), so crossing k lands on growth day ROLL_EVERY * k - 1. */
+{ const D = ROLL_EVERY * 6, played = {}, flat = {};
+  for (let d = 0; d < D; d++) { played[d] = EFFORT_GAMES_FULL; flat[d] = ACTIVE_BONUS; }
+  const all = Object.fromEntries(Object.keys(played).map(d => [d, 1]));
+  if (teamOn({}, 5) !== true || teamOn({ team: { 1: 1 } }, 5) !== true || teamOn({ team: {}, teamSince: 3 }, 2) !== true
+    || teamOn({ team: {}, teamSince: 3 }, 3) !== false || teamOn({ team: { 4: 1 }, teamSince: 3 }, 4) !== true) bad('#1307 teamOn: no map / no teamSince = on; before teamSince = on; from it a cell is needed');
+  let checked = 0;
+  for (let i = 0; i < 30 && checked < 4; i++) {
+    const { player: p, ratings: R } = makePlayer(1307 + i * 13, choiceOf(i, rng(1307 + i)), 0x1307000 + i);
+    const old = growTo({ ...p, bonus: flat, played }, R, D);
+    /* old rows: same as a replay that never passes rollOk (the pre-#1307 call), and as a full map from day 0 */
+    const s = { pit: !!p.role, age0: p.age, day: 0, pot: R.pot, split: p.train, abil: Object.fromEntries(Object.keys(p.train).map(k => [k, k in R ? R[k] : p.pitches[k]])), effort: 0, wins: 0, rolls: [], rollSeed: p.rollSeed };
+    while (s.day < D) trainDay(s, dayRng(p.id, s.day), flat[s.day], 1);
+    if (!same(checkpointOf(old), checkpointOf(s))) bad(`#1307 ${p.id}: a row without a team map grows differently from the plain trainDay replay`);
+    if (!same(old, growTo({ ...p, bonus: flat, played, team: all, teamSince: 0 }, R, D))) bad(`#1307 ${p.id}: team every day differs from an old row`);
+    if (!same(old, growTo({ ...p, bonus: flat, played, team: {} }, R, D))) bad(`#1307 ${p.id}: a map without teamSince changed an old row`);
+    if (old.skipped) bad(`#1307 ${p.id}: an old row skipped rolls`);
+    const won = (old.rolls || []).map(x => x.k);
+    if (!won.length || p.age + D / DAYS_PER_SEASON >= 30) continue;
+    const k = won[0], off = ROLL_EVERY * k - 1, team = { ...all }; delete team[off];
+    const gap = growTo({ ...p, bonus: flat, played, team, teamSince: 0 }, R, D);
+    if (gap.skipped !== 1) bad(`#1307 ${p.id}: the off-team crossing k=${k} counted ${gap.skipped} skips, want 1`);
+    if (gap.rolls.some(x => x.k === k)) bad(`#1307 ${p.id}: roll k=${k} drew on an off-team day`);
+    if (!same(gap.rolls.map(x => x.k), won.filter(x => x !== k))) bad(`#1307 ${p.id}: later rolls are not the same secret's k+1.. (${gap.rolls.map(x => x.k)} vs ${won})`);
+    for (const x of gap.rolls) if (x.won !== rollK(p.rollSeed, x.k, 0).won) bad(`#1307 ${p.id}: roll ${x.k} is not rollK of the secret`);
+    if (gap.wins !== old.wins - 1) bad(`#1307 ${p.id}: the skipped roll was banked (wins ${gap.wins}, team every day ${old.wins})`);
+    if (gap.effort !== old.effort) bad(`#1307 ${p.id}: an off-team day changed effort`);
+    /* off-team days without a crossing change nothing */
+    const quiet = { ...all }; for (let d = 0; d < D; d++) if ((d + 1) % ROLL_EVERY) delete quiet[d];
+    if (!same(old, growTo({ ...p, bonus: flat, played, team: quiet, teamSince: 0 }, R, D))) bad(`#1307 ${p.id}: off-team days without a crossing changed the state`);
+    /* before teamSince every day counts as a team day */
+    if (!same(old, growTo({ ...p, bonus: flat, played, team: {}, teamSince: D }, R, D))) bad(`#1307 ${p.id}: days before teamSince were treated as off-team`);
+    /* checkpoint after the skip = full replay, skipped count kept */
+    const mid = growTo({ ...p, bonus: flat, played, team, teamSince: 0 }, R, off + 3), ck = checkpointOf(mid);
+    if (ck.skipped !== 1) bad(`#1307 ${p.id}: the checkpoint lost the skipped count`);
+    if (!same(checkpointOf(gap), checkpointOf(growTo({ ...p, bonus: flat, played, team, teamSince: 0 }, R, D, ck)))) bad(`#1307 ${p.id}: replay from a checkpoint after a skip differs`);
+    if ('skipped' in checkpointOf(old)) bad(`#1307 ${p.id}: an old row's checkpoint gained a skipped field`);
+    checked++;
+  }
+  if (checked < 2) bad(`#1307 test: only ${checked} players won a roll in ${D} days; it does not exercise the gate`);
 }
 
 if (problems.length) { console.error(`growth check FAILED (${problems.length}):\n` + problems.slice(0, 30).map(x => '  - ' + x).join('\n')); process.exit(1); }

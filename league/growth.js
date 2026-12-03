@@ -10,7 +10,9 @@
  *   growTo(player, ratings, days, ckpt)  the training state after `days` whole days. ratings = his CREATION ratings (never overwritten);
  *                                   ckpt = { day, abil, effort, pot, wins } of an earlier run (floats, exact), or null. Stops at RETIRE_AGE.
  *   viewOf(player, ratings, state)  { player, ratings } with the grown whole numbers (ratings keys, ovr, pitches, age); pot stays hidden (#1092: the grown potential lives in the checkpoint only).
- *   checkpointOf(state)             { day, abil, effort, pot, wins } to store beside the player. */
+ *   checkpointOf(state)             { day, abil, effort, pot, wins } to store beside the player (+ `skipped` once a 覺醒 crossing was skipped).
+ *   teamOn(player, day)             #1307: was he on a team (a guild) that day? player.team = { "<day>": 1 } is written by the server; a row
+ *                                   without `team` or `teamSince` = always (old rows, same bytes); from `teamSince` on a day without a cell = no. */
 import { mulberry32 } from '../engine/rng.js';
 import { EFFORT_GAMES_FULL } from './effort.js';
 import { trainDay, overallOf, ageOn, liftOf, KEYS, ACTIVE_BONUS } from './training.js';
@@ -23,17 +25,22 @@ export const bonusOn = (player, day) => { const b = player.bonus && player.bonus
 /* #1203: the day's 汗水 share from the games counted that day (player.played = { "<day>": n }); none recorded = undefined, trainDay then derives it from the bonus (today's flat bonus: same result) */
 /* #1061 part 4: 比賽經驗 of a day (league/experience.js withExperience: player.exp = { "<day>": n }), kept apart from the mini-game bonus */
 export const expOn = (player, day) => { const x = player.exp && player.exp[day]; return typeof x === 'number' && x > 0 ? x : 0; };
+export const teamOn = (player, day) => {
+  if (!player.team || typeof player.team !== 'object' || !Number.isInteger(player.teamSince)) return true;
+  return day < player.teamSince || player.team[day] === 1;
+};
 export const effortOn = (player, day) => { const n = player.played && player.played[day]; return Number.isInteger(n) && n >= 0 ? Math.min(1, n / EFFORT_GAMES_FULL) : undefined; };
 
 export function growTo(player, ratings, days, ckpt = null) {
   const pit = !!player.role, keys = Object.keys(player.train);
   const abil = ckpt ? { ...ckpt.abil } : Object.fromEntries(keys.map(k => [k, k in ratings ? ratings[k] : player.pitches[k]]));
   const s = { pit, age0: player.age, day: ckpt ? ckpt.day : 0, pot: ckpt && ckpt.pot !== undefined ? ckpt.pot : ratings.pot, split: player.train, abil, effort: ckpt && ckpt.effort || 0, wins: ckpt && ckpt.wins || 0, rolls: ckpt && ckpt.rolls ? ckpt.rolls.map(x => ({ ...x })) : [] };
+  if (ckpt && ckpt.skipped) s.skipped = ckpt.skipped;
   if (player.rollSeed !== undefined) s.rollSeed = player.rollSeed;   /* #1092: only a created player has the secret; without it no rolls */
   while (s.day < days && ageOn(s) < RETIRE_AGE) {
     /* #1061 part 4: 比賽經驗 adds growth only; the day's 汗水 still comes from the mini-game bonus (or played), never from guild games */
     const b = bonusOn(player, s.day), x = expOn(player, s.day), e = effortOn(player, s.day);
-    trainDay(s, dayRng(player.id, s.day), b + x, e === undefined && x > 0 ? Math.min(1, b / ACTIVE_BONUS) : e);
+    trainDay(s, dayRng(player.id, s.day), b + x, e === undefined && x > 0 ? Math.min(1, b / ACTIVE_BONUS) : e, teamOn(player, s.day));
   }
   return s;
 }
@@ -41,7 +48,7 @@ export function growTo(player, ratings, days, ckpt = null) {
  * he ages on the same 14-day season clock as a created one:
  * the age after `days` whole days is ageOn's, stopped at RETIRE_AGE like growTo. Display only. */
 export const npcAgeAt = (age0, days) => Math.min(RETIRE_AGE, ageOn({ age0, day: Math.max(0, days) }));
-export const checkpointOf = s => ({ day: s.day, abil: { ...s.abil }, effort: s.effort || 0, pot: s.pot, wins: s.wins || 0, rolls: (s.rolls || []).map(x => ({ ...x })) });
+export const checkpointOf = s => ({ day: s.day, abil: { ...s.abil }, effort: s.effort || 0, pot: s.pot, wins: s.wins || 0, rolls: (s.rolls || []).map(x => ({ ...x })), ...(s.skipped ? { skipped: s.skipped } : {}) });
 
 export function viewOf(player, ratings, s) {
   if (s.day === 0) return { player: { ...player }, ratings: { ...ratings } };   /* day 0 = creation, exactly (the stored overall is from the raw numbers, not the rounded ones) */
