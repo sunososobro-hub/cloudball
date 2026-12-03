@@ -38,3 +38,5 @@
 #mine .versus>.btn{margin-top:10px}
 @media(min-width:900px){#mine .pick{grid-template-columns:1fr 1fr}#mine .pick>h4,#mine .pick>.left{grid-column:1/-1}}
 .info summary{cursor:pointer;list-style:none;display:inline-block;padding:2px 8px}
+/* #1299 part e: 友誼賽 "what moved" row (ui/moved_row.js) */
+.moved-row .moved-item{display:inline-flex;align-items:center;gap:4px;margin-right:10px;white-space:nowrap}.moved-row .moved-item.off{opacity:.6}.moved-row progress{width:64px}
