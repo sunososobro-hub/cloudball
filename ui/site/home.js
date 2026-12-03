@@ -33,8 +33,16 @@ function hero(d, g) {
 const stage = () => `<section class="stage" aria-label="進球場"><p class="eyebrow">雲端職棒</p>${goButton(null)}</section>`;
 const joinCard = () => `<section class="join" aria-label="加入聯盟"><span class="jic" aria-hidden="true">⚾ ＋</span><p class="acts"><a class="btn ghost" href="${esc(AGENT_PAGE)}">我的球員</a></p></section>`;
 
+/* one standings table (#1379): before the official season the ledger holds only the pre-season opener (rule 24), so while a
+ * 熱身賽季 file is running (or over) the table shows its standings; the ledger standings come back once no 熱身賽季 is running. */
+const trialOf = d => { const s = d.trial && d.today ? seasonAt(d.trial, d.today) : null; return s && s.state !== 'before' ? s : null; };
+export function homeStandings(d) {
+  const s = trialOf(d);
+  if (!s) return standings(d);
+  return s.standings.map(({ id, w, l }, i) => ({ t: teamOf(d, id) || { id, name: teamName(d, id) }, w, l, rank: i + 1 }));
+}
 function table(d) {
-  const rows = standings(d).map(({ t, w, l, rank }) => `<tr><td class="num rk">${rank}</td><td><a class="tl" href="#teams/${encodeURIComponent(t.id)}">${logoImg(t.id, 128, 'lg', t.name)}${esc(t.name)}</a></td><td class="num">${w}</td><td class="num">${l}</td><td class="num">${esc(strengthOf(d, t) ?? '—')}</td></tr>`).join('');
+  const rows = homeStandings(d).map(({ t, w, l, rank }) => `<tr><td class="num rk">${rank}</td><td><a class="tl" href="#teams/${encodeURIComponent(t.id)}">${logoImg(t.id, 128, 'lg', t.name)}${esc(t.name)}</a></td><td class="num">${w}</td><td class="num">${l}</td><td class="num">${esc(strengthOf(d, t) ?? '—')}</td></tr>`).join('');
   return `<section aria-label="戰績"><h2 class="sec">戰績</h2><div class="tblscroll"><table class="dt st"><thead><tr><th>#</th><th>隊</th><th>勝</th><th>敗</th><th>戰力</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 
@@ -59,8 +67,8 @@ function videos(d, list) {
 }
 
 /* 試跑 season panel (#743 part 1): day N, tonight's pairings with starters (二軍 mirrors them), last night's scores,
- * standings from league/season.js. Read-only, not official (rule 24). No file or no date -> 賽季尚未開始. */
-export function trialPanel(d) {
+ * standings from league/season.js (left out with { table: false }, #1379). Read-only, not official (rule 24). No file or no date -> 賽季尚未開始. */
+export function trialPanel(d, { table: withTable = true } = {}) {
   const s = d.trial && d.today ? seasonAt(d.trial, d.today) : null;
   const head = `<h2 class="sec">熱身賽季<details class="info"><summary aria-label="說明">ⓘ</summary><span>不算正式成績</span></details></h2>`;
   if (!s) return `<section class="trial" aria-label="熱身賽季">${head}${empty('未開賽')}</section>`;
@@ -70,7 +78,7 @@ export function trialPanel(d) {
    * #743 part 4: every 一軍 試跑 game links to its replay (play.html?t=<night>-<slot>, league/site/trial_games.json; never the ledger, rule 24). */
   const ixOf = id => TEAMS.findIndex(t => t.id === id);
   const farmOf = g => { const r = s.lastSeason === 1 ? farmGameOn(d.farm, ixOf(g.away), s.day - 1) : null; return r && r.teams[0] === ixOf(g.away) && r.teams[1] === ixOf(g.home) ? r : null; };
-  const score = (g, k) => { const r = farmOf(g); return `<li><span class="pr">${nm(g.away)} <b class="num">${esc(g.score[0])} : ${esc(g.score[1])}</b> ${nm(g.home)}</span><span class="rl"><a class="farm-replay trial-replay" href="${esc(trialUrl(s.day - 1, k))}">一軍 ▶</a>${r ? `<a class="farm-replay" href="${esc(farmUrl(r.id))}">二軍 ▶</a>` : ''}</span></li>`; };
+  const score = (g, k) => { const r = farmOf(g); return `<li><span class="pr"><small class="tier">一軍</small> ${nm(g.away)} <b class="num">${esc(g.score[0])} : ${esc(g.score[1])}</b> ${nm(g.home)}</span><span class="rl"><a class="farm-replay trial-replay" href="${esc(trialUrl(s.day - 1, k))}">一軍 ▶</a>${r ? `<a class="farm-replay" href="${esc(farmUrl(r.id))}">二軍 ▶</a>` : ''}</span></li>`; };
   /* day N of M as a bar plus numbers (#1296): no sentence */
   const bar = (n, t) => `<span class="prog" role="img" aria-label="${n}/${t}"><i style="width:${t ? Math.round(100 * n / t) : 0}%"></i></span>`;
   const dayLine = s.state === 'before' ? `未開賽・${esc(d.trial.start)}` : s.state === 'over' ? `🏆${s.champion ? ` ${nm(s.champion)}` : ''}`
@@ -82,13 +90,14 @@ export function trialPanel(d) {
   if (s.tonight.length) parts.push(`<h3>今晚</h3><ul class="gl">${s.tonight.map(pair).join('')}</ul>`);
   if (s.last.length) parts.push(`<h3>昨晚</h3><ul class="gl">${s.last.map(score).join('')}</ul>`);
   const rows = s.standings.map((t, i) => `<tr><td class="num rk">${i + 1}</td><td>${nm(t.id)}</td><td class="num">${t.w}</td><td class="num">${t.l}</td><td class="num">${t.rf}</td><td class="num">${t.ra}</td></tr>`).join('');
-  parts.push(`<div class="tblscroll"><table class="dt st"><thead><tr><th>#</th><th>隊</th><th>勝</th><th>敗</th><th>得分</th><th>失分</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+  /* #1379: on the 首頁 the 戰績 table below carries these standings, so the panel drops its copy */
+  if (withTable) parts.push(`<div class="tblscroll"><table class="dt st"><thead><tr><th>#</th><th>隊</th><th>勝</th><th>敗</th><th>得分</th><th>失分</th></tr></thead><tbody>${rows}</tbody></table></div>`);
   return `<section class="trial" aria-label="熱身賽季">${head}${parts.join('')}</section>`;
 }
 
 export function view(d) {
   const list = newestFirst(d.games);
-  const blocks = [list.length ? hero(d, list[0]) : stage(), trialPanel(d)];
+  const blocks = [list.length ? hero(d, list[0]) : stage(), trialPanel(d, { table: !(d.teams.length && trialOf(d)) })];
   if (d.teams.length) blocks.push(table(d), teamCards(d));
   if (list.length) blocks.push(videos(d, list));
   if (!d.teams.length && !list.length) blocks.push(empty('—'));
