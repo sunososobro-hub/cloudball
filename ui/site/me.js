@@ -2,6 +2,7 @@
 import { esc, empty, teamName, pos, abilityText, TIER_LABEL, ABILITY_LABEL, leagueOveralls, badgeOf } from './shared.js';
 import { trainShell, callupText } from './train.js';
 import { PLACE_TEXT, lacksHtml } from '../place_text.js';
+import { perksOf } from '../../league/team_perks.js';
 import { LIFT_MAX, ROLL_EVERY, ROLL_LAST_AGE, rollsLeft } from '../../league/training.js';
 import { avgText, minorsDays } from '../../league/minors_report.js';
 import { farmGameOn, farmUrl } from '../../league/farm.js';
@@ -69,7 +70,10 @@ export const sweatRow = p => Number.isFinite(p.lift) ? `<dt>汗水</dt><dd>+${es
 /* #1093 part 1: 下一次覺醒抽 N / ROLL_EVERY under 汗水 (N = whole effort days since the last roll); hidden once age >= ROLL_LAST_AGE (no more rolls) and for a player without effort (never the potential) */
 /* #1296 part 4: progress toward the next 覺醒 roll as a bar (width = N / ROLL_EVERY), the number stays beside it */
 const rollBar = n => `<span class="bar" role="img" aria-label="${n} / ${ROLL_EVERY}"><i style="width:${Math.round(100 * n / ROLL_EVERY)}%"></i></span>`;
-export const rollRow = p => Number.isFinite(p.effort) && p.effort >= 0 && p.age < ROLL_LAST_AGE ? `<dt>覺醒</dt><dd>${rollBar(Math.floor(p.effort) % ROLL_EVERY)} ${esc(Math.floor(p.effort) % ROLL_EVERY)} / ${ROLL_EVERY}</dd>` : '';
+/* #1307 part 4b: off a team (`offTeam`, ui/site/shared.js mergeCreated) a 覺醒 crossing is skipped, not banked: a lock icon before the bar */
+export const ROLL_LOCK = ['🔒', '沒有球團，這段不抽覺醒'];
+const rollLock = p => (p.offTeam === true ? `<span class="roll-lock" role="img" aria-label="${ROLL_LOCK[1]}" title="${ROLL_LOCK[1]}">${ROLL_LOCK[0]}</span> ` : '');
+export const rollRow = p => Number.isFinite(p.effort) && p.effort >= 0 && p.age < ROLL_LAST_AGE ? `<dt>覺醒</dt><dd>${rollLock(p)}${rollBar(Math.floor(p.effort) % ROLL_EVERY)} ${esc(Math.floor(p.effort) % ROLL_EVERY)} / ${ROLL_EVERY}</dd>` : '';
 /* #1093 part 3: 最多還剩 N 抽 (league/training.js rollsLeft); shown honestly as 0 from ROLL_LAST_AGE, only for a player with effort */
 export const leftRow = p => Number.isFinite(p.effort) && p.effort >= 0 && rollsLeft(p.age) !== null ? `<dt>剩餘</dt><dd>剩 ${esc(rollsLeft(p.age))} 抽</dd>` : '';
 /* #1093 part 4: the 覺醒 reveal, shown once. A win reads 「長打覺醒 +3」 (the ability the split named it after; a label only), the jackpot 「大覺醒 +19」; a win without a name 「覺醒！+N」.
@@ -87,6 +91,13 @@ export const historyBox = p => { const w = unseenWins(p, 0).sort((a, b) => a.k -
  * data (teams, 二軍, 自由市場, 系統); only 傳奇 / 明星 get a badge, 主力 shows none. Display only (rules 10, W16). */
 export { leagueOveralls };
 export const titleBadge = (d, p) => badgeOf(p, leagueOveralls(d));
+/* #1307 part 4b: status lights, green = has it, grey = not (league/team_perks.js perksOf). 二軍 = tier 2 (a created player's place or a
+ * team's 二軍); 球團 = a guild seat at his last game (no record = the 系統工會 seat every new player gets, #916). Icons first (#1296).
+ * The 領隊加成 light waits for a real-領隊 fact in the public row (part 4c). Only for a created player (系統 and league rows have no seat). */
+export const LIGHTS = [['farmGames', '⚾', '二軍'], ['guildWar', '🏟', '球團']];
+export const lightsRow = p => { if (p.system === true || !('place' in p)) return '';
+  const on = perksOf({ place: p.tier === 2 ? 'second' : 'free', inGuild: p.offTeam !== true });
+  return `<dt>身分</dt><dd class="lights">${LIGHTS.map(([k, ico, name]) => `<span class="light ${on[k] ? 'on' : 'off'}" role="img" aria-label="${name}${on[k] ? '' : '：沒有'}">${ico} ${name}</span>`).join(' ')}</dd>`; };
 export function view(d, id, sub) {
   const p = id != null && id !== '' ? d.players[id] : null;
   if (!id) return empty('還沒有球員') + doors();
@@ -94,5 +105,5 @@ export function view(d, id, sub) {
   if (sub === 'train') return trainShell;
   const where = p.team == null ? TIER_LABEL[p.tier === 2 ? 2 : 3] : p.tier === 3 ? TIER_LABEL[3] : `${esc(teamName(d, p.team))}　${esc(TIER_LABEL[p.tier] || '')}`;
   const trainEntry = '<p class="agent-entry"><a href="#me/train">訓練</a></p>';
-  return `<section class="me"><h2>${esc(p.name)}${titleBadge(d, p)}</h2>${revealBox(p, d.rollSeen)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd><dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p)}${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('管理球員')}${guildAlso()}</section>`;
+  return `<section class="me"><h2>${esc(p.name)}${titleBadge(d, p)}</h2>${revealBox(p, d.rollSeen)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd>${lightsRow(p)}<dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p)}${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('管理球員')}${guildAlso()}</section>`;
 }
