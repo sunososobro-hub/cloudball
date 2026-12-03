@@ -27,7 +27,7 @@ if (!member.includes(`href="${GUILD_PAGE}"`) || !member.includes(`${MY_GUILD}：
 if (doorCount(member) !== 0 || member.includes('創團')) bad('member: no 創團 door');
 /* legacy account holding both roles: player view + 我的球團 */
 const dual = view({ players: P, myGuild: { id: 'g3', name: '老團', lead: true } }, 'b1');
-if (!dual.includes('<h2>A</h2>') || !dual.includes(`${MY_GUILD}：老團`)) bad('dual legacy: player view and 我的球團 both');
+if (!dual.includes('<h2>A') || !dual.includes(`${MY_GUILD}：老團`)) bad('dual legacy: player view and 我的球團 both');
 /* a guild name is escaped */
 if (view({ players: {}, myGuild: { id: 'g4', name: '<b>x', lead: true } }, '').includes('<b>x')) bad('guild name must be escaped');
 console.log('me_doors ok');
