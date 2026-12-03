@@ -79,7 +79,7 @@ TEAMS.forEach((T,i)=>{
   const head=el('header');head.append(logo(),el('h2',null,T.name));
   const pair=el('div','pair');pair.append(section('野手',R.bat,false,T.short),section('投手',R.pit,true,T.short));
   s.append(head);if(star)s.appendChild(starStrip(star,T.short));s.appendChild(pair);
-  s.appendChild(el('p','empty','生涯成績：尚無。季前熱身賽不列入正史，正式開季後才會有數字。'));
+  {const e=el('details','info empty'),sm=el('summary','','生涯 —'),pp=el('p',null,'季前熱身賽不列入正史，正式開季後才會有數字。');sm.setAttribute('aria-label','生涯成績：尚無');e.append(sm,pp);s.appendChild(e)}
   main.appendChild(s)});
 
 /* Staff and umpires: hidden unless league/staff.js loads and holds what we can read. No placeholder names, no error on screen.

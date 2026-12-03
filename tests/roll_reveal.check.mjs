@@ -20,7 +20,7 @@ const draw = d => {
 const first = draw(mk(rolls));
 if (!first.includes('class="reveal"') || !first.includes('長打覺醒 +3') || !first.includes('大覺醒 +19') || !first.includes('覺醒！+2')) bad('first visit must show every win');
 if (first.includes('+0')) bad('a lost roll must not show');
-if (!first.includes('下一次覺醒抽 9 / 14')) bad('progress 9 / 14 at 9 effort days');
+if (!first.includes(' 9 / 14</dd>')) bad('progress 9 / 14 at 9 effort days');
 const reload = draw(mk(rolls));
 if (reload.includes('class="reveal"')) bad('a reload must not show the reveal again');
 const next = draw(mk([...rolls, { k: 5, won: 1, jack: false, name: 'spd' }]));

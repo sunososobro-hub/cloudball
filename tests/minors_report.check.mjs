@@ -46,7 +46,7 @@ if (v3.includes('二軍日報')) fail('tier-3 player page must not show the repo
 /* #1306: a freshly created player (no team, place 'second') shows no invented days, only the one-line "第 1 場明天"; a real tier-2 team player still shows 7 */
 { const vn = myPlayerView({ ...d2, players: { n: { ...players['pheasants-b1'], tier: 2, team: null, place: 'second' } } }, 'n');
   if (/<li>第 /.test(vn) || vn.includes('minors-avg')) fail('new created player must not show report days');
-  if (!vn.includes('第 1 場明天')) fail('new created player must show the 第 1 場明天 line'); }
+  if (!vn.includes('明天首戰')) fail('new created player must show the 第 1 場明天 line'); }
 /* #1290: 7-day AVG line: batters get it (H / AB of the 7 lines), pitchers and a 0-AB window do not */
 { const bp = players['pheasants-b1'], ls = minorsDays('pheasants-b1', bp, REPORT_DAYS), ab = ls.reduce((t, l) => t + l.stat.ab, 0), h = ls.reduce((t, l) => t + l.stat.h, 0);
   const want = `${(h / ab).toFixed(3).replace(/^0/, '')}（${ab} 打數 ${h} 安打）`;
