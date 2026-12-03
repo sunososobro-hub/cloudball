@@ -5,6 +5,7 @@ import { LIFT_MAX, ROLL_EVERY, ROLL_LAST_AGE, rollsLeft } from '../../league/tra
 import { avgText, minorsDays } from '../../league/minors_report.js';
 import { farmGameOn, farmUrl } from '../../league/farm.js';
 import { TEAMS } from '../../league/teams.js';
+import { titleOf, TITLE_REST } from '../../league/titles.js';
 import { seasonAt, nightDate } from '../../league/season_site.js';
 import { trialUrl } from '../../league/trial_games.js';
 import { paLink } from '../../render/pa_start.js';
@@ -76,6 +77,11 @@ export const revealBox = (p, seen) => { const w = unseenWins(p, seen); return w.
  * recorded, the potential never shows. Left out for a player with no win. */
 export const historyBox = p => { const w = unseenWins(p, 0).sort((a, b) => a.k - b.k);
   return w.length ? `<section class="roll-log"><h3>覺醒紀錄</h3><ol>${w.map(r => `<li>第 ${esc(r.k)} 抽　${esc(winText(r))}</li>`).join('')}</ol></section>` : ''; };
+/* #1297 part 2: rank title as an icon badge beside the name (text-light UI, #1296). Rank among every player in the site
+ * data (teams, 二軍, 自由市場, 系統); only 傳奇 / 明星 get a badge, 主力 shows none. Display only (rules 10, W16). */
+export const leagueOveralls = d => Object.values((d && d.players) || {}).map(q => q && q.overall).filter(Number.isFinite);
+export const titleBadge = (d, p) => { const t = titleOf(p.overall, leagueOveralls(d));
+  return t === TITLE_REST ? '' : ` <span class="title-badge" role="img" aria-label="${esc(t.name)}" title="${esc(t.name)}">${t.icon}</span>`; };
 export function view(d, id, sub) {
   const p = id != null && id !== '' ? d.players[id] : null;
   if (!id) return empty('你還沒有自己的球員。') + doors();
@@ -83,5 +89,5 @@ export function view(d, id, sub) {
   if (sub === 'train') return trainShell;
   const where = p.team == null ? TIER_LABEL[p.tier === 2 ? 2 : 3] : p.tier === 3 ? TIER_LABEL[3] : `${esc(teamName(d, p.team))}　${esc(TIER_LABEL[p.tier] || '')}`;
   const trainEntry = '<p class="agent-entry"><a href="#me/train">訓練</a></p>';
-  return `<section class="me"><h2>${esc(p.name)}</h2>${revealBox(p, d.rollSeen)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd><dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p)}${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('建立或管理你的球員')}${guildAlso()}</section>`;
+  return `<section class="me"><h2>${esc(p.name)}${titleBadge(d, p)}</h2>${revealBox(p, d.rollSeen)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd><dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p)}${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('建立或管理你的球員')}${guildAlso()}</section>`;
 }
