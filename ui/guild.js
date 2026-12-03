@@ -95,7 +95,7 @@ async function powerBox(parent, g) {
 
 /* #800 part 8: the guild's 公會賽 record (W-L, runs, place) from the published standings file of the nightly run; no server call, never official (rule 24) */
 async function recordBox(parent, g) {
-  const box = el('p', 'left record', '球團賽：…'), more = el('div', 'record-more'); parent.append(box, more);
+  const box = el('p', 'left record', '球團賽：…'), more = el('div', 'record-more'); parent.append(box, el('p', 'left fine seats-cpu', EMPTY_SEATS_LINE), more);
   const st = await getJson(STANDINGS_URL);
   box.textContent = recordText(guildRecord(st, g.id));
   /* #1060: last night's game and the standings, from the nightly run's files of the standings' night */
@@ -263,17 +263,21 @@ function styleBox(parent, g) {
   box.append(label, seg, save);
 }
 
-/* #978 part 2: the 領隊 presses 休賽 (the guild sits out the nightly games until he turns it off); one explicit save, counted as a daily save */
+/* #978 part 2, #1308 part 2b: one 今晚休賽 toggle for the 領隊. The server rests the next night only (a press before tonight's lock = tonight,
+ * after it = tomorrow; functions/lib/guild.js restNightAt) and the view's `rest` says whether that night is off. One explicit save, counted as a daily save. */
+const REST_LABEL = '今晚休賽', REST_NOTE = '只休一晚，隔天自動回來打。';
 function restBox(parent, g) {
-  const box = el('div', 'rest'); parent.append(el('h3', null, '休賽'), box);
-  box.append(el('p', 'left', g.rest ? '目前休賽中：每晚的比賽不排你們。成員離開、球團太久沒人上線仍照原規則。' : '休賽時每晚的比賽不排你們，想打的時候再關掉。'));
-  const b = el('button', 'btn', g.rest ? '結束休賽' : '開始休賽'); b.type = 'button';
+  const box = el('div', 'rest'); box.style.marginTop = '12px'; parent.append(box);
+  const b = el('button', 'btn rest-toggle', `${g.rest ? '☑' : '☐'} ${REST_LABEL}`); b.type = 'button';
+  b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', g.rest ? 'true' : 'false');
   b.onclick = async () => {
     b.disabled = true; const r = await api('POST', { rest: !g.rest }, '/rest');
-    if (r.body && r.body.ok) { say(r.body.guild.rest ? '已開始休賽。' : '已結束休賽。'); showGuild(r.body.guild); } else { b.disabled = false; fail(r); }
+    if (r.body && r.body.ok) { say(r.body.guild.rest ? '這晚休賽。' : '照常出賽。'); showGuild(r.body.guild); } else { b.disabled = false; fail(r); }
   };
-  box.append(b);
+  box.append(b, infoNote(REST_NOTE));
 }
+/* #1308 part 2b (owner 2026-12-03): any size plays; empty seats are computer stand-ins. One icon line on the 公會賽 and 友誼賽 boxes (#1296) */
+const EMPTY_SEATS_LINE = '🖥 空位電腦補';
 
 
 /* 友誼賽 (#1216 part 4, owner 2026-12-02): ONE instant mode, replaces 練習賽 and 開打. The 球團 plays its own lineup against a DRAWN opponent
@@ -310,7 +314,7 @@ async function predictBox(box, before, g, r, pick) {
 
 async function friendlyBox(parent, g) {
   const box = el('div', 'practice versus'), teamIds = TEAMS.map(t => t.id);
-  parent.append(el('h3', null, '友誼賽'), box);
+  parent.append(el('h3', null, '友誼賽'), el('p', 'left fine seats-cpu', EMPTY_SEATS_LINE), box);
   box.appendChild(el('p', 'left', '抽籤…'));
   const url = lockUrl(await getJson(STANDINGS_URL)), opps = url ? versusOpponents(await getJson(url), g) : [];
   const players = await getJson('league/site/players.json');

@@ -3,7 +3,7 @@
  *   STANDINGS_URL                 the published standings file
  *   guildRecord(standings, id)    { season, night, w, l, rf, ra, rank, of } of that guild, or null (no file, bad file, guild not in it)
  *   recordText(rec)               the line shown on the guild page (RECORD_NONE when rec is null) */
-import { GUILD_DIR } from './guild_night.js';
+import { GUILD_DIR, sideName } from './guild_night.js';
 
 export const STANDINGS_URL = `${GUILD_DIR}/standings.json`;
 export const RECORD_NONE = '球團賽：還沒出賽。';
@@ -40,7 +40,7 @@ export function lastNightText(night, lock, id) {
   const g = night.games.find(x => x && (x.home === id || x.away === id) && Array.isArray(x.score) && x.score.length === 2);
   if (!g) return `${head}${MARK_TEXT[night.marks && night.marks[id]] || MARK_TEXT.off}。`;
   const home = g.home === id, mine = g.score[home ? 1 : 0], theirs = g.score[home ? 0 : 1], opp = home ? g.away : g.home;
-  return `${head}${name[id] || id} ${mine} : ${theirs} ${name[opp] || opp}，${mine > theirs ? '贏了' : '輸了'}${g.replays ? `（延長重賽 ${g.replays} 次）` : ''}。`;
+  return `${head}${name[id] || id} ${mine} : ${theirs} ${sideName(name, opp)}，${mine > theirs ? '贏了' : '輸了'}${g.replays ? `（延長重賽 ${g.replays} 次）` : ''}。`;
 }
 
 export function standingsRows(st, lock, id, max = STANDINGS_ROWS) {
