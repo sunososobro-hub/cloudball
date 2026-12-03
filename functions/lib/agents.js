@@ -368,6 +368,13 @@ export const guildPlayedFor = async (db, rows, getJson) => {
   return out;
 };
 
+/* #1303: one account holds one role, 領隊 (leads a guild) or 球員 (has a player), never both. 409 ROLE = the other role is held.
+ * NO_GUILD_LEAD / NO_PLAYER are the SQL tests the creates put inside their INSERT (?1 = the agent id there), so two creates at once leave one role. */
+export const ROLE = 'role';
+export const NO_GUILD_LEAD = 'NOT EXISTS (SELECT 1 FROM guilds WHERE leader = ?1)';
+export const leadsGuild = async (db, agentId) => !!(await db.prepare('SELECT 1 AS x FROM guilds WHERE leader = ?1').bind(agentId).first());
+export const hasPlayer = async (db, agentId) => !!(await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agentId).first());
+
 /* GET /api/player: the player of this agent, or null */
 export const mine = guarded(async ({ request, db, agent }) => {
   const r = await db.prepare('SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
@@ -389,14 +396,18 @@ export const create = guarded(async ({ request, db, agent }) => {
   if (!isPlace(place)) reasons.push(`place must be one of ${PLACES.join(', ')}`);
   if (reasons.length) return fail(400, 'invalid', { reasons });
   if (await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first()) return fail(409, 'already');
+  if (await leadsGuild(db, agent.id)) return fail(409, ROLE);   /* #1303: one account = one role; a 領隊 has no player */
   const made = makePlayer(agent.seed >>> 0, choice, randomSeed()), ratings = made.ratings, player = { ...made.player, place };   /* #1092: own secret, not agents.seed (re-drawn on release) */
+  let done;
   try {
-    await db.prepare(`INSERT INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at, ${ABILS.map(k => `a_${k}`)}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${ABILS.map((k, i) => `?${i + 9}`)})`)
+    /* #1303: the role test sits inside the INSERT (no row when this agent leads a guild), so a guild founded at the same moment leaves one role */
+    done = await db.prepare(`INSERT INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at, ${ABILS.map(k => `a_${k}`)}) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${ABILS.map((k, i) => `?${i + 9}`)} WHERE ${NO_GUILD_LEAD}`)
       .bind(agent.id, player.id, player.name, choice.kind, ratings.ovr, JSON.stringify(player), JSON.stringify(ratings), Date.now(), ...abilsOf(ratings)).run();
   } catch (e) {
     /* a unique key said no: this agent already has his player (a second tap at the same time), or the name is taken */
     return fail(409, (await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first()) ? 'already' : 'name');
   }
+  if (!done.meta.changes) return fail(409, ROLE);
   /* #437: a real fan takes the place of the oldest 系統 filler of the same kind (none left: nothing to drop) */
   await db.prepare(`DELETE FROM players WHERE pid = (SELECT pid FROM players WHERE ${sysRange()} AND kind = ?1 ORDER BY created_at, pid LIMIT 1)`).bind(choice.kind).run();
   const { rollSeed: secret, ...shown } = player;

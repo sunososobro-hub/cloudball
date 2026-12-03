@@ -28,7 +28,7 @@ const STEP_NAME = ['名字', '位置', '外型', '能力', '去向'], STEP_HEAD 
 /* #438: where a new player starts (league/freeagents.js PLACES), one button each with its one-line text; the server stores it */
 export const PLACE = PLACE_TEXT;   /* #1307 part 4a: shared with ui/site/me.js (ui/place_text.js); placeLabel = label only (#1296), PLACE[p][1] is the long form (tooltip) */
 const NAME_WHY = w => /empty/.test(w) ? '名字不能空白。' : /at most/.test(w) ? `名字最多 ${CREATE_NAME_MAX} 個字。` : /already used/.test(w) ? '這個名字已經是聯盟球員用了，換一個。' : '名字不能有 < > & 引號或控制字元。';
-const WHY = { limit: '今天的新帳號名額滿了，明天再來。', already: '你已經有一位球員了。', name: '這個名字剛被別人用掉，換一個。', invalid: '選項有誤，請重新選。', key: '帳號資料不對。', unknown: '伺服器找不到這個帳號。', [PREVIEW_WHY]: PREVIEW_NOTE };
+const WHY = { limit: '今天的新帳號名額滿了，明天再來。', already: '你已經有一位球員了。', role: '你已經是領隊，不能再建立球員。', name: '這個名字剛被別人用掉，換一個。', invalid: '選項有誤，請重新選。', key: '帳號資料不對。', unknown: '伺服器找不到這個帳號。', [PREVIEW_WHY]: PREVIEW_NOTE };
 
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
