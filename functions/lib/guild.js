@@ -49,17 +49,24 @@ export const baseView = id => id ? { id, name: TEAMS.find(t => t.id === id)?.nam
 /* a guild name: the same rule as a player name (#1063), kept in league/freeagents.js; a guild may reuse a league player's name */
 export const nameProblem = raw => { const w = playerNameProblem(raw); return w === 'name is already used by a league player' ? '' : w; };
 
+/* #1377 B4: the member log of a guild. Two statements per event: the row (the name is the player's name at that moment) and a prune to the newest LOG_KEEP rows */
+export const LOG_KEEP = 40, LOG_SHOW = 20, LOG_KINDS = ['join', 'leave', 'sign', 'remove', 'gone'];
+const logSteps = (db, gid, kind, aid, now) => [
+  db.prepare('INSERT INTO guild_log (guild_id, at, kind, name) SELECT ?1, ?2, ?3, (SELECT name FROM players WHERE agent_id = ?4)').bind(gid, now, kind, aid),
+  db.prepare('DELETE FROM guild_log WHERE guild_id = ?1 AND id <= (SELECT id FROM guild_log WHERE guild_id = ?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)').bind(gid, LOG_KEEP),
+];
 const viewOf = async (db, g, viewer) => {
   const all = (await db.prepare(`SELECT m.agent_id, p.agent_id AS pa, p.name, p.kind, p.ovr, p.player FROM guild_members m
     LEFT JOIN players p ON p.agent_id = m.agent_id WHERE m.guild_id = ?1 ORDER BY m.joined_at, m.agent_id`).bind(g.id).all()).results;
   /* #1377 B1: a signed 系統 / 自由市場 seat whose player was claimed by a fan has no player row left: the seat just goes (row deleted, not shown, not counted) */
   const left = all.filter(r => !r.pa && isHeldSeat(r.agent_id));
   const rows = left.length ? all.filter(r => !left.includes(r)) : all;
-  for (const r of left) await db.prepare('DELETE FROM guild_members WHERE guild_id = ?1 AND agent_id = ?2').bind(g.id, r.agent_id).run();
+  if (left.length) await db.batch(left.flatMap(r => [db.prepare('DELETE FROM guild_members WHERE guild_id = ?1 AND agent_id = ?2').bind(g.id, r.agent_id), ...logSteps(db, g.id, 'gone', r.agent_id, Date.now())]));
+  const log = (await db.prepare('SELECT at, kind, name FROM guild_log WHERE guild_id = ?1 ORDER BY id DESC LIMIT ?2').bind(g.id, LOG_SHOW).all()).results.map(r => ({ at: r.at, kind: r.kind, name: r.name || null }));
   const lineup = isNpcRole(g.coach) ? lineupAtLock(null) : lineupAtLock(await db.prepare('SELECT batting, sp FROM guild_lineups WHERE guild_id = ?1').bind(g.id).first());
   /* a member's ref names him to the 領隊 for a removal without showing his agent id */
   const refs = await Promise.all(rows.map(async r => (await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN)));
-  return { id: g.id, name: g.name, system: isSystemId(g.id), seats: GUILD_SEATS, taken: rows.filter(r => isSeat(g, r)).length, color: GUILD_COLORS.includes(g.color) ? g.color : null, rest: isResting(g.rest), base: baseView(g.base), created: g.created_at, lineup, ...(isNpcRole(g.coach) ? { npcCoach: true } : {}),
+  return { id: g.id, name: g.name, system: isSystemId(g.id), seats: GUILD_SEATS, taken: rows.filter(r => isSeat(g, r)).length, color: GUILD_COLORS.includes(g.color) ? g.color : null, rest: isResting(g.rest), base: baseView(g.base), created: g.created_at, log, lineup, ...(isNpcRole(g.coach) ? { npcCoach: true } : {}),
     ...(!isSystemId(g.id) && isNpcRole(g.leader) ? { npcLeader: true } : {}),
     /* agent ids never leave the server: roles are flags on the member rows */
     members: rows.map((r, i) => {
@@ -213,6 +220,7 @@ export const create = guarded(async ({ request, db, agent }) => {
       /* #1303: the role test sits inside the INSERT: a player of this agent (made at the same moment) leaves leader NULL, the NOT NULL key fails and the batch writes nothing */
       db.prepare('INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES (?1, ?2, ?3, CASE WHEN EXISTS (SELECT 1 FROM players WHERE agent_id = ?4) THEN NULL ELSE ?4 END, ?6, ?5)').bind(id, name, NO_BASE, agent.id, now, NPC_COACH),
       db.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, ?2, ?3)').bind(agent.id, id, now),
+      ...logSteps(db, id, 'join', agent.id, now),
       ...picks.map(r => seatStep(db, id, r.agent_id, now)),
     ]);
   } catch (e) {
@@ -249,6 +257,8 @@ export const join = guarded(async ({ request, db, agent }) => {
   if (!done) return fail(409, 'already');
   if (!done.meta.changes) return fail(409, 'full');
   if (cur) await db.prepare('UPDATE guilds SET coach = ?3 WHERE id = ?1 AND coach = ?2').bind(cur.id, agent.id, NPC_COACH).run();
+  const at = Date.now();
+  await db.batch([...(cur && !isSystemId(cur.id) ? logSteps(db, cur.id, 'leave', agent.id, at) : []), ...(isSystemId(g.id) ? [] : logSteps(db, g.id, 'join', agent.id, at))]);
   return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });
 }, { needKey: true });
 
@@ -258,6 +268,7 @@ export const join = guarded(async ({ request, db, agent }) => {
 /* the statements that dissolve a guild: lineup / settings row, every member row (held seats go back to the pool) and the guild row, so its name is free again */
 const dissolveSteps = (db, gid) => [
   db.prepare('DELETE FROM guild_lineups WHERE guild_id = ?1').bind(gid),
+  db.prepare('DELETE FROM guild_log WHERE guild_id = ?1').bind(gid),
   db.prepare('DELETE FROM guild_members WHERE guild_id = ?1').bind(gid),
   db.prepare('DELETE FROM guilds WHERE id = ?1').bind(gid),
 ];
@@ -282,6 +293,7 @@ export const leave = guarded(async ({ db, agent }) => {
   await db.batch([
     db.prepare('UPDATE guilds SET coach = ?3 WHERE id = ?1 AND coach = ?2').bind(g.id, agent.id, NPC_COACH),
     db.prepare('UPDATE guilds SET leader = ?3 WHERE id = ?1 AND leader = ?2').bind(g.id, agent.id, npcLeaderOf(g.id)),
+    ...(isSystemId(g.id) ? [] : logSteps(db, g.id, 'leave', agent.id, Date.now())),
     db.prepare('DELETE FROM guild_members WHERE agent_id = ?1 AND guild_id = ?2').bind(agent.id, g.id),
   ]);
   return json(200, { ok: true, guild: null, ...(g.leader === agent.id ? { npcLeader: true } : {}) });
@@ -306,6 +318,7 @@ export const remove = guarded(async ({ request, db, agent }) => {
   /* #1307 part 2: a removed fan gets his guild_fans row (no move counted), so the next GET does not seat him in a 系統工會 again: he is 自由市場 */
   await db.batch([
     db.prepare('UPDATE guilds SET coach = ?3 WHERE id = ?1 AND coach = ?2').bind(g.id, target, NPC_COACH),
+    ...logSteps(db, g.id, 'remove', target, Date.now()),
     db.prepare('DELETE FROM guild_members WHERE agent_id = ?1 AND guild_id = ?2').bind(target, g.id),
     ...(isHeldSeat(target) ? [] : [db.prepare('INSERT OR IGNORE INTO guild_fans (agent_id) VALUES (?1)').bind(target)]),
   ]);
@@ -474,6 +487,7 @@ export const sign = guarded(async ({ request, db, agent }) => {
   if ((await seatsTaken(db, g.id)) >= GUILD_SEATS) return fail(409, 'full');
   if (!(await countMove(db, agent))) return limited();
   if (!(await seatStep(db, g.id, aid, Date.now()).run()).meta.changes) return fail(409, (await db.prepare('SELECT 1 AS x FROM guild_members WHERE agent_id = ?1').bind(aid).first()) ? 'taken' : 'full');
+  await db.batch(logSteps(db, g.id, 'sign', aid, Date.now()));
   return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });
 }, { needKey: true });
 
@@ -488,7 +502,9 @@ export const autofill = guarded(async ({ db, agent }) => {
   if (!picks.length) return json(200, { ok: true, signed: 0, guild: await viewOf(db, g, agent.id) });
   if (!(await countMove(db, agent))) return limited();
   const now = Date.now(), done = await db.batch(picks.map(r => seatStep(db, g.id, r.agent_id, now)));
-  return json(200, { ok: true, signed: done.reduce((n, d) => n + (d.meta.changes || 0), 0), guild: await viewOf(db, g, agent.id) });
+  const signed = done.reduce((n, d) => n + (d.meta.changes || 0), 0);
+  await db.batch(picks.filter((r, i) => done[i].meta.changes).flatMap(r => logSteps(db, g.id, 'sign', r.agent_id, now)));
+  return json(200, { ok: true, signed, guild: await viewOf(db, g, agent.id) });
 }, { needKey: true });
 
 /* GET /api/guilds/export[?after=<guild id>]: every guild with its members and saved settings for the nightly Node run (#809 part 2), one page at a time.
