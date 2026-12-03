@@ -14,6 +14,7 @@ import { TEAMS } from '../../league/teams.js';
 import { NAME_MAX as PLAYER_NAME_MAX, nameProblem as playerNameProblem } from '../../league/freeagents.js';
 import { storedSet } from './agentset_store.js';
 import { isNeutral } from '../../league/agentset.js';
+import { freeGuildId, freeExport } from '../../league/friendly_free.js';
 import { SYSTEM_GUILDS, isSystemId, isSystemName, placeFan, NPC_COACH, NPC_REF, isNpcRole, npcLeaderOf } from '../../league/system_guild.js';
 import { GUILD_SEATS, FIELDER_SEATS, PITCHER_SEATS, PITCHER_GROUPS } from '../../league/guild_seats.js';
 
@@ -501,8 +502,19 @@ export const exportPage = guarded(async ({ request, db }) => {
       const npc = /^(sys|free):/.test(r.agent_id) || /"system":\s*true/.test(r.player || '') ? { npc: true } : {};
       return { leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos, ...npc, joined: Math.floor(r.joined_at / EXPORT_DAY_MS), ...tactics } : null };
     }) }));
-  return json(200, { ok: true, guilds, preds: predsOf(mem), next: gs.length === EXPORT_PAGE ? gs[gs.length - 1].id : null });
+  const free = after ? [] : await freeRows(db);   /* #1307 part 3a: guildless players ride on the first page only, once per export */
+  return json(200, { ok: true, guilds, preds: predsOf([...mem, ...free]), ...(after ? {} : { free: freeOf(free) }), next: gs.length === EXPORT_PAGE ? gs[gs.length - 1].id : null });
 });
+/* #1307 part 3a: a guildless player (自由市場: a fan's own player, agent not 'sys:' / 'free:', no guild_members row) who has 預測 locks plays his 友誼賽 as
+ * the one-member 球團 'free-<pid>' (league/friendly_free.js). The nightly recompute (league/tools/pred_hits.mjs guildsOf) finds that 球團 in the page-level
+ * `free` list and his locks in `preds` with guild 'free-<pid>'. Only players with locks: nobody else's game is rebuilt. Rows carry guild_id = 'free-<pid>'. */
+const freeRows = async db => ((await db.prepare(`SELECT p.pid, p.name, p.kind, p.ovr, p.player FROM players p WHERE p.agent_id NOT LIKE 'sys:%' AND p.agent_id NOT LIKE 'free:%'
+    AND p.player LIKE '%"preds"%' AND NOT EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = p.agent_id) ORDER BY p.pid`).all()).results || [])
+  .map(r => ({ ...r, guild_id: freeGuildId(r.pid) })).filter(r => r.guild_id);
+export const freeOf = rows => rows.map(r => {
+  let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
+  return freeExport(r.pid, { name: r.name, kind: r.kind, ovr: r.ovr, pos });
+}).filter(Boolean);
 /* #1208 part 3: the 預測 locks of this page's members (player.preds, league/effort.js creditGame, kept PRED_KEEP_DAYS) for the nightly replay
  * (league/pred_hits.js locksOf). A page-level list, so the guild objects the nightly lock freezes stay as they were. One row per lock:
  * { pid, guild, d (UTC+8 day), n, pick, lockedAt, roles }, sorted by pid, d, n. A member without locks adds nothing.
