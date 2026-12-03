@@ -49,3 +49,29 @@ export function standingsRows(st, lock, id, max = STANDINGS_ROWS) {
   const top = rows.slice(0, max), mine = rows.find(r => r.me);
   return mine && mine.place > max ? [...top, mine] : top;
 }
+
+/* #1310 part 8: the season's end on the guild page. On the season's last night standings.json carries `champion` (league/guild_night.js);
+ * from the next night on standings.json is the new season and the closed one lives in seasons/<season - 1>.json (names from the lock of its
+ * `closed` date). Only the engine's results are read (rule 10); nothing here is official (rule 24).
+ *   seasonUrl(n)                                  the closed season file of season n
+ *   closedSeasonOf(st)                            the season whose file the page fetches (st.season - 1), or null (first season, last night, bad file)
+ *   seasonEndText(st, lock, closed, closedLock, id)  one line or null:
+ *     last night   (st.champion)                        `🏆 第 N 季打完，冠軍：<name>。明晚第 N+1 季開打，戰績從 0 勝 0 敗重算。`
+ *     next season  (closed = seasons/<N-1>.json)        `🏆 上一季（第 N-1 季）冠軍：<name>。現在是第 N 季第 K 晚。`
+ *     `（就是我們！）` after the name when the champion is this guild. */
+export const seasonUrl = n => `${GUILD_DIR}/seasons/${n}.json`;
+const champName = (lock, cid, id) => `${sideName(namesOf(lock), cid)}${cid === id ? '（就是我們！）' : ''}`;
+
+export function closedSeasonOf(st) {
+  if (!st || typeof st !== 'object' || !whole(st.season) || st.season < 2 || typeof st.champion === 'string') return null;
+  return st.season - 1;
+}
+
+export function seasonEndText(st, lock, closed, closedLock, id) {
+  if (!st || typeof st !== 'object' || !whole(st.season)) return null;
+  if (typeof st.champion === 'string' && st.champion)
+    return `🏆 第 ${st.season} 季打完，冠軍：${champName(lock, st.champion, id)}。明晚第 ${st.season + 1} 季開打，戰績從 0 勝 0 敗重算。`;
+  const n = closedSeasonOf(st);
+  if (n === null || !closed || typeof closed !== 'object' || closed.season !== n || typeof closed.champion !== 'string' || !closed.champion) return null;
+  return `🏆 上一季（第 ${n} 季）冠軍：${champName(closedLock, closed.champion, id)}。現在是第 ${st.season} 季${whole(st.night) ? `第 ${st.night + 1} 晚` : ''}。`;
+}

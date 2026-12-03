@@ -15,7 +15,7 @@ import { friendlyLink } from '../league/friendly_link.js';
 import { pickParam } from './pick_end.js';
 import { myMemberIndex } from '../league/practice_guild.js';   /* #1299 part c: his seat in the 友誼賽 link (me=), for 「看他的精華」 */
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
-import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows } from '../league/guild_record.js';
+import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows, seasonUrl, closedSeasonOf, seasonEndText } from '../league/guild_record.js';
 import { lockUrl, versusOpponents } from '../league/guild_versus.js';
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
 import { guildRoles, NPC_REF } from '../league/system_guild.js';
@@ -133,6 +133,11 @@ async function recordBox(parent, g) {
   /* #1060: last night's game and the standings, from the nightly run's files of the standings' night */
   if (!st || typeof st.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(st.date)) return;
   const [night, lock] = await Promise.all([getJson(nightUrl(st.date)), getJson(lockUrlOf(st.date))]);
+  /* #1310 part 8: the champion on the season's last night, and last season's champion once the next season runs */
+  const n = closedSeasonOf(st), closed = n === null ? null : await getJson(seasonUrl(n));
+  const closedLock = closed && typeof closed.closed === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(closed.closed) ? await getJson(lockUrlOf(closed.closed)) : null;
+  const end = seasonEndText(st, lock, closed, closedLock, g.id);
+  if (end) more.appendChild(el('p', 'left season-end', end));
   const last = lastNightText(night, lock, g.id);
   if (last) more.appendChild(el('p', 'left last-night', last));
   const rows = standingsRows(st, lock, g.id);
