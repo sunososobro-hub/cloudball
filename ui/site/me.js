@@ -14,7 +14,9 @@ import { seasonLine, lineText, pitchLine, pitchText, batLog, pitLog, batGameText
  * recorded game links to its 3D replay (play.html?f=<id>), a day without a record stays plain text. */
 export const REPORT_DAY = 30, REPLAY_LABEL = '看重播';
 const replayOf = (d, p, day) => { const g = farmGameOn(d.farm, TEAMS.findIndex(t => t.id === p.team), day - 1); return g ? ` <a class="farm-replay" href="${esc(farmUrl(g.id))}">${REPLAY_LABEL}</a>` : ''; };
-const reportBox = (d, id, p) => { if (p.tier !== 2) return ''; const day = Number.isInteger(d.day) && d.day >= 1 ? d.day : REPORT_DAY;
+/* #1306: a player the fan created (no team, not 系統, `place`) has played no 二軍 game yet; the report is a display model seeded from his id, so it would show invented days. He gets one honest line instead. */
+export const REPORT_NONE = '第 1 場明天。';
+const reportBox = (d, id, p) => { if (p.tier !== 2) return ''; if (p.team == null && p.system !== true && p.place === 'second') return `<section class="minors-report"><h3>二軍日報</h3><p>${REPORT_NONE}</p></section>`; const day = Number.isInteger(d.day) && d.day >= 1 ? d.day : REPORT_DAY;
   const lines = minorsDays(id, p, day), avg = avgText(lines);
   return `<section class="minors-report"><h3>二軍日報（最近 7 天）</h3><ul>${lines.map(l => `<li>第 ${l.day} 天　${esc(l.text)}${replayOf(d, p, l.day)}</li>`).join('')}</ul>${avg ? `<p class="minors-avg">${esc(avg)}</p>` : ''}</section>`; };
 /* #804 part 1: the 試跑 season line of a batter, summed from league/site/player_stats.json (the engine's box lines of the recorded scheduled games;
