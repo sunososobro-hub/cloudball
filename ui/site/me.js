@@ -55,10 +55,13 @@ const placeBox = p => { if (p.team != null || p.system === true || !PLACE_TEXT[p
   return `<p class="place-now">目前在${esc(PLACE_TEXT[p.place][0])} ${info(PLACE_TEXT[p.place][1])}${p.place === 'free' ? ' ' + lacksHtml('free') : ''} <button type="button" data-place="${to}">改去${esc(PLACE_TEXT[to][0])}</button> ${info(PLACE_TEXT[to][1])}</p><p class="place-msg" role="status" hidden></p>`; };
 /* the create/edit entry (#341): the 我的球員 tab always links to the fan-agent page, whether or not a player exists yet */
 export const AGENT_PAGE = 'agent.html';
-/* #1029: no player yet = two side-by-side doors (a player / a guild as 領隊); a player already = his own door, the guild one only as small text */
-export const GUILD_PAGE = 'guild.html', DOOR_PLAYER = ['建立球員', '🧢'], DOOR_GUILD = ['創團', '🏟'], GUILD_ALSO = '🏟 創團';
-const doors = () => `<div class="doors"><a class="door" href="${AGENT_PAGE}"><span class="ico" aria-hidden="true">${DOOR_PLAYER[1]}</span><b>${DOOR_PLAYER[0]}</b></a><a class="door" href="${GUILD_PAGE}"><span class="ico" aria-hidden="true">${DOOR_GUILD[1]}</span><b>${DOOR_GUILD[0]}</b></a></div>`;
-const guildAlso = () => `<p class="guild-also"><a href="${GUILD_PAGE}">${GUILD_ALSO}</a></p>`;
+/* #1029: no player yet = two side-by-side doors (a player / a guild as 領隊). #1303 part 1: one account = one role. `d.myGuild` ({ id, name, lead }, from
+ * GET /api/guild, site-page.js; absent = none or unknown) decides: a 領隊 gets a 我的球團 card and no 建立球員 door; a player gets no 創團 door (a member a
+ * plain 我的球團 link). The 領隊 is never 總教練: the NPC holds that seat until a real person takes it (GUILD_NOTE, behind ⓘ, #1296). */
+export const GUILD_PAGE = 'guild.html', DOOR_PLAYER = ['建立球員', '🧢'], DOOR_GUILD = ['創團', '🏟'], MY_GUILD = '🏟 我的球團';
+export const GUILD_NOTE = '創團的人當領隊；總教練先由電腦當，等真人來接。', LEAD_NONE = '你是領隊';
+const doors = () => `<div class="doors"><a class="door" href="${AGENT_PAGE}"><span class="ico" aria-hidden="true">${DOOR_PLAYER[1]}</span><b>${DOOR_PLAYER[0]}</b></a><a class="door" href="${GUILD_PAGE}"><span class="ico" aria-hidden="true">${DOOR_GUILD[1]}</span><b>${DOOR_GUILD[0]}</b></a></div>${info(GUILD_NOTE)}`;
+const guildCard = g => g && g.name ? `<p class="agent-entry my-guild"><a href="${GUILD_PAGE}">${MY_GUILD}：${esc(g.name)}</a></p>` : '';
 const agentEntry = label => `<p class="agent-entry"><a href="${AGENT_PAGE}">${esc(label)}</a></p>`;
 /* #435: 換球員 / 解約 (wired in site-page.js; the server does the release, functions/api/player/release.js) */
 export const SWITCH_WARN = '舊球員會進自由市場；在別人簽走他之前，你可以把他取回。';
@@ -89,10 +92,10 @@ export { leagueOveralls };
 export const titleBadge = (d, p) => badgeOf(p, leagueOveralls(d));
 export function view(d, id, sub) {
   const p = id != null && id !== '' ? d.players[id] : null;
-  if (!id) return empty('還沒有球員') + doors();
+  if (!id) return d.myGuild && d.myGuild.lead ? empty(LEAD_NONE) + guildCard(d.myGuild) : empty('還沒有球員') + doors();
   if (!p) return empty('找不到球員') + agentEntry('建立球員');
   if (sub === 'train') return trainShell;
   const where = p.team == null ? TIER_LABEL[p.tier === 2 ? 2 : 3] : p.tier === 3 ? TIER_LABEL[3] : `${esc(teamName(d, p.team))}　${esc(TIER_LABEL[p.tier] || '')}`;
   const trainEntry = '<p class="agent-entry"><a href="#me/train">訓練</a></p>';
-  return `<section class="me"><h2>${esc(p.name)}${titleBadge(d, p)}</h2>${revealBox(p, d.rollSeen)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd><dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p)}${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('管理球員')}${guildAlso()}</section>`;
+  return `<section class="me"><h2>${esc(p.name)}${titleBadge(d, p)}</h2>${revealBox(p, d.rollSeen)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd><dt>狀態</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p)}${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('管理球員')}${guildCard(d.myGuild)}</section>`;
 }
