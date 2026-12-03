@@ -38,7 +38,7 @@ import { PRED_GAMES, menu } from './predict.js';
 import { computeOdds, lineupHash } from './odds.js';
 import { lockRound, predSeed, LEAD_PREFIX, LEAD_PID, LEAD_PICK } from './effort.js';
 import { isBeacon } from './kickoff_seed.js';
-import { applyChoice, cleanChoice, lockChoice, playSlot } from './friendly_choice.js';
+import { applyChoice, cleanChoice, lockChoice, playSlot, startsGame } from './friendly_choice.js';
 
 const MINE = 0;
 const HIT_BASES = { single: 1, infield_single: 1, bunt_single: 1, double: 2, triple: 3, home_run: 4 };   /* as league/odds.js */
@@ -132,7 +132,7 @@ export function replayLock(lock, { engine, commit, beacon, matchup, sims } = {})
   if (lineupHash(m.rosters[MINE]) !== g.hash) return entry(null, null);
   const ag = m.agents ? { agents: m.agents } : {};
   const odds = computeOdds({ engine, rosters: m.rosters, starters: m.starters, date: g.date, guildId: g.guild, oppId: g.opp, ...ag, ...(sims ? { sims } : {}) });
-  const offered = menu(odds, slot, g.sp === true).find(x => x.id === lock.pick.id);
+  const offered = menu(odds, slot, plain ? g.sp === true : startsGame(who, choice))   /* 後援: he does not start, no starter pick */.find(x => x.id === lock.pick.id);
   if (!offered) return entry(null, null);
   const game = engine.simGame(predSeed(beacon, lock.pid, lock.n), {}, { teams: [0, 1], starters: m.starters, rosters: m.rosters, ...ag });
   return entry(offered.p, gameOutcome(game));

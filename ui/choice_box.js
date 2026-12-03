@@ -2,15 +2,15 @@
  * Display and decision input only (rule 10): a choice reaches the engine only through league/friendly_choice.js applyChoice
  * (batting order + his 經紀人 preset); the bars word the odds table of the chosen game, they never change it.
  *
- *   choiceRows(who)              the chip rows he may set: a batter gets 打序 (BANDS) + 打法 (PRESETS.bat), the starter only 投法
- *                                (PRESETS.pit), anyone else nothing. who = ui/friendly_pick.js whoOf. Each row { key, title, opts: [{ v, text }] }.
+ *   choiceRows(who)              the chip rows he may set: a batter gets 打序 (BANDS) + 打法 (PRESETS.bat), the starter 登板 (先發 / 後援)
+ *                                + 投法 (PRESETS.pit), anyone else nothing. who = ui/friendly_pick.js whoOf. Each row { key, title, opts: [{ v, text }] }.
  *   selected(who, choice, key)   the chip value shown pressed: band = the chosen band or his own seat's band, ap = the preset.
  *   choiceBars(odds, who, choice)  [{ key, ico, label, p }]: 勝率 (team.win) and his own line: a batter's 安打 in the slot he plays
  *                                (playSlot), the starter's 5K+ (sp.kOver['4.5']). Missing numbers are left out.
  *   choiceBox(doc, who, choice, onChange)  a div.choice with one chip row per choiceRows (aria-pressed); a click calls
  *                                onChange(newChoice) with a cleanChoice'd { band, ap }. Nothing to choose -> null.
  *   barsRow(doc, bars)           a p.choice-bars: icon, label, <progress> and a whole percent per bar. */
-import { BANDS, BAND_LABELS, PRESETS, PRESET_LABELS, bandOf, cleanChoice, playSlot, DEFAULT_CHOICE } from '../league/friendly_choice.js';
+import { BANDS, BAND_LABELS, PRESETS, PRESET_LABELS, ROLE_LABELS, bandOf, cleanChoice, playSlot, startsGame, DEFAULT_CHOICE } from '../league/friendly_choice.js';
 
 export const BAR_ICONS = Object.freeze({ win: '🏆', hit: '🏏', k: '🔥' });
 const K_BAR_LINE = '4.5';
@@ -20,12 +20,13 @@ export function choiceRows(who) {
   const kind = kindOf(who);
   if (!kind) return [];
   const ap = { key: 'ap', title: kind === 'bat' ? '打法' : '投法', opts: Object.keys(PRESETS[kind]).map(v => ({ v, text: PRESET_LABELS[v] })) };
-  return kind === 'bat' ? [{ key: 'band', title: '打序', opts: Object.keys(BANDS).map(v => ({ v, text: BAND_LABELS[v] })) }, ap] : [ap];
+  return kind === 'bat' ? [{ key: 'band', title: '打序', opts: Object.keys(BANDS).map(v => ({ v, text: BAND_LABELS[v] })) }, ap]
+    : [{ key: 'band', title: '登板', opts: Object.keys(ROLE_LABELS).map(v => ({ v, text: ROLE_LABELS[v] })) }, ap];
 }
 
 export function selected(who, choice, key) {
   const c = cleanChoice(choice || DEFAULT_CHOICE, who) || DEFAULT_CHOICE;
-  return key === 'band' ? (c.band || bandOf(who && who.slot)) : c.ap;
+  return key === 'band' ? (c.band || (who && who.isSP ? 'start' : bandOf(who && who.slot))) : c.ap;
 }
 
 const num = x => (typeof x === 'number' && Number.isFinite(x) ? x : null);
@@ -38,7 +39,7 @@ export function choiceBars(odds, who, choice) {
   if (kind === 'bat') {
     const s = playSlot(who, choice), b = Array.isArray(odds.bat) ? odds.bat[s - 1] : null, h = num(b && b.hit);
     if (h !== null) out.push({ key: 'hit', ico: BAR_ICONS.hit, label: '安打', p: h });
-  } else if (kind === 'pit') {
+  } else if (kind === 'pit' && startsGame(who, choice)) {   /* 後援: the 5K+ line is the new starter's, not his */
     const k = num(odds.sp && odds.sp.kOver && odds.sp.kOver[K_BAR_LINE]);
     if (k !== null) out.push({ key: 'k', ico: BAR_ICONS.k, label: '5K+', p: k });
   }

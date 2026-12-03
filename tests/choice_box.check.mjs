@@ -24,7 +24,8 @@ const bat7 = { slot: 7, isSP: false }, sp = { slot: null, isSP: true }, out = { 
 /* 1. rows */
 const keys = w => choiceRows(w).map(r => `${r.key}:${r.opts.map(o => o.v).join('/')}`).join(' ');
 if (keys(bat7) !== `band:${Object.keys(BANDS).join('/')} ap:${Object.keys(PRESETS.bat).join('/')}`) fail(`batter rows: ${keys(bat7)}`);
-if (keys(sp) !== `ap:${Object.keys(PRESETS.pit).join('/')}`) fail(`starter rows: ${keys(sp)}`);
+if (keys(sp) !== `band:start/pen ap:${Object.keys(PRESETS.pit).join('/')}`) fail(`starter rows: ${keys(sp)}`);
+if (selected(sp, null, 'band') !== 'start' || selected(sp, { band: 'pen' }, 'band') !== 'pen') fail('登板 pressed chip: 先發 first, 後援 when picked');
 if (choiceRows(out).length || choiceBox(doc, out, null, () => {}) !== null) fail('a player out of the nine and not the starter has nothing to choose');
 if (selected(bat7, null, 'band') !== 'low' || selected(bat7, null, 'ap') !== 'balanced') fail('first pressed chips = his own band and 平衡');
 
@@ -48,6 +49,10 @@ if (b7.map(b => `${b.key}:${b.p}`).join() !== `win:0.42,hit:${odds.bat[6].hit}`)
 if (b1[1].p !== odds.bat[0].hit) fail('after a band move the 安打 bar must read the slot he plays in (band first slot)');
 const bp = choiceBars(odds, sp, { ap: 'control' });
 if (bp.map(b => `${b.key}:${b.p}`).join() !== 'win:0.42,k:0.33') fail(`starter bars: ${JSON.stringify(bp)}`);
+if (choiceBars(odds, sp, { band: 'pen', ap: 'control' }).map(b => b.key).join() !== 'win') fail('後援: the 5K+ bar is the new starter\'s, it must go');
+{ let g2 = null; const pb = choiceBox(doc, sp, null, c => { g2 = c; }), pc = all(pb, n => n.tag === 'button');
+  pc.find(b => b.getAttribute('data-v') === 'pen').onclick(); if (!g2 || g2.band !== 'pen') fail(`後援 click: ${JSON.stringify(g2)}`);
+  pc.find(b => b.getAttribute('data-v') === 'start').onclick(); if (!g2 || g2.band !== null) fail(`先發 click: ${JSON.stringify(g2)}`); }
 if (choiceBars(null, bat7, null).length || choiceBars({ team: {} }, out, null).length) fail('no numbers = no bars');
 const row = barsRow(doc, b7), spans = all(row, n => n.className === 'choice-bar');
 if (spans.length !== 2 || spans[0].getAttribute('aria-label') !== '勝率 42%' || !all(row, n => n.tag === 'progress').every(p => p.max === 100)) fail('bars row: icon + label + progress + percent');

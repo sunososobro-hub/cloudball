@@ -24,7 +24,10 @@
  *   linkChoice(rosters, a, s)  rosters = league/practice_guild.js guildPlay rosters (by team index), a = league/friendly.js parseFriendly
  *                         of x (his side = a.home, starters as ui/friendly_pick.js matchupOf) -> { rosters (new array, only a.home replaced),
  *                         agents } or null for no / a bad param (play.html then plays the link as before). Display only: never counted (rule 24).
- * Left: 後援 for a pitcher, the UI chips (b2). */
+ * 後援 (#1299 b1 rest): the starter may pick 登板 先發 (default, band null) or 後援 (band PEN): the next starter of the rotation takes his
+ *   rotation seat and he is the first arm out of the bullpen (his pit entry becomes role RP and moves to the first bullpen position;
+ *   starter seat indices stay, so a link's starters and the engine's own bullpen order carry it, no engine read). No other SP: no change.
+ *   startsGame(who, c)    true when he starts the game (the starter who did not pick 後援): only then are starter picks offered / judged. */
 import { NORMAL, LEVEL_NEUTRAL, AGENT_SET_VERSION, validateSet } from './agentset.js';
 
 export const BANDS = Object.freeze({ top: Object.freeze([1, 2]), mid: Object.freeze([3, 4, 5]), low: Object.freeze([6, 7, 8, 9]) });
@@ -48,6 +51,8 @@ export const PRESETS = Object.freeze({
   }),
 });
 export const PRESET_LABELS = Object.freeze({ aggressive: '積極', balanced: '平衡', patient: '耐心', power: '強攻', control: '控球' });
+export const PEN = 'pen';
+export const ROLE_LABELS = Object.freeze({ start: '先發', [PEN]: '後援' });   /* 登板 chips; 'start' is band null */
 export const DEFAULT_CHOICE = Object.freeze({ band: null, ap: 'balanced' });
 
 const kindOf = who => (who && who.isSP ? 'pit' : who && Number.isInteger(who.slot) && who.slot >= 1 && who.slot <= 9 ? 'bat' : null);
@@ -55,13 +60,26 @@ const kindOf = who => (who && who.isSP ? 'pit' : who && Number.isInteger(who.slo
 export function cleanChoice(x, who) {
   const kind = kindOf(who);
   if (!kind || !x || typeof x !== 'object') return null;
-  const band = x.band == null ? null : x.band, ap = x.ap == null ? 'balanced' : x.ap;
+  const band = x.band == null || (kind === 'pit' && x.band === 'start') ? null : x.band, ap = x.ap == null ? 'balanced' : x.ap;
   if (typeof ap !== 'string' || !Object.hasOwn(PRESETS[kind], ap)) return null;
-  if (band !== null && (kind !== 'bat' || !Object.hasOwn(BANDS, band))) return null;
+  if (band !== null && (kind === 'bat' ? !Object.hasOwn(BANDS, band) : band !== PEN)) return null;
   return { band, ap };
 }
 
-const copyRoster = r => ({ ...r, bat: (r.bat || []).slice() });
+const copyRoster = r => ({ ...r, bat: (r.bat || []).slice(), ...(r.pit ? { pit: r.pit.slice() } : {}) });
+
+/* 後援: the next SP after seat s (rotation order) takes seat s; he becomes RP at the first non-SP position, the other relievers keep
+ * their order behind him. SP positions do not move, so every starter index still names the same seat. */
+function toPen(pit, s) {
+  const n = pit.length, t = [...Array(n - 1).keys()].map(i => (s + 1 + i) % n).find(i => pit[i] && pit[i].role === 'SP');
+  if (t === undefined || !pit[s]) return false;
+  const me = { ...pit[s], role: 'RP' };
+  pit[s] = pit[t]; pit[t] = me;
+  const pos = pit.map((p, i) => (p.role !== 'SP' ? i : -1)).filter(i => i >= 0), arms = pos.map(i => pit[i]);
+  const order = [me, ...arms.filter(p => p !== me)];
+  pos.forEach((i, k) => { pit[i] = order[k]; });
+  return true;
+}
 
 export function applyChoice(m, who, choice) {
   const c = cleanChoice(choice, who);
@@ -79,6 +97,7 @@ export function applyChoice(m, who, choice) {
   } else {
     const sp = (mine.pit || [])[m.starters[0]];
     name = sp && sp.name;
+    if (sp && c.band === PEN) toPen(mine.pit, m.starters[0]);
   }
   const set = PRESETS[kind][c.ap];
   if (name && c.ap !== 'balanced') out.agents = { [name]: set };
@@ -91,12 +110,14 @@ export function playSlot(who, choice) {
   return BANDS[c.band][0];
 }
 
-const CHOICE_RE = /^([1-9]|p)\.(top|mid|low|-)\.([a-z]{1,12})$/;
+export const startsGame = (who, choice) => { const c = cleanChoice(choice, who); return !!(who && who.isSP) && !(c && c.band === PEN); };
+
+const CHOICE_RE = /^([1-9]|p)\.(top|mid|low|pen|-)\.([a-z]{1,12})$/;
 
 export function choiceParam(who, choice) {
   const c = cleanChoice(choice, who);
   if (!c) return '';
-  const band = c.band && bandOf(who.slot) !== c.band ? c.band : '-';
+  const band = c.band && (who.isSP || bandOf(who.slot) !== c.band) ? c.band : '-';
   if (band === '-' && c.ap === 'balanced') return '';
   return `${who.isSP ? 'p' : who.slot}.${band}.${c.ap}`;
 }

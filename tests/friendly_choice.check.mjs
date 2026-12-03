@@ -3,10 +3,13 @@
  *   - 平衡 in his own band does not play today's game byte for byte (same seed, no agents),
  *   - a band pick does not move him to the band's first slot, or moves anyone but him and that slot's occupant, or changes m,
  *   - a choice he cannot make (a band for a starter, an unknown preset, a player out of the nine) is kept,
- *   - the odds table does not differ between the 打法 presets, or the same choice gives other bytes (rule 11).
+ *   - the odds table does not differ between the 打法 presets, or the same choice gives other bytes (rule 11),
+ *   - 後援 does not put the next rotation SP on his seat and him first out of the bullpen in the played game, moves a batter or
+ *     another starter seat, offers starter picks (startsGame), or a link / lock does not carry it (choiceParam, cleanGame).
  * Usage: node tests/friendly_choice.check.mjs */
 import * as engine from '../engine/index.js';
-import { BANDS, PRESETS, DEFAULT_CHOICE, bandOf, cleanChoice, applyChoice, presetProblems } from '../league/friendly_choice.js';
+import { BANDS, PRESETS, DEFAULT_CHOICE, PEN, bandOf, cleanChoice, applyChoice, presetProblems, startsGame, choiceParam, parseChoiceParam } from '../league/friendly_choice.js';
+import { cleanGame } from '../functions/lib/agents.js';
 import { AGENT_POOL, pointsUsed } from '../league/agentset.js';
 import { computeOdds } from '../league/odds.js';
 import { friendlyLink } from '../league/friendly_link.js';
@@ -73,6 +76,34 @@ if (applyChoice(m, { slot: null, isSP: false }, { ap: 'patient' }).agents !== nu
 const sp = m.rosters[0].pit[m.starters[0]];
 const ap = applyChoice(m, { slot: null, isSP: true }, { ap: 'power' });
 if (!ap.agents || ap.agents[sp.name] !== PRESETS.pit.power) fail('the starter preset is not keyed by his name');
+
+/* 後援: the next rotation SP takes his seat, he is the first reliever (#1299 b1 rest) */
+{
+  const SP = { slot: null, isSP: true }, s = m.starters[0], pit0 = m.rosters[0].pit, me = pit0[s];
+  const n = pit0.length, nextSP = pit0[[...Array(n - 1).keys()].map(i => (s + 1 + i) % n).find(i => pit0[i].role === 'SP')];
+  if (!cleanChoice({ band: PEN, ap: 'control' }, SP) || cleanChoice({ band: PEN }, who)) fail('後援 is the starter\'s only');
+  if (JSON.stringify(cleanChoice({ band: 'start', ap: 'power' }, SP)) !== JSON.stringify({ band: null, ap: 'power' })) fail('先發 chip is band null');
+  if (!startsGame(SP, DEFAULT_CHOICE) || startsGame(SP, { band: PEN }) || startsGame(who, DEFAULT_CHOICE)) fail('startsGame');
+  const a = applyChoice(m, SP, { band: PEN, ap: 'balanced' }), pit = a.rosters[0].pit;
+  if (JSON.stringify(a.starters) !== JSON.stringify(m.starters)) fail('後援 moved a starter seat index');
+  if (pit[s] !== nextSP) fail('後援: the next SP of the rotation does not take his seat');
+  if (pit.filter(p => p.role !== 'SP')[0].name !== me.name) fail('後援: he is not the first arm of the bullpen');
+  if (pit.length !== n || new Set(pit.map(p => p.name)).size !== n) fail('後援 lost or doubled a pitcher');
+  pit0.forEach((p, i) => { if (p.role === 'SP' && i !== s && p !== nextSP && pit[i] !== p) fail('後援 moved another starter'); });
+  if (JSON.stringify(names(a.rosters[0])) !== JSON.stringify(names(m.rosters[0]))) fail('後援 moved a batter');
+  if (JSON.stringify(m) !== before) fail('後援 changed the matchup it was given');
+  const g = engine.simGame(SEED, {}, { teams: [0, 1], starters: a.starters, rosters: a.rosters });
+  const st = g.stream.find(e => e.type === 'game_start'), sub = g.stream.find(e => e.type === 'substitution' && e.role === 'pitcher' && e.team === 0);
+  if (!st || st.starters[0] !== nextSP.name) fail(`後援 game started ${st && st.starters[0]}, want ${nextSP.name}`);
+  if (!sub || sub.in !== me.name) fail(`後援: first reliever in was ${sub && sub.in}, want ${me.name}`);
+  if (play(a) === play(m)) fail('後援 plays today\'s game');
+  if (play(a) !== play(applyChoice(m, SP, { band: PEN }))) fail('後援: same choice, other bytes');
+  const pc = choiceParam(SP, { band: PEN, ap: 'balanced' }), back = parseChoiceParam(pc);
+  if (pc !== 'p.pen.balanced' || !back || back.choice.band !== PEN || !back.who.isSP) fail(`後援 link param: ${pc}`);
+  if (parseChoiceParam('3.pen.balanced')) fail('a batter link kept 後援');
+  const lock = { opp: 'team:1', guild: 'free-x', date: DATE, hash: '0123abcd', slot: null, sp: true, commit, band: PEN };
+  if (!cleanGame(lock) || cleanGame(lock).band !== PEN) fail('the server lock drops 後援');
+}
 
 /* the odds move with the 打法 */
 const odds = c => { const a = applyChoice(m, who, c); return JSON.stringify(computeOdds({ engine, rosters: a.rosters, starters: a.starters, agents: a.agents, date: DATE, guildId: freeGuildId(PID), oppId: `team:${opp.id}`, sims: SIMS })); };
