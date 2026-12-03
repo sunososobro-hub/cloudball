@@ -10,6 +10,9 @@
  *     league/site/guilds/lock-<date>.json      the frozen guilds of that night, sorted by id
  *     league/site/guilds/night-<date>.json     that night's games: { date, commit, games: [ { home, away, seed, replays, score, lines } ] }
  *     league/site/guilds/standings.json        guild standings after that night, rank() order; `dates` = { "<night>": date } of the season (#1061 part 6)
+ *     league/site/guilds/seasons/<season>.json  only with `last` (#1310 part 1, the season's last night): { season, closed: date, commit, champion, rank },
+ *       `champion` = the first guild of the final standings (season.js rank), `rank` = those standings; standings.json then also carries `champion`.
+ *       Without `last` nothing changes, byte for byte. The next night (season + 1, league/guild_nightly.js nextNight) starts a clean table.
  *     league/site/guilds/lines/<season>/<NNN>.json  one of LINE_SHARDS files: { <player key>: [ [night, ...LINE_COLS], ... ] }; a pitcher's rows are [night, ...PIT_COLS]
  *       (`play` may return `pitchers` next to `players`: per side { <name>: [bf, outs, k, bb, r] }, the engine's own count, rule 10)
  *   A fan adds rows to one shard of one season, never a file: the file count is fixed (Pages limit 20,000 files).
@@ -18,7 +21,7 @@
  *   fixtures(ids, night)                    the pairings of a night: circle method over the sorted ids, a bye when the count is odd
  *   shardOf(key)                            0..LINE_SHARDS-1 (FNV-1a of the key)
  *   gamesOf(ids, night, plan?)              the night's games: the plan's (guild_schedule.nightPlan, #917 part 3) or the old round robin
- *   guildNight({ exp, date, commit, season, night, prev, plan?, moves?, play, rosterOf, beacon?, round? })   the four kinds of file above
+ *   guildNight({ exp, date, commit, season, night, prev, plan?, moves?, play, rosterOf, beacon?, round?, last? })   the kinds of file above
  *   lockFile({ exp, date, commit, round?, night?, plan? })  { path, text } of the lock alone: the only file public before kickoff (#917 part 3);
  *     with `plan` (and `night`) it also carries `pairs` = [ { home, away } ], the night's games in gamesOf order (#979 part 4): who plays whom is not a seed,
  *     score or box line, and the lock bytes (hashed into every seed) then fix the pairings too, so a browser can replay before the night file exists;
@@ -123,7 +126,7 @@ export function playGame({ home, away, byGuild, seedOf, play, rosterOf, standinS
   throw new Error(`guildNight: ${away} v ${home} still tied after ${TIE_REPLAYS} replays`);
 }
 
-export function guildNight({ exp, date, commit, season, night, prev = {}, plan, moves, play, rosterOf, beacon, round }) {
+export function guildNight({ exp, date, commit, season, night, prev = {}, plan, moves, play, rosterOf, beacon, round, last = false }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('guildNight: date must be YYYY-MM-DD');
   if (!Number.isInteger(season) || !Number.isInteger(night) || night < 0) throw new Error('guildNight: season and night must be whole numbers');
   if (beacon !== undefined && (!isBeacon(beacon) || round === undefined)) throw new Error('guildNight: beacon must be 64 hex digits and come with its round');
@@ -162,7 +165,9 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, plan, 
   put(`${GUILD_DIR}/night-${date}.json`, { date, commit, season, night, ...(lh ? { round, beacon, lockHash: lh } : {}), games, ...marks, ...(Array.isArray(moves) && moves.length ? { moves } : {}) });
   /* #1061 part 6: `dates` = { "<night>": date } of every night of this season so far, so a reader maps a shard row's night to its date with this one file */
   const dates = { ...(prev.standings && prev.standings.season === season && prev.standings.dates && typeof prev.standings.dates === 'object' ? prev.standings.dates : {}), [night]: date };
-  put(`${GUILD_DIR}/standings.json`, { season, night, date, commit, rank: S.rank(table).map(id => ({ id, ...table.teams[id] })), teams: table.teams, games: table.games, dates });
+  const rank = S.rank(table).map(id => ({ id, ...table.teams[id] })), champion = last && rank.length ? { champion: rank[0].id } : {};
+  put(`${GUILD_DIR}/standings.json`, { season, night, date, commit, rank, teams: table.teams, games: table.games, dates, ...champion });
+  if (last === true) put(`${GUILD_DIR}/seasons/${season}.json`, { season, closed: date, commit, champion: rank.length ? rank[0].id : null, rank });
   for (const i of Object.keys(shards).sort((a, b) => a - b)) put(`${GUILD_DIR}/lines/${season}/${String(i).padStart(3, '0')}.json`, sortKeys(shards[i]));
   return files;
 }
