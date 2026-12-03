@@ -150,20 +150,27 @@ export function moveRecords(exp, moves, night) {
 /* #1310 part 3: what the season's last night adds to the night files: the 一軍 display league one year on (league/season_close.js closeFirstTier,
  * seeded by the closing season), as league/site/players.json + players_snapshot.js in the text format of league/tools/site.mjs, so the site and the
  * server (functions/lib/agents.js reads the snapshot) see the new season. 二軍 / 自由市場 rows come back byte for byte. */
-export function closeFiles(players, season) {
-  const text = JSON.stringify(closeFirstTier(players, { season }).players, null, 2) + '\n';
-  return { 'league/site/players.json': text, [`league/site/${SNAPSHOT_MODULE}`]: snapshotModule(text) };
+/* #1310 part 5: with `teams` (league/site/teams.json) the files also carry teams.json, each 一軍 roster with every retired id swapped in place for
+ * the rookie closeFirstTier put in his seat (same team, same slot), so teams.json and players.json still agree (site.mjs validateSite). */
+export function closeFiles(players, season, teams) {
+  const { players: next, retired, rookies } = closeFirstTier(players, { season });
+  const text = JSON.stringify(next, null, 2) + '\n';
+  const files = { 'league/site/players.json': text, [`league/site/${SNAPSHOT_MODULE}`]: snapshotModule(text) };
+  if (!teams) return files;
+  const swap = new Map(retired.map((id, k) => [id, rookies[k]]));
+  const closed = { ...teams, teams: teams.teams.map(t => ({ ...t, roster: t.roster.map(id => swap.get(id) || id) })) };
+  return { ...files, 'league/site/teams.json': JSON.stringify(closed, null, 2) + '\n' };
 }
 
 /* `players` (#1310 part 3): the display league the night was played on; with `last` and a full run (not the lock-only run before kickoff) the files
- * also carry closeFiles(players, season). No `players` = no close of the player data (a rerun of an already closed season passes none). */
-export function nightFiles({ round, beacon, published = null, players, ...opts }) {
+ * also carry closeFiles(players, season, teams) (`teams` = teams.json, #1310 part 5). No `players` = no close of the player data (a rerun of an already closed season passes none). */
+export function nightFiles({ round, beacon, published = null, players, teams, ...opts }) {
   if (beacon !== undefined && round === undefined) throw new Error('nightFiles: --beacon needs --round');
   if (round !== undefined && beacon === undefined) { const lf = lockFile({ exp: opts.exp, date: opts.date, commit: opts.commit, round, night: opts.night, plan: opts.plan }); return { [lf.path]: lf.text }; }
   const files = guildNight({ ...opts, ...(round !== undefined ? { round, beacon } : {}) });
   const lockPath = Object.keys(splitPublish(files).before)[0];
   if (published !== null && round !== undefined && files[lockPath] !== published) throw new Error(`nightFiles: ${lockPath} differs from the lock published before kickoff`);
-  return opts.last === true && players ? { ...files, ...closeFiles(players, opts.season) } : files;
+  return opts.last === true && players ? { ...files, ...closeFiles(players, opts.season, teams) } : files;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -175,6 +182,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   let commit = arg('--commit');
   if (!commit) { try { commit = execSync('git rev-parse HEAD', { cwd: path.dirname(fileURLToPath(import.meta.url)) }).toString().trim(); } catch (e) { commit = ''; } }
   const players = JSON.parse(readFileSync(path.join(SITE_DIR, 'players.json'), 'utf8'));
+  const teams = JSON.parse(readFileSync(path.join(SITE_DIR, 'teams.json'), 'utf8'));
   const { play, rosterOf } = makePlay(players);
   const lockAt = path.join(out, `${GUILD_DIR.replace(/^league\/site\//, '')}/lock-${date}.json`);
   const published = round !== undefined && beacon !== undefined && existsSync(lockAt) ? readFileSync(lockAt, 'utf8') : null;
@@ -185,7 +193,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const plan = a.includes('--plan') ? planFor({ exp, night, prev, players, season }) : undefined;
   const files = nightFiles({ exp, date, commit, season, night, prev, plan, moves: moveRecords(plain, moves, night), play, rosterOf, round, beacon, published, last: isLastNight(night),
     /* #1310 part 3: close the 一軍 once; a season whose seasons file is already under <out> was closed by an earlier run */
-    players: existsSync(path.join(out, `guilds/seasons/${season}.json`)) ? undefined : players });
+    players: existsSync(path.join(out, `guilds/seasons/${season}.json`)) ? undefined : players, teams });
   for (const [p, text] of Object.entries(files)) {
     const rel = p.replace(/^league\/site\//, ''), dest = path.join(out, rel);
     if (a.includes('--write')) { mkdirSync(path.dirname(dest), { recursive: true }); writeFileSync(dest, text); }
