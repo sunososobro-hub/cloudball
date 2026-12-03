@@ -5,6 +5,7 @@ import { placeOf } from '../../league/freeagents.js'; /* #438: where a created p
 import { temperOf, isTemper } from '../../league/temper.js'; /* #379: the temperament shown on the open card (display only) */
 import { nemesisLabel } from '../../league/rivals.js'; /* #379: 宿敵 text (display only; the engine decided every grudge) */
 import { seasonAt } from '../../league/season_site.js';
+import { seasonLine, pitchLine, inningsText, rate, dec } from '../../league/player_stats.js'; /* #1380: season numbers on the cards (display only) */
 import { titleOf, TITLE_REST } from '../../league/titles.js'; /* #1297: rank title icon (display only) */
 import { offTeamNow, leaderOnNow } from '../../league/team_perks.js'; /* #1307 part 4b/4c: off a team / 領隊加成 at his last game (display only) */
 export const MY_PLAYER_KEY = 'cloudball.myPlayerId';
@@ -114,19 +115,19 @@ export function nemesisLine(d, rv, teamId) {
 export const leagueOveralls = d => Object.values((d && d.players) || {}).map(q => q && q.overall).filter(Number.isFinite);
 export const badgeOf = (p, overalls) => { const t = titleOf(p.overall, overalls);
   return t === TITLE_REST ? '' : ` <span class="title-badge" role="img" aria-label="${esc(t.name)}" title="${esc(t.name)}">${t.icon}</span>`; };
-function card(id, p, base, f, open, grudge = '', overalls = null) {
+function card(id, p, base, f, open, grudge = '', overalls = null, stat = null) {
   const meta = [pos(p), handText(p), p.age != null ? `${esc(p.age)} 歲` : ''].filter(Boolean).join('　');
   const abilities = Object.entries(p.abilities || {}).filter(([, v]) => v != null);
   const panel = open ? `<dl class="ab">${abilities.map(([k, v]) => `<div><dt>${esc(ABILITY_LABEL[k] || k)}</dt><dd class="num">${esc(v)}</dd><span class="bar"><i style="width:${Math.max(0, Math.min(100, Number(v) || 0))}%"></i></span></div>`).join('') || `<div><dt>能力</dt><dd>—</dd></div>`}</dl>` : '';
   /* #379: the temperament (火爆 / 平穩 / 溫和): a stored one, else the fixed default of the player id (league/temper.js); no effect on ratings */
   const temper = open ? `<p class="tmp">脾氣 <b>${esc(temperOf({ id, temper: p.temper }))}</b></p>` : '';
   /* the open card links back to the list without it (tap again closes); the others link to themselves */
-  return `<div class="pc${open ? ' open' : ''}" data-id="${esc(id)}"><a class="pt" href="${esc(base)}/${f}${open ? '' : '/' + encodeURIComponent(id)}" aria-expanded="${open}"><span class="tile" style="--tc:${teamCss(p.team)}">${p.num != null ? `<span class="no">#${esc(p.num)}</span>` : ''}<b class="ov num">${esc(p.overall)}</b><small>評價</small></span><span class="info"><b class="nm">${esc(p.name)}${overalls ? badgeOf(p, overalls) : ''}${p.system === true ? '<i class="sys">系統</i>' : ''}</b><span class="meta">${meta}</span></span></a>${panel}${temper}${open ? grudge : ''}</div>`;
+  return `<div class="pc${open ? ' open' : ''}" data-id="${esc(id)}"><a class="pt" href="${esc(base)}/${f}${open ? '' : '/' + encodeURIComponent(id)}" aria-expanded="${open}"><span class="tile" style="--tc:${teamCss(p.team)}">${p.num != null ? `<span class="no">#${esc(p.num)}</span>` : ''}<b class="ov num">${esc(p.overall)}</b><small>評價</small></span><span class="info"><b class="nm">${esc(p.name)}${overalls ? badgeOf(p, overalls) : ''}${p.system === true ? '<i class="sys">系統</i>' : ''}</b><span class="meta">${meta}</span></span></a>${stat ? stat(id, p) : ''}${panel}${temper}${open ? grudge : ''}</div>`;
 }
 /* rows: [id, player] pairs; `filter` and `openId` come from the hash. Returns the groups (or the one filtered list); '' when nobody shows. */
 /* `grudge` (#379): the open card's grudgeLine, built by the tab (it has the data) */
-export function rosterCards(rows, { base, filter, openId, grudge = '', overalls = null } = {}) {
-  const f = filterOf(filter), grid = list => !list.length ? '' : `<div class="pgrid">${list.map(([id, p]) => card(id, p, base, f, id === openId, grudge, overalls)).join('')}</div>`;
+export function rosterCards(rows, { base, filter, openId, grudge = '', overalls = null, stat = null } = {}) {
+  const f = filterOf(filter), grid = list => !list.length ? '' : `<div class="pgrid">${list.map(([id, p]) => card(id, p, base, f, id === openId, grudge, overalls, stat)).join('')}</div>`;
   if (f !== 'all') return grid(byOverall(rows.filter(([, p]) => groupKey(p) === f)));
   const sp = ([, p]) => (p.pos === 'SP' ? 0 : 1);
   const out = GROUPS.map(([k, label]) => { const g = rows.filter(([, p]) => groupKey(p) === k); return [label, k === 'p' ? g.sort((a, b) => sp(a) - sp(b) || byOverallCmp(a, b)) : byOverall(g)]; });
@@ -140,3 +141,18 @@ export const tierRows = (d, tier, team) => byOverall(Object.entries(d.players).f
 export const tierOneRows = (d, t) => byOverall((t.roster || []).filter(id => d.players[id]).map(id => [id, d.players[id]]));
 export const meanOverall = rows => (rows.length ? rows.reduce((s, [, p]) => s + (Number(p.overall) || 0), 0) / rows.length : null);
 export const bestOf = (rows, role) => (rows.find(([, p]) => p.role === role) || [])[1] || null;
+
+/* #1380: the season numbers under a card, for 一軍 and 二軍 alike (warm-up rows included; league/site/player_stats.json, same reveal as 我的球員).
+ * Numbers only (text-light, #1296): batter 打擊率 / 安打 / 全壘打, pitcher 局 / RA9 / 三振 (the file has no RBI and no earned runs, so none is shown).
+ *   statOf(d)  (id, player) => '<p class="st">…</p>', '' when the file, the date or his games are missing */
+export function statOf(d) {
+  const s = d && d.trial && d.stats && d.today ? seasonAt(d.trial, d.today) : null;
+  if (!s || s.state === 'before') return () => '';
+  const cell = (k, v) => `<span><small>${k}</small><b class="num">${esc(v)}</b></span>`;
+  return (id, p) => {
+    if (!p) return '';
+    if (p.role === 'P') { const l = pitchLine(d.stats, id, s.season, s.day); return l ? `<p class="st" aria-label="${esc(seasonLabel(d))}成績">${cell('局', inningsText(l.outs))}${cell('RA9', dec(l.ra9))}${cell('K', l.k)}</p>` : ''; }
+    const l = seasonLine(d.stats, id, s.season, s.day);
+    return l ? `<p class="st" aria-label="${esc(seasonLabel(d))}成績">${cell('打擊率', rate(l.avg))}${cell('安打', l.h)}${cell('全壘打', l.hr)}</p>` : '';
+  };
+}

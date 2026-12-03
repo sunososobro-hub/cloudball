@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { COLS, PCOLS, tally, seasonLine, rate, lineText, pitchTally, pitchLine, pitchText, inningsText, batLog, pitLog, batGameText, pitGameText, careerRows, careerText, SCOLS, shapeOf, shapeText } from '../league/player_stats.js';
 import { myPlayerView, combine } from '../ui/site-data.js';
+import { view as minorsView } from '../ui/site/minors.js';
 import { STAT_NONE, LOG_TITLE, CAREER_TITLE } from '../ui/site/me.js';
 import { nightDate } from '../league/season_site.js';
 
@@ -149,6 +150,17 @@ const farmByDay = {}; for (const r of farm) if (r.trial === true && r.opts && r.
 for (const day of Object.keys(recByDay)) if (runsByDay[day] !== recByDay[day] + (farmByDay[day] || 0)) { fail(`night ${day}: pitchers allowed ${runsByDay[day]} runs, records say ${recByDay[day] + (farmByDay[day] || 0)}`); break; }
 const nightsWithRows = new Set(Object.values(ship.players).flatMap(l => l.map(r => r[1])));
 for (const g of tg.games) if (!nightsWithRows.has(g.day)) { fail(`night ${g.day} has no player row`); break; }
+
+/* #1380: the minors tab shows the season numbers under each card (batter avg / h / hr, pitcher innings / RA9 / K); a visit before the season, or no stats file, shows none */
+{
+  const mk = today => minorsView({ ...combine({ teams: [{ id: 0, name: '隊' }], players, games: [], trial, stats }), today }, null, 'all');
+  const h = mk('2026-12-03'), a = seasonLine(stats, 'a1', 1, 2), pl = pitchLine(stats, 'p1', 1, 2);
+  if (a && !h.includes(rate(a.avg))) fail('minors card lacks the batter average');
+  if (pl && !h.includes(inningsText(pl.outs))) fail('minors card lacks the pitcher innings');
+  if (!h.includes('class="st"')) fail('minors tab shows no season numbers');
+  if (mk('2026-11-20').includes('class="st"')) fail('a visit before the season must show no numbers');
+  if (minorsView({ ...combine({ teams: [{ id: 0, name: '隊' }], players, games: [], trial }), today: '2026-12-03' }, null, 'all').includes('class="st"')) fail('no stats file must show no numbers');
+}
 
 const src = readFileSync(path.join(ROOT, 'league/player_stats.js'), 'utf8');
 if (/Math\.random|Date\b|^import /m.test(src.replace(/\/\*[\s\S]*?\*\//g, ''))) fail('league/player_stats.js uses Math.random, Date or an import');
