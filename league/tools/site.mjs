@@ -188,6 +188,16 @@ export function day1(site, seasons = DAY1_SEASONS, seed = DAY1_SEED) {
   return { ...site, players, teams: { ...site.teams, teams } };
 }
 
+/* #1295 part 5: season-end growth of the published roster. One season of daily growth (every NPC and 系統 row, the plain age curve up to his
+ * potential, `turnover_sim.trainSeason`) plus the season-end step (retire at RETIRE_AGE, cull, call-ups, rookies), written back into the 一軍 rosters
+ * of teams.json. Seeded by `seed` (the caller passes the season number); same input + seed = same output. Pure: returns new objects.
+ * Fan rows are not special-cased here: the nightly run (#1310) places them after the roll. */
+export function rollSeason(site, seed) {
+  const players = simulate(site.players, { seasons: 1, seed }).players;
+  const teams = site.teams.teams.map(t => ({ ...t, roster: Object.keys(players).filter(id => players[id].team === t.id && players[id].tier === TIER.FIRST) }));
+  return { ...site, players, teams: { ...site.teams, teams } };
+}
+
 /* validateSite({ teams, players, games }) -> list of plain problems; empty = fine. */
 export function validateSite({ teams, players, games }) {
   const bad = [], tiers = Object.values(TIER);
