@@ -53,7 +53,7 @@ const found = async (name, pos) => {
 /* guilds: 甲 has nobody at SS (先發), 乙 has an SS (板凳), 丙 is full, 丁 and 戊 are open too (one more than RECOMMEND_MAX fan guilds with a seat) */
 const ga = await found('甲團', 'CF'), gb = await found('乙團', 'SS'), gc = await found('丙團'), gd = await found('丁團', 'C'), ge = await found('戊團', '1B');
 const fill = sql.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?, ?, 0)');
-for (let i = 1; i < GUILD_SEATS; i++) fill.run(`sys:fill-${i}`, gc.id);
+for (let i = 0; i < GUILD_SEATS; i++) fill.run(`sys:fill-${i}`, gc.id);   /* #1303 part 4: the playerless 領隊 takes no seat */
 
 if ((await mine(ga.k)).market !== null) bad('a fan in a guild must get market: null');
 const nobody = await fan(null);
