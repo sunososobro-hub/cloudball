@@ -8,4 +8,8 @@
 .train-note,.train-result{color:var(--muted)}
 .me .reveal{margin:0 0 12px;padding:8px 12px;border-left:4px solid var(--gold);background:var(--panel);font-weight:700}
 .me .roll-log ol{margin:0;padding-left:0;list-style:none}.me .roll-log li{padding:2px 0}
+/* #1296 part 4: ⓘ opens a long sentence on tap; a progress bar replaces "next roll N / M" wording; door icons */
+.info{display:inline-block;vertical-align:middle}.info summary{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:var(--muted);cursor:pointer;list-style:none}.info summary::-webkit-details-marker{display:none}.info p{margin:4px 0;color:var(--muted);font-size:13px}
+.bar{display:inline-block;vertical-align:middle;width:96px;height:8px;border-radius:4px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+.door .ico{font-size:28px;line-height:1}
 .me .title-badge{display:inline-block;margin-left:6px;font-size:.9em;line-height:1;vertical-align:baseline}

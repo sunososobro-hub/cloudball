@@ -8,7 +8,11 @@
  *   nightPlan({ guilds, night, rank })
  *       -> { divisions: [{ ids, kind: 'round' | 'final', games: [{ home, away }], byes: [id] }], rest: [id], dormant: [id] }
  *     night = whole number counted from the season start; a division of its own length L plays round `night % L`; the last night of it is the final
- *     between the top two of that division. rank(ids) -> ids best first (the standings); missing = the power order. A division of one has no game. */
+ *     between the top two of that division. rank(ids) -> ids best first (the standings); missing = the power order. A division of one has no game.
+ *   #1308 part 1: with `teams` (league team ids, the 一軍 NPC rosters of the 友誼賽 pool) every active guild plays exactly one game a night: a guild the
+ *     plan leaves without an opponent (bye, lone division, non-finalist on the final night) gets `npcGames: [{ guild, team }]` (sorted by guild).
+ *     team = cpuTeamFor(teams, season, night, id): drawn from FNV of (season, night, guild id), never chosen; the next team in the list when the draw
+ *     equals last night's, so a guild never meets one computer team twice in a row. No `teams` = no key (an old plan stays byte for byte). */
 import { fixtures } from './guild_night.js';
 
 export const DIVISION_SIZE = 8;   /* #800: divisions of 8 by power */
@@ -27,9 +31,17 @@ export function divisionsOf(guilds) {
   return out;
 }
 
+const fnv = t => { let h = 0x811c9dc5; for (const c of String(t)) { h ^= c.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h >>> 0; };
+const drawTeam = (teams, season, night, id) => fnv(`${season}|${night}|${id}`) % teams.length;
+export function cpuTeamFor(teams, season, night, id) {
+  const i = drawTeam(teams, season, night, id);
+  if (night > 0 && teams.length > 1 && i === drawTeam(teams, season, night - 1, id)) return teams[(i + 1) % teams.length];
+  return teams[i];
+}
+
 export const seasonNights = size => (size < 2 ? 0 : (size % 2 ? size : size - 1) + 1);
 
-export function nightPlan({ guilds, night, rank }) {
+export function nightPlan({ guilds, night, rank, teams, season = 0 }) {
   if (!Number.isInteger(night) || night < 0) throw new Error('nightPlan: night must be a whole number >= 0');
   const power = Object.fromEntries(guilds.map(g => [g.id, g.power]));
   const divisions = divisionsOf(guilds).map(ids => {
@@ -43,8 +55,10 @@ export function nightPlan({ guilds, night, rank }) {
     const games = fixtures(ids, k), used = new Set(games.flatMap(g => [g.home, g.away]));
     return { ids, kind: 'round', games, byes: ids.filter(id => !used.has(id)).sort() };
   });
+  const cpu = Array.isArray(teams) && teams.length
+    ? { npcGames: divisions.flatMap(d => d.byes).sort().map(guild => ({ guild, team: cpuTeamFor(teams, season, night, guild) })) } : {};
   return {
-    divisions,
+    divisions, ...cpu,
     rest: guilds.filter(g => g.rest && !isDormant(g)).map(g => g.id).sort(),
     dormant: guilds.filter(isDormant).map(g => g.id).sort(),
   };

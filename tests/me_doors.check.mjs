@@ -1,7 +1,7 @@
-/* #1029 / #1303 part 1: 我的球員 doors, one role per account. No role: two doors (建立球員 -> agent.html, 創立球團 -> guild.html). A 領隊 (d.myGuild.lead):
+/* #1029 / #1303 part 1: 我的球員 doors, one role per account. No role: two doors (建立球員 -> agent.html, 創團 -> guild.html; the NPC 總教練 note behind ⓘ). A 領隊 (d.myGuild.lead):
  * no 建立球員 door, a 我的球團 card. A player: no 創團 door and no guild hint; a member gets a plain 我的球團 link. A legacy account with both: player view + 我的球團.
  * Usage: node tests/me_doors.check.mjs */
-import { view, GUILD_PAGE, AGENT_PAGE, DOOR_PLAYER, DOOR_GUILD, MY_GUILD, LEAD_NONE } from '../ui/site/me.js';
+import { view, GUILD_PAGE, AGENT_PAGE, DOOR_PLAYER, DOOR_GUILD, GUILD_NOTE, MY_GUILD, LEAD_NONE } from '../ui/site/me.js';
 const bad = m => { console.error('FAIL', m); process.exit(1); };
 const doorCount = h => (h.match(/class="door"/g) || []).length;
 /* no role */
@@ -9,8 +9,8 @@ const none = view({ players: {} }, '');
 if (doorCount(none) !== 2) bad('no role: exactly two doors');
 if (!none.includes(`href="${AGENT_PAGE}"`) || !none.includes(`href="${GUILD_PAGE}"`)) bad('doors must link agent.html and guild.html');
 if (!none.includes(DOOR_PLAYER[0]) || !none.includes(DOOR_GUILD[0])) bad('door labels missing');
-if (none.includes('總教練你自己當') || !DOOR_GUILD[1].includes('電腦')) bad('創團 door must say the NPC holds 總教練');
-if ([DOOR_PLAYER[0], DOOR_GUILD[0], MY_GUILD].some(l => [...l].length > 4)) bad('labels <= 4 characters (#1296)');
+if (none.includes('總教練你自己當') || !GUILD_NOTE.includes('電腦') || !none.includes(GUILD_NOTE)) bad('創團 door must say the NPC holds 總教練');
+if ([DOOR_PLAYER[0], DOOR_GUILD[0], MY_GUILD.replace(/^\S+ /, '')].some(l => [...l].length > 4)) bad('labels <= 4 characters (#1296)');
 /* 領隊 without a player */
 const lead = view({ players: {}, myGuild: { id: 'g1', name: '藍鳥會', lead: true } }, '');
 if (doorCount(lead) !== 0) bad('領隊: no door at all (no 建立球員, no second 創團)');
