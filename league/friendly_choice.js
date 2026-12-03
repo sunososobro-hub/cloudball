@@ -13,8 +13,11 @@
  *   applyChoice(m, who, c)  m = { rosters: [mine, theirs], starters } (ui/friendly_pick.js matchupOf) -> { rosters, starters, agents }
  *                         (new objects; m is not changed). A band other than his own swaps him with the occupant of the band's first
  *                         slot, for this game only. agents = { <his roster name>: preset } or null for 平衡. An invalid choice = m as is.
- * Left for later parts of #1299 b1: the choice in the 預測 lock (functions/lib/agents.js GAME_SHAPE), the lineup hash / odds key
- * covering `ap`, the nightly rebuild (league/pred_hits.js replayLock, league/tools/pred_hits.mjs), 後援 for a pitcher. */
+ *   playSlot(who, c)      the batting slot 1..9 he plays in under choice c (band pick = the band's first slot), or who.slot.
+ *   lockChoice(g)         the choice a 預測 lock carries (ui/friendly_pick.js lockGame -> functions/lib/agents.js cleanGame): { band, ap },
+ *                         absent fields = DEFAULT_CHOICE, so a lock written before #1299 replays as today's game.
+ * The lock (band / ap fields, hash of the applied nine) and the nightly rebuild (league/pred_hits.js replayLock) read these (#1299 b1 lock).
+ * Left: 後援 for a pitcher, the UI chips (b2). */
 import { NORMAL, LEVEL_NEUTRAL, AGENT_SET_VERSION, validateSet } from './agentset.js';
 
 export const BANDS = Object.freeze({ top: Object.freeze([1, 2]), mid: Object.freeze([3, 4, 5]), low: Object.freeze([6, 7, 8, 9]) });
@@ -74,6 +77,14 @@ export function applyChoice(m, who, choice) {
   if (name && c.ap !== 'balanced') out.agents = { [name]: set };
   return out;
 }
+
+export function playSlot(who, choice) {
+  const c = cleanChoice(choice, who);
+  if (!c || !c.band || kindOf(who) !== 'bat' || bandOf(who.slot) === c.band) return who && Number.isInteger(who.slot) ? who.slot : null;
+  return BANDS[c.band][0];
+}
+
+export const lockChoice = g => ({ band: g && g.band != null ? g.band : null, ap: g && g.ap != null ? g.ap : 'balanced' });
 
 /* every preset is a valid agent set within the pool (tests/friendly_choice.check.mjs also asserts this) */
 export const presetProblems = () => Object.values(PRESETS).flatMap(k => Object.entries(k).flatMap(([id, s]) => validateSet(s).map(w => `${id}: ${w}`)));

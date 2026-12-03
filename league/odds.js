@@ -12,7 +12,8 @@
  *                             -> { sims, seed, hash, team: { win, runsOver }, bat: [9 x { hit, tb2, hr }], sp: { kOver, raMax } }
  *                             the shape league/predict.js menu() reads; my side plays away (index 0), as practiceGame does.
  *                             onProgress(done, total) is called every PROGRESS_EVERY games (the 「算賠率中…」 line).
- *   oddsKey(m)                cache key of a matchup in the browser: date|guild|opp|hash (a second game vs the same opponent is instant) */
+ *   oddsKey(m)                cache key of a matchup in the browser: date|guild|opp|hash (a second game vs the same opponent is instant);
+ *                             m.ap (his 打法 / 投法 preset, #1299) other than 'balanced' adds '|<ap>', so each preset has its own table */
 export const ODDS_SIMS = 1000;
 export const PROGRESS_EVERY = 50;
 export const RUNS_LINES = [7.5, 8.5, 9.5];
@@ -30,7 +31,7 @@ export function lineupHash(roster) {
 }
 export const oddsSeed = (date, guildId, oppId, hash) => fnv(`${date}|${guildId}|${oppId}|${hash}`);
 export const gameSeed = (base, i) => fnv(`${base >>> 0}:${i}`);
-export const oddsKey = m => `${m.date}|${m.guildId}|${m.oppId}|${lineupHash(m.rosters[MINE])}`;
+export const oddsKey = m => `${m.date}|${m.guildId}|${m.oppId}|${lineupHash(m.rosters[MINE])}${m.ap && m.ap !== 'balanced' ? `|${m.ap}` : ''}`;
 
 export function computeOdds(m, onProgress) {
   const sims = m.sims || ODDS_SIMS;
