@@ -34,9 +34,11 @@ export const NPC_COACH = NPC_PREFIX + 'coach';
 /* POST /api/guild/coach { ref: NPC_REF }: the 領隊 gives the seat back to the NPC (a member ref is 10 hex, so this never matches one) */
 export const NPC_REF = 'npc';
 export const isNpcRole = id => typeof id === 'string' && id.startsWith(NPC_PREFIX);
+/* #1303 part 4: a fan guild whose 領隊 left while fans were in is led by the NPC. guilds.leader is UNIQUE, so the marker names the guild */
+export const npcLeaderOf = gid => `${NPC_PREFIX}lead:${gid}`;
 export const SYSTEM_NOTE = '這是系統球團：領隊和總教練由電腦擔任，打序自動排，不能改名、移除隊員或存打序。你隨時可以離團，再創自己的球團。';
 export const guildRoles = (g, nameOf) => {
   if (g && g.system) return { leader: NPC_LEADER_TEXT, coach: NPC_COACH_TEXT, note: SYSTEM_NOTE };
   const who = role => g.members.find(m => m[role]);
-  return { leader: nameOf(who('leader')), coach: g.npcCoach ? NPC_COACH_TEXT : nameOf(who('coach')), note: '' };
+  return { leader: g.npcLeader ? NPC_LEADER_TEXT : nameOf(who('leader')), coach: g.npcCoach ? NPC_COACH_TEXT : nameOf(who('coach')), note: '' };
 };

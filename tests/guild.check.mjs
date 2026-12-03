@@ -90,7 +90,8 @@ if ((await call(guild.mine, env, { k: kb })).body?.guild !== null) bad("a fan mu
 /* part 2: invite link, join, leave, remove */
 const INV = g.id;
 const peek = await call(guild.mine, env, { k: kb, q: `?join=${INV}` });
-if (peek.body?.invite?.name !== '雲端隊' || peek.body.invite.taken !== 1 || peek.body.invite.seats !== guild.GUILD_SEATS || peek.body.guild !== null) bad('?join must show the invite (name, seats taken) to a fan with no guild');
+if (peek.body?.invite?.name !== '雲端隊' || peek.body.invite.taken !== 0 ||   /* #1303 part 4: the playerless founder takes no seat */
+   peek.body.invite.seats !== guild.GUILD_SEATS || peek.body.guild !== null) bad('?join must show the invite (name, seats taken) to a fan with no guild');
 if (JSON.stringify(peek.body?.invite).includes('members')) bad('the invite preview must not list members');
 if ((await call(guild.mine, env, { k: kb, q: '?join=zzzz' })).body?.invite !== null) bad('a bad invite code must show nothing');
 const jn = (k, guildId) => call(guild.join, env, { method: 'POST', k, body: { guild: guildId } });
@@ -110,7 +111,7 @@ const rm = (k, ref) => call(guild.remove, env, { method: 'POST', k, body: { ref 
 is('a member removes the 領隊', await rm(kb, leaderView.members.find(m => m.leader).ref), 403, 'leader');
 is('the 領隊 removes himself', await rm(ka, leaderView.members.find(m => m.leader).ref), 404, 'member');
 is('remove an unknown ref', await rm(ka, '0'.repeat(10)), 404, 'member');
-is('the 領隊 cannot leave while another fan is in (#1055)', await call(guild.leave, env, { method: 'POST', k: ka }), 409, guild.HANDOVER);
+is('交棒領隊 is gone: one account = one role (#1303 part 4)', await call(guild.leader, env, { method: 'POST', k: ka, body: { ref: plain.ref } }), 409, 'role');
 is('leave with no guild', await call(guild.leave, env, { method: 'POST', k: kc }), 404, 'none');
 const gone = await rm(ka, plain.ref); is('the 領隊 removes a member', gone, 200);
 if (gone.body?.guild?.members.length !== 1) bad('the removed member must be gone');
@@ -177,8 +178,8 @@ if (/[0-9a-f]{64}/.test(JSON.stringify(ho.body))) bad('a hand-over answer must n
 if (guild.lineupAtLock({ batting: 'not json', sp: 0 }).saved || guild.lineupAtLock({ batting: '[1,2]', sp: 0 }).saved || guild.lineupAtLock(null).saved) bad('a row that does not parse, or off the rules, must fall back to the automatic lineup');
 is('the member leaves again', await call(guild.leave, env, { method: 'POST', k: kb }), 200);
 
-/* seats: a guild takes GUILD_SEATS members, the next join is refused and counts nothing in the guild */
-for (let i = 1; i < guild.GUILD_SEATS; i++) db.sql.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, ?2, ?3)').run('fill' + i, INV, i);
+/* seats: a guild takes GUILD_SEATS members next to its playerless 領隊 (#1303 part 4), the next join is refused and counts nothing in the guild */
+for (let i = 0; i < guild.GUILD_SEATS; i++) db.sql.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, ?2, ?3)').run('fill' + i, INV, i);
 is('a full guild', await jn(kb, INV), 409, 'full');
 db.sql.prepare("DELETE FROM guild_members WHERE agent_id LIKE 'fill%'").run();
 
