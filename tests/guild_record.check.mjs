@@ -9,7 +9,7 @@
  *   - the module imports anything but guild_night.js, or uses Math.random, Date or the network.
  * Usage: node tests/guild_record.check.mjs */
 import { readFileSync } from 'node:fs';
-import { guildRecord, recordText, RECORD_NONE, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows, seasonUrl, closedSeasonOf, seasonEndText } from '../league/guild_record.js';
+import { guildRecord, recordText, entryText, ENTERED_LINE, REST_STATUS_LINE, RECORD_NONE, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows, seasonUrl, closedSeasonOf, seasonEndText } from '../league/guild_record.js';
 import { guildNight, GUILD_DIR } from '../league/guild_night.js';
 
 const bad = [], eq = (a, b, m) => { if (a !== b) bad.push(`${m}: got ${a}, expected ${b}`); };
@@ -80,8 +80,14 @@ eq(`${rows[0].w}-${rows[0].l}`, `${st.rank[0].w}-${st.rank[0].l}`, 'row W-L');
   eq(seasonEndText(null, null, null, null, 'ga'), null, 'no standings -> no line');
 }
 
+/* #1377 B3: entered by default, resting only when the view says so */
+eq(entryText({ rest: false }), ENTERED_LINE, 'entry: plays'); eq(entryText({}), ENTERED_LINE, 'entry: no rest field = plays');
+eq(entryText({ rest: true }), REST_STATUS_LINE, 'entry: rest'); eq(entryText(null), ENTERED_LINE, 'entry: no view');
+if (ENTERED_LINE === REST_STATUS_LINE) bad.push('entry lines are the same');
+
 const ui = readFileSync(new URL('../ui/guild.js', import.meta.url), 'utf8');
 if (!ui.includes("from '../league/guild_record.js'") || !ui.includes('guildRecord(') || !ui.includes('STANDINGS_URL')) bad.push('ui/guild.js does not read the record through league/guild_record.js');
+if (!ui.includes('entryText(g)')) bad.push('ui/guild.js does not show the 公會戰 entry line');
 if (!ui.includes('seasonEndText(') || !ui.includes('seasonUrl(')) bad.push('ui/guild.js does not show the season end line');
 if (/api\([^)]*(record|standings)/.test(ui)) bad.push('ui/guild.js asks the server for the record');
 const src = readFileSync(new URL('../league/guild_record.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');

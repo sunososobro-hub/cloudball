@@ -17,7 +17,7 @@ import { friendlyLink } from '../league/friendly_link.js';
 import { pickParam } from './pick_end.js';
 import { myMemberIndex } from '../league/practice_guild.js';   /* #1299 part c: his seat in the 友誼賽 link (me=), for 「看他的精華」 */
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
-import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows, seasonUrl, closedSeasonOf, seasonEndText } from '../league/guild_record.js';
+import { guildRecord, recordText, entryText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows, seasonUrl, closedSeasonOf, seasonEndText } from '../league/guild_record.js';
 import { lockUrl, versusOpponents } from '../league/guild_versus.js';
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
 import { guildRoles, NPC_REF } from '../league/system_guild.js';
@@ -175,6 +175,7 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
   if (Number.isFinite(g.pop)) roles.append(el('dt', null, '球團人氣'), el('dd', null, String(g.pop)));   /* #1233: sum of the 領隊's verified 預測 hits, last 14 days */
   s.appendChild(roles);
   if (rl.note) s.appendChild(el('p', 'left', rl.note));
+  s.appendChild(el('p', 'left entry', entryText(g)));   /* #1377 B3: entered / resting tonight, icon + 3 words */
   if (iAmLeader) { styleBox(s, g); restBox(s, g); }
   powerBox(s, g);
   recordBox(s, g);
