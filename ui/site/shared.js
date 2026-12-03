@@ -9,6 +9,9 @@ export const MY_PLAYER_KEY = 'cloudball.myPlayerId';
 export const TIER_LABEL = { 1: '一軍', 2: '二軍', 3: '自由市場' };
 export const ABILITY_LABEL = { con: '打擊', pow: '長打', eye: '選球', spd: '速度', arm: '傳球', stuff: '球威', ctrl: '控球', pot: '潛力' };
 export const ROLE_LABEL = { P: '投手', B: '野手' };
+/* #1313: the four pitcher roles (league/freeagents.js) keep their own tag; an unknown or missing role is 後援 (RP) as before */
+export const PITCH_TAG = { SP: '先發', MR: '中繼', RP: '後援', CL: '終結' };
+export const pitchPos = r => (Object.hasOwn(PITCH_TAG, r) ? r : 'RP');
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /* a link target from a data file: only relative paths and http(s) are allowed, anything else (javascript:, data:) is dropped */
@@ -38,7 +41,7 @@ export function mergeCreated(d, rows) {
     /* #437: a real fan (not a 系統 row) takes the place of the first 系統 二軍 player of his kind published in the site files, never a 一軍 player (display only, rule 10) */
     if (p.system !== true) { const at = Object.keys(players).find(k => players[k].system === true && players[k].tier === 2 && (players[k].role === 'P') === pit); if (at !== undefined) delete players[at]; }
     const keys = pit ? ['stuff', 'ctrl', 'arm'] : ['con', 'pow', 'eye', 'spd', 'arm'];
-    players[id] = { name: p.name, num: p.num, age: p.age, role: pit ? 'P' : 'B', pos: pit ? (p.role === 'SP' ? 'SP' : 'RP') : p.pos, hand: pit ? p.throws : p.hand,
+    players[id] = { name: p.name, num: p.num, age: p.age, role: pit ? 'P' : 'B', pos: pit ? pitchPos(p.role) : p.pos, hand: pit ? p.throws : p.hand,
       overall: R.ovr, abilities: Object.fromEntries(keys.filter(k => R[k] != null).map(k => [k, R[k]])), team: null, tier: p.system !== true && placeOf(p) === 'second' ? 2 : 3, ...(p.system === true ? { system: true } : { place: placeOf(p) }), ...(isTemper(p.temper) ? { temper: p.temper } : {}), ...(Number.isFinite(p.lift) ? { lift: p.lift } : {}), ...(Number.isFinite(p.effort) ? { effort: p.effort } : {}), ...(Array.isArray(p.rolls) ? { rolls: p.rolls.map(x => ({ k: x.k, won: x.won, jack: x.jack === true, name: x.name })) } : {}) };   /* #1093 part 4: the 覺醒 wins (k, step, jackpot, ability label), never the potential */
   }
   return { ...d, players };
@@ -51,7 +54,7 @@ export function mergeLeavers(d, leavers) {
     if (!l || typeof l.name !== 'string' || !l.name || names.has(l.name)) continue;
     const pit = l.kind === 'pit';
     names.add(l.name);
-    players['left:' + l.name] = { name: l.name, role: pit ? 'P' : 'B', pos: pit ? (l.pos === 'SP' ? 'SP' : 'RP') : l.pos || null, overall: l.ovr, abilities: {}, team: null, tier: 3, system: true, left: l.from };
+    players['left:' + l.name] = { name: l.name, role: pit ? 'P' : 'B', pos: pit ? pitchPos(l.pos) : l.pos || null, overall: l.ovr, abilities: {}, team: null, tier: 3, system: true, left: l.from };
   }
   return { ...d, players };
 }
@@ -60,7 +63,7 @@ export const empty = msg => `<p class="empty">${esc(msg)}</p>`;
 export const teamOf = (d, id) => d.teams.find(t => t.id === id);
 export const teamName = (d, id) => (teamOf(d, id) || {}).name || (id == null ? '—' : String(id));
 const abil = (p, k) => (p.abilities && p.abilities[k] != null ? esc(p.abilities[k]) : '–');
-export const pos = p => esc((p.role ? ROLE_LABEL[p.role] || p.role : '') + (p.pos ? '・' + p.pos : ''));
+export const pos = p => esc((p.role ? ROLE_LABEL[p.role] || p.role : '') + (p.pos ? '・' + (PITCH_TAG[p.pos] || p.pos) : ''));
 export const abilityText = p => Object.entries(p.abilities || {}).map(([k, v]) => `${esc(ABILITY_LABEL[k] || k)} ${esc(v)}`).join('　');
 
 /* Roster cards (#353): one builder for 球團 (一軍), 二軍 and 自由市場. A filter row (全部, 投手, 捕手, 內野手, 外野手), then a grid of cards, grouped in 全部.
@@ -68,7 +71,7 @@ export const abilityText = p => Object.entries(p.abilities || {}).map(([k, v]) =
  * The big number on a card is the 評價 (`overall`), the jersey number is small in the tile corner. No photo: the tile is a flat colour from the team (code-made). */
 export const FILTERS = [['all', '全部'], ['p', '投手'], ['c', '捕手'], ['if', '內野手'], ['of', '外野手']];
 /* 全部 lists these groups in this order; a position in none of them (DH, for one) is listed last under 其他 and has no filter of its own */
-const GROUPS = [['p', '投手', ['SP', 'RP']], ['c', '捕手', ['C']], ['if', '內野手', ['1B', '2B', '3B', 'SS']], ['of', '外野手', ['LF', 'CF', 'RF']]];
+const GROUPS = [['p', '投手', ['SP', 'MR', 'RP', 'CL']], ['c', '捕手', ['C']], ['if', '內野手', ['1B', '2B', '3B', 'SS']], ['of', '外野手', ['LF', 'CF', 'RF']]];
 const OTHER = '其他';
 export const filterOf = f => (FILTERS.some(x => x[0] === f) ? f : 'all');
 const groupKey = p => { const g = GROUPS.find(([, , ps]) => ps.includes(p.pos)) || (!p.pos && p.role === 'P' ? GROUPS[0] : null); return g ? g[0] : ''; };
@@ -119,7 +122,7 @@ function card(id, p, base, f, open, grudge = '') {
 export function rosterCards(rows, { base, filter, openId, grudge = '' } = {}) {
   const f = filterOf(filter), grid = list => !list.length ? '' : `<div class="pgrid">${list.map(([id, p]) => card(id, p, base, f, id === openId, grudge)).join('')}</div>`;
   if (f !== 'all') return grid(byOverall(rows.filter(([, p]) => groupKey(p) === f)));
-  const sp = ([, p]) => (p.pos === 'RP' ? 1 : 0);
+  const sp = ([, p]) => (p.pos === 'SP' ? 0 : 1);
   const out = GROUPS.map(([k, label]) => { const g = rows.filter(([, p]) => groupKey(p) === k); return [label, k === 'p' ? g.sort((a, b) => sp(a) - sp(b) || byOverallCmp(a, b)) : byOverall(g)]; });
   out.push([OTHER, byOverall(rows.filter(([, p]) => !groupKey(p)))]);
   return out.filter(([, g]) => g.length).map(([label, g]) => `<section class="grp" aria-label="${label}"><h3>${label}<small class="num">${g.length}</small></h3>${grid(g)}</section>`).join('');
