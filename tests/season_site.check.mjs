@@ -92,18 +92,18 @@ eq(health({ ...hand, engine: { commit: 'abcdef0123456789', version: '1' } }, '20
 /* the 首頁 */
 const teams = { season: '0', teams: ['A', 'B', 'C', 'D'].map(id => ({ id, name: id + '隊' })) };
 const none = view({ ...combine({ teams }), today: '2026-12-02' });
-if (!none.includes('賽季尚未開始') || !none.includes('熱身賽季')) bad('home: no season file shows 賽季尚未開始 under 試跑');
+if (!none.includes('未開賽') || !none.includes('熱身賽季')) bad('home: no season file shows 未開賽 under 試跑');
 const page = view({ ...combine({ teams, trial: hand }), today: '2026-12-02' });
-for (const want of ['第 1 季・第', '第 2 天，共 2 天', 'C隊 <span class="at">對</span> B隊', '先發 c2・b2', '昨晚', '>2 : 5<', '不算正式成績'])
+for (const want of ['第 1 季 <b class="num">2/2</b>', 'C隊 <span class="at">對</span> B隊', '>c2・b2<', '昨晚', '>2 : 5<', '不算正式成績'])
   if (!page.includes(want)) bad(`home with a season file: missing ${want}`);
 if (page.includes('>3 : 0<')) bad('home: tonight\'s score must stay hidden');
 const p2 = view({ ...combine({ teams, trial: hand2 }), today: '2026-12-03' });
-for (const want of ['第 2 季・第', '第 1 天，共 2 天', '昨晚']) if (!p2.includes(want)) bad(`home on season 2 night 1: missing ${want}`);
+for (const want of ['第 2 季 <b class="num">1/2</b>', '昨晚']) if (!p2.includes(want)) bad(`home on season 2 night 1: missing ${want}`);
 const real = view({ ...combine({ teams, trial: file }), today: '2026-11-28' });
-if (!real.includes('第 1 天') || real.includes('昨晚')) bad('home on opening day: day 1, no last night');
+if (!real.includes('<b class="num">1/') || real.includes('昨晚')) bad('home on opening day: day 1, no last night');
 
 const hp = view({ ...combine({ teams, trial: hand }), today: '2026-12-02', hour: 5 });
-if (!hp.includes('最近更新 12/1・共 2 場<span class="dev-only">・引擎 x') || hp.includes('class="health stale"')) bad('home: health line missing or red on a fresh file');
+if (!hp.includes('12/1・2 場<span class="dev-only">・引擎 x') || hp.includes('class="health stale"')) bad('home: health line missing or red on a fresh file');
 const hs = view({ ...combine({ teams, trial: hand }), today: '2026-12-09' });
 if (!hs.includes('class="health stale"')) bad('home: stale health line must be red');
 if (view({ ...combine({ teams }), today: '2026-12-02' }).includes('health')) bad('home: no file -> no health line');
@@ -116,8 +116,8 @@ const tTeams = { season: '0', teams: T.map(id => ({ id, name: id })) };
 const linked = view({ ...combine({ teams: tTeams, trial: ht, farm: [farmRec('f-7', 0, [0, 1]), farmRec('f-8', 1, [2, 3]), farmRec('f-9', 0, [3, 2])] }), today: '2026-12-02' });
 if (!linked.includes('href="play.html?f=f-7"')) bad('home: last night game 1 should link to f-7');
 if (linked.includes('f-8') || linked.includes('f-9')) bad('home: a record of another night or with swapped teams must not link');
-if (linked.split('二軍重播').length !== 2) bad('home: exactly one 二軍重播 link expected');
-if (view({ ...combine({ teams: tTeams, trial: ht }), today: '2026-12-02' }).includes('二軍重播')) bad('home: no farm file -> no replay link');
+if (linked.split('二軍 ▶').length !== 2) bad('home: exactly one 二軍 ▶ link expected');
+if (view({ ...combine({ teams: tTeams, trial: ht }), today: '2026-12-02' }).includes('二軍 ▶')) bad('home: no farm file -> no replay link');
 
 /* the refill: --days N covers at least N nights and the first nights stay the same (same seed, start, commit) */
 const small = JSON.parse(execFileSync(process.execPath, [...args, '--days', '10'], { encoding: 'utf8' })), big = JSON.parse(out1);
