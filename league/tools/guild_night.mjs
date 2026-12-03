@@ -32,6 +32,7 @@ import { stayingMembers, leaversOf, marksFrom, destinations, movesFrom, avoidFor
 import { pitchingFromStream } from './player_stats.mjs';
 import { gameAgents } from '../night_play.js';
 import { GUILD_SEATS } from '../guild_seats.js';
+import { isLastNight } from '../guild_nightly.js';
 
 export const SITE_DIR = fileURLToPath(new URL('../site/', import.meta.url));
 const TEAM_ONE = 1;   /* tier 1 = 一軍 */
@@ -170,7 +171,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const moves = a.includes('--plan') ? leaverMoves(seatMoved(plain, movesFrom(readNights(out, season), night)), readNights(out, season), night, date) : [];
   for (const m of moves) console.log(`leaver ${m.guild} ${m.id} -> ${m.to}`);
   const plan = a.includes('--plan') ? planFor({ exp, night, prev, players }) : undefined;
-  const files = nightFiles({ exp, date, commit, season, night, prev, plan, moves: moveRecords(plain, moves, night), play, rosterOf, round, beacon, published });
+  const files = nightFiles({ exp, date, commit, season, night, prev, plan, moves: moveRecords(plain, moves, night), play, rosterOf, round, beacon, published, last: isLastNight(night) });   /* #1310 part 1 */
   for (const [p, text] of Object.entries(files)) {
     const rel = p.replace(/^league\/site\//, ''), dest = path.join(out, rel);
     if (a.includes('--write')) { mkdirSync(path.dirname(dest), { recursive: true }); writeFileSync(dest, text); }
