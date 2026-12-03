@@ -26,7 +26,7 @@ import { CLIPS_KEY, growthDayAt, gameClip, keepClip, readBook } from './roll_cli
 import { mySpot, movedItems } from './moved_row.js';   /* #1299 part e: the 友誼賽 "what moved" row */
 import { callupOf } from './site/train.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
-import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
+import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE, SAMPLE_FREE_Q } from './sample-api.js';
 import { freeMine, isFreeGuildId } from '../league/friendly_free.js';   /* #1307 part 3b: a guildless player's 友誼賽 */
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
@@ -501,7 +501,9 @@ function buildJoin(inv) {
 
 async function start() {
   if (!getKey() && !isMirror() && !(await register())) { say('這個瀏覽器存不了帳號（無痕視窗？），暫時不能創團。', true); return; }
-  const code = joinCode(), r = await api('GET', null, code ? `?join=${code}` : '');
+  /* #1307: on the mirror, guild.html?sample=free draws the guildless sample (ui/sample-api.js SAMPLE_FREE_Q); other hosts never send it */
+  const code = joinCode(), sample = isMirror() && new URLSearchParams(location.search).get('sample') === SAMPLE_FREE_Q ? `?sample=${SAMPLE_FREE_Q}` : '';
+  const r = await api('GET', null, code ? `?join=${code}` : sample);
   if (isClosed(r)) { say('還沒開放。'); return; }
   if (!r.body.ok) { say(WHY[r.body.why] || '讀不到你的球團，等一下再試。', true); return; }
   palette = Array.isArray(r.body.colors) ? r.body.colors : []; say('');
