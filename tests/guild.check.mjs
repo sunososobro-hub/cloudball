@@ -124,6 +124,9 @@ const lv = await call(guild.leave, env, { method: 'POST', k: kb }); is('a member
 if (lv.body?.guild !== null) bad('leave answers guild:null');
 const after = (await call(guild.mine, env, { k: ka })).body.guild;
 if (after.members.length !== 1 || after.members[0].coach || after.npcCoach !== true) bad('after the 總教練 leaves, the NPC must be 總教練 again (never the 領隊)');
+/* #1377 B4: the server-written member log, newest first: founder join, joiner join, removed, rejoin, leave */
+if (JSON.stringify(after.log?.map(e => e.kind)) !== JSON.stringify(['leave', 'join', 'remove', 'join', 'join'])) bad(`member log kinds must be leave, join, remove, join, join, got ${JSON.stringify(after.log)}`);
+if (!after.log?.every(e => Number.isFinite(e.at) && 'name' in e)) bad('every log entry needs at and name');
 if (db.sql.prepare('SELECT COUNT(*) AS n FROM guild_members').get().n !== 1) bad('leave must delete exactly the member row');
 
 /* part 3: the 總教練's lineup and the hand-over of his seat */

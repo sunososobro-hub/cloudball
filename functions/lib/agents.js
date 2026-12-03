@@ -96,6 +96,9 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS guild_saves (agent_id TEXT PRIMARY KEY, saved_day INTEGER NOT NULL DEFAULT 0, saves_today INTEGER NOT NULL DEFAULT 0, agentset TEXT, preds TEXT)',
   /* #800 part 3: the 總教練's saved lineup, one row per guild (guild.js): order = JSON of the nine batting-slot numbers in batting order, sp = rotation slot */
   'CREATE TABLE IF NOT EXISTS guild_lineups (guild_id TEXT PRIMARY KEY, batting TEXT NOT NULL, sp INTEGER NOT NULL, saved_at INTEGER NOT NULL)',
+  /* #1377 B4: who joined / left / was signed / was removed, written by the routes in functions/lib/guild.js (kind join|leave|sign|remove|gone; name = the player's name then, null for a 領隊 without a player) */
+  'CREATE TABLE IF NOT EXISTS guild_log (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT)',
+  'CREATE INDEX IF NOT EXISTS guild_log_guild ON guild_log (guild_id, id)',
 ];
 /* #437: a 系統 filler is a players row whose agent_id is 'sys:<pid>' (no agent holds it) and whose player JSON has system:true.
  * Even spread of the budget, positions / roles in turn, so nobody is a star; made once, marked in `meta`. */

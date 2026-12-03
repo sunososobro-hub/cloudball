@@ -19,6 +19,7 @@ import { myMemberIndex } from '../league/practice_guild.js';   /* #1299 part c: 
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, entryText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows, seasonUrl, closedSeasonOf, seasonEndText } from '../league/guild_record.js';
 import { lockUrl, versusOpponents } from '../league/guild_versus.js';
+import { logLines } from '../league/guild_log.js';
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
 import { guildRoles, NPC_REF } from '../league/system_guild.js';
 import { lineupSeats, ROTATION_SLOTS } from '../league/guild_lineup_view.js';
@@ -201,6 +202,9 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
     ul.appendChild(li);
   }
   s.appendChild(ul);
+  /* #1377 B4: the server-written join / leave log, one collapsed list (nothing when empty) */
+  const lines = logLines(g.log);
+  if (lines.length) { const d = el('details', 'member-log'); d.appendChild(el('summary', null, `進出紀錄（${lines.length}）`)); const lu = el('ul', 'left'); for (const t of lines) lu.appendChild(el('li', null, t)); d.appendChild(lu); s.appendChild(d); }
   s.appendChild(el('p', 'left', g.base ? `其他位置由電腦球員補上（最多 ${seats} 位隊員）。` : `空著的位置比賽時由替補球員上場（最多 ${seats} 位隊員）。`));
   lineupBox(s, g, iAmCoach);
   friendlyBox(s, g);
