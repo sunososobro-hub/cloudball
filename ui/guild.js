@@ -13,27 +13,43 @@ import { pickChoices, pickBox } from './pick_box.js';
 import { matchupOf, whoOf, pickBody, lockGame } from './friendly_pick.js';
 import { friendlyLink } from '../league/friendly_link.js';
 import { pickParam } from './pick_end.js';
+import { myMemberIndex } from '../league/practice_guild.js';   /* #1299 part c: his seat in the 友誼賽 link (me=), for 「看他的精華」 */
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows } from '../league/guild_record.js';
 import { lockUrl, versusOpponents } from '../league/guild_versus.js';
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
-import { guildRoles } from '../league/system_guild.js';
+import { guildRoles, NPC_REF } from '../league/system_guild.js';
 import { lineupSeats, ROTATION_SLOTS } from '../league/guild_lineup_view.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
 import { EFFORT_GAMES_FULL, utc8Day, gamesToday } from '../league/effort.js';
+import { CLIPS_KEY, growthDayAt, gameClip, keepClip, readBook } from './roll_clip.js';   /* #1299 part d2: keep the clip of each counted game for 「看覺醒」 */
+import { mySpot, movedItems } from './moved_row.js';   /* #1299 part e: the 友誼賽 "what moved" row */
+import { callupOf } from './site/train.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
 import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
-const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', handover: '先交棒領隊：球團還有其他球迷，請先把領隊交給其中一位。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', autolimit: '今天自動招募的建團名額已用完，明天再試，或改選手動招募。', invalid: '團名或球隊有誤，請重新選。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
+const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', autolimit: '今天自動招募的建團名額已用完，明天再試，或改選手動招募。', invalid: '團名或球隊有誤，請重新選。', role: '一個帳號只能當領隊或球員，不能兩個都當。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
 /* #1046: 創團 choices (the server's RECRUIT_AUTO / RECRUIT_MANUAL, functions/lib/guild.js), the form's default first */
 const RECRUIT_AUTO = 'auto', RECRUIT_MANUAL = 'manual';
 const RECRUIT = [[RECRUIT_AUTO, '自動招募', '創團時馬上用系統球員把空位補滿。'], [RECRUIT_MANUAL, '手動招募', '空位先留著，之後自己簽系統球員、複製邀請或按自動補滿。']];
-const countText = (g, seats) => `${g.members.length}／${seats}`;
+/* #1303 part 4: the 領隊 has no player and takes no seat; `taken` = seats held (older answers without it: every member row) */
+const takenOf = g => (Number.isFinite(g.taken) ? g.taken : g.members.length);
+const countText = (g, seats) => `${takenOf(g)}／${seats}`;
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const say = (text, err) => { const s = $('status'); s.textContent = text; s.hidden = !text; s.classList.toggle('err', !!err); };
 const getKey = () => { try { return localStorage.getItem(KEY_NAME); } catch (e) { return null; } };
+/* #1303: a 領隊 needs no player, so this page makes the account key itself when the browser has none (the same sign-up as agent.html: POST /api/agent) */
+const newKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+/* false = the browser keeps no storage; a refused or closed sign-up drops the key and the page's GET then says why (closed, limit, ...) */
+async function register() {
+  const k = newKey();
+  try { localStorage.setItem(KEY_NAME, k); if (localStorage.getItem(KEY_NAME) !== k) return false; } catch (e) { return false; }
+  try { const res = await fetch('/api/agent', { method: 'POST', headers: { authorization: `Bearer ${k}` }, cache: 'no-store' }); if (res.ok) return true; } catch (e) { /* below */ }
+  try { localStorage.removeItem(KEY_NAME); } catch (e) { /* storage blocked */ }
+  return true;
+}
 
 /* #1141 part 3: on the GitHub Pages mirror every /api call answers from ui/sample-api.js (a sample guild, writes refused) and never leaves the browser */
 const isMirror = () => !!sampleOr(globalThis.SITE, '/api/guild', {});
@@ -48,20 +64,37 @@ async function api(method, body, path = '') {
 }
 /* #1073: 汗水. One small POST per started 友誼賽 (at the moment a game starts) credits his daily growth bonus on the server
  * (POST /api/player/game, league/effort.js: 3 games = a full day, more add nothing). The game itself is never sent. No key / no player / closed = no count, the game still plays. */
-const sweat = { n: 0 };
+const sweat = { n: 0, id: null, created: null };
 const authHeader = () => ({ authorization: `Bearer ${getKey()}` });
 async function loadSweat() {
   sweat.n = 0; if (!getKey() || isMirror()) return;
-  try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) sweat.n = gamesToday(p, utc8Day(Date.now())); } catch (e) { /* no count */ }
+  try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) { sweat.n = gamesToday(p, utc8Day(Date.now())); sweat.id = b.player.id ?? p.id ?? null; sweat.created = Number.isFinite(b.player.created) ? b.player.created : null; } } catch (e) { /* no count */ }
 }
 const creditPlay = (pick, game) => {
-  if (!getKey() || isMirror() || sweat.n >= EFFORT_GAMES_FULL) return;   /* bonus already full: nothing to credit, skip the request (#1171) */
+  if (!getKey() || isMirror() || sweat.n >= EFFORT_GAMES_FULL) return false;   /* bonus already full: nothing to credit, skip the request (#1171) */
   sweat.n = Math.min(EFFORT_GAMES_FULL, sweat.n + 1);
   const body = pickBody(pick, game);   /* #1207 part 3: the pick is locked in the same request (server cleanPick; a bad one is ignored) */
   try { fetch('/api/player/game', { method: 'POST', headers: body ? { ...authHeader(), 'content-type': 'application/json' } : authHeader(), body, keepalive: true, cache: 'no-store' }).catch(() => {}); } catch (e) { /* the page leaves anyway */ }
+  return true;
 };
-const sweatLine = () => { const w = el('div'), bar = el('progress'); bar.max = EFFORT_GAMES_FULL; bar.value = Math.min(sweat.n, EFFORT_GAMES_FULL); bar.setAttribute('aria-label', '汗水');
-  w.append(el('p', 'left', `汗水 ${sweat.n}／${EFFORT_GAMES_FULL}`), bar, infoNote(`今天打滿 ${EFFORT_GAMES_FULL} 場，成長加成全拿。`)); return w; };
+/* #1299 part d2: a counted game's clip link under his growth day + game number (ui/roll_clip.js), so a 覺醒 roll it crossed can open it; this browser only */
+const keepRollClip = (href, me) => {
+  const day = growthDayAt(sweat.created, Date.now()), clip = gameClip(href, me);
+  if (sweat.id == null || day === null || !clip) return;
+  try { const k = CLIPS_KEY + sweat.id; localStorage.setItem(k, JSON.stringify(keepClip(readBook(localStorage.getItem(k)), day, sweat.n, clip))); } catch (e) { /* storage blocked: no 看覺醒 for this game */ }
+};
+/* #1299 part e: 汗水 bar + 球團賽 spot + 一軍 queue as one icon row (ui/moved_row.js); the 汗水 note stays behind ⓘ */
+const movedRow = (spot, callup) => { const w = el('div', 'moved'), row = el('p', 'left moved-row');
+  for (const it of movedItems({ sweat: sweat.n, full: EFFORT_GAMES_FULL, spot, callup })) {
+    const s = el('span', `moved-item ${it.on ? 'on' : 'off'}`); s.setAttribute('role', 'img'); s.setAttribute('aria-label', `${it.label} ${it.text}`); s.title = it.label;
+    s.append(el('span', 'ico', it.ico));
+    if (it.bar) { const bar = el('progress'); bar.max = it.bar.max; bar.value = it.bar.value; bar.setAttribute('aria-hidden', 'true'); s.append(bar); }
+    s.append(el('b', null, it.text)); row.append(s, ' ');
+  }
+  w.append(row, infoNote(`今天打滿 ${EFFORT_GAMES_FULL} 場，成長加成全拿。`)); return w; };
+const spotOf = (g, players) => { try { const me = g.members.find(m => m.me && m.player); if (!me || !players) return null;
+  const base = baseFor({ id: g.id, base: g.base ? g.base.id : '' }, { players, tier: FIRST_TIER, teamIds: TEAMS.map(t => t.id), seed: g.id });
+  const lu = g.lineup || {}; return mySpot(lineupSeats({ id: g.id, members: g.members.filter(m => m.player) }, base), lu.batting, Number.isInteger(lu.sp) ? lu.sp : 0, me.player.name); } catch (e) { return null; } };
 const isClosed = r => !r.body || [0, 405, 501].includes(r.status) || (r.status === 404 && !r.body.why) || r.body.why === 'closed';
 
 const joinCode = () => { const c = new URLSearchParams(location.search).get('join'); return c && /^([0-9a-f]{12}|sys-[a-z]+)$/.test(c) ? c : ''; };
@@ -94,7 +127,7 @@ async function powerBox(parent, g) {
 
 /* #800 part 8: the guild's 公會賽 record (W-L, runs, place) from the published standings file of the nightly run; no server call, never official (rule 24) */
 async function recordBox(parent, g) {
-  const box = el('p', 'left record', '球團賽：…'), more = el('div', 'record-more'); parent.append(box, more);
+  const box = el('p', 'left record', '球團賽：…'), more = el('div', 'record-more'); parent.append(box, el('p', 'left fine seats-cpu', EMPTY_SEATS_LINE), more);
   const st = await getJson(STANDINGS_URL);
   box.textContent = recordText(guildRecord(st, g.id));
   /* #1060: last night's game and the standings, from the nightly run's files of the standings' night */
@@ -137,19 +170,10 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
       x.onclick = async () => { x.disabled = true; const r = await api('POST', { ref: m.ref }, '/remove'); if (r.body && r.body.ok) { say(''); showGuild(r.body.guild); } else { x.disabled = false; fail(r); } };
       li.appendChild(x);
     }
+    /* #1303 part 3: the 領隊 is never 總教練; he hands the seat to a member, or gives it back to the NPC (電腦總教練) */
     if (iAmLeader && !m.leader && !m.npc) {
-      const h = el('button', 'btn', '交棒領隊'); h.type = 'button';
-      let armed = false;   /* second tap confirms (no browser dialog) */
-      h.onclick = async () => {
-        if (!armed) { armed = true; h.textContent = '再按一次確認交棒領隊'; return; }
-        h.disabled = true; const r = await api('POST', { ref: m.ref }, '/leader');
-        if (r.body && r.body.ok) { say('領隊已交棒。'); showGuild(r.body.guild); } else { h.disabled = false; armed = false; h.textContent = '交棒領隊'; fail(r); }
-      };
-      li.appendChild(h);
-    }
-    if (iAmLeader && !m.coach && !m.npc) {
-      const c = el('button', 'btn', '交棒總教練'); c.type = 'button';
-      c.onclick = async () => { c.disabled = true; const r = await api('POST', { ref: m.ref }, '/coach'); if (r.body && r.body.ok) { say('總教練已交棒。'); showGuild(r.body.guild); } else { c.disabled = false; fail(r); } };
+      const back = m.coach, c = el('button', 'btn', back ? '還給電腦' : '交棒總教練'); c.type = 'button';
+      c.onclick = async () => { c.disabled = true; const r = await api('POST', { ref: back ? NPC_REF : m.ref }, '/coach'); if (r.body && r.body.ok) { say(back ? '電腦當總教練。' : '總教練已交棒。'); showGuild(r.body.guild); } else { c.disabled = false; fail(r); } };
       li.appendChild(c);
     }
     /* #1173: a member line only when he has a record; the team-wide 「還沒出賽」 is the record line above */
@@ -166,12 +190,12 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
   copy.onclick = async () => { link.select(); try { await navigator.clipboard.writeText(link.value); say('已複製，貼到 LINE 給隊友。'); } catch (e) { say('長按連結複製。'); } };
   s.append(el('h3', null, '邀請隊友'), link, copy);
   {
-    /* #1055: the last fan out dissolves the guild: say so, and leave on the second tap */
-    const lastFan = iAmLeader && !g.members.some(m => !m.me && !m.npc);
+    /* #1055: the last fan out dissolves the guild; #1303 part 4: a 領隊 leaving while fans are in leaves the 電腦領隊. Say which, and leave on the second tap */
+    const lastFan = (iAmLeader || g.npcLeader) && !g.members.some(m => !m.me && !m.npc);
     const out = el('button', 'btn', '離團'); out.type = 'button';
     let armed = false;
     out.onclick = async () => {
-      if (lastFan && !armed) { armed = true; out.textContent = '你是最後一位，離開會解散球團（再按一次確認）'; return; }
+      if ((lastFan || iAmLeader) && !armed) { armed = true; out.textContent = lastFan ? '你是最後一位，離開會解散球團（再按一次確認）' : '離團後由電腦當領隊（再按一次確認）'; return; }
       out.disabled = true; const r = await api('POST', {}, '/leave');
       if (r.body && r.body.ok) { say(r.body.dissolved ? '球團已解散，團名可以再用。' : '你已離團，隨時可以再加入或創團。'); start(); } else { out.disabled = false; armed = false; out.textContent = '離團'; fail(r); }
     };
@@ -186,11 +210,11 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
  * the clipboard is blocked); 「自動補滿」 fills every open seat with 系統 fillers (POST /api/guild/autofill). */
 function recruitBox(parent, g, seats = GUILD_SEATS) {
   const box = el('div', 'recruit'); parent.append(el('h3', null, '招募球員'), box);
-  const open = seats - g.members.length, gone = new Set();
+  const open = seats - takenOf(g), gone = new Set();
   let kind = '', pos = '', page = 0, players = null, next = null;
   const signed = r => { if (r.body && r.body.ok) { showGuild(r.body.guild, seats); return true; } fail(r); return false; };
   const draw = () => {
-    box.replaceChildren(el('p', 'left', open > 0 ? `還有 ${open} 個空位（${g.members.length} / ${seats}）。` : `位置已滿（${seats} / ${seats}），要簽人先移除一位隊員。`));
+    box.replaceChildren(el('p', 'left', open > 0 ? `還有 ${open} 個空位（${takenOf(g)} / ${seats}）。` : `位置已滿（${seats} / ${seats}），要簽人先移除一位隊員。`));
     if (open > 0) {
       const auto = el('button', 'btn', '自動補滿'); auto.type = 'button';
       auto.onclick = async () => { auto.disabled = true; const r = await api('POST', {}, '/autofill'); if (signed(r)) say(r.body.signed ? `已簽下 ${r.body.signed} 位系統球員。` : '沒有可簽的系統球員了。'); else auto.disabled = false; };
@@ -262,17 +286,21 @@ function styleBox(parent, g) {
   box.append(label, seg, save);
 }
 
-/* #978 part 2: the 領隊 presses 休賽 (the guild sits out the nightly games until he turns it off); one explicit save, counted as a daily save */
+/* #978 part 2, #1308 part 2b: one 今晚休賽 toggle for the 領隊. The server rests the next night only (a press before tonight's lock = tonight,
+ * after it = tomorrow; functions/lib/guild.js restNightAt) and the view's `rest` says whether that night is off. One explicit save, counted as a daily save. */
+const REST_LABEL = '今晚休賽', REST_NOTE = '只休一晚，隔天自動回來打。';
 function restBox(parent, g) {
-  const box = el('div', 'rest'); parent.append(el('h3', null, '休賽'), box);
-  box.append(el('p', 'left', g.rest ? '目前休賽中：每晚的比賽不排你們。成員離開、球團太久沒人上線仍照原規則。' : '休賽時每晚的比賽不排你們，想打的時候再關掉。'));
-  const b = el('button', 'btn', g.rest ? '結束休賽' : '開始休賽'); b.type = 'button';
+  const box = el('div', 'rest'); box.style.marginTop = '12px'; parent.append(box);
+  const b = el('button', 'btn rest-toggle', `${g.rest ? '☑' : '☐'} ${REST_LABEL}`); b.type = 'button';
+  b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', g.rest ? 'true' : 'false');
   b.onclick = async () => {
     b.disabled = true; const r = await api('POST', { rest: !g.rest }, '/rest');
-    if (r.body && r.body.ok) { say(r.body.guild.rest ? '已開始休賽。' : '已結束休賽。'); showGuild(r.body.guild); } else { b.disabled = false; fail(r); }
+    if (r.body && r.body.ok) { say(r.body.guild.rest ? '這晚休賽。' : '照常出賽。'); showGuild(r.body.guild); } else { b.disabled = false; fail(r); }
   };
-  box.append(b);
+  box.append(b, infoNote(REST_NOTE));
 }
+/* #1308 part 2b (owner 2026-12-03): any size plays; empty seats are computer stand-ins. One icon line on the 公會賽 and 友誼賽 boxes (#1296) */
+const EMPTY_SEATS_LINE = '🖥 空位電腦補';
 
 
 /* 友誼賽 (#1216 part 4, owner 2026-12-02): ONE instant mode, replaces 練習賽 and 開打. The 球團 plays its own lineup against a DRAWN opponent
@@ -309,7 +337,7 @@ async function predictBox(box, before, g, r, pick) {
 
 async function friendlyBox(parent, g) {
   const box = el('div', 'practice versus'), teamIds = TEAMS.map(t => t.id);
-  parent.append(el('h3', null, '友誼賽'), box);
+  parent.append(el('h3', null, '友誼賽'), el('p', 'left fine seats-cpu', EMPTY_SEATS_LINE), box);
   box.appendChild(el('p', 'left', '抽籤…'));
   const url = lockUrl(await getJson(STANDINGS_URL)), opps = url ? versusOpponents(await getJson(url), g) : [];
   const players = await getJson('league/site/players.json');
@@ -329,11 +357,14 @@ async function friendlyBox(parent, g) {
   go.onclick = () => {
     const r = linkFor(crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
     if (!r || !r.link) { say('⚠ 稍後再試', true); return; }
-    creditPlay(picked, pickedGame);
-    const pk = pickParam(picked);   /* #1207 part 4: play.html words the end line from it (display only) */
-    location.href = pk ? `${r.link}${r.link.includes('?') ? '&' : '?'}pk=${pk}` : r.link;
+    const counted = creditPlay(picked, pickedGame);
+    const pk = pickParam(picked), me = myMemberIndex(g);   /* #1207 part 4: play.html words the end line from pk; #1299 part c: me = his seat, for 「看他的精華」 (both display only) */
+    const extra = [...(pk ? [`pk=${pk}`] : []), ...(me >= 0 ? [`me=${me}`] : [])].join('&');
+    const href = extra ? `${r.link}${r.link.includes('?') ? '&' : '?'}${extra}` : r.link;
+    if (counted) keepRollClip(href, me);
+    location.href = href;
   };
-  box.append(go, sweatLine());
+  box.append(go, movedRow(spotOf(g, players), sweat.id != null && players ? callupOf(players, sweat.id) : null));
   predictBox(box, go, g, linkFor(0), pick);   /* not awaited: 開始 works while the table is computed */
 }
 
@@ -409,12 +440,13 @@ function marketBox(market) {
   return out;
 }
 
-function buildMaker(nameMax, system = [], market = null) {
+function buildMaker(nameMax, system = [], market = null, hasPlayer = false) {
   const m = $('maker'); m.replaceChildren(el('h2', null, '成立球團'));
+  /* #1303: one account = one role; a fan with a player does not found a guild (the server answers 409 role too) */
+  if (hasPlayer) { m.appendChild(el('p', 'left', '你已經是球員，不能再當領隊。')); if (system.length) m.append(...systemPicker(system)); m.prepend(...marketBox(market)); m.hidden = false; return; }
   const label = el('label', null, `團名（最多 ${nameMax} 個字）`), input = el('input'); input.type = 'text'; input.maxLength = nameMax; input.autocomplete = 'off';
   label.appendChild(input); m.appendChild(label);
   /* #1001: no base team; every seat starts empty and players come from the 自由市場 */
-  m.appendChild(el('p', 'left', '你是領隊也是總教練（之後可以交棒）。'));
   let recruit = RECRUIT_AUTO;
   const seg = el('div', 'seg'), note = el('p', 'left'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '招募方式');
   const drawRecruit = () => {
@@ -445,11 +477,11 @@ function buildJoin(inv) {
 }
 
 async function start() {
-  if (!getKey() && !isMirror()) { say('先捏一位你的球員，再回來創團。', true); return; }
+  if (!getKey() && !isMirror() && !(await register())) { say('這個瀏覽器存不了帳號（無痕視窗？），暫時不能創團。', true); return; }
   const code = joinCode(), r = await api('GET', null, code ? `?join=${code}` : '');
   if (isClosed(r)) { say('還沒開放。'); return; }
   if (!r.body.ok) { say(WHY[r.body.why] || '讀不到你的球團，等一下再試。', true); return; }
   palette = Array.isArray(r.body.colors) ? r.body.colors : []; say(''); $('mine').hidden = true; $('maker').hidden = true;
-  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : [], r.body.market);
+  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : [], r.body.market, r.body.hasPlayer === true);
 }
 start();

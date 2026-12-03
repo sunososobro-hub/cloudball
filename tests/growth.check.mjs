@@ -8,10 +8,12 @@
  *   - (#1203) effort from games played differs from the flat-bonus path, or an uneven bonus changes effort.
  *   - (#1307) an old row (no `team` map) grows differently from before, a 覺醒 crossing on an off-team day draws or is banked, the
  *     next team-day roll is not roll k+1 of the same secret, or a checkpoint loses the skipped count.
+ *   - (#1299 d1) a 覺醒 roll's `game` { day, n } is not the counted game whose 汗水 crossed k * ROLL_EVERY (full days, partial days,
+ *     flat-bonus days without a games record), or a checkpoint whose rolls have no `game` (old rows) no longer replays.
  * Usage: node tests/growth.check.mjs */
 import { createRequire } from 'node:module';
 import { CREATE, makePlayer } from '../league/freeagents.js';
-import { growTo, viewOf, checkpointOf, npcAgeAt, effortOn, teamOn, dayRng, CKPT_EVERY } from '../league/growth.js';
+import { growTo, viewOf, checkpointOf, npcAgeAt, effortOn, teamOn, dayRng, rollGame, CKPT_EVERY } from '../league/growth.js';
 import { trainDay, rollK, ROLL_EVERY } from '../league/training.js';
 import { ABIL_MAX, DAYS_PER_SEASON, ACTIVE_BONUS, LIFT_MAX, LIFT_DAYS, overallOf, npcSplit } from '../league/training.js';
 import { EFFORT_GAMES_FULL } from '../league/effort.js';
@@ -148,8 +150,10 @@ if (!same(viewOf(JSON.parse(row.player), JSON.parse(row.ratings), full).ratings,
 { const D = ROLL_EVERY * 6, played = {}, flat = {};
   for (let d = 0; d < D; d++) { played[d] = EFFORT_GAMES_FULL; flat[d] = ACTIVE_BONUS; }
   const all = Object.fromEntries(Object.keys(played).map(d => [d, 1]));
-  if (teamOn({}, 5) !== true || teamOn({ team: { 1: 1 } }, 5) !== true || teamOn({ team: {}, teamSince: 3 }, 2) !== true
-    || teamOn({ team: {}, teamSince: 3 }, 3) !== false || teamOn({ team: { 4: 1 }, teamSince: 3 }, 4) !== true) bad('#1307 teamOn: no map / no teamSince = on; before teamSince = on; from it a cell is needed');
+  if (teamOn({}, 5) !== true || teamOn({ teamDays: { 1: 1 } }, 5) !== true || teamOn({ teamDays: {}, teamSince: 3 }, 2) !== true
+    || teamOn({ teamDays: {}, teamSince: 3 }, 3) !== false || teamOn({ teamDays: { 4: 1 }, teamSince: 3 }, 4) !== true) bad('#1307 teamOn: no map / no teamSince = on; before teamSince = on; from it a cell is needed');
+  /* player.team is the 二軍 team id (functions/lib/agents.js place); it must never be read as the day map */
+  if (teamOn({ team: 'tpe', teamSince: 3 }, 5) !== true || teamOn({ team: { 5: 1 }, teamDays: {}, teamSince: 3 }, 5) !== false) bad('#1307 teamOn reads player.team (the 二軍 team id) instead of teamDays');
   let checked = 0;
   for (let i = 0; i < 30 && checked < 4; i++) {
     const { player: p, ratings: R } = makePlayer(1307 + i * 13, choiceOf(i, rng(1307 + i)), 0x1307000 + i);
@@ -157,14 +161,15 @@ if (!same(viewOf(JSON.parse(row.player), JSON.parse(row.ratings), full).ratings,
     /* old rows: same as a replay that never passes rollOk (the pre-#1307 call), and as a full map from day 0 */
     const s = { pit: !!p.role, age0: p.age, day: 0, pot: R.pot, split: p.train, abil: Object.fromEntries(Object.keys(p.train).map(k => [k, k in R ? R[k] : p.pitches[k]])), effort: 0, wins: 0, rolls: [], rollSeed: p.rollSeed };
     while (s.day < D) trainDay(s, dayRng(p.id, s.day), flat[s.day], 1);
-    if (!same(checkpointOf(old), checkpointOf(s))) bad(`#1307 ${p.id}: a row without a team map grows differently from the plain trainDay replay`);
-    if (!same(old, growTo({ ...p, bonus: flat, played, team: all, teamSince: 0 }, R, D))) bad(`#1307 ${p.id}: team every day differs from an old row`);
-    if (!same(old, growTo({ ...p, bonus: flat, played, team: {} }, R, D))) bad(`#1307 ${p.id}: a map without teamSince changed an old row`);
+    const bare = c => ({ ...c, rolls: c.rolls.map(({ game, ...x }) => x) });   /* #1299 d1: growTo stamps each roll's game; the plain trainDay replay has none */
+    if (!same(bare(checkpointOf(old)), checkpointOf(s))) bad(`#1307 ${p.id}: a row without a team map grows differently from the plain trainDay replay`);
+    if (!same(old, growTo({ ...p, bonus: flat, played, teamDays: all, teamSince: 0 }, R, D))) bad(`#1307 ${p.id}: team every day differs from an old row`);
+    if (!same(old, growTo({ ...p, bonus: flat, played, teamDays: {} }, R, D))) bad(`#1307 ${p.id}: a map without teamSince changed an old row`);
     if (old.skipped) bad(`#1307 ${p.id}: an old row skipped rolls`);
     const won = (old.rolls || []).map(x => x.k);
     if (!won.length || p.age + D / DAYS_PER_SEASON >= 30) continue;
     const k = won[0], off = ROLL_EVERY * k - 1, team = { ...all }; delete team[off];
-    const gap = growTo({ ...p, bonus: flat, played, team, teamSince: 0 }, R, D);
+    const gap = growTo({ ...p, bonus: flat, played, teamDays: team, teamSince: 0 }, R, D);
     if (gap.skipped !== 1) bad(`#1307 ${p.id}: the off-team crossing k=${k} counted ${gap.skipped} skips, want 1`);
     if (gap.rolls.some(x => x.k === k)) bad(`#1307 ${p.id}: roll k=${k} drew on an off-team day`);
     if (!same(gap.rolls.map(x => x.k), won.filter(x => x !== k))) bad(`#1307 ${p.id}: later rolls are not the same secret's k+1.. (${gap.rolls.map(x => x.k)} vs ${won})`);
@@ -173,17 +178,43 @@ if (!same(viewOf(JSON.parse(row.player), JSON.parse(row.ratings), full).ratings,
     if (gap.effort !== old.effort) bad(`#1307 ${p.id}: an off-team day changed effort`);
     /* off-team days without a crossing change nothing */
     const quiet = { ...all }; for (let d = 0; d < D; d++) if ((d + 1) % ROLL_EVERY) delete quiet[d];
-    if (!same(old, growTo({ ...p, bonus: flat, played, team: quiet, teamSince: 0 }, R, D))) bad(`#1307 ${p.id}: off-team days without a crossing changed the state`);
+    if (!same(old, growTo({ ...p, bonus: flat, played, teamDays: quiet, teamSince: 0 }, R, D))) bad(`#1307 ${p.id}: off-team days without a crossing changed the state`);
     /* before teamSince every day counts as a team day */
-    if (!same(old, growTo({ ...p, bonus: flat, played, team: {}, teamSince: D }, R, D))) bad(`#1307 ${p.id}: days before teamSince were treated as off-team`);
+    if (!same(old, growTo({ ...p, bonus: flat, played, teamDays: {}, teamSince: D }, R, D))) bad(`#1307 ${p.id}: days before teamSince were treated as off-team`);
     /* checkpoint after the skip = full replay, skipped count kept */
-    const mid = growTo({ ...p, bonus: flat, played, team, teamSince: 0 }, R, off + 3), ck = checkpointOf(mid);
+    const mid = growTo({ ...p, bonus: flat, played, teamDays: team, teamSince: 0 }, R, off + 3), ck = checkpointOf(mid);
     if (ck.skipped !== 1) bad(`#1307 ${p.id}: the checkpoint lost the skipped count`);
-    if (!same(checkpointOf(gap), checkpointOf(growTo({ ...p, bonus: flat, played, team, teamSince: 0 }, R, D, ck)))) bad(`#1307 ${p.id}: replay from a checkpoint after a skip differs`);
+    if (!same(checkpointOf(gap), checkpointOf(growTo({ ...p, bonus: flat, played, teamDays: team, teamSince: 0 }, R, D, ck)))) bad(`#1307 ${p.id}: replay from a checkpoint after a skip differs`);
     if ('skipped' in checkpointOf(old)) bad(`#1307 ${p.id}: an old row's checkpoint gained a skipped field`);
     checked++;
   }
   if (checked < 2) bad(`#1307 test: only ${checked} players won a roll in ${D} days; it does not exercise the gate`);
+}
+
+/* #1299 part d1: each roll carries the game that crossed it. Brute force: number every counted game from creation (each one adds
+ * 1 / EFFORT_GAMES_FULL of 汗水); roll k belongs to global game k * ROLL_EVERY * EFFORT_GAMES_FULL, i.e. a day and its n-th game. */
+{ if (!same(rollGame(13, 14, 1, 13, 3), { day: 13, n: 3 }) || !same(rollGame(13 + 1 / 3, 14 + 1 / 3, 1, 9, 3), { day: 9, n: 2 })
+    || !same(rollGame(13 + 2 / 3, 14, 1, 4), { day: 4, n: 1 }) || !same(rollGame(13, 14, 1, 2), { day: 2, n: 3 })) bad('#1299 d1 rollGame: wrong game for a hand case');
+  const D = ROLL_EVERY * 8, played = {}, bonus = {}, flat = {}, flatPlayed = {};
+  for (let d = 0; d < D; d++) { played[d] = (d % 3) + 1; bonus[d] = ACTIVE_BONUS * played[d] / EFFORT_GAMES_FULL; flat[d] = ACTIVE_BONUS; flatPlayed[d] = EFFORT_GAMES_FULL; }
+  const where = g => { let sum = 0; for (let d = 0; d < D; d++) { if (g <= sum + played[d]) return { day: d, n: g - sum }; sum += played[d]; } return null; };
+  let seen = 0, seenFlat = 0;
+  for (let i = 0; i < 20; i++) {
+    const { player: p, ratings: R } = makePlayer(1299 + i * 7, choiceOf(i, rng(1299 + i)), 0x1299000 + i);
+    const s = growTo({ ...p, bonus, played }, R, D);
+    for (const x of s.rolls) { seen++; if (!same(x.game, where(x.k * ROLL_EVERY * EFFORT_GAMES_FULL))) bad(`#1299 d1 ${p.id}: roll ${x.k} game ${JSON.stringify(x.game)}, want ${JSON.stringify(where(x.k * ROLL_EVERY * EFFORT_GAMES_FULL))}`); }
+    const lazy = growTo({ ...p, bonus }, R, D);   /* no games record: the effort in whole games gives the same answer */
+    if (!same(lazy.rolls, s.rolls)) bad(`#1299 d1 ${p.id}: without played the roll games differ`);
+    const f = growTo({ ...p, bonus: flat, played: flatPlayed }, R, D);
+    for (const x of f.rolls) { seenFlat++; if (!same(x.game, { day: ROLL_EVERY * x.k - 1, n: EFFORT_GAMES_FULL })) bad(`#1299 d1 ${p.id}: full days, roll ${x.k} game ${JSON.stringify(x.game)}`); }
+    /* an old checkpoint (rolls without game) still replays, keeps those rolls as they were, and stamps only the new ones */
+    const mid = growTo({ ...p, bonus, played }, R, D / 2), ck = checkpointOf(mid); ck.rolls = ck.rolls.map(({ game, ...x }) => x);
+    const on = growTo({ ...p, bonus, played }, R, D, ck);
+    if (!same(on.abil, s.abil) || on.pot !== s.pot || on.rolls.length !== s.rolls.length) bad(`#1299 d1 ${p.id}: an old checkpoint without roll games replays differently`);
+    if (on.rolls.some((x, j) => j < ck.rolls.length ? 'game' in x : !same(x.game, s.rolls[j].game))) bad(`#1299 d1 ${p.id}: old rolls gained a game or new ones lost it`);
+    if (viewOf(p, R, on).player.rolls.length !== on.rolls.length) bad(`#1299 d1 ${p.id}: viewOf dropped rolls`);
+  }
+  if (seen < 3 || seenFlat < 3) bad(`#1299 d1 test: only ${seen} / ${seenFlat} rolls won; it does not exercise the game key`);
 }
 
 if (problems.length) { console.error(`growth check FAILED (${problems.length}):\n` + problems.slice(0, 30).map(x => '  - ' + x).join('\n')); process.exit(1); }

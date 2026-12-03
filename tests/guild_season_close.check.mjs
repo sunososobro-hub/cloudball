@@ -6,11 +6,18 @@
  *     or does not add up to the games played;
  *   - the night after the last is not season + 1, night 0, or its standings carry the old season's wins or a champion;
  *   - the same season run twice gives different bytes (rule 11);
- *   - league/tools/guild_night.mjs nightFiles does not pass `last` through to the files.
+ *   - league/tools/guild_night.mjs nightFiles does not pass `last` through to the files;
+ *   - (#1310 part 3) the last full night with `players` does not write players.json + players_snapshot.js aged by closeFirstTier (一軍 +1 year,
+ *     二軍 / 自由市場 rows unchanged, snapshot = site.mjs snapshotModule of the same text), or any other run (not last, lock-only, no `players`) writes them;
+ *   - (#1310 part 5) with teams.json passed, the closed teams.json and players.json disagree (site.mjs validateSite), a retired id stays on a roster,
+ *     a roster changes size or order other than the swap, or a run without `teams` writes teams.json.
  * Usage: node tests/guild_season_close.check.mjs */
 import * as G from '../league/guild_night.js';
 import { nextNight, isLastNight, GUILD_SEASON_NIGHTS } from '../league/guild_nightly.js';
-import { nightFiles } from '../league/tools/guild_night.mjs';
+import { readFileSync } from 'node:fs';
+import { nightFiles, closeFiles } from '../league/tools/guild_night.mjs';
+import { snapshotModule, validateSite } from '../league/tools/site.mjs';
+import { FIRST_TIER, RETIRE_AGE } from '../league/callup.js';
 
 const problems = [], bad = m => problems.push(m);
 const guild = id => ({ id, name: `隊${id}`, base: 'x', settings: {},
@@ -78,6 +85,53 @@ if (JSON.stringify(again.map(n => n.files)) !== JSON.stringify(season1.map(n => 
 { const opts = { exp, date: dateOf(0), commit: 'abc1234', season: 3, night: GUILD_SEASON_NIGHTS - 1, prev: {}, play, rosterOf };
   if (!nightFiles({ ...opts, last: true })[seasonFile(3)]) bad('nightFiles with last: true writes no seasons file');
   if (nightFiles(opts)[seasonFile(3)]) bad('nightFiles without last writes a seasons file'); }
+
+/* #1310 part 3: the last night closes the 一軍 of players.json; every other run leaves it alone */
+{ const PJ = 'league/site/players.json', SN = 'league/site/players_snapshot.js';
+  const players = JSON.parse(readFileSync(new URL('../league/site/players.json', import.meta.url), 'utf8')), before = JSON.stringify(players);
+  const opts = { exp, date: dateOf(0), commit: 'abc1234', season: 3, night: GUILD_SEASON_NIGHTS - 1, prev: {}, play, rosterOf };
+  const f = nightFiles({ ...opts, last: true, players });
+  if (!f[PJ] || !f[SN]) bad('last night with players writes no players.json / players_snapshot.js');
+  else {
+    const next = JSON.parse(f[PJ]);
+    if (f[SN] !== snapshotModule(f[PJ])) bad('players_snapshot.js is not snapshotModule(players.json)');
+    if (f[PJ] !== closeFiles(players, 3)[PJ] || f[PJ] !== nightFiles({ ...opts, last: true, players })[PJ]) bad('closed players.json differs between runs (rule 11)');
+    for (const [id, p] of Object.entries(players)) {
+      if (p.tier === FIRST_TIER) { if (next[id] && next[id].age !== p.age + 1) bad(`一軍 ${id} age ${p.age} -> ${next[id].age}, not +1`); }
+      else if (JSON.stringify(next[id]) !== JSON.stringify(p)) bad(`non-一軍 ${id} changed by the close`);
+    }
+    const seats = ps => Object.values(ps).filter(p => p.tier === FIRST_TIER).length;
+    if (seats(next) !== seats(players)) bad(`一軍 seats ${seats(players)} -> ${seats(next)}`);
+  }
+  if (JSON.stringify(players) !== before) bad('nightFiles changed the players object it was given');
+  for (const [why, o] of [['a night before the last', { ...opts, night: 0, last: false, players }], ['the last night without players', { ...opts, last: true }],
+    ['the lock-only run', { ...opts, last: true, players, round: 1 }]]) { const g = nightFiles(o); if (g[PJ] || g[SN]) bad(`${why} writes players.json`); } }
+
+/* #1310 part 5: teams.json rosters follow the close (retired out, the seat's rookie in, same place) */
+{ const TJ = 'league/site/teams.json', PJ = 'league/site/players.json';
+  const site = f => JSON.parse(readFileSync(new URL(`../league/site/${f}`, import.meta.url), 'utf8'));
+  const players = site('players.json'), teams = site('teams.json'), games = site('games.json');
+  const old = Object.keys(players).filter(id => players[id].tier === FIRST_TIER).sort().slice(0, 3);
+  for (const id of old) players[id].age = RETIRE_AGE;   /* force three retirements whatever the data's ages are */
+  const before = JSON.stringify(teams), f = closeFiles(players, 3, teams);
+  if (!f[TJ]) bad('closeFiles with teams writes no teams.json');
+  else {
+    const t = JSON.parse(f[TJ]), p = JSON.parse(f[PJ]);
+    if (f[TJ] !== JSON.stringify(t, null, 2) + '\n') bad('closed teams.json is not in the site.mjs text format');
+    for (const m of validateSite({ teams: t, players: p, games })) bad(`closed site: ${m}`);
+    const ids = t.teams.flatMap(x => x.roster), gone = Object.keys(players).filter(id => players[id].tier === FIRST_TIER && !p[id]);
+    for (const id of old) if (!gone.includes(id)) bad(`${id} at RETIRE_AGE did not retire`);
+    for (const id of gone) if (ids.includes(id)) bad(`retired ${id} still on a roster`);
+    teams.teams.forEach((x, k) => {
+      const y = t.teams[k];
+      if (y.id !== x.id || y.roster.length !== x.roster.length) bad(`team ${x.id}: roster size ${x.roster.length} -> ${y.roster.length}`);
+      else x.roster.forEach((id, j) => { if (!gone.includes(id) && y.roster[j] !== id) bad(`team ${x.id}: kept ${id} moved`); if (gone.includes(id) && (y.roster[j] === id || p[y.roster[j]].team !== x.id)) bad(`team ${x.id}: seat of ${id} not refilled`); });
+    });
+    if (JSON.stringify(t.season) !== JSON.stringify(teams.season)) bad('closed teams.json changed the season field');
+    if (f[TJ] !== closeFiles(players, 3, teams)[TJ]) bad('closed teams.json differs between runs (rule 11)');
+  }
+  if (JSON.stringify(teams) !== before) bad('closeFiles changed the teams object it was given');
+  if (closeFiles(players, 3)[TJ]) bad('closeFiles without teams writes teams.json'); }
 
 if (problems.length) { console.error(`guild_season_close: ${problems.length} problem(s)\n  ` + problems.join('\n  ')); process.exit(1); }
 console.log(`guild_season_close: OK (${GUILD_SEASON_NIGHTS} nights close season 1 with champion ${JSON.parse(sf).champion}, season 2 starts clean)`);

@@ -52,7 +52,7 @@ const trial = { trial: true, seed: 1, start: '2026-12-01', engine: { commit: 'ab
 const players = { a1: { name: '甲', role: 'B', pos: 'SS', age: 24, overall: 60, tier: 2, team: 0 }, p1: { name: '乙', role: 'P', pos: 'SP', age: 24, overall: 60, tier: 2, team: 0 }, z1: { name: '丙', role: 'B', pos: '1B', age: 24, overall: 60, tier: 2, team: 0 } };
 const page = (id, today, extra = {}) => myPlayerView({ ...combine({ teams: [], players, games: [], trial, stats }), today, ...extra }, id);
 const on = page('a1', '2026-12-03');
-if (!on.includes('試跑 第 1 季成績') || !on.includes(esc(lineText(seasonLine(stats, 'a1', 1, 2))))) fail('batter page lacks the season line');
+if (!on.includes('<h3>第 1 季</h3>') || !on.includes(esc(lineText(seasonLine(stats, 'a1', 1, 2))))) fail('batter page lacks the season line');
 if (!on.includes('2 場')) fail('two nights before 12-03 must read 2 games');
 if (page('a1', '2026-12-02').includes('2 場')) fail('tonight (12-02) leaked into the line');
 if (!page('p1', '2026-12-03').includes(esc(pitchText(pitchLine(stats, 'p1', 1, 2))))) fail('pitcher page lacks the pitching line');

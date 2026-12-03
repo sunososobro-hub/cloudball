@@ -2,11 +2,13 @@
  *   - over 20000 secrets the own draw rate of a hit at p is not jackChance(p) (within 4 sigma), or the team draw rate not payouts teamJk,
  *   - a miss, a void game, a coach's own hit (for himself) or a member who did not play that day draws,
  *   - the same secret + day + shard does not give the same draws and the same state (rule 11), or another day gives the same r,
- *   - foldDay does not add JACKPOT_STEP (capped at ABIL_MAX) per won draw, or draws without a rollSeed or from ROLL_LAST_AGE.
+ *   - foldDay does not add JACKPOT_STEP (capped at ABIL_MAX) per won draw, or draws without a rollSeed or from ROLL_LAST_AGE,
+ *   - part 2: foldDay draws on an off-team day (onTeam false, #1307), abilityOf maps a pick to the wrong ability (#1210 pass 2),
+ *     reshapeDay moves an ability far below the cap, on a miss / void / team pick, moves the overall, or is not deterministic.
  * static.mjs runs this file. Usage: node tests/pred_fold.check.mjs */
-import { jackDraws, foldDay, drawOf, COACH_ROLE } from '../league/pred_fold.js';
+import { jackDraws, foldDay, drawOf, COACH_ROLE, abilityOf, reshapeDay } from '../league/pred_fold.js';
 import { jackChance, payouts } from '../league/predict.js';
-import { JACKPOT_STEP, ABIL_MAX, ROLL_LAST_AGE } from '../league/training.js';
+import { JACKPOT_STEP, ABIL_MAX, ROLL_LAST_AGE, RESHAPE_STEP, POT_SLOW_BAND, overallOf } from '../league/training.js';
 
 const problems = [];
 const bad = m => problems.push(m);
@@ -55,6 +57,31 @@ const old = { ...base(), age0: ROLL_LAST_AGE };
 if (foldDay(old, 3, 'a', shard) !== 0 || old.pot !== 70) bad('draws at ROLL_LAST_AGE');
 const npc = base(); delete npc.rollSeed;
 if (foldDay(npc, 3, 'a', shard) !== 0 || npc.pot !== 70) bad('NPC draws');
+
+/* part 2: off-team day = no draws (#1307) */
+const off = base();
+if (foldDay(off, 3, 'a', shard, false) !== 0 || off.pot !== 70 || off.rolls) bad('off-team day draws');
+if (foldDay(base(), 3, 'a', shard, true) !== wonN) bad('onTeam true changes the draws');
+
+/* part 2: pick -> ability */
+const want = { hit: 'con', hr: 'pow', tb2: 'pow', 'k-over-5.5': 'stuff', 'ra-max-2': 'ctrl', win: null, lose: null, 'runs-over-7.5': null, 'no-hit': null, x: null };
+for (const [id, k] of Object.entries(want)) if (abilityOf(id) !== k) bad(`abilityOf(${id}) = ${abilityOf(id)}, want ${k}`);
+if (abilityOf(undefined) !== null) bad('abilityOf(undefined)');
+
+/* part 2: reshape at or near the cap only, weight-neutral */
+const rs = { date: 'd', commit: 'x', players: { m: [{ n: 2, p: 0.4, hit: true, id: 'hr' }, { n: 1, p: 0.6, hit: true, id: 'hit' }, { n: 3, p: 0.5, hit: false, id: 'hit' }],
+  t: [{ n: 1, p: 0.5, hit: true, id: 'win' }, { n: 2, void: true }] }, guilds: {} };
+const bat = pot => { const s = { pit: false, age0: 26, day: 40, pot: 0, split: { con: 40, pow: 30, eye: 10, spd: 10, arm: 10 }, abil: { con: 70, pow: 70, eye: 70, spd: 70, arm: 70 } }; s.pot = overallOf(s) + pot; return s; };
+const capped = bat(0), ovr0 = overallOf(capped), moves = reshapeDay(capped, 'm', rs);
+if (JSON.stringify(moves.map(m => `${m.n}${m.key}`)) !== '["1con","2pow"]' || moves.some(m => m.add !== RESHAPE_STEP)) bad(`reshape moves at the cap: ${JSON.stringify(moves)}`);
+if (capped.abil.con !== 70 + RESHAPE_STEP || capped.abil.pow !== 70 + RESHAPE_STEP) bad(`reshape keys: ${JSON.stringify(capped.abil)}`);
+if (overallOf(capped) !== ovr0) bad('reshape moved the overall');
+const capped2 = bat(0); reshapeDay(capped2, 'm', rs);
+if (JSON.stringify(capped2) !== JSON.stringify(capped)) bad('reshapeDay not deterministic');
+if (!reshapeDay(bat(POT_SLOW_BAND - 1), 'm', rs).length) bad('no reshape near the cap');
+const far = bat(POT_SLOW_BAND);
+if (reshapeDay(far, 'm', rs).length || far.abil.con !== 70) bad('reshape below the cap band');
+if (reshapeDay(bat(0), 't', rs).length || reshapeDay(bat(0), 'nobody', rs).length) bad('reshape on a team pick, void or no hits');
 
 if (problems.length) { console.error(`pred_fold.check: ${problems.length} problem(s)\n- ${problems.join('\n- ')}`); process.exit(1); }
 console.log(`pred_fold.check: ok (own ${own}/${N}, team ${team}/${N}, seed ${seed})`);

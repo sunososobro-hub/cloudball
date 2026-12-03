@@ -28,9 +28,17 @@ export const placeFan = (taken, seats, who) => {
  * A 系統工會 has no member row for its NPC 領隊 / 總教練, so the page must not read the missing row as "you". `nameOf(member)` names a fan member. */
 export const NPC_LEADER_TEXT = '電腦領隊';
 export const NPC_COACH_TEXT = '電腦總教練';
+/* #1303 part 3 (owner 2026-12-03): a 領隊 is never 總教練. A fan guild with no real person in the seat stores this marker in guilds.coach (no unique key
+ * on coach, so one value serves every guild); it is never a 64-hex agent id, so no account is paid a 總教練 role for it, and it plays the automatic lineup. */
+export const NPC_COACH = NPC_PREFIX + 'coach';
+/* POST /api/guild/coach { ref: NPC_REF }: the 領隊 gives the seat back to the NPC (a member ref is 10 hex, so this never matches one) */
+export const NPC_REF = 'npc';
+export const isNpcRole = id => typeof id === 'string' && id.startsWith(NPC_PREFIX);
+/* #1303 part 4: a fan guild whose 領隊 left while fans were in is led by the NPC. guilds.leader is UNIQUE, so the marker names the guild */
+export const npcLeaderOf = gid => `${NPC_PREFIX}lead:${gid}`;
 export const SYSTEM_NOTE = '這是系統球團：領隊和總教練由電腦擔任，打序自動排，不能改名、移除隊員或存打序。你隨時可以離團，再創自己的球團。';
 export const guildRoles = (g, nameOf) => {
   if (g && g.system) return { leader: NPC_LEADER_TEXT, coach: NPC_COACH_TEXT, note: SYSTEM_NOTE };
   const who = role => g.members.find(m => m[role]);
-  return { leader: nameOf(who('leader')), coach: nameOf(who('coach')), note: '' };
+  return { leader: g.npcLeader ? NPC_LEADER_TEXT : nameOf(who('leader')), coach: g.npcCoach ? NPC_COACH_TEXT : nameOf(who('coach')), note: '' };
 };

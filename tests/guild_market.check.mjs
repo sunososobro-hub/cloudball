@@ -42,12 +42,18 @@ const fan = async pos => {
   if (pos) { let c; for (let nameDraw = 0; nameDraw <= CREATE.maxNameDraw; nameDraw++) { c = await call(agents.create, { k, body: { ...BAT(pos), nameDraw } }); if (!(c.status === 409 && c.body?.why === 'name')) break; } is('create ' + pos, c, 201); }
   return k;
 };
-const found = async (name, pos) => { const k = await fan(pos); is('found ' + name, await call(guild.create, { k, body: { name } }), 201); return { k, id: (await mine(k)).guild.id }; };
+/* #1303: one account = one role: a playerless 領隊 founds, and the fan with the `pos` player joins (his player sits in the guild) */
+const found = async (name, pos) => {
+  const k = await fan(null); is('found ' + name, await call(guild.create, { k, body: { name } }), 201);
+  const id = (await mine(k)).guild.id;
+  if (pos) is('join ' + name, await call(guild.join, { k: await fan(pos), body: { guild: id } }), 200);
+  return { k, id };
+};
 
 /* guilds: 甲 has nobody at SS (先發), 乙 has an SS (板凳), 丙 is full, 丁 and 戊 are open too (one more than RECOMMEND_MAX fan guilds with a seat) */
 const ga = await found('甲團', 'CF'), gb = await found('乙團', 'SS'), gc = await found('丙團'), gd = await found('丁團', 'C'), ge = await found('戊團', '1B');
 const fill = sql.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?, ?, 0)');
-for (let i = 1; i < GUILD_SEATS; i++) fill.run(`sys:fill-${i}`, gc.id);
+for (let i = 0; i < GUILD_SEATS; i++) fill.run(`sys:fill-${i}`, gc.id);   /* #1303 part 4: the playerless 領隊 takes no seat */
 
 if ((await mine(ga.k)).market !== null) bad('a fan in a guild must get market: null');
 const nobody = await fan(null);

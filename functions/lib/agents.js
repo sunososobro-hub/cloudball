@@ -15,7 +15,7 @@ import { PRED_P_MIN, PRED_P_MAX } from '../../league/predict.js';
 import { memberKey, shardUrl } from '../../league/guild_lines.js';
 import { GUILD_DIR } from '../../league/guild_night.js';
 import { PITCHER_GROUPS } from '../../league/guild_seats.js';
-import { SYSTEM_GUILDS } from '../../league/system_guild.js';
+import { SYSTEM_GUILDS, NPC_COACH } from '../../league/system_guild.js';
 import { refusal as claimRefusal, claimPlayer, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
 import { sitePlayer } from '../../league/site_roster.js';
 import { ratingsOf } from '../../league/ratings.js';
@@ -197,7 +197,15 @@ const migrateGuildRest = async db => {
   const have = new Set(((await db.prepare("SELECT name FROM pragma_table_info('guilds')").all()).results || []).map(r => r.name));
   if (!have.has('rest')) await db.prepare('ALTER TABLE guilds ADD COLUMN rest INTEGER NOT NULL DEFAULT 0').run();
 };
-const ensure = db => { if (!ready.has(db)) ready.set(db, db.batch(SCHEMA.map(s => db.prepare(s))).then(() => migrateAbils(db)).then(() => migrateSaves(db)).then(() => migrateGuildColor(db)).then(() => migrateGuildRest(db)).then(() => seedSystem(db)).then(() => seedSystemGuilds(db)).catch(e => { ready.delete(db); throw e; })); return ready.get(db); };
+/* #1303 part 3 migration, once per database (meta 'npc_coach'): a fan guild whose 領隊 still holds 總教練 gives the seat to the NPC (a 系統工會 keeps its own NPC) */
+export const migrateNpcCoach = async db => {
+  if (await db.prepare("SELECT 1 AS x FROM meta WHERE k = 'npc_coach'").first()) return;
+  await db.batch([
+    db.prepare("UPDATE guilds SET coach = ?1 WHERE coach = leader AND id NOT LIKE 'sys-%'").bind(NPC_COACH),
+    db.prepare("INSERT OR IGNORE INTO meta (k, v) VALUES ('npc_coach', '1')"),
+  ]);
+};
+const ensure = db => { if (!ready.has(db)) ready.set(db, db.batch(SCHEMA.map(s => db.prepare(s))).then(() => migrateAbils(db)).then(() => migrateSaves(db)).then(() => migrateGuildColor(db)).then(() => migrateGuildRest(db)).then(() => migrateNpcCoach(db)).then(() => seedSystem(db)).then(() => seedSystemGuilds(db)).catch(e => { ready.delete(db); throw e; })); return ready.get(db); };
 
 /* every handler: closed unless the binding exists on a dev host; one small catch so nothing ever breaks the page */
 export const guarded = (handler, { needKey = false } = {}) => async ctx => {
@@ -368,6 +376,13 @@ export const guildPlayedFor = async (db, rows, getJson) => {
   return out;
 };
 
+/* #1303: one account holds one role, 領隊 (leads a guild) or 球員 (has a player), never both. 409 ROLE = the other role is held.
+ * NO_GUILD_LEAD / NO_PLAYER are the SQL tests the creates put inside their INSERT (?1 = the agent id there), so two creates at once leave one role. */
+export const ROLE = 'role';
+export const NO_GUILD_LEAD = 'NOT EXISTS (SELECT 1 FROM guilds WHERE leader = ?1)';
+export const leadsGuild = async (db, agentId) => !!(await db.prepare('SELECT 1 AS x FROM guilds WHERE leader = ?1').bind(agentId).first());
+export const hasPlayer = async (db, agentId) => !!(await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agentId).first());
+
 /* GET /api/player: the player of this agent, or null */
 export const mine = guarded(async ({ request, db, agent }) => {
   const r = await db.prepare('SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id = ?1').bind(agent.id).first();
@@ -389,14 +404,18 @@ export const create = guarded(async ({ request, db, agent }) => {
   if (!isPlace(place)) reasons.push(`place must be one of ${PLACES.join(', ')}`);
   if (reasons.length) return fail(400, 'invalid', { reasons });
   if (await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first()) return fail(409, 'already');
+  if (await leadsGuild(db, agent.id)) return fail(409, ROLE);   /* #1303: one account = one role; a 領隊 has no player */
   const made = makePlayer(agent.seed >>> 0, choice, randomSeed()), ratings = made.ratings, player = { ...made.player, place };   /* #1092: own secret, not agents.seed (re-drawn on release) */
+  let done;
   try {
-    await db.prepare(`INSERT INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at, ${ABILS.map(k => `a_${k}`)}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${ABILS.map((k, i) => `?${i + 9}`)})`)
+    /* #1303: the role test sits inside the INSERT (no row when this agent leads a guild), so a guild founded at the same moment leaves one role */
+    done = await db.prepare(`INSERT INTO players (agent_id, pid, name, kind, ovr, player, ratings, created_at, ${ABILS.map(k => `a_${k}`)}) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ${ABILS.map((k, i) => `?${i + 9}`)} WHERE ${NO_GUILD_LEAD}`)
       .bind(agent.id, player.id, player.name, choice.kind, ratings.ovr, JSON.stringify(player), JSON.stringify(ratings), Date.now(), ...abilsOf(ratings)).run();
   } catch (e) {
     /* a unique key said no: this agent already has his player (a second tap at the same time), or the name is taken */
     return fail(409, (await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first()) ? 'already' : 'name');
   }
+  if (!done.meta.changes) return fail(409, ROLE);
   /* #437: a real fan takes the place of the oldest 系統 filler of the same kind (none left: nothing to drop) */
   await db.prepare(`DELETE FROM players WHERE pid = (SELECT pid FROM players WHERE ${sysRange()} AND kind = ?1 ORDER BY created_at, pid LIMIT 1)`).bind(choice.kind).run();
   const { rollSeed: secret, ...shown } = player;
@@ -463,7 +482,11 @@ export const game = guarded(async ({ request, db, agent, now = Date.now() }) => 
     const g = await db.prepare('SELECT leader, coach FROM guilds WHERE leader = ?1 OR coach = ?1').bind(agent.id).first();
     lock = { pick, lockedAt: now, roles: g ? [...(g.leader === agent.id ? ['leader'] : []), ...(g.coach === agent.id ? ['coach'] : [])] : [] };
   }
-  const c = creditGame(JSON.parse(r.player), { growthDay: Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), day8: utc8Day(now), lock });
+  /* #1307 part 2: a team day = he holds a guild seat (系統工會 included), or he never made a guild move (no guild_fans row: GET /api/guild seats him
+   * in a 系統工會, #916). Left or removed = 自由市場: the day stays off-team and its 覺醒 crossing is skipped (league/growth.js teamOn). */
+  /* #1307 part 4c: `lead` = his guild has a real 領隊 (a 系統工會 leader is 'npc:<team>'): the day pays 領隊加成 (creditGame realLeader -> leadDay) */
+  const t = await db.prepare("SELECT (EXISTS (SELECT 1 FROM guild_members WHERE agent_id = ?1) OR NOT EXISTS (SELECT 1 FROM guild_fans WHERE agent_id = ?1)) AS on_team, EXISTS (SELECT 1 FROM guild_members m JOIN guilds g ON g.id = m.guild_id WHERE m.agent_id = ?1 AND g.leader NOT LIKE 'npc:%') AS lead").bind(agent.id).first();
+  const c = creditGame(JSON.parse(r.player), { growthDay: Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), day8: utc8Day(now), lock, onTeam: !!(t && t.on_team), realLeader: !!(t && t.lead) });
   if (!c.changed) return json(200, { ok: true, games: c.games, full: c.games >= EFFORT_GAMES_FULL, ...(c.player && c.player.train ? {} : { grows: false }) });
   const done = await db.prepare('UPDATE players SET player = ?2 WHERE agent_id = ?1 AND player = ?3').bind(agent.id, JSON.stringify(c.player), r.player).run();
   if (!done.meta.changes) return fail(409, 'busy');

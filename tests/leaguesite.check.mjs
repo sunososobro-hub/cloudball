@@ -1,27 +1,48 @@
 /* Guards of the publishable site data (league/site/, written by league/tools/site.mjs, #336):
  * - the three files parse, and every id resolves (each roster id is in players.json on that team at tier 1,
  *   each game's teams exist, each team's record matches its games);
- * - the files on disk equal a fresh export, and two exports are identical (deterministic, nothing hand-edited);
+ * - the files on disk equal a fresh export, and two exports are identical (deterministic, nothing hand-edited); once a season is
+ *   closed (league/site/guilds/seasons/), players.json and teams.json belong to the close and are validated instead (#1310 part 7);
  * - the export only reads: the factory players and ratings are unchanged by it;
  * - the empty-tier case (no 二軍, no free agents, season 0) and the filled one both validate, and broken files do not.
  * Usage: node tests/leaguesite.check.mjs */
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { ROSTERS } from '../league/players.js';
 import { ratingsOf } from '../league/ratings.js';
-import { buildSite, validateSite, siteFiles, OUT_DIR, TIER, fullSecond } from '../league/tools/site.mjs';
+import { buildSite, validateSite, siteFiles, OUT_DIR, TIER, fullSecond, diskProblems, CLOSED_DIR } from '../league/tools/site.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const problems = [], bad = m => problems.push(m);
 
 const before = JSON.stringify(ROSTERS), ratedBefore = JSON.stringify(ROSTERS.flatMap(t => [...t.bat, ...t.pit]).map(ratingsOf));
 const fresh = siteFiles(ROOT), again = siteFiles(ROOT);
-for (const name of Object.keys(fresh)) {
-  if (fresh[name] !== again[name]) bad(`${name}: two exports differ (not deterministic)`);
-  let disk = null;
-  try { disk = readFileSync(path.join(OUT_DIR, name), 'utf8'); } catch { bad(`league/site/${name} is missing: run node league/tools/site.mjs --write`); continue; }
-  if (disk !== fresh[name]) bad(`league/site/${name} is stale or hand-edited: run node league/tools/site.mjs --write`);
+for (const name of Object.keys(fresh)) if (fresh[name] !== again[name]) bad(`${name}: two exports differ (not deterministic)`);
+for (const p of diskProblems(OUT_DIR, fresh)) bad(p);   /* #1310 part 7: a committed closed season keeps its own players.json / teams.json */
+
+/* #1310 part 7: diskProblems on a temp copy. Day 1 (no close): a changed players.json is stale. A closed season (guilds/seasons/0.json):
+ * the same change is fine while the files still validate, a broken roster is not, and games.json must still equal the export. */
+{
+  const tmp = mkdtempSync(path.join(tmpdir(), 'leaguesite-'));
+  try {
+    for (const [n, t] of Object.entries(fresh)) writeFileSync(path.join(tmp, n), t);
+    if (diskProblems(tmp, fresh).length) bad(`diskProblems: an exact copy of the export has problems: ${diskProblems(tmp, fresh).join('; ')}`);
+    const pl = JSON.parse(fresh['players.json']), id = Object.keys(pl)[0];
+    pl[id] = { ...pl[id], age: pl[id].age + 1 };
+    writeFileSync(path.join(tmp, 'players.json'), JSON.stringify(pl, null, 2) + '\n');
+    if (!diskProblems(tmp, fresh).some(p => p.includes('players.json is stale'))) bad('diskProblems: a changed players.json before any close is not reported');
+    mkdirSync(path.join(tmp, CLOSED_DIR), { recursive: true });
+    writeFileSync(path.join(tmp, CLOSED_DIR, '0.json'), '{}\n');
+    if (diskProblems(tmp, fresh).length) bad(`diskProblems: a valid closed season is reported: ${diskProblems(tmp, fresh).join('; ')}`);
+    const tm = JSON.parse(fresh['teams.json']); tm.teams[0].roster.push('nobody');
+    writeFileSync(path.join(tmp, 'teams.json'), JSON.stringify(tm, null, 2) + '\n');
+    if (!diskProblems(tmp, fresh).some(p => p.startsWith('closed season:') && p.includes('nobody'))) bad('diskProblems: a broken closed teams.json is not reported');
+    writeFileSync(path.join(tmp, 'teams.json'), fresh['teams.json']);
+    writeFileSync(path.join(tmp, 'games.json'), '[]\n');
+    if (fresh['games.json'] !== '[]\n' && !diskProblems(tmp, fresh).some(p => p.includes('games.json is stale'))) bad('diskProblems: a closed season lets games.json drift from the export');
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
 if (JSON.stringify(ROSTERS) !== before || JSON.stringify(ROSTERS.flatMap(t => [...t.bat, ...t.pit]).map(ratingsOf)) !== ratedBefore)
   bad('the export changed a player or a rating (it may only read)');

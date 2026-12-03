@@ -3,8 +3,10 @@
 import { DATA_FILES, MY_PLAYER_KEY, TABS, combine, mergeCreated, mergeLeavers, render, seasonLabel } from './site-data.js';
 import { lockPaths } from '../league/practice_lock.js';
 import { movesFrom, freeLeavers } from '../league/npc_leave.js';
+import { growRoster } from '../league/roster_growth.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
 import { SEEN_KEY, lastRoll } from './site/me.js';
+import { CLIPS_KEY, readBook } from './roll_clip.js';
 import { NEWEST_FILE, newestRows } from './site/newest.js';
 import { sampleOr, mirrorMyId, PREVIEW_NOTE } from './sample-api.js';
 const $ = id => document.getElementById(id);
@@ -21,13 +23,29 @@ const store = { load: k => { try { return localStorage.getItem(k); } catch (e) {
 function draw() {
   const tab = tabOf();
   $('tabs').innerHTML = TABS.map(([k, label]) => `<a role="tab" href="#${k}" aria-selected="${k === tab}">${label}</a>`).join('');
+  if (tab === 'me') loadGuild();
   const mine = data.players[myId], onMe = tab === 'me' && mine && !parts()[1], seenK = Number(store.load(SEEN_KEY + myId));   /* #1093 part 4: 覺醒 wins show once per browser: draw them, then remember the newest roll */
   if (onMe) data.rollSeen = Number.isFinite(seenK) ? seenK : 0;
+  if (onMe) data.rollClips = readBook(store.load(CLIPS_KEY + myId));   /* #1299 part d2: this browser's kept 友誼賽 clips, for 看覺醒 */
   $('view').innerHTML = render(tab, data, myId, ...parts().slice(1));
   if (onMe && lastRoll(mine) > (data.rollSeen || 0)) { data.rollSeen = lastRoll(mine); store.save(SEEN_KEY + myId, String(data.rollSeen)); }
   $('season').innerHTML = seasonLabel(data);
   const root = $('train-root'); /* #me/train (#429) */
   if (root && data.players[myId]) mountTrain(root, { doc: document, player: data.players[myId], players: data.players, id: myId, table: trainTable, ...store, go: url => { location.href = url; } });
+}
+/* #1303 part 1: the account's guild for the 我的球員 doors (one role per account): GET /api/guild once, only when the 我的球員 tab is first drawn and the
+ * browser holds a key. `data.myGuild` = { id, name, lead }; no key, no guild or no answer = absent (the doors stay as for a new account). */
+let guildAsked = false;
+async function loadGuild() {
+  if (guildAsked) return; guildAsked = true;
+  let key = null; try { key = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage blocked */ }
+  const s = sampleOr(globalThis.SITE, '/api/guild', {});
+  let b = s ? (s.status === 200 ? s.body : null) : null;
+  if (!s) { if (!key) return; try { const res = await fetch('/api/guild', { headers: { authorization: `Bearer ${key}` }, cache: 'no-store' }); b = res.ok ? await res.json() : null; } catch (e) { b = null; } }
+  const g = b && b.ok && b.guild;
+  if (!g || !g.name) return;
+  data.myGuild = { id: g.id, name: g.name, lead: Array.isArray(g.members) && g.members.some(m => m && m.me && m.leader) };
+  if (tabOf() === 'me') draw();
 }
 /* 換球員 / 解約 (#435): one POST with the browser's agent key; the player id is kept so the former agent can 取回 him on agent.html */
 const AGENT_KEY = 'cloudball.agentKey', RELEASED_KEY = 'cloudball.releasedIds';
@@ -65,7 +83,9 @@ const FA_PAGES = 1;
 async function created() { const st = newestRows(await get(NEWEST_FILE)); if (st && st.length) return st; /* #1226: static list first, API only as fallback */ const rows = []; let after = ''; for (let pg = 0; pg < FA_PAGES; pg++) { const r = await get(`/api/freeagents?sort=new${after}`); if (!r || !r.ok || !Array.isArray(r.players)) break; rows.push(...r.players); if (!r.more || !r.next) break; after = `&after=${encodeURIComponent(r.next)}`; } return rows; }
 const KEYS = Object.keys(DATA_FILES); /* teams, players, games, farm (#600 part 3: 二軍 replays), trial (#743: 試跑 season) */
 /* today's date in Taipei (the league's night), for the 試跑 season panel */
+/* #1295 part 3: the published league-roster NPCs have grown since the snapshot day (display only, rule 10) */
+const grownRoster = d => ({ ...d, players: growRoster(d.players, taipeiDay()) });
 const taipeiDay = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 /* #978 part 6: NPC leavers sent to the 自由市場, from the public night files of the last LOCK_LOOKBACK nights (static files, no D1 read); none = no rows */
 const leavers = () => Promise.all(lockPaths(taipeiDay()).map(p => get(p.replace('/lock-', '/night-')))).then(fs => freeLeavers(movesFrom(fs.filter(Boolean), Infinity))).catch(() => []);
-Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE), leavers()]).then(r => { data = mergeLeavers(mergeCreated(combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]]))), r[KEYS.length]), r[KEYS.length + 2]); data.today = taipeiDay(); data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; draw(); });
+Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE), leavers()]).then(r => { const prevGuild = data.myGuild; data = mergeLeavers(mergeCreated(grownRoster(combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]])))), r[KEYS.length]), r[KEYS.length + 2]); data.today = taipeiDay(); if (prevGuild) data.myGuild = prevGuild; data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; draw(); });

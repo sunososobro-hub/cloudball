@@ -10,12 +10,14 @@
  *   growTo(player, ratings, days, ckpt)  the training state after `days` whole days. ratings = his CREATION ratings (never overwritten);
  *                                   ckpt = { day, abil, effort, pot, wins } of an earlier run (floats, exact), or null. Stops at RETIRE_AGE.
  *   viewOf(player, ratings, state)  { player, ratings } with the grown whole numbers (ratings keys, ovr, pitches, age); pot stays hidden (#1092: the grown potential lives in the checkpoint only).
+ *   rollGame(e0, e1, k, day, played)  #1299 part d1: { day, n } = the counted game that crossed 覺醒 roll k (stored on each roll as `game`).
  *   checkpointOf(state)             { day, abil, effort, pot, wins } to store beside the player (+ `skipped` once a 覺醒 crossing was skipped).
- *   teamOn(player, day)             #1307: was he on a team (a guild) that day? player.team = { "<day>": 1 } is written by the server; a row
- *                                   without `team` or `teamSince` = always (old rows, same bytes); from `teamSince` on a day without a cell = no. */
+ *   teamOn(player, day)             #1307: was he on a team (a guild) that day? player.teamDays = { "<day>": 1 } is written by the server
+ *                                   (league/effort.js creditGame onTeam; not `team`, which holds the 二軍 team id); a row without `teamDays` or
+ *                                   `teamSince` = always (old rows, same bytes); from `teamSince` on a day without a cell = no. */
 import { mulberry32 } from '../engine/rng.js';
 import { EFFORT_GAMES_FULL } from './effort.js';
-import { trainDay, overallOf, ageOn, liftOf, KEYS, ACTIVE_BONUS } from './training.js';
+import { trainDay, overallOf, ageOn, liftOf, KEYS, ACTIVE_BONUS, ROLL_EVERY } from './training.js';
 import { RETIRE_AGE } from './callup.js';
 
 export const CKPT_EVERY = 30;           /* days between written checkpoints (the replay from one is at most this long) */
@@ -26,11 +28,23 @@ export const bonusOn = (player, day) => { const b = player.bonus && player.bonus
 /* #1061 part 4: 比賽經驗 of a day (league/experience.js withExperience: player.exp = { "<day>": n }), kept apart from the mini-game bonus */
 export const expOn = (player, day) => { const x = player.exp && player.exp[day]; return typeof x === 'number' && x > 0 ? x : 0; };
 export const teamOn = (player, day) => {
-  if (!player.team || typeof player.team !== 'object' || !Number.isInteger(player.teamSince)) return true;
-  return day < player.teamSince || player.team[day] === 1;
+  if (!player.teamDays || typeof player.teamDays !== 'object' || !Number.isInteger(player.teamSince)) return true;
+  return day < player.teamSince || player.teamDays[day] === 1;
 };
 export const effortOn = (player, day) => { const n = player.played && player.played[day]; return Number.isInteger(n) && n >= 0 ? Math.min(1, n / EFFORT_GAMES_FULL) : undefined; };
 
+/* #1299 part d1: the game a 覺醒 roll belongs to = { day, n }: his growth day (whole days since creation, the server's
+ * `growthDay`) and the n-th counted game of that day, the one whose 汗水 share crossed k * ROLL_EVERY. Each counted game adds an
+ * equal share of the day's effort (league/effort.js creditGame); the day's game count is `played[day]` when recorded, else the
+ * effort in whole games. Display only (the reveal opens that game's clip); the roll itself, its k and its odds are unchanged. */
+const ROLL_EPS = 1e-9;   /* float slack: a share of 1/3 summed three times must still reach the multiple */
+export function rollGame(e0, e1, k, day, played) {
+  const games = Number.isInteger(played) && played > 0 ? Math.min(EFFORT_GAMES_FULL, played) : Math.max(1, Math.round((e1 - e0) * EFFORT_GAMES_FULL));
+  const at = k * ROLL_EVERY, per = (e1 - e0) / games;
+  let n = 1;
+  while (n < games && e0 + per * n < at - ROLL_EPS) n++;
+  return { day, n };
+}
 export function growTo(player, ratings, days, ckpt = null) {
   const pit = !!player.role, keys = Object.keys(player.train);
   const abil = ckpt ? { ...ckpt.abil } : Object.fromEntries(keys.map(k => [k, k in ratings ? ratings[k] : player.pitches[k]]));
@@ -39,8 +53,9 @@ export function growTo(player, ratings, days, ckpt = null) {
   if (player.rollSeed !== undefined) s.rollSeed = player.rollSeed;   /* #1092: only a created player has the secret; without it no rolls */
   while (s.day < days && ageOn(s) < RETIRE_AGE) {
     /* #1061 part 4: 比賽經驗 adds growth only; the day's 汗水 still comes from the mini-game bonus (or played), never from guild games */
-    const b = bonusOn(player, s.day), x = expOn(player, s.day), e = effortOn(player, s.day);
+    const b = bonusOn(player, s.day), x = expOn(player, s.day), e = effortOn(player, s.day), e0 = s.effort || 0, had = s.rolls.length, day = s.day;
     trainDay(s, dayRng(player.id, s.day), b + x, e === undefined && x > 0 ? Math.min(1, b / ACTIVE_BONUS) : e, teamOn(player, s.day));
+    for (let i = had; i < s.rolls.length; i++) s.rolls[i].game = rollGame(e0, s.effort, s.rolls[i].k, day, player.played && player.played[day]);
   }
   return s;
 }

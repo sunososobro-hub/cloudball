@@ -1,7 +1,7 @@
 /* 球團 tab (#335, split in #344, cards in #343): four team cards at a glance (logo, record, 王牌, 主砲, strength); tap a card to open its 一軍 roster below, tap again to close.
  * Pure: data in, HTML string out. The open team comes from the URL hash (#teams/<id>), so a card is a plain link and no state lives here.
  * Ace, top bat and strength are display summaries of the published ratings (best `overall`, mean `overall`); nothing here decides a game (rule 10). */
-import { esc, safeUrl, empty, byOverall, rosterCards, filterRow, filterOf, teamName, rivalsNow, grudgeLine, nemesisLine } from './shared.js';
+import { esc, safeUrl, empty, byOverall, rosterCards, filterRow, filterOf, teamName, rivalsNow, grudgeLine, nemesisLine, leagueOveralls } from './shared.js';
 const rosterOf = (d, t) => byOverall((t.roster || []).filter(id => d.players[id]).map(id => [id, d.players[id]]));
 const star = (rows, role, label) => {
   const top = rows.find(([, p]) => p.role === role);

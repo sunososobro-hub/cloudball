@@ -57,7 +57,8 @@ for (const [i, k] of ks.entries()) {
   const r = await call(guild.autofill, env, { method: 'POST', k, body: {} });
   const gid = db.sql.prepare(`SELECT id FROM guilds WHERE name = '補${i}團'`).get()?.id;
   const seats = gid ? n(`SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = '${gid}'`) : 0;
-  if (r.status !== 200 || seats !== guild.GUILD_SEATS) bad(`guild ${i}: 自動招募 must reach ${guild.GUILD_SEATS}, got ${seats} (${r.status})`);
+  if (r.status !== 200 || seats !== guild.GUILD_SEATS + 1) bad(   /* #1303 part 4: GUILD_SEATS players + the playerless 領隊's row */
+    `guild ${i}: 自動招募 must reach ${guild.GUILD_SEATS}, got ${seats} (${r.status})`);
   const have = new Set(db.sql.prepare(`SELECT p.player FROM guild_members m JOIN players p ON p.agent_id = m.agent_id WHERE m.guild_id = '${gid}' AND p.kind = 'bat'`).all().map(x => posOf(x)));
   const miss = agents.FILLER_FIELD.filter(p => !have.has(p));
   if (miss.length) bad(`guild ${i}: no filler at ${miss.join(' ')}`);

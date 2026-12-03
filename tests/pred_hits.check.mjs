@@ -72,7 +72,7 @@ if (!g1 || JSON.stringify(g1.coach) !== JSON.stringify([{ pid: 'pc', n: 1, p: 0.
 if (JSON.stringify(g1.leader) !== JSON.stringify([{ pid: 'pb', n: 1, p: 0.6 }])) fail(`both roles must pay leader only: ${JSON.stringify(g1.leader)}`);
 if (JSON.stringify(g1.played) !== JSON.stringify(['pb', 'pc', 'pm'])) fail(`played of g1: ${JSON.stringify(g1.played)}`);
 if (JSON.stringify(s.guilds.g2.leader) !== JSON.stringify([{ pid: 'px', n: 1, p: 0.5 }])) fail('lose on a loss is a hit for the leader of g2');
-if (JSON.stringify(s.players.pm) !== JSON.stringify([{ n: 1, p: 0.2, hit: false }, { n: 2, void: true }])) fail(`pm: void / duplicate / past PRED_GAMES: ${JSON.stringify(s.players.pm)}`);
+if (JSON.stringify(s.players.pm) !== JSON.stringify([{ n: 1, p: 0.2, hit: false, id: 'hr' }, { n: 2, void: true }])) fail(`pm: void / duplicate / past PRED_GAMES: ${JSON.stringify(s.players.pm)}`);
 if (!s.players.pf || Object.keys(s.guilds).includes('null')) fail('a guildless player must still get his own record and no guild');
 if (JSON.stringify(paidRoles(['coach', 'leader', 'admin'])) !== '["leader"]' || JSON.stringify(paidRoles(['coach'])) !== '["coach"]' || paidRoles(undefined).length) fail('paidRoles');
 const shuffled = hitsShard('2026-12-02', 'abc1234', [...entries.slice(0, 4).reverse(), ...entries.slice(4)]);
