@@ -39,6 +39,7 @@
  * (public before the game) and not the beacon. Without `beacon` the old public seed fnv(date|home|away) is kept for the existing tools and
  * checks; no guild night goes live on it. */
 import * as S from './season.js';
+import { TEAMS } from './teams.js';
 import { validateSet, freezeSet, isNeutral } from './agentset.js';
 import { kickoffSeed, lockHash, isBeacon } from './kickoff_seed.js';
 import { markOf } from './npc_leave.js';
@@ -104,6 +105,14 @@ export function gamesOf(ids, night, plan) {
  * nobody's lines count). Never in the lock's guilds: its id `cpu:<team>` in a pair is enough to rebuild it, in the tool and in the browser. */
 export const CPU_PREFIX = 'cpu:';
 export const isCpu = id => typeof id === 'string' && id.startsWith(CPU_PREFIX) && id.length > CPU_PREFIX.length;
+/* #1308 part 2b: what a page shows for a side: the lock's guild name, a computer team as its league name + CPU_MARK (never `cpu:<id>`), else the id */
+export const CPU_MARK = '🖥';
+export const sideName = (names, id) => {
+  if (names && typeof names[id] === 'string' && names[id]) return names[id];
+  if (!isCpu(id)) return id;
+  const t = TEAMS.find(x => x.id === id.slice(CPU_PREFIX.length));
+  return `${t ? t.name : id.slice(CPU_PREFIX.length)} ${CPU_MARK}`;
+};
 export const cpuGuild = id => ({ id, name: id.slice(CPU_PREFIX.length), base: id.slice(CPU_PREFIX.length), settings: null, members: [] });
 export const withCpu = (byGuild, games) => {
   const out = { ...byGuild };
