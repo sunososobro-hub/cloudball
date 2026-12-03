@@ -80,8 +80,8 @@ const hand = { trial: true, seed: 1, start: '2026-12-01', engine: { commit: 'x',
   { day: 1, phase: 'season', games: [{ home: T[0], away: T[2], starters: ['e', 'f'], score: [3, 2] }] }] };
 const teams = { season: '0', teams: T.map(id => ({ id, name: id })) };
 const h = view({ ...combine({ teams, trial: hand }), today: '2026-12-02' });
-if (!h.includes('href="play.html?t=0-0"') || !h.includes('href="play.html?t=0-1"') || h.split('一軍重播').length !== 3) bad('home: last night needs one 一軍重播 link per game (t=0-0, t=0-1)');
-if (view({ ...combine({ teams, trial: hand }), today: '2026-12-01' }).includes('一軍重播')) bad('home: opening day has no last night, no link');
+if (!h.includes('href="play.html?t=0-0"') || !h.includes('href="play.html?t=0-1"') || h.split('一軍 ▶').length !== 3) bad('home: last night needs one 一軍 ▶ link per game (t=0-0, t=0-1)');
+if (view({ ...combine({ teams, trial: hand }), today: '2026-12-01' }).includes('一軍 ▶')) bad('home: opening day has no last night, no link');
 
 if (problems.length) { console.error('trial_games check FAILED:\n- ' + problems.join('\n- ')); process.exit(1); }
 console.log(`trial_games: ${tf.games.length} fresh games replay ok; feud+injury ${ft.games.length} ok (${withOut} with out, ${withOwed} with owed); shipped file covers ${shipSite.nights.length} nights, engine ${String(ship.engine.commit).slice(0, 7)}`);
