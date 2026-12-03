@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { locksOf, replayLock, hitsShard } from '../pred_hits.js';
 import { exportView, oppPick, friendlyLink } from '../friendly_link.js';
+import { FREE_GUILD_PREFIX, isFreeGuildId } from '../friendly_free.js';
 import { versusOpponents } from '../guild_versus.js';
 import { tierMedian } from '../guild_base.js';
 import { FIRST_TIER } from '../callup.js';
@@ -42,7 +43,10 @@ export function lockInForce(lockFiles, lockedAt) {
 
 const guildsOf = pages => {
   const m = new Map();
-  for (const pg of Array.isArray(pages) ? pages : [pages]) for (const e of (pg && pg.guilds) || []) if (e && typeof e.id === 'string' && !m.has(e.id)) m.set(e.id, e);
+  /* #1307 part 3a: page-level `free` = one-member entries of guildless players (league/friendly_free.js freeExport), keyed 'free-<pid>' */
+  for (const pg of Array.isArray(pages) ? pages : [pages]) for (const e of [...((pg && pg.guilds) || []), ...((pg && pg.free) || [])]) {
+    if (e && typeof e.id === 'string' && !m.has(e.id) && (!e.id.startsWith(FREE_GUILD_PREFIX) || isFreeGuildId(e.id))) m.set(e.id, e);
+  }
   return m;
 };
 
