@@ -18,7 +18,7 @@ import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lin
 import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows } from '../league/guild_record.js';
 import { lockUrl, versusOpponents } from '../league/guild_versus.js';
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
-import { guildRoles } from '../league/system_guild.js';
+import { guildRoles, NPC_REF } from '../league/system_guild.js';
 import { lineupSeats, ROTATION_SLOTS } from '../league/guild_lineup_view.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
 import { EFFORT_GAMES_FULL, utc8Day, gamesToday } from '../league/effort.js';
@@ -170,9 +170,10 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
       };
       li.appendChild(h);
     }
-    if (iAmLeader && !m.coach && !m.npc) {
-      const c = el('button', 'btn', '交棒總教練'); c.type = 'button';
-      c.onclick = async () => { c.disabled = true; const r = await api('POST', { ref: m.ref }, '/coach'); if (r.body && r.body.ok) { say('總教練已交棒。'); showGuild(r.body.guild); } else { c.disabled = false; fail(r); } };
+    /* #1303 part 3: the 領隊 is never 總教練; he hands the seat to a member, or gives it back to the NPC (電腦總教練) */
+    if (iAmLeader && !m.leader && !m.npc) {
+      const back = m.coach, c = el('button', 'btn', back ? '還給電腦' : '交棒總教練'); c.type = 'button';
+      c.onclick = async () => { c.disabled = true; const r = await api('POST', { ref: back ? NPC_REF : m.ref }, '/coach'); if (r.body && r.body.ok) { say(back ? '電腦當總教練。' : '總教練已交棒。'); showGuild(r.body.guild); } else { c.disabled = false; fail(r); } };
       li.appendChild(c);
     }
     /* #1173: a member line only when he has a record; the team-wide 「還沒出賽」 is the record line above */

@@ -15,7 +15,7 @@ import { PRED_P_MIN, PRED_P_MAX } from '../../league/predict.js';
 import { memberKey, shardUrl } from '../../league/guild_lines.js';
 import { GUILD_DIR } from '../../league/guild_night.js';
 import { PITCHER_GROUPS } from '../../league/guild_seats.js';
-import { SYSTEM_GUILDS } from '../../league/system_guild.js';
+import { SYSTEM_GUILDS, NPC_COACH } from '../../league/system_guild.js';
 import { refusal as claimRefusal, claimPlayer, REFUSED as CLAIM_REFUSED, TIER as CLAIM_TIER } from '../../league/claim.js';
 import { sitePlayer } from '../../league/site_roster.js';
 import { ratingsOf } from '../../league/ratings.js';
@@ -197,7 +197,15 @@ const migrateGuildRest = async db => {
   const have = new Set(((await db.prepare("SELECT name FROM pragma_table_info('guilds')").all()).results || []).map(r => r.name));
   if (!have.has('rest')) await db.prepare('ALTER TABLE guilds ADD COLUMN rest INTEGER NOT NULL DEFAULT 0').run();
 };
-const ensure = db => { if (!ready.has(db)) ready.set(db, db.batch(SCHEMA.map(s => db.prepare(s))).then(() => migrateAbils(db)).then(() => migrateSaves(db)).then(() => migrateGuildColor(db)).then(() => migrateGuildRest(db)).then(() => seedSystem(db)).then(() => seedSystemGuilds(db)).catch(e => { ready.delete(db); throw e; })); return ready.get(db); };
+/* #1303 part 3 migration, once per database (meta 'npc_coach'): a fan guild whose 領隊 still holds 總教練 gives the seat to the NPC (a 系統工會 keeps its own NPC) */
+export const migrateNpcCoach = async db => {
+  if (await db.prepare("SELECT 1 AS x FROM meta WHERE k = 'npc_coach'").first()) return;
+  await db.batch([
+    db.prepare("UPDATE guilds SET coach = ?1 WHERE coach = leader AND id NOT LIKE 'sys-%'").bind(NPC_COACH),
+    db.prepare("INSERT OR IGNORE INTO meta (k, v) VALUES ('npc_coach', '1')"),
+  ]);
+};
+const ensure = db => { if (!ready.has(db)) ready.set(db, db.batch(SCHEMA.map(s => db.prepare(s))).then(() => migrateAbils(db)).then(() => migrateSaves(db)).then(() => migrateGuildColor(db)).then(() => migrateGuildRest(db)).then(() => migrateNpcCoach(db)).then(() => seedSystem(db)).then(() => seedSystemGuilds(db)).catch(e => { ready.delete(db); throw e; })); return ready.get(db); };
 
 /* every handler: closed unless the binding exists on a dev host; one small catch so nothing ever breaks the page */
 export const guarded = (handler, { needKey = false } = {}) => async ctx => {
