@@ -2,6 +2,7 @@
  * A missing or broken file is an empty list (the views have empty states), never an error screen. */
 import { DATA_FILES, MY_PLAYER_KEY, TABS, combine, mergeCreated, mergeLeavers, render, seasonLabel } from './site-data.js';
 import { lockPaths } from '../league/practice_lock.js';
+import { growRoster } from '../league/roster_growth.js'; /* #1295 part 3: NPC and 系統 rows grow by the days since the snapshot (display only, rule 10) */
 import { movesFrom, freeLeavers } from '../league/npc_leave.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
 import { SEEN_KEY, lastRoll } from './site/me.js';
@@ -68,4 +69,4 @@ const KEYS = Object.keys(DATA_FILES); /* teams, players, games, farm (#600 part 
 const taipeiDay = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 /* #978 part 6: NPC leavers sent to the 自由市場, from the public night files of the last LOCK_LOOKBACK nights (static files, no D1 read); none = no rows */
 const leavers = () => Promise.all(lockPaths(taipeiDay()).map(p => get(p.replace('/lock-', '/night-')))).then(fs => freeLeavers(movesFrom(fs.filter(Boolean), Infinity))).catch(() => []);
-Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE), leavers()]).then(r => { data = mergeLeavers(mergeCreated(combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]]))), r[KEYS.length]), r[KEYS.length + 2]); data.today = taipeiDay(); data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; draw(); });
+Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE), leavers()]).then(r => { const c = combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]]))), today = taipeiDay(); c.players = growRoster(c.players, c.trial && c.trial.start, today); data = mergeLeavers(mergeCreated(c, r[KEYS.length]), r[KEYS.length + 2]); data.today = today; data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; draw(); });

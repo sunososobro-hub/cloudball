@@ -2,10 +2,13 @@
  *   - 0 days changes a row, the stored row is mutated, or two runs of the same day differ (determinism),
  *   - a young NPC with room to his potential does not gain in one season, or any NPC passes his potential / ABIL_MAX,
  *   - a player at his potential gains overall, or a player over RETIRE_AGE keeps ageing,
- *   - a fan with the same age and potential (growTo, 認真玩 bonus every day) does not out-grow the NPC (#923).
+ *   - a fan with the same age and potential (growTo, 認真玩 bonus every day) does not out-grow the NPC (#923),
+ *   - growRoster (part 3, the site page read) differs from rosterGrowTo by the days since `start`, grows before `start` or on a bad date,
+ *     changes a row it cannot grow (left: leavers, no abilities) or mutates its input; the 球團 tab does not show the grown overall.
  * Usage: node tests/roster_growth.check.mjs */
 import { readFileSync } from 'node:fs';
-import { rosterGrowTo } from '../league/roster_growth.js';
+import { rosterGrowTo, growRoster } from '../league/roster_growth.js';
+import { combine, render } from '../ui/site-data.js';
 import { growTo, viewOf } from '../league/growth.js';
 import { DAYS_PER_SEASON, ABIL_MAX, ACTIVE_BONUS } from '../league/training.js';
 import { RETIRE_AGE } from '../league/callup.js';
@@ -45,6 +48,22 @@ if (!young) bad('no young NPC with room in the snapshot to check');
     fan += viewOf(p, made.ratings, growTo(p, made.ratings, DAYS_PER_SEASON)).ratings.ovr - made.ratings.ovr; n++;
   }
   if (!n) bad('no batter sampled'); else if (!(npc >= 0) || !(fan > npc)) bad(`fan gain ${fan} not above NPC gain ${npc} over ${n} players`);
+}
+/* #1295 part 3: the site page grows every published row by the whole days since the snapshot day (season.json start) */
+{ const start = '2026-11-28', input = { ...P, 'left:甲': { name: '甲', role: 'B', overall: 60, abilities: {}, tier: 3, system: true }, bad: null }, before = JSON.stringify(input);
+  const g = growRoster(input, start, '2026-12-12'), same = growRoster(input, start, '2026-12-12');
+  if (JSON.stringify(input) !== before) bad('growRoster mutated its input');
+  if (JSON.stringify(g) !== JSON.stringify(same)) bad('growRoster: two runs differ');
+  if (Object.keys(g).join() !== Object.keys(input).join()) bad('growRoster changed the set of players');
+  for (const id of ids) if (JSON.stringify(g[id]) !== JSON.stringify(rosterGrowTo(id, P[id], 14))) { bad(`growRoster ${id}: not rosterGrowTo over 14 days`); break; }
+  if (g['left:甲'] !== input['left:甲'] || g.bad !== null) bad('growRoster changed a row it cannot grow');
+  for (const [day, why] of [['2026-11-28', 'on the snapshot day'], ['2026-11-20', 'before the snapshot day'], ['soon', 'on a bad date']])
+    if (JSON.stringify(growRoster(P, start, day)) !== frozen) bad(`growRoster grows ${why}`);
+  if (JSON.stringify(growRoster(P, undefined, '2026-12-12')) !== frozen) bad('growRoster grows with no start');
+  const id = ids.find(k => P[k].tier === 1 && g[k].overall > P[k].overall);
+  if (!id) bad('no 一軍 NPC gained in 14 days');
+  else { const html = render('teams', combine({ teams: JSON.parse(readFileSync(new URL('../league/site/teams.json', import.meta.url), 'utf8')), players: g }), '', P[id].team, 'all', id);
+    if (!html.includes(`>${g[id].overall}<`)) bad(`球團 card of ${id} does not show the grown overall ${g[id].overall}`); }
 }
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log(`roster_growth ok: ${ids.length} NPCs, ${gained} of ${young} young ones gained in a season`);
