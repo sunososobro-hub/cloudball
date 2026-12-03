@@ -9,7 +9,7 @@
  *                               engineUrl                      passed to the worker (pinned engine)
  *                               makeWorker()                   default: a module Worker of ./odds_worker.js
  *                               storage                        default: localStorage (errors = no persistent cache)
- *                             #1299 b2: m.agents (his 打法 preset, league/friendly_choice.js applyChoice) goes to the worker; m.ap keys the cache
+ *                             #1299 b2: m.agents (his 打法 preset, league/friendly_choice.js applyChoice) goes to the worker; m.ap keys the cache, m.pen (後援) too
  *   clearMemory()             forget the in-memory tables (tests)
  * A cached table never calls onProgress and never starts a worker. Display only (rule 10): the payout uses the nightly
  * recompute's own table (#1208), never this one. */

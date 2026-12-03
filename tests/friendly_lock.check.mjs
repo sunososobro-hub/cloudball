@@ -69,6 +69,17 @@ for (const ap of Object.keys(PRESETS.pit)) {
   if (e.outcome === null || JSON.stringify(e.outcome) !== direct(a, n)) fail(`starter ${ap}: replay is not the game he played`);
 }
 
+/* 後援 (#1299 b1 rest): a team pick replays the game he played in relief; a starter pick is not offered (void) */
+{
+  const pen = { ...spLock('balanced'), band: 'pen' }, a = applyChoice(m, { slot: null, isSP: true }, { band: 'pen' });
+  const e = replayLock(lockOf(pen, ++n), R);
+  if (e.outcome === null || JSON.stringify(e.outcome) !== direct(a, n)) fail('後援: replay is not the game he played');
+  const kPick = g => ({ ...lockOf(g, n), pick: { id: 'k-over-4.5', p: 0.5, game: g } });
+  if (replayLock(kPick(spLock('balanced')), R).outcome === null) fail('先發: the 5K+ starter pick is not judged');
+  if (replayLock(kPick(pen), R).outcome !== null) fail('後援: a starter pick was judged');
+  if (oddsKey({ date: DATE, guildId: GUILD, oppId: A.oppId, rosters: m.rosters, pen: true }) === oddsKey({ date: DATE, guildId: GUILD, oppId: A.oppId, rosters: m.rosters })) fail('odds cache key does not tell 後援 apart');
+}
+
 /* void: a band whose hash is the unchanged nine, a choice he could not make */
 const other = Object.keys(BANDS).find(b => b !== bandOf(who.slot));
 if (replayLock(lockOf({ ...today, band: other }, 1), R).outcome !== null) fail('a band lock with the unchanged nine hash is not void');

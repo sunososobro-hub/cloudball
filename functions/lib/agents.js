@@ -12,7 +12,7 @@ import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league
 import { POT_START, npcSplit } from '../../league/training.js';
 import { creditGame, utc8Day, lockRound, EFFORT_GAMES_FULL } from '../../league/effort.js';
 import { PRED_P_MIN, PRED_P_MAX } from '../../league/predict.js';
-import { BANDS, PRESETS } from '../../league/friendly_choice.js';
+import { BANDS, PRESETS, PEN } from '../../league/friendly_choice.js';
 import { memberKey, shardUrl } from '../../league/guild_lines.js';
 import { GUILD_DIR } from '../../league/guild_night.js';
 import { PITCHER_GROUPS } from '../../league/guild_seats.js';
@@ -463,12 +463,12 @@ export const list = guarded(async ({ request, db }) => {
 /* #1208: an optional pick.game = ui/friendly_pick.js lockGame { opp, guild, date, hash, slot, sp, commit } is stored with the pick when every
  * field has its shape (else dropped: the nightly recompute voids a pick it cannot rebuild). Data only, checked against the export at night.
  * #1307 part 3a: `guild` may be 'free-<pid>' (league/friendly_free.js FREE_GUILD_RE), the one-member 球團 of a guildless player's 友誼賽.
- * #1299 b1: optional `band` / `ap` = his 友誼賽 choice (league/friendly_choice.js BANDS / PRESETS keys); kept only when present, so a lock
+ * #1299 b1: optional `band` / `ap` = his 友誼賽 choice (league/friendly_choice.js BANDS keys or PEN / PRESETS keys); kept only when present, so a lock
  * without a choice keeps today's shape. A malformed one drops the whole game (the nightly replay could not rebuild it). */
 const PICK_ID = /^[a-z0-9.-]{1,32}$/;
 const GAME_SHAPE = { opp: /^(team:\d{1,2}|guild:([0-9a-f]{12}|sys-[a-z]+))$/, guild: /^([0-9a-f]{12}|sys-[a-z]+|free-[a-z0-9][a-z0-9-]{0,39})$/, date: /^\d{4}-\d{2}-\d{2}$/,
   hash: /^[0-9a-f]{8}$/, commit: /^[0-9a-f]{40}$/ };
-const CHOICE_SHAPE = { band: new Set(Object.keys(BANDS)), ap: new Set(Object.values(PRESETS).flatMap(k => Object.keys(k))) };
+const CHOICE_SHAPE = { band: new Set([...Object.keys(BANDS), PEN]), ap: new Set(Object.values(PRESETS).flatMap(k => Object.keys(k))) };
 export const cleanGame = x => {
   if (!x || typeof x !== 'object' || typeof x.sp !== 'boolean' || !(x.slot === null || (Number.isInteger(x.slot) && x.slot >= 1 && x.slot <= 9))) return null;
   for (const [k, re] of Object.entries(GAME_SHAPE)) if (typeof x[k] !== 'string' || !re.test(x[k])) return null;

@@ -11,7 +11,7 @@ import { ROSTERS } from '../league/players.js';
 import { oddsFor } from './odds_client.js';
 import { pickChoices, pickBox } from './pick_box.js';
 import { matchupOf, whoOf, pickBody, lockGame, leadOnly, leadBody } from './friendly_pick.js';
-import { applyChoice, cleanChoice, playSlot, choiceParam, DEFAULT_CHOICE } from '../league/friendly_choice.js';
+import { applyChoice, cleanChoice, playSlot, choiceParam, startsGame, PEN, DEFAULT_CHOICE } from '../league/friendly_choice.js';
 import { choiceBox, choiceBars, barsRow } from './choice_box.js';   /* #1299 part b2: 打序 / 打法 chips + 勝率 bars */
 import { friendlyLink } from '../league/friendly_link.js';
 import { pickParam } from './pick_end.js';
@@ -358,11 +358,11 @@ async function predictBox(box, before, g, r, pick) {
     chosenParam = chips ? choiceParam(who, choice) : '';
     picked = null; pickedGame = null; table.replaceChildren(line); line.textContent = '賠率…';
     try {
-      const odds = mirrorOdds(globalThis.SITE) || await oddsFor({ rosters: a.rosters, starters: a.starters, agents: a.agents, ap: c ? c.ap : undefined, date, guildId: g.id, oppId }, { onProgress: t => { if (my === run) line.textContent = t; } });
+      const odds = mirrorOdds(globalThis.SITE) || await oddsFor({ rosters: a.rosters, starters: a.starters, agents: a.agents, ap: c ? c.ap : undefined, pen: !!c && c.band === PEN, date, guildId: g.id, oppId }, { onProgress: t => { if (my === run) line.textContent = t; } });
       if (my !== run) return;
       pickedGame = lockGame(m, g, { oppId, guildId: g.id, date, commit: ENGINE_PIN.commit }, choice);
       bars.replaceChildren(...(chips ? [barsRow(document, choiceBars(odds, who, choice))] : []));
-      table.replaceChildren(pickBox(document, pickChoices(odds, { ...who, slot: playSlot(who, choice) }), x => { picked = x; }, { lead }));
+      table.replaceChildren(pickBox(document, pickChoices(odds, { ...who, slot: playSlot(who, choice), isSP: startsGame(who, choice) }), x => { picked = x; }, { lead }));
     } catch (e) { if (my === run) table.replaceChildren(el('p', 'left', '賠率 –')); }
   };
   await draw();
