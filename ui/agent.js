@@ -26,7 +26,7 @@ const KIND = { bat: '打者', pit: '投手' };
 const FIELD_ORDER = ['CF', 'LF', 'RF', 'SS', '2B', '3B', '1B', 'C'];   /* top to bottom of the field diagram, #1137 part 2 */
 const STEP_NAME = ['名字', '位置', '外型', '能力', '去向'], STEP_HEAD = ['名字', '位置', '外型', '能力', '去向'];   /* #1296: one word per step */
 /* #438: where a new player starts (league/freeagents.js PLACES), one button each with its one-line text; the server stores it */
-export const PLACE = PLACE_TEXT;   /* #1307 part 4a: shared with ui/site/me.js (ui/place_text.js) */
+export const PLACE = PLACE_TEXT;   /* #1307 part 4a: shared with ui/site/me.js (ui/place_text.js); placeLabel = label only (#1296), PLACE[p][1] is the long form (tooltip) */
 const NAME_WHY = w => /empty/.test(w) ? '名字不能空白。' : /at most/.test(w) ? `名字最多 ${CREATE_NAME_MAX} 個字。` : /already used/.test(w) ? '這個名字已經是聯盟球員用了，換一個。' : '名字不能有 < > & 引號或控制字元。';
 const WHY = { limit: '今天的新帳號名額滿了，明天再來。', already: '你已經有一位球員了。', name: '這個名字剛被別人用掉，換一個。', invalid: '選項有誤，請重新選。', key: '帳號資料不對。', unknown: '伺服器找不到這個帳號。', [PREVIEW_WHY]: PREVIEW_NOTE };
 
@@ -103,7 +103,7 @@ async function showClaim(key) {
 function showMine(row) {
   const pid = row.id ?? (row.player && row.player.id); try { if (pid != null) localStorage.setItem('cloudball.myPlayerId', String(pid)); } catch (e) { /* storage blocked: the data site cannot find him */ }  /* #399: the data site's 我的球員 looks him up by this id */
   const s = $('mine'); s.replaceChildren(el('h2', null, '你的球員'));
-  const ul = el('ul', 'roster me'); ul.appendChild(playerRow(row)); s.append(ul, placeBox(row), el('p', 'left', '每個人只能有一位。'));
+  const ul = el('ul', 'roster me'); ul.appendChild(playerRow(row)); s.append(ul, placeBox(row), el('p', 'left', '1 / 1'));
   if (pid != null && (row.kind === 'bat' || row.kind === 'pit')) s.append(agentSetBox({ api, key: store.get(), pid, kind: row.kind, storage: localStorage, isClosed }));   /* #795 part 5 */
   s.hidden = false; $('maker').hidden = true; if ($('wiz')) $('wiz').classList.add('solo'); if ($('claim')) $('claim').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
 }
@@ -130,7 +130,7 @@ function teamPicker(row, placeNow) {
   const draw = () => {
     const t = row.player.team != null ? TEAMS.find(q => q.id === row.player.team) : null;
     box.hidden = placeNow() !== 'second';
-    if (t) { line.textContent = `二軍球隊：${t.name}`; btns.hidden = true; } else { line.textContent = '想去哪一隊的二軍？'; btns.hidden = false; }
+    if (t) { line.textContent = `二軍球隊：${t.name}`; btns.hidden = true; } else { line.textContent = '二軍球隊'; btns.hidden = false; }
   };
   for (const t of TEAMS) {
     const b = el('button', 'chip', t.short); b.type = 'button'; b.dataset.team = t.id;
@@ -167,7 +167,7 @@ const evenPoints = kind => { const c = { kind, points: kind === 'bat' ? { [CREAT
 const defaults = kind => ({ kind, [kind === 'bat' ? 'pos' : 'role']: kind === 'bat' ? 'SS' : 'SP', [kind === 'bat' ? 'bats' : 'throws']: 'R', body: presetBody('normal'), ht: presetHt('normal'),
   look: { head: 0, skin: 0, hair: 0 }, points: evenPoints(kind), ...(kind === 'pit' ? { pitches: [CREATE.pitches[0]] } : {}) });   /* #1153: a new pitcher starts with the fastball only */
 /* #1153: one line on the trade-off, by how many pitches he starts with (no numbers the code cannot back) */
-export const PITCH_LINE = n => n <= 1 ? '只練直球：升得最快。' : n === 2 ? '兩種球：比較多變，升一軍慢一點。' : '三種球：最多變，升一軍最慢。';
+export const PITCH_LINE = n => n <= 1 ? '一種球：升最快' : n === 2 ? '兩種球：升較慢' : '三種球：升最慢';
 
 function buildMaker(key, state) {
   const s = $('maker'); s.replaceChildren();
@@ -251,13 +251,13 @@ function buildMaker(key, state) {
     for (const k of keys) slider(BODY[k], 0, CREATE.bodyMax, state.body[k], BODY[k], v => {   /* stops where the other two leave room */
       const others = keys.reduce((t, o) => t + (o === k ? 0 : state.body[o]), 0); return (state.body[k] = Math.min(v, CREATE.bodyMax - others)); }, '%');
     slider('身高', lo, hi, Math.round(state.ht * 100), '身高（公分）', v => { state.ht = v / 100; return v; }, ' cm', hgrid);
-    fine.append(el('summary', null, '細調'), el('p', 'left', `三項加起來最多 ${CREATE.bodyMax}%`), grid);   /* #1137: the three body sliders sit behind 細調 */
+    fine.append(el('summary', null, '細調'), el('p', 'left', `合計 ≤ ${CREATE.bodyMax}%`), grid);   /* #1137: the three body sliders sit behind 細調 */
     box.append(hgrid, fine); return box;
   }
   /* #1153: 球種. 直球 is fixed on; up to CREATE.starterPitches - 1 others toggle. A tap over the limit does nothing and says why. */
   function pitchBlock() {
     const box = el('fieldset', 'field pitches'), row = el('div', 'chips'), line = el('p', 'left pitch-line'), warn = el('p', 'left need'), max = CREATE.starterPitches;
-    warn.setAttribute('role', 'status'); box.append(el('legend', null, `球種（直球固定，最多再加 ${max - 1} 種）`), row, line, warn);
+    warn.setAttribute('role', 'status'); box.append(el('legend', null, `球種 最多 ${max} 種`), row, line, warn);
     const paint = () => {
       for (const b of row.children) { const on = state.pitches.includes(b.dataset.v); b.setAttribute('aria-pressed', String(on)); }
       line.textContent = PITCH_LINE(state.pitches.length);
@@ -267,7 +267,7 @@ function buildMaker(key, state) {
       if (n === CREATE.pitches[0]) { b.disabled = true; b.title = '直球一定有'; }
       else b.onclick = () => {
         const on = state.pitches.includes(n);
-        if (!on && state.pitches.length >= max) { warn.textContent = `最多 ${max} 種球（含直球）。先取消一種再選。`; return; }
+        if (!on && state.pitches.length >= max) { warn.textContent = `最多 ${max} 種`; return; }
         warn.textContent = ''; state.pitches = CREATE.pitches.filter(x => x === n ? !on : state.pitches.includes(x)); paint(); refresh();
       };
       row.appendChild(b);

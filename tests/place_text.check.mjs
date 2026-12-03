@@ -8,7 +8,7 @@ const problems = [], bad = m => problems.push(m), LINE_MAX = 20;
 if (ME_TEXT !== PLACE_TEXT) bad('ui/site/me.js keeps its own place text');
 const agentSrc = readFileSync(new URL('../ui/agent.js', import.meta.url), 'utf8');
 if (/second:\s*\['二軍'/.test(agentSrc)) bad('ui/agent.js keeps its own place text');
-if (placeLabel('free') !== '自由市場：等球隊來挑。' || placeLabel('second') !== '二軍：明天開始出賽，每場都有成績單。') bad(`placeLabel changed: ${placeLabel('free')}`);
+if (placeLabel('free') !== '自由市場' || placeLabel('second') !== '二軍') bad(`placeLabel is not the name only (#1296): ${placeLabel('free')}`);
 if (lacksHtml('second') !== '') bad('二軍 got a lacks line');
 const line = lacksHtml('free'), crossed = [...line.matchAll(/<s [^>]*>(.*?)<\/s>/g)].map(m => m[1]);
 if (crossed.length !== FREE_LACKS.length || FREE_LACKS.some(([i, t], k) => crossed[k] !== i + t)) bad(`lacks line items: ${crossed}`);

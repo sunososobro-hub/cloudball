@@ -36,7 +36,7 @@ if (!t.includes('&lt;b&gt;王大明') || t.includes('李二軍') || t.includes('
 if (!m.includes('李二軍') || m.includes('陳自由')) bad('minors tab must list tier 2 only');
 if (!f.includes('陳自由') || f.includes('李二軍')) bad('free agents tab must list tier 3 only');
 if (g.indexOf('2026-11-22') > g.indexOf('2026-11-21') || !g.includes('href="play.html"') || g.includes('opening.json') || g.includes('javascript:')) bad('games tab: newest first, safe link only');
-if (!/還沒有自己的球員/.test(myPlayerView(full, '')) || !/找不到/.test(myPlayerView(full, 'zzz')) || !myPlayerView(full, 'a2').includes('二軍')) bad('my player tab: empty state, unknown id, tier shown');
+if (!/還沒有球員/.test(myPlayerView(full, '')) || !/找不到/.test(myPlayerView(full, 'zzz')) || !myPlayerView(full, 'a2').includes('二軍')) bad('my player tab: empty state, unknown id, tier shown');
 for (const [what, html] of [['no player', myPlayerView(full, '')], ['unknown id', myPlayerView(full, 'zzz')], ['player', myPlayerView(full, 'a1')]])
   /* #1029 made the no-player view two doors (<a class="door" href="agent.html">), so the link may carry a class */
   if (!/<a (?:class="[^"]*" )?href="agent\.html">/.test(html)) bad(`my player tab (${what}) must link to agent.html (#341)`);
@@ -175,19 +175,19 @@ if (/https?:\/\/(?!fonts\.|github\.com\/sunososobro)/.test(html + page)) bad('th
 /* #1093 part 1: 下一次覺醒抽 N / 14 from the effort days; hidden at age >= 30 and without effort; never the potential */
 { const base = { name: '汗', age: 22, role: 'B', pos: 'SS', overall: 60, abilities: {}, team: null, tier: 3, lift: 2 };
   const rr = p => render('me', { teams: {}, teamList: [], players: { w1: { ...base, ...p } }, games: [] }, 'w1');
-  if (!/<dt>覺醒<\/dt><dd>下一次覺醒抽 9 \/ 14<\/dd>/.test(rr({ effort: 9 }))) bad('me: 下一次覺醒抽 9 / 14 missing at 9 effort days');
-  if (!/下一次覺醒抽 3 \/ 14/.test(rr({ effort: 17 }))) bad('me: progress must wrap after 14 effort days (17 -> 3 / 14)');
-  if (!/下一次覺醒抽 0 \/ 14/.test(rr({ effort: 0 }))) bad('me: 0 effort days must show 0 / 14');
+  if (!/<dt>覺醒<\/dt><dd><span class="bar"[^>]*><i style="width:64%"><\/i><\/span> 9 \/ 14<\/dd>/.test(rr({ effort: 9 }))) bad('me: 覺醒 bar + 9 / 14 missing at 9 effort days');
+  if (!/ 3 \/ 14<\/dd>/.test(rr({ effort: 17 }))) bad('me: progress must wrap after 14 effort days (17 -> 3 / 14)');
+  if (!/ 0 \/ 14<\/dd>/.test(rr({ effort: 0 }))) bad('me: 0 effort days must show 0 / 14');
   if (/覺醒/.test(rr({}))) bad('me: a player without effort shows the roll line');
   if (/覺醒/.test(rr({ effort: 9, age: 30 }))) bad('me: the roll line must be hidden from age 30');
   if (/pot/i.test(rr({ effort: 9 }))) bad('me: the page mentions the potential'); }
 /* #1093 part 3: 最多還剩 N 抽 = 30 - age, shown honestly as 0 from 30, only with effort; never the potential */
 { const base = { name: '汗', age: 22, role: 'B', pos: 'SS', overall: 60, abilities: {}, team: null, tier: 3, lift: 2 };
   const rl = p => render('me', { teams: {}, teamList: [], players: { w1: { ...base, ...p } }, games: [] }, 'w1');
-  if (!/<dt>剩餘<\/dt><dd>最多還剩 8 抽<\/dd>/.test(rl({ effort: 9 }))) bad('me: 最多還剩 8 抽 missing at age 22');
-  if (!/最多還剩 0 抽/.test(rl({ effort: 9, age: 30 }))) bad('me: age 30 must show 最多還剩 0 抽');
-  if (!/最多還剩 0 抽/.test(rl({ effort: 9, age: 34 }))) bad('me: age 34 must show 最多還剩 0 抽, never a negative');
-  if (/最多還剩/.test(rl({}))) bad('me: a player without effort shows rolls left');
+  if (!/<dt>剩餘<\/dt><dd>剩 8 抽<\/dd>/.test(rl({ effort: 9 }))) bad('me: 最多還剩 8 抽 missing at age 22');
+  if (!/剩 0 抽/.test(rl({ effort: 9, age: 30 }))) bad('me: age 30 must show 最多還剩 0 抽');
+  if (!/剩 0 抽/.test(rl({ effort: 9, age: 34 }))) bad('me: age 34 must show 最多還剩 0 抽, never a negative');
+  if (/剩 \d+ 抽/.test(rl({}))) bad('me: a player without effort shows rolls left');
   if (/pot/i.test(rl({ effort: 9 }))) bad('me: the page mentions the potential'); }
 console.log(problems.length ? problems.map(p => 'FAIL ' + p).join('\n') : `OK site data (${any ? 'real files + ' : ''}fixtures, empty lists, ${TABS.length} tabs)`);
 process.exit(problems.length ? 1 : 0);

@@ -3,6 +3,8 @@
  *   - a division season (round robin + final) does not meet every pair once in the round-robin nights, or a guild plays twice in one night;
  *   - the last night of a division season is not a game of its top two; a lone guild has a game;
  *   - the same inputs (any input order) give different output, or `night` wraps wrongly.
+ *   - #1308: with `teams` an active guild (lone, bye, non-finalist, any count) does not play exactly one game a night, a resting or dormant one
+ *     plays, a guild meets one computer team two nights in a row, or a plan without `teams` gains a key.
  * Usage: node tests/guild_schedule.check.mjs */
 import * as P from '../league/guild_schedule.js';
 
@@ -48,6 +50,31 @@ for (const n of [2, 3, 4, 5, 8]) {
 { const p = P.nightPlan({ guilds: mk(1), night: 3 }); if (p.divisions[0].games.length) bad('a lone guild has a game'); }
 { const a = mk(11), b = a.slice().reverse();
   for (let night = 0; night < 12; night++) if (JSON.stringify(P.nightPlan({ guilds: a, night })) !== JSON.stringify(P.nightPlan({ guilds: b, night }))) bad(`input order changes night ${night}`); }
+
+/* #1308 part 1: one game a night for every active guild */
+{ const teams = ['t0', 't1', 't2', 't3', 't4', 't5'];
+  for (const n of [1, 2, 3, 7, 8, 9, 17, 26]) {
+    const gs = mk(n).concat(n > 2 ? [{ id: 'zrest', power: 50, rest: true }, { id: 'zdorm', power: 50, idleDays: 99 }] : []);
+    const last = {};
+    for (let night = 0; night < 20; night++) {
+      const pl = P.nightPlan({ guilds: gs, night, teams, season: 3 }), count = {};
+      for (const d of pl.divisions) for (const g of d.games) for (const id of [g.home, g.away]) count[id] = (count[id] || 0) + 1;
+      for (const g of pl.npcGames) { count[g.guild] = (count[g.guild] || 0) + 1; if (!teams.includes(g.team)) bad(`${n} guilds night ${night}: unknown computer team ${g.team}`); }
+      for (const g of mk(n)) if (count[g.id] !== 1) bad(`#1308 ${n} guilds night ${night}: ${g.id} plays ${count[g.id] || 0} games`);
+      if (count.zrest || count.zdorm) bad(`#1308 ${n} guilds night ${night}: a resting or dormant guild plays`);
+      const fin = pl.divisions.find(d => d.kind === 'final');
+      if (fin && fin.ids.length > 2 && !fin.byes.every(id => pl.npcGames.some(g => g.guild === id))) bad(`#1308 ${n} guilds night ${night}: a non-finalist sits out the final night`);
+      for (const g of pl.npcGames) { if (last[g.guild] === `${night - 1}|${g.team}`) bad(`#1308 ${g.guild}: computer team ${g.team} two nights in a row`); last[g.guild] = `${night}|${g.team}`; }
+      if (JSON.stringify(pl) !== JSON.stringify(P.nightPlan({ guilds: gs.slice().reverse(), night, teams, season: 3 }))) bad(`#1308 ${n} guilds night ${night}: not deterministic`);
+    }
+  }
+  const lone = P.nightPlan({ guilds: mk(1), night: 0, teams, season: 1 });
+  if (lone.npcGames.length !== 1 || lone.npcGames[0].guild !== 'g00') bad('#1308: a lone guild does not play the computer');
+  if ('npcGames' in P.nightPlan({ guilds: mk(3), night: 0 })) bad('#1308: a plan without teams gained npcGames');
+  if (P.cpuTeamFor(['only'], 1, 5, 'g00') !== 'only') bad('#1308: one team in the pool must still be drawn');
+  /* the draw comes from (season, night, guild): some guild gets another team in another season */
+  if (mk(9).every(g => P.cpuTeamFor(teams, 1, 4, g.id) === P.cpuTeamFor(teams, 2, 4, g.id))) bad('#1308: the season does not reach the draw');
+}
 
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log('guild_schedule.check: ok');

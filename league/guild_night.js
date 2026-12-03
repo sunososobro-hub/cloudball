@@ -20,7 +20,8 @@
  *   freeze(exp, date, commit)               the lock snapshot (sorted by id; only public fields)
  *   fixtures(ids, night)                    the pairings of a night: circle method over the sorted ids, a bye when the count is odd
  *   shardOf(key)                            0..LINE_SHARDS-1 (FNV-1a of the key)
- *   gamesOf(ids, night, plan?)              the night's games: the plan's (guild_schedule.nightPlan, #917 part 3) or the old round robin
+ *   gamesOf(ids, night, plan?)              the night's games: the plan's (guild_schedule.nightPlan, #917 part 3) or the old round robin; #1308: then the
+ *                                           plan's `npcGames` as { home: guild, away: 'cpu:<team>', vs: 'npc' } (lines for the guild only, no W-L)
  *   guildNight({ exp, date, commit, season, night, prev, plan?, moves?, play, rosterOf, beacon?, round?, last? })   the kinds of file above
  *   lockFile({ exp, date, commit, round?, night?, plan? })  { path, text } of the lock alone: the only file public before kickoff (#917 part 3);
  *     with `plan` (and `night`) it also carries `pairs` = [ { home, away } ], the night's games in gamesOf order (#979 part 4): who plays whom is not a seed,
@@ -93,8 +94,23 @@ export function fixtures(ids, night) {
 export function gamesOf(ids, night, plan) {
   if (!plan) return fixtures(ids, night);
   const known = new Set(ids);
-  return (plan.divisions || []).flatMap(d => d.games).filter(g => g && g.home !== g.away && known.has(g.home) && known.has(g.away));
+  const games = (plan.divisions || []).flatMap(d => d.games).filter(g => g && g.home !== g.away && known.has(g.home) && known.has(g.away));
+  /* #1308 part 1: then the games against a computer team (the guild at home), in the plan's order */
+  for (const g of plan.npcGames || []) if (g && known.has(g.guild) && typeof g.team === 'string' && g.team) games.push({ home: g.guild, away: CPU_PREFIX + g.team, vs: 'npc' });
+  return games;
 }
+
+/* #1308 part 1: a computer team side = a pseudo guild with that league team as base and no members (its 一軍 NPC roster, guild_base.baseFor;
+ * nobody's lines count). Never in the lock's guilds: its id `cpu:<team>` in a pair is enough to rebuild it, in the tool and in the browser. */
+export const CPU_PREFIX = 'cpu:';
+export const isCpu = id => typeof id === 'string' && id.startsWith(CPU_PREFIX) && id.length > CPU_PREFIX.length;
+export const cpuGuild = id => ({ id, name: id.slice(CPU_PREFIX.length), base: id.slice(CPU_PREFIX.length), settings: null, members: [] });
+export const withCpu = (byGuild, games) => {
+  const out = { ...byGuild };
+  for (const g of games) for (const id of [g.home, g.away]) if (!out[id] && isCpu(id)) out[id] = cpuGuild(id);
+  return out;
+};
+const pairOf = ({ home, away, vs }) => (vs === 'npc' ? { home, away, vs } : { home, away });
 
 const lockText = lock => JSON.stringify(lock) + '\n';
 const withRound = (lock, round) => (round === undefined ? lock : { ...lock, round });
@@ -104,7 +120,7 @@ export function lockFile({ exp, date, commit, round, night, plan }) {
   const lock = withRound(freeze(exp, date, commit), round);
   if (plan !== undefined) {
     if (!Number.isInteger(night) || night < 0) throw new Error('lockFile: a plan needs the night as a whole number');
-    lock.pairs = gamesOf(lock.guilds.map(g => g.id), night, plan).map(({ home, away }) => ({ home, away }));
+    lock.pairs = gamesOf(lock.guilds.map(g => g.id), night, plan).map(pairOf);
   }
   return { path: `${GUILD_DIR}/lock-${date}.json`, text: lockText(lock) };
 }
@@ -132,7 +148,7 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, plan, 
   if (beacon !== undefined && (!isBeacon(beacon) || round === undefined)) throw new Error('guildNight: beacon must be 64 hex digits and come with its round');
   const lf = lockFile({ exp, date, commit, round, night, plan }), lh = beacon === undefined ? null : lockHash(lf.text);
   const seedOf = (home, away, n) => (lh ? kickoffSeed({ beacon, lockHash: lh, commit, home, away, replay: n }) : (fnv(`${date}|${home}|${away}`) + n * 7919) >>> 0);
-  const lock = freeze(exp, date, commit), ids = lock.guilds.map(g => g.id), byGuild = Object.fromEntries(lock.guilds.map(g => [g.id, g]));
+  const lock = freeze(exp, date, commit), ids = lock.guilds.map(g => g.id), plays = gamesOf(ids, night, plan), byGuild = withCpu(Object.fromEntries(lock.guilds.map(g => [g.id, g])), plays);
   const table = prev.standings && prev.standings.season === season
     ? { teams: structuredClone(prev.standings.teams), order: ids.slice(), games: structuredClone(prev.standings.games || []) }
     : S.newStandings(ids);
@@ -140,9 +156,10 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, plan, 
   table.order = ids.slice();
   const games = [], shards = {};
   const shardRows = i => shards[i] || (shards[i] = structuredClone((prev.lines && prev.lines[i]) || {}));
-  for (const { home, away } of gamesOf(ids, night, plan)) {
+  for (const { home, away, vs } of plays) {
     const done = playGame({ home, away, byGuild, seedOf, play, rosterOf, standinSeed: lh || `${date}` }), { r } = done, lines = {};
     [away, home].forEach((gid, k) => {
+      if (isCpu(gid)) return;   /* #1308: a computer team keeps no lines */
       for (const [name, v] of Object.entries((r.pitchers && r.pitchers[k]) || {})) {
         const key = `${gid}:${name}`, row = PIT_COLS.map((c, i) => v[i] | 0), sh = shardRows(shardOf(key));
         lines[key] = row;
@@ -155,8 +172,8 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, plan, 
         (sh[key] = sh[key] || []).push([night, ...row]);
       }
     });
-    S.applyResult(table, { home, away, homeRuns: r.score[1], awayRuns: r.score[0] });
-    games.push({ home, away, seed: done.seed, replays: done.replays, score: r.score.slice(), lines: sortKeys(lines) });
+    if (vs !== 'npc') S.applyResult(table, { home, away, homeRuns: r.score[1], awayRuns: r.score[0] });   /* #1308: a computer game is not in the W-L */
+    games.push({ home, away, ...(vs === 'npc' ? { vs } : {}), seed: done.seed, replays: done.replays, score: r.score.slice(), lines: sortKeys(lines) });
   }
   const files = {};
   const put = (path, v) => { files[path] = JSON.stringify(v) + '\n'; };

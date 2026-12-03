@@ -66,7 +66,7 @@ export function callupText(players, id) {
   const c = callupOf(players, id); if (!c) return '';
   if (c.status === STATUS.up) return STATUS.up;
   if (c.status === STATUS.wait) return `ready，但${STATUS.wait} #${c.queue}（${c.pos}）`;
-  return `${STATUS.farm}：綜合還沒到一軍該位置最弱先發`;
+  return `${STATUS.farm}：綜合不足`;
 }
 
 /* the placeholder the 我的球員 tab draws for `#me/train`; mountTrain fills it */
