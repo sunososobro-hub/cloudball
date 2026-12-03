@@ -8,7 +8,7 @@ import { moveStep, limited, dayOf } from './caps.js';
 import { wantedBy, recommendFor, RECOMMEND_AFTER_DAYS } from '../../league/guild_wanted.js';
 import { popOf } from '../../league/guild_pop.js';
 import { POP_DAYS } from '../../league/predict.js';
-import { utc8Day, leadLock, lockRound } from '../../league/effort.js';
+import { utc8Day, leadLock, lockRound, LEAD_PID } from '../../league/effort.js';
 import { kickoffOf, KICKOFF_UTC_HOUR, MAX_WAIT_SEC } from '../../league/guild_nightly.js';
 import { TEAMS } from '../../league/teams.js';
 import { NAME_MAX as PLAYER_NAME_MAX, nameProblem as playerNameProblem } from '../../league/freeagents.js';
@@ -507,7 +507,7 @@ export const exportPage = guarded(async ({ request, db }) => {
  * (league/pred_hits.js locksOf). A page-level list, so the guild objects the nightly lock freezes stay as they were. One row per lock:
  * { pid, guild, d (UTC+8 day), n, pick, lockedAt, roles }, sorted by pid, d, n. A member without locks adds nothing.
  * #1303 part 5: a playerless 領隊's locks (guild_saves.preds, POST /api/guild/pred) come as pid LEAD_PID(guild) with roles ['leader']. */
-export const LEAD_PID = guildId => `lead:${guildId}`;
+export { LEAD_PID };
 export const predsOf = mem => {
   const out = [];
   for (const r of mem) {

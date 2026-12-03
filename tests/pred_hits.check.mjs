@@ -6,6 +6,9 @@
  *   - the shard is not keyed by guild and role: a hit of a 'coach' lock misses guilds[g].coach, a holder of both roles is not paid as
  *     leader only, a miss lands in a role list, a member with a counted game misses `played`,
  *   - a game that could not be recomputed is not void, a game past PRED_GAMES or a duplicate game n is kept,
+ *   - #1303 part 5: a playerless 領隊's lock (pid LEAD_PID(guild)) is not judged as that guild's 領隊 row: its hit misses guilds[g].leader
+ *     or 人氣 (league/guild_pop.js popOf), it lands in `played` or pays a member's own / team draw (league/pred_fold.js jackDraws), or a lead
+ *     pid of another guild, without a guild or with a non-team pick is not void,
  *   - the same entries in another order give other bytes, or league/pred_hits.js touches Math.random, Date, fetch or the network,
  *   - locksOf (part 3) keeps a lock of another day or a second lock of the same (pid, n), or its round is not lockRound(lockedAt),
  *   - replayLock judges a game it cannot rebuild as locked (no game, other guild / commit, no beacon, no matchup, changed lineup hash,
@@ -19,7 +22,11 @@ import * as engine from '../engine/index.js';
 import { computeOdds, oddsSeed, gameSeed, lineupHash } from '../league/odds.js';
 import { menu, PRED_GAMES } from '../league/predict.js';
 import { gameOutcome, pickHit, paidRoles, hitsShard, locksOf, replayLock } from '../league/pred_hits.js';
-import { lockRound, predSeed } from '../league/effort.js';
+import { lockRound, predSeed, LEAD_PID } from '../league/effort.js';
+import { isLeadPid } from '../league/pred_hits.js';
+import { popOf } from '../league/guild_pop.js';
+import { jackDraws } from '../league/pred_fold.js';
+import { pay, POP_SCALE } from '../league/predict.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bad = [], fail = m => bad.push(m);
@@ -78,6 +85,29 @@ if (JSON.stringify(paidRoles(['coach', 'leader', 'admin'])) !== '["leader"]' || 
 const shuffled = hitsShard('2026-12-02', 'abc1234', [...entries.slice(0, 4).reverse(), ...entries.slice(4)]);
 if (JSON.stringify(shuffled) !== JSON.stringify(s)) fail('entry order changed the shard bytes');
 
+/* 3b. #1303 part 5: a playerless 領隊's locks are his guild's 領隊 rows, and pay nobody's own player */
+const LG = 'g9', LP = LEAD_PID(LG);
+const leadEntries = [
+  { pid: LP, guildId: LG, n: 1, pick: { id: 'win', p: 0.4 }, roles: ['leader'], slot: null, outcome: W },
+  { pid: LP, guildId: LG, n: 2, pick: { id: 'runs-over-6.5', p: 0.5 }, roles: [], slot: null, outcome: L },
+  { pid: LP, guildId: LG, n: 3, pick: { id: 'hit', p: 0.6 }, roles: ['leader'], slot: 2, outcome: W },
+  { pid: LEAD_PID('g1'), guildId: LG, n: 1, pick: { id: 'win', p: 0.4 }, roles: ['leader'], slot: null, outcome: W },
+  { pid: LEAD_PID('g8'), guildId: null, n: 1, pick: { id: 'win', p: 0.4 }, roles: ['leader'], slot: null, outcome: W },
+  { pid: 'pm9', guildId: LG, n: 1, pick: { id: 'win', p: 0.5 }, roles: [], slot: 4, outcome: W },
+];
+const ls = hitsShard('2026-12-02', 'abc1234', leadEntries), g9 = ls.guilds[LG];
+if (!isLeadPid(LP) || isLeadPid('pm9') || isLeadPid(null)) fail('isLeadPid');
+if (!g9 || JSON.stringify(g9.leader) !== JSON.stringify([{ pid: LP, n: 1, p: 0.4 }])) fail(`a 領隊 lock hit (roles even empty) must pay g9 leader only once: ${JSON.stringify(g9 && g9.leader)}`);
+if (g9.coach.length) fail('a 領隊 lock must never pay the coach row');
+if (JSON.stringify(g9.played) !== '["pm9"]') fail(`the playerless 領隊 is not a member who played: ${JSON.stringify(g9.played)}`);
+if (JSON.stringify(ls.players[LP]) !== JSON.stringify([{ n: 1, p: 0.4, hit: true, id: 'win' }, { n: 2, p: 0.5, hit: false, id: 'runs-over-6.5' }, { n: 3, void: true }])) fail(`a 領隊 batter pick must be void: ${JSON.stringify(ls.players[LP])}`);
+if (!ls.players[LEAD_PID('g1')][0].void || (ls.guilds.g1 && ls.guilds.g1.leader.length)) fail('a lead pid of another guild must be void and pay nobody');
+if (!ls.players[LEAD_PID('g8')][0].void || Object.keys(ls.guilds).includes('null')) fail('a lead pid without a guild must be void');
+if (popOf([ls], LG, '2026-12-02') !== Math.round(pay(0.4) * POP_SCALE)) fail(`人氣 of g9 must count the 領隊 hit: ${popOf([ls], LG, '2026-12-02')}`);
+const md = jackDraws('seed-m', 20789, 'pm9', ls);
+if (md.length !== 1 || md[0].src !== 'own' || md[0].n !== 1) fail(`the 領隊 hit must give the member no own or team 大覺醒 draw: ${JSON.stringify(md)}`);
+if (JSON.stringify(hitsShard('2026-12-02', 'abc1234', [...leadEntries].reverse())) !== JSON.stringify(ls)) fail('a 領隊 shard: entry order changed the bytes');
+
 /* 4. part 3: the export locks and the replay of one lock */
 const T = Date.UTC(2026, 11, 2, 3), D8 = 20789, COMMIT = 'c'.repeat(40), BEACON = 'ab'.repeat(32);
 const GAME = { opp: M.oppId, guild: M.guildId, date: M.date, hash: lineupHash(rosters[0]), slot: SLOT, sp: true, commit: COMMIT };
@@ -91,6 +121,9 @@ const want = gameOutcome(engine.simGame(predSeed(BEACON, 'pa', 1), {}, { teams: 
 if (JSON.stringify(ok.outcome) !== JSON.stringify(want)) fail('replayLock: the outcome is not the game seeded predSeed(beacon, pid, n)');
 if (ok.pick.p !== odds.team.win || ok.slot !== SLOT || ok.guildId !== 'g1') fail(`replayLock: p must be the nightly table's ${odds.team.win}, got ${ok.pick.p} (browser said 0.31)`);
 if (JSON.stringify(replayLock(locks[0], A)) !== JSON.stringify(ok)) fail('replayLock: the same lock replayed twice differs (rule 11)');
+const leadLockRow = { ...locks[0], pid: LEAD_PID('g1'), roles: ['leader'] };
+const leadOut = replayLock(leadLockRow, A);
+if (JSON.stringify(leadOut.outcome) !== JSON.stringify(gameOutcome(engine.simGame(predSeed(BEACON, LEAD_PID('g1'), 1), {}, { teams: [0, 1], starters: M.starters, rosters })))) fail('replayLock: a 領隊 lock is the game seeded predSeed(beacon, lead pid, n)');
 const other = [rosters[0], engine.ROSTERS[2]], swapped = { ...rosters[0], bat: [rosters[0].bat[1], rosters[0].bat[0], ...rosters[0].bat.slice(2, 9)] };
 const voids = {
   'no game': [{ ...locks[0], pick: { id: 'win', p: 0.3 } }, A],
