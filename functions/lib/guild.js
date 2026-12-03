@@ -161,7 +161,10 @@ export const mine = guarded(async ({ request, db, agent }) => {
   /* #1233: a fan guild's own page shows 球團人氣 N (a 系統工會 has none) */
   const view = g ? await viewOf(db, g, agent.id) : null;
   if (view && !view.system) view.pop = popOf(await popShards(getJson), g.id, isoOfDay(utc8Day(Date.now()) - 1));
-  return json(200, { ok: true, guild: view, hasPlayer: await hasPlayer(db, agent.id), market: g ? null : await marketOf(db, agent, Date.now(), getJson), invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
+  const hp = await hasPlayer(db, agent.id);
+  /* #1303 part 5b: a playerless 領隊 of a fan guild gets today's 預測 lock count (POST /api/guild/pred), so his 友誼賽 box draws game n + 1 of the slate */
+  const leadGames = view && !view.system && g.leader === agent.id && !hp ? await leadGamesToday(db, agent.id, Date.now()) : null;
+  return json(200, { ok: true, guild: view, hasPlayer: hp, leadGames, market: g ? null : await marketOf(db, agent, Date.now(), getJson), invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
 }, { needKey: true });
 
 /* POST /api/guild { name, recruit? }: found a guild; the founder is 領隊 and 總教練 and the first member. No base team (#1001): a `base` in the body is ignored,
@@ -356,6 +359,14 @@ export const rest = guarded(async ({ request, db, agent }) => {
   await db.prepare('UPDATE guilds SET rest = ?2 WHERE id = ?1').bind(g.id, now).run();
   return json(200, { ok: true, guild: await viewOf(db, { ...g, rest: now }, agent.id) });
 }, { needKey: true });
+
+/* #1303 part 5b: how many 預測 locks a playerless 領隊 holds for today's UTC+8 day (guild_saves.preds, leadLock); 0 when none or unreadable */
+export const leadGamesToday = async (db, agentId, now) => {
+  const row = await db.prepare('SELECT preds FROM guild_saves WHERE agent_id = ?1').bind(agentId).first().catch(() => null);
+  let p = null; try { p = row && row.preds ? JSON.parse(row.preds) : null; } catch (e) { p = null; }
+  const today = p && p[utc8Day(now)];
+  return Array.isArray(today) ? today.length : 0;
+};
 
 /* POST /api/guild/pred { pick } (#1303 part 5): a 領隊 without a player locks a team pick (勝 / 敗 / 總分, league/effort.js LEAD_PICK) of his
  * guild's 友誼賽 into his guild_saves.preds (leadLock: at most EFFORT_GAMES_FULL a UTC+8 day, no growth credit: he has no player). One write,

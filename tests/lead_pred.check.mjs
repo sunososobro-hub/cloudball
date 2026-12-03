@@ -5,12 +5,14 @@
  *   - the lock writes anything but his one guild_saves row, or a refused lock writes at all;
  *   - the export does not carry his locks as pid lead:<guild> with roles ['leader'], or carries them twice;
  *   - leadLock is not pure / deterministic, keeps days older than PRED_KEEP_DAYS, or numbers locks wrong;
- *   - an old guild_saves table without the preds column is not migrated.
+ *   - an old guild_saves table without the preds column is not migrated;
+ *   - (part 5b) GET /api/guild does not give the playerless 領隊 his lock count today (leadGames), or gives one to anyone else.
  * Usage: node tests/lead_pred.check.mjs */
 import { createRequire } from 'node:module';
 import * as agents from '../functions/lib/agents.js';
 import * as guild from '../functions/lib/guild.js';
 import { TEAMS } from '../league/teams.js';
+import { leadOnly } from '../ui/friendly_pick.js';
 import { leadLock, LEAD_PICK, PRED_KEEP_DAYS, EFFORT_GAMES_FULL, lockRound } from '../league/effort.js';
 
 const require = createRequire(import.meta.url);
@@ -68,6 +70,11 @@ is('no pick', await pr(kl), 400, 'invalid');
 is('a pick out of range', await pr(kl, { id: 'win', p: 0.01 }), 400, 'invalid');
 is('a fan with no guild', await pr(kn, { id: 'win', p: 0.5 }), 404, 'none');
 
+/* #1303 part 5b: GET /api/guild tells the playerless 領隊 his locks today (leadGames), so the box draws slate game n + 1 */
+const lg = async k => (await call(guild.mine, env, { k })).body;
+{ const g0 = await lg(kl); if (!leadOnly(g0?.guild, g0?.hasPlayer)) bad('the guild page must put the playerless 領隊 in lead-only mode (ui/friendly_pick.js leadOnly)');
+  if (g0?.leadGames !== 0 || g0?.hasPlayer !== false) bad(`a fresh 領隊 must read leadGames 0, hasPlayer false, got ${JSON.stringify({ leadGames: g0?.leadGames, hasPlayer: g0?.hasPlayer })}`); }
+{ const gn = await lg(kn); if (gn?.leadGames !== null) bad(`a fan who leads nothing must get leadGames null, got ${gn?.leadGames}`); }
 const before = total();
 const r1 = await pr(kl, { id: 'win', p: 0.55 }); is('the 領隊 locks 勝', r1, 200);
 if (r1.body?.locked !== true || r1.body?.n !== 1 || !Number.isInteger(r1.body?.round)) bad(`the first lock must answer locked, n 1 and a round, got ${JSON.stringify(r1.body)}`);
@@ -77,6 +84,7 @@ const snap = predsRow();
 const hit = await pr(kl, { id: 'hit', p: 0.5 }); is('a batter pick', hit, 200);
 if (hit.body?.locked !== false || predsRow() !== snap) bad('a batter pick must lock nothing and write nothing');
 const r3 = await pr(kl, { id: 'lose', p: 0.45 }); if (r3.body?.n !== 3) bad(`the third lock must be n 3, got ${JSON.stringify(r3.body)}`);
+{ const g3 = await lg(kl); if (g3?.leadGames !== 3) bad(`after 3 locks GET must say leadGames 3, got ${g3?.leadGames}`); }
 const at3 = predsRow(), r4 = await pr(kl, { id: 'win', p: 0.55 });
 if (r4.body?.locked !== false || predsRow() !== at3) bad(`lock ${EFFORT_GAMES_FULL + 1} in a day must lock nothing and write nothing`);
 
@@ -86,6 +94,7 @@ if (mk.status !== 201) bad(`member create: ${mk.status} ${JSON.stringify(mk.body
 if (mk.status === 201) {
   await call(guild.mine, env, { k: km });
   const m = await pr(km, { id: 'win', p: 0.5 });
+  const mg = await lg(km); if (mg?.leadGames !== null) bad(`a member with a player must get leadGames null, got ${mg?.leadGames}`);
   if (m.status === 200) bad(`a fan who is not a 領隊 must not lock a guild 預測, got ${m.status} ${JSON.stringify(m.body)}`);
 }
 /* legacy dual role: a 領隊 who still has a player locks through /api/player/game */

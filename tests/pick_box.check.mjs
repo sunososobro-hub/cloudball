@@ -3,7 +3,7 @@
  * the risk steps do not split PRED_P_MIN..PRED_P_MAX or do not all carry the same 大覺醒 odds per game; a batter / pitcher pick names the wrong ability;
  * the order ignores the role (team picks first for 領隊 / 總教練, own picks first otherwise); role lines are missing or shown
  * to someone without the role; a click does not mark exactly one choice or does not call onPick; 「下注」 shows up. */
-import { pickChoices, pickBox, abilityOf, riskOf, RISK, SAME_ODDS_NOTE } from '../ui/pick_box.js';
+import { pickChoices, pickBox, abilityOf, riskOf, RISK, SAME_ODDS_NOTE, LEAD_LINE } from '../ui/pick_box.js';
 import { menu, oddsOf, jackChance, JK_PER_GAME, PRED_P_MIN, PRED_P_MAX } from '../league/predict.js';
 
 let bad = 0;
@@ -91,6 +91,16 @@ for (const set of [c4, lead, coach]) {
 }
 const dials = btns.map(b => b.children.find(n => n.className === 'pick-risk'));
 if (dials.some((d, i) => !d || d.getAttribute('data-risk') !== c4[i].risk || [...d.textContent].filter(x => x === '●').length !== RISK[c4[i].risk].dots)) fail('each button carries its risk dial');
+/* 7. #1303 part 5b: a playerless 領隊's box: team picks only (even when handed own picks), no 「成長 +x」 (he has no player), the team line */
+{
+  const lb = pickBox(doc, c4, null, { lead: true }), lbtn = lb.children.filter(n => n.tag === 'button'), t = text(lb);
+  const teamN = c4.filter(c => /^(win|lose|runs-)/.test(c.id)).length;
+  if (!teamN || lbtn.length !== teamN) fail(`領隊 box: ${lbtn.length} buttons, want the ${teamN} team picks`);
+  if (lbtn.some(b => /練|有安打|全壘打|壘打數/.test(text(b)))) fail('領隊 box offers a player pick');
+  if (t.includes('成長 +') || !t.includes(LEAD_LINE) || t.includes('猜中加成長')) fail('領隊 box wording: ' + t.slice(0, 120));
+  if (t.includes('×') || t.includes('下注')) fail('領隊 box: no 「×」, never 下注');
+  if (!text(pickBox(doc, c4, null)).includes('成長 +')) fail('a player box must still show 成長 +x');
+}
 const empty = pickBox(doc, [], null);
 if (empty.children.some(n => n.tag === 'button')) fail('no choice -> no button');
 

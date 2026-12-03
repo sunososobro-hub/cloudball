@@ -13,10 +13,15 @@
  *                               -> { opp, guild, date, hash, slot, sp, commit }: hash = league/odds.js lineupHash of his nine (the odds seed
  *                               input), slot / sp = whoOf. Data only: the server stores it, the nightly job checks it against the export and
  *                               voids a game it cannot rebuild (a changed lineup = a different hash). Never a payout input by itself.
+ *   leadOnly(view, hasPlayer)   #1303 part 5b: true when the viewer is the 領隊 of a fan guild and has no player (one account = one role):
+ *                               his 友誼賽 預測 is team picks only and locks through POST /api/guild/pred, never /api/player/game.
+ *   leadBody(choice, game)      #1303 part 5b: the JSON body of POST /api/guild/pred, '{"pick":{"id","p","game"?}}', only for a team pick
+ *                               (league/effort.js LEAD_PICK); undefined otherwise (nothing is sent, the game still plays).
  */
 import { guildPlay } from '../league/practice_guild.js';
 import { parseFriendly } from '../league/friendly.js';
 import { lineupHash } from '../league/odds.js';
+import { LEAD_PICK } from '../league/effort.js';
 
 const query = link => { const s = String(link || ''), i = s.indexOf('?'); return new URLSearchParams(i >= 0 ? s.slice(i + 1) : s); };
 
@@ -49,3 +54,8 @@ export function lockGame(matchup, view, { oppId, guildId, date, commit } = {}) {
 
 export const pickBody = (c, game = null) => (c && typeof c.id === 'string' && typeof c.p === 'number' && Number.isFinite(c.p)
   ? JSON.stringify({ pick: { id: c.id, p: c.p, ...(game && typeof game === 'object' ? { game } : {}) } }) : undefined);
+
+export const leadOnly = (view, hasPlayer) => !!view && !view.system && hasPlayer === false
+  && ((view.members) || []).some(m => m && m.me && m.leader);
+
+export const leadBody = (c, game = null) => (c && typeof c.id === 'string' && LEAD_PICK.test(c.id) ? pickBody(c, game) : undefined);

@@ -15,6 +15,8 @@
  *   pickBox(doc, choices, onPick)   a div.pick: title, one line on what counts, an ⓘ note (same 大覺醒 odds per game), one button
  *                             per choice (risk dial, growth gain; aria-pressed on the chosen one), onPick(choice) on a click.
  *                             No choice -> one plain line, no buttons.
+ *   pickBox(doc, choices, onPick, { lead: true })   #1303 part 5b: a playerless 領隊 (no growth of his own): team picks only, the line
+ *                             says a hit pays the team (LEAD_LINE) and no 「成長 +x」 is printed; the role lines carry what it pays.
  * gain is oddsOf(pay) (2.0 at p 0.5): a hit's growth over an average game's share. No 「×」 anywhere on the card (#1299). */
 import { menu, oddsOf, payouts, PRED_GAMES, PRED_P_MIN, PRED_P_MAX } from '../league/predict.js';
 import { ABILITY_LABEL } from './site/shared.js';
@@ -30,6 +32,7 @@ export const RISK = Object.freeze({
 });
 const RISK_DOTS = 3;
 export const SAME_ODDS_NOTE = 'ⓘ 每個預測每場的大覺醒機會都一樣：常中的小、難中的大。';
+export const LEAD_LINE = `只能猜球隊：猜中全隊加小覺醒・人氣。每天前 ${PRED_GAMES} 場算數。`;
 export const riskOf = p => (p >= RISK.small.min - 1e-9 ? 'small' : p >= RISK.medium.min - 1e-9 ? 'medium' : 'big');
 
 const fix = (x, d) => (Math.round(x * 10 ** d) / 10 ** d).toFixed(d);
@@ -52,18 +55,19 @@ export function pickChoices(odds, who = {}) {
   return roles.some(r => LEAD_ROLES.includes(r)) ? [...team, ...own] : [...own, ...team];
 }
 
-export function pickBox(doc, choices, onPick) {
+export function pickBox(doc, choices, onPick, { lead = false } = {}) {
   const el = (tag, cls, text) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const box = el('div', 'pick');
   box.append(el('h4', null, '預測'));
+  if (lead) choices = (choices || []).filter(c => TEAM_IDS.test(c.id));
   if (!choices || !choices.length) { box.append(el('p', 'left', '這場沒有可以預測的項目，直接開始也可以。')); return box; }
-  box.append(el('p', 'left', `選一個預測，猜中加成長。每天前 ${PRED_GAMES} 場算數，之後的好玩而已。`), el('p', 'left', '預測場用昨晚鎖定的陣容。'), el('p', 'left pick-note', SAME_ODDS_NOTE));
+  box.append(el('p', 'left', lead ? LEAD_LINE : `選一個預測，猜中加成長。每天前 ${PRED_GAMES} 場算數，之後的好玩而已。`), el('p', 'left', '預測場用昨晚鎖定的陣容。'), el('p', 'left pick-note', SAME_ODDS_NOTE));
   const buttons = choices.map(c => {
     const b = el('button', 'btn pick-choice'); b.type = 'button';
     b.setAttribute('aria-pressed', 'false');
     const dial = el('span', 'pick-risk', '●'.repeat(RISK[c.risk].dots) + '○'.repeat(RISK_DOTS - RISK[c.risk].dots));
     dial.setAttribute('data-risk', c.risk); dial.setAttribute('title', RISK[c.risk].title); dial.setAttribute('aria-label', RISK[c.risk].title);
-    b.append(el('span', 'pick-label', c.label), el('span', 'pick-gain', `成長 ${c.gain}`), dial);
+    b.append(el('span', 'pick-label', c.label), ...(lead ? [] : [el('span', 'pick-gain', `成長 ${c.gain}`)]), dial);
     if (c.abilityText) b.append(el('span', 'pick-ability', c.abilityText));
     for (const t of c.lines) b.append(el('span', 'pick-line', t));
     b.onclick = () => {
