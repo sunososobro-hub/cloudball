@@ -18,6 +18,10 @@
  *                             { date, commit, players: { pid: [{ n, p, hit, id } | { n, void: true }] },   id = the pick id (#1232 reshape),
  *                               guilds: { guildId: { played: [pid], leader: [{ pid, n, p }], coach: [{ pid, n, p }] } } }
  *                             `played` = members with a counted game that day (team draws need it, #1210); role lists hold verified hits only.
+ *                             #1303 part 5: pid LEAD_PID(guildId) = a playerless 領隊's lock (functions/lib/guild.js predsOf). Judged as a
+ *                             'leader' row of that guild whatever roles it carries; never in `played` (he has no player, so no seat and no
+ *                             draw); only team picks (league/effort.js LEAD_PICK). A lead pid of another guild, no guild or another pick: void.
+ *   isLeadPid(pid)            true for such a pid.
  *   locksOf(pages, day8)      #1208 part 3: the locks of UTC+8 day day8 in the export pages (page-level `preds`, functions/lib/guild.js predsOf),
  *                             one per (pid, n), first wins: [{ pid, guildId, n, pick, lockedAt, roles, round }], round = the drand round
  *                             that seeds the game (league/effort.js lockRound), sorted by pid, n.
@@ -29,7 +33,7 @@
  *                             the engine game seeded predSeed(beacon, pid, n), his side at index 0 as in the odds. */
 import { PRED_GAMES, menu } from './predict.js';
 import { computeOdds, lineupHash } from './odds.js';
-import { lockRound, predSeed } from './effort.js';
+import { lockRound, predSeed, LEAD_PREFIX, LEAD_PID, LEAD_PICK } from './effort.js';
 import { isBeacon } from './kickoff_seed.js';
 
 const MINE = 0;
@@ -69,6 +73,8 @@ export function pickHit(id, out, slot = null) {
   return m[1] === 'k-over' ? out.sp.k > l : out.sp.r <= l;
 }
 
+export const isLeadPid = pid => typeof pid === 'string' && pid.startsWith(LEAD_PREFIX);
+const LEAD_ROLES = Object.freeze(['leader']);
 export const paidRoles = roles => {
   const held = new Set((roles || []).filter(r => LOCK_ROLES.includes(r)));
   return held.has('leader') ? ['leader'] : [...held];
@@ -81,13 +87,15 @@ export function hitsShard(date, commit, entries) {
   for (const e of entries || []) {
     if (!e || typeof e.pid !== 'string' || !Number.isInteger(e.n) || e.n < 1 || e.n > PRED_GAMES || seen.has(`${e.pid}|${e.n}`)) continue;
     seen.add(`${e.pid}|${e.n}`);   /* one record per game n: the first wins */
+    const lead = isLeadPid(e.pid);
+    const leadOk = !lead || (e.guildId != null && e.pid === LEAD_PID(e.guildId) && e.pick && typeof e.pick.id === 'string' && LEAD_PICK.test(e.pick.id));
     const p = e.pick && typeof e.pick.p === 'number' ? e.pick.p : null;
-    const hit = p === null || !e.outcome ? null : pickHit(e.pick.id, e.outcome, e.slot);
+    const hit = !leadOk || p === null || !e.outcome ? null : pickHit(e.pick.id, e.outcome, e.slot);
     (players[e.pid] ||= []).push(hit === null ? { n: e.n, void: true } : { n: e.n, p, hit, id: e.pick.id });   /* id: the fold's reshape key (#1232) */
-    if (e.guildId == null) continue;
+    if (e.guildId == null || !leadOk) continue;
     const g = guild(String(e.guildId));
-    g.played.add(e.pid);
-    if (hit === true) for (const r of paidRoles(e.roles)) g[r].push({ pid: e.pid, n: e.n, p });
+    if (!lead) g.played.add(e.pid);
+    if (hit === true) for (const r of lead ? LEAD_ROLES : paidRoles(e.roles)) g[r].push({ pid: e.pid, n: e.n, p });
   }
   const outPlayers = {};
   for (const pid of Object.keys(players).sort()) outPlayers[pid] = players[pid].sort((a, b) => a.n - b.n);

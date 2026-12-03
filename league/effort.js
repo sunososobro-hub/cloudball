@@ -44,6 +44,9 @@ export function predSeed(beacon, pid, n) {
 const round4 = x => Math.round(x * 10000) / 10000;
 /* #1303 part 5: the team picks of league/predict.js menu (win / lose / runs-over-<line> / runs-under-<line>); a 領隊 has no batter or starter */
 export const LEAD_PICK = /^(win|lose|runs-(over|under)-\d+(\.5)?)$/;
+/* the export pid of a playerless 領隊's locks (functions/lib/guild.js predsOf; league/pred_hits.js hitsShard judges them as his guild's 領隊 rows) */
+export const LEAD_PREFIX = 'lead:';
+export const LEAD_PID = guildId => `${LEAD_PREFIX}${guildId}`;
 export function leadLock(preds, { day8, pick, lockedAt }) {
   const kept = {};
   for (const [d, list] of Object.entries(preds || {})) if (Number(d) > day8 - PRED_KEEP_DAYS && Array.isArray(list)) kept[d] = list;
