@@ -12,7 +12,10 @@
  *   #1308 part 1: with `teams` (league team ids, the 一軍 NPC rosters of the 友誼賽 pool) every active guild plays exactly one game a night: a guild the
  *     plan leaves without an opponent (bye, lone division, non-finalist on the final night) gets `npcGames: [{ guild, team }]` (sorted by guild).
  *     team = cpuTeamFor(teams, season, night, id): drawn from FNV of (season, night, guild id), never chosen; the next team in the list when the draw
- *     equals last night's, so a guild never meets one computer team twice in a row. No `teams` = no key (an old plan stays byte for byte). */
+ *     equals last night's, so a guild never meets one computer team twice in a row. No `teams` = no key (an old plan stays byte for byte).
+ *   #1310 part 6: with `last` (the season's last night, guild_nightly.isLastNight) every division of two or more plays its final (top two by `rank`)
+ *     whatever its round, so the season always ends on finals; the top division's final decides the champion (guild_night.js championOf).
+ *     No `last` = the old plan byte for byte. */
 import { fixtures } from './guild_night.js';
 
 export const DIVISION_SIZE = 8;   /* #800: divisions of 8 by power */
@@ -41,14 +44,14 @@ export function cpuTeamFor(teams, season, night, id) {
 
 export const seasonNights = size => (size < 2 ? 0 : (size % 2 ? size : size - 1) + 1);
 
-export function nightPlan({ guilds, night, rank, teams, season = 0 }) {
+export function nightPlan({ guilds, night, rank, teams, season = 0, last = false }) {
   if (!Number.isInteger(night) || night < 0) throw new Error('nightPlan: night must be a whole number >= 0');
   const power = Object.fromEntries(guilds.map(g => [g.id, g.power]));
   const divisions = divisionsOf(guilds).map(ids => {
     const L = seasonNights(ids.length);
     if (!L) return { ids, kind: 'round', games: [], byes: ids.slice() };
     const k = night % L;
-    if (k === L - 1) {
+    if (k === L - 1 || last === true) {
       const order = (rank ? rank(ids.slice()) : ids).filter(id => ids.includes(id)), top = order.slice(0, 2);
       return { ids, kind: 'final', games: [{ home: top[0], away: top[1] }], byes: ids.filter(id => !top.includes(id)) };
     }
