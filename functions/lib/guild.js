@@ -3,12 +3,12 @@
  * (rule 10). An old guild plays on the roster of one league team (`base`); a member replaces the NPC at his position (part 2).
  * #1001 (owner 2026-11-29): a new guild has no base team (`base` = ''); its empty seats are stand-ins at the lock (league/guild_base.js).
  * One guild per fan: guilds.leader and guild_members.agent_id are unique. */
-import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers, sysRange, hasPlayer, ROLE } from './agents.js';
+import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers, sysRange, hasPlayer, ROLE, cleanPick } from './agents.js';
 import { moveStep, limited, dayOf } from './caps.js';
 import { wantedBy, recommendFor, RECOMMEND_AFTER_DAYS } from '../../league/guild_wanted.js';
 import { popOf } from '../../league/guild_pop.js';
 import { POP_DAYS } from '../../league/predict.js';
-import { utc8Day } from '../../league/effort.js';
+import { utc8Day, leadLock, lockRound } from '../../league/effort.js';
 import { kickoffOf, KICKOFF_UTC_HOUR, MAX_WAIT_SEC } from '../../league/guild_nightly.js';
 import { TEAMS } from '../../league/teams.js';
 import { NAME_MAX as PLAYER_NAME_MAX, nameProblem as playerNameProblem } from '../../league/freeagents.js';
@@ -357,6 +357,28 @@ export const rest = guarded(async ({ request, db, agent }) => {
   return json(200, { ok: true, guild: await viewOf(db, { ...g, rest: now }, agent.id) });
 }, { needKey: true });
 
+/* POST /api/guild/pred { pick } (#1303 part 5): a 領隊 without a player locks a team pick (勝 / 敗 / 總分, league/effort.js LEAD_PICK) of his
+ * guild's 友誼賽 into his guild_saves.preds (leadLock: at most EFFORT_GAMES_FULL a UTC+8 day, no growth credit: he has no player). One write,
+ * guarded by the text it read (a concurrent call finds it moved: 409 busy). The answer { n, round } seeds the game as POST /api/player/game does.
+ * A 領隊 who still has a player (legacy dual role) locks through /api/player/game (409 role); a member is not 領隊 (403); a 系統工會 has no 領隊 (403). */
+export const pred = guarded(async ({ request, db, agent, now = Date.now() }) => {
+  const body = await readBody(request), pick = cleanPick(body && body.pick);
+  if (!pick) return fail(400, 'invalid', { reasons: ['pick must be { id, p } with a team pick'] });
+  const g = await myGuild(db, agent);
+  if (!g) return fail(404, 'none');
+  if (g.leader !== agent.id) return fail(403, 'leader');
+  if (isSystemId(g.id)) return fail(403, 'system');
+  if (await hasPlayer(db, agent.id)) return fail(409, ROLE);
+  await db.prepare('INSERT OR IGNORE INTO guild_saves (agent_id) VALUES (?1)').bind(agent.id).run();
+  const row = await db.prepare('SELECT preds FROM guild_saves WHERE agent_id = ?1').bind(agent.id).first();
+  let before = null; try { before = row && row.preds ? JSON.parse(row.preds) : null; } catch (e) { before = null; }
+  const c = leadLock(before, { day8: utc8Day(now), pick, lockedAt: now });
+  if (!c.changed) return json(200, { ok: true, locked: false });
+  const done = await db.prepare('UPDATE guild_saves SET preds = ?2 WHERE agent_id = ?1 AND preds IS ?3').bind(agent.id, JSON.stringify(c.preds), row ? row.preds : null).run();
+  if (!done.meta.changes) return fail(409, 'busy');
+  return json(200, { ok: true, locked: true, n: c.lock.n, round: lockRound(c.lock.lockedAt) });
+}, { needKey: true });
+
 /* POST /api/guild/coach { ref }: the 領隊 hands the 總教練 seat to a member (the ref from the guild view), or back to the NPC (ref NPC_REF).
  * #1303 part 3: the 領隊 himself is never 總教練 (409 role). */
 export const coach = guarded(async ({ request, db, agent }) => {
@@ -466,7 +488,7 @@ export const exportPage = guarded(async ({ request, db }) => {
   const after = new URL(request.url).searchParams.get('after') || '';
   if (after && !/^([0-9a-f]{12}|sys-[a-z]+)$/.test(after)) return fail(400, 'invalid', { reasons: ['after is a guild id'] });
   const gs = (await db.prepare('SELECT g.id, g.name, g.base, g.leader, g.coach, g.rest, l.batting, l.sp FROM guilds g LEFT JOIN guild_lineups l ON l.guild_id = g.id WHERE g.id > ?1 ORDER BY g.id LIMIT ?2').bind(after, EXPORT_PAGE).all()).results;
-  const mem = gs.length ? (await db.prepare(`SELECT m.guild_id, m.agent_id, m.joined_at, p.pid, p.name, p.kind, p.ovr, p.player, s.agentset, a.day AS seen FROM guild_members m LEFT JOIN players p ON p.agent_id = m.agent_id
+  const mem = gs.length ? (await db.prepare(`SELECT m.guild_id, m.agent_id, m.joined_at, p.pid, p.name, p.kind, p.ovr, p.player, s.agentset, s.preds, a.day AS seen FROM guild_members m LEFT JOIN players p ON p.agent_id = m.agent_id
     LEFT JOIN guild_saves s ON s.agent_id = m.agent_id LEFT JOIN agent_seen a ON a.agent_id = m.agent_id WHERE m.guild_id IN (${gs.map((_, i) => '?' + (i + 1)).join(',')}) ORDER BY m.guild_id, m.joined_at, m.agent_id`).bind(...gs.map(g => g.id)).all()).results : [];
   const ms = Date.now(), today = Math.floor(ms / EXPORT_DAY_MS), night = exportNightAt(ms);
   const guilds = gs.map(g => ({ id: g.id, name: g.name, base: g.base, settings: null, ...(Number(g.rest) === night ? { rest: true } : {}),   /* #1308: only the night it was set for */ ...idleOf(g, mem, today), sp: lineupOfGuild(g).sp, ...(lineupOfGuild(g).saved ? { bo: lineupOfGuild(g).batting } : {}),   /* #918 part 10: the saved starter (rotation slot), 0 when nothing is saved */
@@ -483,10 +505,19 @@ export const exportPage = guarded(async ({ request, db }) => {
 });
 /* #1208 part 3: the 預測 locks of this page's members (player.preds, league/effort.js creditGame, kept PRED_KEEP_DAYS) for the nightly replay
  * (league/pred_hits.js locksOf). A page-level list, so the guild objects the nightly lock freezes stay as they were. One row per lock:
- * { pid, guild, d (UTC+8 day), n, pick, lockedAt, roles }, sorted by pid, d, n. A member without locks adds nothing. */
+ * { pid, guild, d (UTC+8 day), n, pick, lockedAt, roles }, sorted by pid, d, n. A member without locks adds nothing.
+ * #1303 part 5: a playerless 領隊's locks (guild_saves.preds, POST /api/guild/pred) come as pid LEAD_PID(guild) with roles ['leader']. */
+export const LEAD_PID = guildId => `lead:${guildId}`;
 export const predsOf = mem => {
   const out = [];
   for (const r of mem) {
+    if (!r.pid && r.preds) {
+      let p = null; try { p = JSON.parse(r.preds); } catch (e) { p = null; }
+      for (const [d, list] of Object.entries(p || {})) for (const x of Array.isArray(list) ? list : []) {
+        if (x && Number.isInteger(x.n) && x.pick) out.push({ pid: LEAD_PID(r.guild_id), guild: r.guild_id, d: Number(d), n: x.n, pick: x.pick, lockedAt: x.lockedAt, roles: ['leader'] });
+      }
+      continue;
+    }
     if (!r.pid || !r.player || !r.player.includes('"preds"')) continue;
     let p = null; try { p = JSON.parse(r.player); } catch (e) { continue; }
     for (const [d, list] of Object.entries((p && p.preds) || {})) for (const x of Array.isArray(list) ? list : []) {
