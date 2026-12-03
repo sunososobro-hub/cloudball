@@ -22,6 +22,8 @@ import { guildRoles } from '../league/system_guild.js';
 import { lineupSeats, ROTATION_SLOTS } from '../league/guild_lineup_view.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
 import { EFFORT_GAMES_FULL, utc8Day, gamesToday } from '../league/effort.js';
+import { mySpot, movedItems } from './moved_row.js';   /* #1299 part e: the 友誼賽 "what moved" row */
+import { callupOf } from './site/train.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
 import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
 const KEY_NAME = 'cloudball.agentKey';
@@ -49,11 +51,11 @@ async function api(method, body, path = '') {
 }
 /* #1073: 汗水. One small POST per started 友誼賽 (at the moment a game starts) credits his daily growth bonus on the server
  * (POST /api/player/game, league/effort.js: 3 games = a full day, more add nothing). The game itself is never sent. No key / no player / closed = no count, the game still plays. */
-const sweat = { n: 0 };
+const sweat = { n: 0, id: null };
 const authHeader = () => ({ authorization: `Bearer ${getKey()}` });
 async function loadSweat() {
   sweat.n = 0; if (!getKey() || isMirror()) return;
-  try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) sweat.n = gamesToday(p, utc8Day(Date.now())); } catch (e) { /* no count */ }
+  try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) { sweat.n = gamesToday(p, utc8Day(Date.now())); sweat.id = b.player.id ?? p.id ?? null; } } catch (e) { /* no count */ }
 }
 const creditPlay = (pick, game) => {
   if (!getKey() || isMirror() || sweat.n >= EFFORT_GAMES_FULL) return;   /* bonus already full: nothing to credit, skip the request (#1171) */
@@ -61,8 +63,18 @@ const creditPlay = (pick, game) => {
   const body = pickBody(pick, game);   /* #1207 part 3: the pick is locked in the same request (server cleanPick; a bad one is ignored) */
   try { fetch('/api/player/game', { method: 'POST', headers: body ? { ...authHeader(), 'content-type': 'application/json' } : authHeader(), body, keepalive: true, cache: 'no-store' }).catch(() => {}); } catch (e) { /* the page leaves anyway */ }
 };
-const sweatLine = () => { const w = el('div'), bar = el('progress'); bar.max = EFFORT_GAMES_FULL; bar.value = Math.min(sweat.n, EFFORT_GAMES_FULL); bar.setAttribute('aria-label', '汗水');
-  w.append(el('p', 'left', `汗水 ${sweat.n}／${EFFORT_GAMES_FULL}`), bar, infoNote(`今天打滿 ${EFFORT_GAMES_FULL} 場，成長加成全拿。`)); return w; };
+/* #1299 part e: 汗水 bar + 球團賽 spot + 一軍 queue as one icon row (ui/moved_row.js); the 汗水 note stays behind ⓘ */
+const movedRow = (spot, callup) => { const w = el('div', 'moved'), row = el('p', 'left moved-row');
+  for (const it of movedItems({ sweat: sweat.n, full: EFFORT_GAMES_FULL, spot, callup })) {
+    const s = el('span', `moved-item ${it.on ? 'on' : 'off'}`); s.setAttribute('role', 'img'); s.setAttribute('aria-label', `${it.label} ${it.text}`); s.title = it.label;
+    s.append(el('span', 'ico', it.ico));
+    if (it.bar) { const bar = el('progress'); bar.max = it.bar.max; bar.value = it.bar.value; bar.setAttribute('aria-hidden', 'true'); s.append(bar); }
+    s.append(el('b', null, it.text)); row.append(s, ' ');
+  }
+  w.append(row, infoNote(`今天打滿 ${EFFORT_GAMES_FULL} 場，成長加成全拿。`)); return w; };
+const spotOf = (g, players) => { try { const me = g.members.find(m => m.me && m.player); if (!me || !players) return null;
+  const base = baseFor({ id: g.id, base: g.base ? g.base.id : '' }, { players, tier: FIRST_TIER, teamIds: TEAMS.map(t => t.id), seed: g.id });
+  const lu = g.lineup || {}; return mySpot(lineupSeats({ id: g.id, members: g.members.filter(m => m.player) }, base), lu.batting, Number.isInteger(lu.sp) ? lu.sp : 0, me.player.name); } catch (e) { return null; } };
 const isClosed = r => !r.body || [0, 405, 501].includes(r.status) || (r.status === 404 && !r.body.why) || r.body.why === 'closed';
 
 const joinCode = () => { const c = new URLSearchParams(location.search).get('join'); return c && /^([0-9a-f]{12}|sys-[a-z]+)$/.test(c) ? c : ''; };
@@ -335,7 +347,7 @@ async function friendlyBox(parent, g) {
     const extra = [...(pk ? [`pk=${pk}`] : []), ...(me >= 0 ? [`me=${me}`] : [])].join('&');
     location.href = extra ? `${r.link}${r.link.includes('?') ? '&' : '?'}${extra}` : r.link;
   };
-  box.append(go, sweatLine());
+  box.append(go, movedRow(spotOf(g, players), sweat.id != null && players ? callupOf(players, sweat.id) : null));
   predictBox(box, go, g, linkFor(0), pick);   /* not awaited: 開始 works while the table is computed */
 }
 
