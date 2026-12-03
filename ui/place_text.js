@@ -1,0 +1,12 @@
+/* Start place copy (#438, #1307 part 4a): one constant for the create step (ui/agent.js) and 我的球員 (ui/site/me.js). Pure, no DOM.
+ * Owner direction 2026-12-03 (#1307): 自由市場 may stay a choice only if it says in one short line what it lacks; icons first (#1296).
+ *   PLACE_TEXT          { place: [name, short line] }
+ *   FREE_LACKS          what 自由市場 lacks next to 二軍: [icon, label] (二軍 nightly games, 成績單, the only path to 一軍)
+ *   placeLabel(place)   "name：line" (chips and buttons)
+ *   lacksHtml(place)    the crossed-out icon line for 自由市場, '' for 二軍 (labels are constants, no user text) */
+export const PLACE_TEXT = { second: ['二軍', '明天開始出賽，每場都有成績單。'], free: ['自由市場', '等球隊來挑。'] };
+export const FREE_LACKS = [['🌙', '每晚比賽'], ['📋', '成績單'], ['⬆️', '升一軍']];
+export const LACKS_LABEL = '沒有';
+export const placeLabel = p => `${PLACE_TEXT[p][0]}：${PLACE_TEXT[p][1]}`;
+export const lacksHtml = p => p !== 'free' ? ''
+  : `<span class="place-lacks" aria-label="${LACKS_LABEL}${FREE_LACKS.map(x => x[1]).join('、')}">${FREE_LACKS.map(([i, t]) => `<s title="${t}">${i}${t}</s>`).join(' ')}</span>`;
