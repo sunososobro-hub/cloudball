@@ -6,7 +6,7 @@ import { temperOf, isTemper } from '../../league/temper.js'; /* #379: the temper
 import { nemesisLabel } from '../../league/rivals.js'; /* #379: 宿敵 text (display only; the engine decided every grudge) */
 import { seasonAt } from '../../league/season_site.js';
 import { titleOf, TITLE_REST } from '../../league/titles.js'; /* #1297: rank title icon (display only) */
-import { offTeamNow } from '../../league/team_perks.js'; /* #1307 part 4b: off a team at his last game (display only) */
+import { offTeamNow, leaderOnNow } from '../../league/team_perks.js'; /* #1307 part 4b/4c: off a team / 領隊加成 at his last game (display only) */
 export const MY_PLAYER_KEY = 'cloudball.myPlayerId';
 export const TIER_LABEL = { 1: '一軍', 2: '二軍', 3: '自由市場' };
 export const ABILITY_LABEL = { con: '打擊', pow: '長打', eye: '選球', spd: '速度', arm: '傳球', stuff: '球威', ctrl: '控球', pot: '潛力' };
@@ -44,7 +44,7 @@ export function mergeCreated(d, rows) {
     if (p.system !== true) { const at = Object.keys(players).find(k => players[k].system === true && players[k].tier === 2 && (players[k].role === 'P') === pit); if (at !== undefined) delete players[at]; }
     const keys = pit ? ['stuff', 'ctrl', 'arm'] : ['con', 'pow', 'eye', 'spd', 'arm'];
     players[id] = { name: p.name, num: p.num, age: p.age, role: pit ? 'P' : 'B', pos: pit ? pitchPos(p.role) : p.pos, hand: pit ? p.throws : p.hand,
-      overall: R.ovr, abilities: Object.fromEntries(keys.filter(k => R[k] != null).map(k => [k, R[k]])), team: null, tier: p.system !== true && placeOf(p) === 'second' ? 2 : 3, ...(p.system === true ? { system: true } : { place: placeOf(p) }), ...(isTemper(p.temper) ? { temper: p.temper } : {}), ...(Number.isFinite(p.lift) ? { lift: p.lift } : {}), ...(Number.isFinite(p.effort) ? { effort: p.effort } : {}), ...(p.system !== true && offTeamNow(p) ? { offTeam: true } : {}), ...(Array.isArray(p.rolls) ? { rolls: p.rolls.map(x => ({ k: x.k, won: x.won, jack: x.jack === true, name: x.name, ...(x.game && Number.isInteger(x.game.day) && Number.isInteger(x.game.n) ? { game: { day: x.game.day, n: x.game.n } } : {}) })) } : {}) };   /* #1093 part 4: the 覺醒 wins (k, step, jackpot, ability label), never the potential; #1299 part d2: + the roll's game { day, n } for 看覺醒 */
+      overall: R.ovr, abilities: Object.fromEntries(keys.filter(k => R[k] != null).map(k => [k, R[k]])), team: null, tier: p.system !== true && placeOf(p) === 'second' ? 2 : 3, ...(p.system === true ? { system: true } : { place: placeOf(p) }), ...(isTemper(p.temper) ? { temper: p.temper } : {}), ...(Number.isFinite(p.lift) ? { lift: p.lift } : {}), ...(Number.isFinite(p.effort) ? { effort: p.effort } : {}), ...(p.system !== true && offTeamNow(p) ? { offTeam: true } : {}), ...(p.system !== true && leaderOnNow(p) ? { leaderOn: true } : {}), ...(Array.isArray(p.rolls) ? { rolls: p.rolls.map(x => ({ k: x.k, won: x.won, jack: x.jack === true, name: x.name, ...(x.game && Number.isInteger(x.game.day) && Number.isInteger(x.game.n) ? { game: { day: x.game.day, n: x.game.n } } : {}) })) } : {}) };   /* #1093 part 4: the 覺醒 wins (k, step, jackpot, ability label), never the potential; #1299 part d2: + the roll's game { day, n } for 看覺醒 */
   }
   return { ...d, players };
 }

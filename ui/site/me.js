@@ -100,10 +100,10 @@ export { leagueOveralls };
 export const titleBadge = (d, p) => badgeOf(p, leagueOveralls(d));
 /* #1307 part 4b: status lights, green = has it, grey = not (league/team_perks.js perksOf). 二軍 = tier 2 (a created player's place or a
  * team's 二軍); 球團 = a guild seat at his last game (no record = the 系統工會 seat every new player gets, #916). Icons first (#1296).
- * The 領隊加成 light waits for a real-領隊 fact in the public row (part 4c). Only for a created player (系統 and league rows have no seat). */
-export const LIGHTS = [['farmGames', '⚾', '二軍'], ['guildWar', '🏟', '球團']];
+ * 領隊加成 = his guild had a real 領隊 at his last game (`leaderOn`, part 4c). Only for a created player (系統 and league rows have no seat). */
+export const LIGHTS = [['farmGames', '⚾', '二軍'], ['guildWar', '🏟', '球團'], ['leaderBonus', '👑', '領隊加成']];
 export const lightsRow = p => { if (p.system === true || !('place' in p)) return '';
-  const on = perksOf({ place: p.tier === 2 ? 'second' : 'free', inGuild: p.offTeam !== true });
+  const on = perksOf({ place: p.tier === 2 ? 'second' : 'free', inGuild: p.offTeam !== true, realLeader: p.leaderOn === true });
   return `<dt>身分</dt><dd class="lights">${LIGHTS.map(([k, ico, name]) => `<span class="light ${on[k] ? 'on' : 'off'}" role="img" aria-label="${name}${on[k] ? '' : '：沒有'}">${ico} ${name}</span>`).join(' ')}</dd>`; };
 export function view(d, id, sub) {
   const p = id != null && id !== '' ? d.players[id] : null;

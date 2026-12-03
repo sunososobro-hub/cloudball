@@ -38,7 +38,7 @@ export function predSeed(beacon, pid, n) {
 }
 const round4 = x => Math.round(x * 10000) / 10000;
 
-export function creditGame(player, { growthDay, day8, lock = null, onTeam }) {
+export function creditGame(player, { growthDay, day8, lock = null, onTeam, realLeader }) {
   if (!player || player.system || !player.train) return { player, games: 0, first: false, changed: false };
   const n = gamesToday(player, day8);
   if (n >= EFFORT_GAMES_FULL) return { player, games: n, first: false, changed: false };
@@ -52,6 +52,8 @@ export function creditGame(player, { growthDay, day8, lock = null, onTeam }) {
     if (onTeam) days[growthDay] = 1;
     out.teamDays = days; out.teamSince = since;
   }
+  /* #1307 part 4c: `leadDay` = the last growth day credited while his guild had a real (not NPC) 領隊 (領隊加成 light, team_perks.js leaderOnNow) */
+  if (typeof realLeader === 'boolean') { if (onTeam === true && realLeader) out.leadDay = growthDay; else delete out.leadDay; }
   let rec = null;
   if (lock && lock.pick) {
     const preds = {};
