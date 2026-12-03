@@ -13,6 +13,8 @@
  *                               -> { opp, guild, date, hash, slot, sp, commit }: hash = league/odds.js lineupHash of his nine (the odds seed
  *                               input), slot / sp = whoOf. Data only: the server stores it, the nightly job checks it against the export and
  *                               voids a game it cannot rebuild (a changed lineup = a different hash). Never a payout input by itself.
+ *                               #1299 b1: optional 4th argument choice { band, ap } (league/friendly_choice.js): hash = the nine AFTER
+ *                               applyChoice, slot / sp stay his guild seat, and band (only when it moves him) / ap (not 平衡) ride along.
  *   leadOnly(view, hasPlayer)   #1303 part 5b: true when the viewer is the 領隊 of a fan guild and has no player (one account = one role):
  *                               his 友誼賽 預測 is team picks only and locks through POST /api/guild/pred, never /api/player/game.
  *   leadBody(choice, game)      #1303 part 5b: the JSON body of POST /api/guild/pred, '{"pick":{"id","p","game"?}}', only for a team pick
@@ -22,6 +24,7 @@ import { guildPlay } from '../league/practice_guild.js';
 import { parseFriendly } from '../league/friendly.js';
 import { lineupHash } from '../league/odds.js';
 import { LEAD_PICK } from '../league/effort.js';
+import { cleanChoice, applyChoice, bandOf } from '../league/friendly_choice.js';
 
 const query = link => { const s = String(link || ''), i = s.indexOf('?'); return new URLSearchParams(i >= 0 ? s.slice(i + 1) : s); };
 
@@ -46,10 +49,11 @@ export function whoOf(matchup, view) {
   return { slot: k >= 0 ? k + 1 : null, isSP: !!sp && isMe(sp.name, name), roles };
 }
 
-export function lockGame(matchup, view, { oppId, guildId, date, commit } = {}) {
+export function lockGame(matchup, view, { oppId, guildId, date, commit } = {}, choice = null) {
   if (!matchup) return null;
-  const w = whoOf(matchup, view);
-  return { opp: String(oppId), guild: String(guildId), date: String(date), hash: lineupHash(matchup.rosters[0]), slot: w.slot, sp: w.isSP, commit: String(commit) };
+  const w = whoOf(matchup, view), c = choice ? cleanChoice(choice, w) : null, played = c ? applyChoice(matchup, w, c) : matchup;
+  return { opp: String(oppId), guild: String(guildId), date: String(date), hash: lineupHash(played.rosters[0]), slot: w.slot, sp: w.isSP, commit: String(commit),
+    ...(c && c.band && bandOf(w.slot) !== c.band ? { band: c.band } : {}), ...(c && c.ap !== 'balanced' ? { ap: c.ap } : {}) };
 }
 
 export const pickBody = (c, game = null) => (c && typeof c.id === 'string' && typeof c.p === 'number' && Number.isFinite(c.p)

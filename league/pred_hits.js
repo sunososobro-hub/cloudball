@@ -30,11 +30,15 @@
  *                             when it cannot be rebuilt as locked: no pick.game, another guild or engine commit, no beacon, no matchup,
  *                             a lineup whose hash is not the locked one, or a pick the nightly odds table does not offer. Otherwise
  *                             p = the nightly computeOdds table for that pick (never the browser's number) and outcome = gameOutcome of
- *                             the engine game seeded predSeed(beacon, pid, n), his side at index 0 as in the odds. */
+ *                             the engine game seeded predSeed(beacon, pid, n), his side at index 0 as in the odds.
+ *                             #1299 b1: the lock's 友誼賽 choice (league/friendly_choice.js lockChoice: band / ap) is applied to the matchup
+ *                             first (applyChoice with his seat slot / sp); the hash, the odds table, the game and the judged slot (playSlot)
+ *                             are those of the applied matchup. A choice he could not make voids the game. No choice = as before. */
 import { PRED_GAMES, menu } from './predict.js';
 import { computeOdds, lineupHash } from './odds.js';
 import { lockRound, predSeed, LEAD_PREFIX, LEAD_PID, LEAD_PICK } from './effort.js';
 import { isBeacon } from './kickoff_seed.js';
+import { applyChoice, cleanChoice, lockChoice, playSlot } from './friendly_choice.js';
 
 const MINE = 0;
 const HIT_BASES = { single: 1, infield_single: 1, bunt_single: 1, double: 2, triple: 3, home_run: 4 };   /* as league/odds.js */
@@ -118,12 +122,18 @@ export function locksOf(pages, day8) {
 }
 
 export function replayLock(lock, { engine, commit, beacon, matchup, sims } = {}) {
-  const g = lock.pick && lock.pick.game, slot = g && Number.isInteger(g.slot) ? g.slot : null;
+  const g = lock.pick && lock.pick.game, seat = g && Number.isInteger(g.slot) ? g.slot : null;
+  const who = { slot: seat, isSP: !!g && g.sp === true }, choice = lockChoice(g), plain = !g || (g.band == null && g.ap == null);
+  const slot = plain ? seat : playSlot(who, choice);
   const entry = (p, outcome) => ({ pid: lock.pid, guildId: lock.guildId, n: lock.n, pick: { id: lock.pick && lock.pick.id, p }, roles: lock.roles, slot, outcome });
-  if (!g || g.guild !== lock.guildId || g.commit !== commit || !isBeacon(beacon) || !matchup || !matchup.rosters || lineupHash(matchup.rosters[MINE]) !== g.hash) return entry(null, null);
-  const odds = computeOdds({ engine, rosters: matchup.rosters, starters: matchup.starters, date: g.date, guildId: g.guild, oppId: g.opp, ...(sims ? { sims } : {}) });
+  if (!g || g.guild !== lock.guildId || g.commit !== commit || !isBeacon(beacon) || !matchup || !matchup.rosters) return entry(null, null);
+  if (!plain && !cleanChoice(choice, who)) return entry(null, null);
+  const m = plain ? { rosters: matchup.rosters, starters: matchup.starters, agents: null } : applyChoice(matchup, who, choice);
+  if (lineupHash(m.rosters[MINE]) !== g.hash) return entry(null, null);
+  const ag = m.agents ? { agents: m.agents } : {};
+  const odds = computeOdds({ engine, rosters: m.rosters, starters: m.starters, date: g.date, guildId: g.guild, oppId: g.opp, ...ag, ...(sims ? { sims } : {}) });
   const offered = menu(odds, slot, g.sp === true).find(x => x.id === lock.pick.id);
   if (!offered) return entry(null, null);
-  const game = engine.simGame(predSeed(beacon, lock.pid, lock.n), {}, { teams: [0, 1], starters: matchup.starters, rosters: matchup.rosters });
+  const game = engine.simGame(predSeed(beacon, lock.pid, lock.n), {}, { teams: [0, 1], starters: m.starters, rosters: m.rosters, ...ag });
   return entry(offered.p, gameOutcome(game));
 }
