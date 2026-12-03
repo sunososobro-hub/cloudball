@@ -66,7 +66,7 @@ if (whoOf(null, { members: [] }).slot !== null) fail('no matchup must give no sl
   if (cs.length < 4) fail('sample odds give ' + cs.length + ' choices');
   if (!/^(win|lose|runs-)/.test(cs[0].id)) fail('sample 領隊 does not see team picks first: ' + cs[0].id);
   if (!cs.some(c => /hit|hr|tb/.test(c.id))) fail('no batter pick from the sample odds: ' + cs.map(c => c.id).join());
-  for (const c of cs) { const x = Number(c.mult.slice(1)); if (!(x > 1 && Number.isFinite(x)) || !(c.p > 0 && c.p < 1)) fail('sample choice ' + JSON.stringify({ id: c.id, p: c.p, mult: c.mult })); }
+  for (const c of cs) { const x = Number(c.gain.slice(1)); if (!(x > 1 && Number.isFinite(x)) || !c.risk || !(c.p > 0 && c.p < 1)) fail('sample choice ' + JSON.stringify({ id: c.id, p: c.p, gain: c.gain, risk: c.risk })); }
   const sp = pickChoices(SAMPLE_ODDS, { slot: null, isSP: true, roles: [] });
   if (!sp.some(c => /^(k-over|ra-max)/.test(c.id))) fail('no starter pick from the sample odds: ' + sp.map(c => c.id).join());
 }

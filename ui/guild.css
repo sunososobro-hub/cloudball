@@ -29,11 +29,13 @@
 #mine .pick .pick-choice:hover{border-color:#0d2a5c}
 #mine .pick .pick-choice:focus-visible{outline:3px solid #b8123e;outline-offset:2px}
 #mine .pick-label{font-size:16px;font-weight:800}
-#mine .pick-mult{font:700 22px/1 'Barlow Condensed',system-ui,sans-serif;color:#b8123e}
-#mine .pick-ability{grid-column:1/-1;justify-self:start;padding:2px 10px;border-radius:999px;background:#e7edf7;color:#0d2a5c;font-size:12px;font-weight:700}
+#mine .pick-gain{font:700 22px/1 'Barlow Condensed',system-ui,sans-serif;color:#b8123e}
+#mine .pick-risk{grid-column:2;grid-row:2;justify-self:end;color:#b8123e;font-size:13px;letter-spacing:2px}
+#mine .pick-note{color:var(--muted);font-size:12px}
+#mine .pick-ability{grid-column:1;grid-row:2;justify-self:start;padding:2px 10px;border-radius:999px;background:#e7edf7;color:#0d2a5c;font-size:12px;font-weight:700}
 #mine .pick-line{grid-column:1/-1;color:var(--muted);font-size:13px;font-weight:500;line-height:1.45}
 #mine .pick .pick-choice[aria-pressed="true"]{background:#0d2a5c;border-color:#0d2a5c;color:#fff}
-#mine .pick-choice[aria-pressed="true"] .pick-mult,#mine .pick-choice[aria-pressed="true"] .pick-line{color:#fff}
+#mine .pick-choice[aria-pressed="true"] .pick-gain,#mine .pick-choice[aria-pressed="true"] .pick-risk,#mine .pick-choice[aria-pressed="true"] .pick-line{color:#fff}
 #mine .pick-choice[aria-pressed="true"] .pick-ability{background:#ffffff2e;color:#fff}
 #mine .versus>.btn{margin-top:10px}
 @media(min-width:900px){#mine .pick{grid-template-columns:1fr 1fr}#mine .pick>h4,#mine .pick>.left{grid-column:1/-1}}

@@ -4,27 +4,41 @@
  *   PICK_ABILITY              menu id (or its first dash part) -> the ability a hit trains (#1210: 有安打 con, 壘打數 / 全壘打 pow,
  *                             三振 stuff, 失分 ctrl); team picks (勝 / 敗 / 總分) train none
  *   LEAD_ROLES                roles whose holder sees the team picks first (#1207 owner 2026-12-02 07:17: their lineup is tested)
+ *   RISK                      the 3-step risk dial (#1299 part a verdict): PRED_P_MIN..PRED_P_MAX in equal thirds; a high p is
+ *                             'small' (often, small growth), a low p 'big' (rare, big growth). Every step has the same 大覺醒 odds
+ *                             per game (p * jackChance(p) = JK_PER_GAME), so the card never prints a 大覺醒 multiplier.
+ *   riskOf(p)                 'small' | 'medium' | 'big'
  *   pickChoices(odds, who)    the choices of one game: league/predict.js menu(odds, who.slot, who.isSP), each
- *                             { id, label, p, pay, mult: '×2.00', ability, abilityText, lines: [one line per role he holds] }.
+ *                             { id, label, p, pay, gain: '+2.0', risk, ability, abilityText, lines: [one tag per team role he holds] }.
  *                             who = { slot: 1..9 | null, isSP, roles: [role names] }. Team picks first for LEAD_ROLES holders,
  *                             his own player's picks first for everyone else. Pure: no DOM.
- *   pickBox(doc, choices, onPick)   a div.pick: title, one line on what counts, one button per choice (aria-pressed on the
- *                             chosen one), onPick(choice) on a click. No choice -> one plain line, no buttons.
- * The multiplier is oddsOf(pay) (2.00 at p 0.5); 「大覺醒機率 ×k」 is the hit's chance over the base per-game chance (k = 1 / p). */
-import { menu, oddsOf, payouts, JK_PER_GAME, PRED_GAMES } from '../league/predict.js';
+ *   pickBox(doc, choices, onPick)   a div.pick: title, one line on what counts, an ⓘ note (same 大覺醒 odds per game), one button
+ *                             per choice (risk dial, growth gain; aria-pressed on the chosen one), onPick(choice) on a click.
+ *                             No choice -> one plain line, no buttons.
+ * gain is oddsOf(pay) (2.0 at p 0.5): a hit's growth over an average game's share. No 「×」 anywhere on the card (#1299). */
+import { menu, oddsOf, payouts, PRED_GAMES, PRED_P_MIN, PRED_P_MAX } from '../league/predict.js';
 import { ABILITY_LABEL } from './site/shared.js';
 
 export const PICK_ABILITY = Object.freeze({ hit: 'con', 'no-hit': 'con', tb2: 'pow', hr: 'pow', k: 'stuff', ra: 'ctrl' });
 export const LEAD_ROLES = Object.freeze(['領隊', '總教練']);
 const TEAM_IDS = /^(win|lose|runs-)/;
+const RISK_STEP = (PRED_P_MAX - PRED_P_MIN) / 3;
+export const RISK = Object.freeze({
+  small: { min: PRED_P_MIN + 2 * RISK_STEP, dots: 1, title: '常中・小成長' },
+  medium: { min: PRED_P_MIN + RISK_STEP, dots: 2, title: '一般' },
+  big: { min: -Infinity, dots: 3, title: '難中・大成長' },
+});
+const RISK_DOTS = 3;
+export const SAME_ODDS_NOTE = 'ⓘ 每個預測每場的大覺醒機會都一樣：常中的小、難中的大。';
+export const riskOf = p => (p >= RISK.small.min - 1e-9 ? 'small' : p >= RISK.medium.min - 1e-9 ? 'medium' : 'big');
 
 const fix = (x, d) => (Math.round(x * 10 ** d) / 10 ** d).toFixed(d);
 export const abilityOf = id => PICK_ABILITY[id] || PICK_ABILITY[String(id).split('-')[0]] || null;
 
 function lines(c, roles) {
-  const pay = payouts(roles, c.p), out = [`你的球員：大覺醒機率 ×${fix(pay.own / JK_PER_GAME, 1)}`];
-  if (pay.teamJk > 0) out.push(`全隊球團覺醒：隊友大覺醒機率 ×${fix(pay.teamJk / JK_PER_GAME, 2)}`);
-  if (pay.teamSmall > 0 || pay.pop > 0) out.push(`全隊小覺醒・球團人氣：隊友小覺醒 ${fix(pay.teamSmall * 100, 2)}%・人氣 +${pay.pop}`);
+  const pay = payouts(roles, c.p), out = [];
+  if (pay.teamJk > 0) out.push('＋全隊球團覺醒');
+  if (pay.teamSmall > 0 || pay.pop > 0) out.push(`＋全隊小覺醒・人氣 +${pay.pop}`);
   return out;
 }
 
@@ -32,7 +46,7 @@ export function pickChoices(odds, who = {}) {
   const roles = who.roles || [];
   const all = menu(odds, Number.isInteger(who.slot) ? who.slot : null, !!who.isSP).map(c => {
     const ability = abilityOf(c.id);
-    return { ...c, mult: `×${fix(oddsOf(c.pay), 2)}`, ability, abilityText: ability ? `練${ABILITY_LABEL[ability]}` : '', lines: lines(c, roles) };
+    return { ...c, gain: `+${fix(oddsOf(c.pay), 1)}`, risk: riskOf(c.p), ability, abilityText: ability ? `練${ABILITY_LABEL[ability]}` : '', lines: lines(c, roles) };
   });
   const team = all.filter(c => TEAM_IDS.test(c.id)), own = all.filter(c => !TEAM_IDS.test(c.id));
   return roles.some(r => LEAD_ROLES.includes(r)) ? [...team, ...own] : [...own, ...team];
@@ -43,11 +57,13 @@ export function pickBox(doc, choices, onPick) {
   const box = el('div', 'pick');
   box.append(el('h4', null, '預測'));
   if (!choices || !choices.length) { box.append(el('p', 'left', '這場沒有可以預測的項目，直接開始也可以。')); return box; }
-  box.append(el('p', 'left', `選一個預測，猜中加成長。每天前 ${PRED_GAMES} 場算數，之後的好玩而已。`), el('p', 'left', '預測場用昨晚鎖定的陣容。'));
+  box.append(el('p', 'left', `選一個預測，猜中加成長。每天前 ${PRED_GAMES} 場算數，之後的好玩而已。`), el('p', 'left', '預測場用昨晚鎖定的陣容。'), el('p', 'left pick-note', SAME_ODDS_NOTE));
   const buttons = choices.map(c => {
     const b = el('button', 'btn pick-choice'); b.type = 'button';
     b.setAttribute('aria-pressed', 'false');
-    b.append(el('span', 'pick-label', c.label), el('span', 'pick-mult', c.mult));
+    const dial = el('span', 'pick-risk', '●'.repeat(RISK[c.risk].dots) + '○'.repeat(RISK_DOTS - RISK[c.risk].dots));
+    dial.setAttribute('data-risk', c.risk); dial.setAttribute('title', RISK[c.risk].title); dial.setAttribute('aria-label', RISK[c.risk].title);
+    b.append(el('span', 'pick-label', c.label), el('span', 'pick-gain', `成長 ${c.gain}`), dial);
     if (c.abilityText) b.append(el('span', 'pick-ability', c.abilityText));
     for (const t of c.lines) b.append(el('span', 'pick-line', t));
     b.onclick = () => {
