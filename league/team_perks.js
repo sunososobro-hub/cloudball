@@ -10,6 +10,8 @@
  *   offTeamNow(player)             part 4b: true when his last credited game day (newest `bonus` cell) was off a team (growth.js teamOn
  *                                  false): the server saw no guild seat then. Old rows (no teamDays / teamSince) and players with no
  *                                  credited game stay false. Display only: it reads what the server recorded, never live membership.
+ *   leaderOnNow(player)            part 4c: true when his last credited game day is a team day the server marked `leadDay` (his guild had
+ *                                  a real 領隊 then, effort.js creditGame realLeader). No `leadDay` = false (a 系統工會 seat has no 領隊加成).
  *
  * Sizes (named, no raw rating boost anywhere: #1297, rules W16):
  *   FREE_GROWTH_SHARE   友誼賽 growth for a free agent, as a share of a team player's (ACTIVE_BONUS * n / EFFORT_GAMES_FULL): 1, no cut.
@@ -45,3 +47,5 @@ export const lastGameDay = player => { const b = player && player.bonus && typeo
   const days = Object.keys(b).map(Number).filter(Number.isInteger); return days.length ? Math.max(...days) : null; };
 export const offTeamNow = player => { if (!player || !Number.isInteger(player.teamSince)) return false; const day = lastGameDay(player);
   return day !== null && !teamOn(player, day); };
+export const leaderOnNow = player => { if (!player || !Number.isInteger(player.leadDay)) return false;
+  return player.leadDay === lastGameDay(player) && !offTeamNow(player); };

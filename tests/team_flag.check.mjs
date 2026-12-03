@@ -7,6 +7,7 @@
  *   - a fan removed by the 領隊 is seated in a 系統工會 again by the next GET, or his next game marks a team day;
  *   - one player cannot hold 二軍 and a guild seat at once (owner 2026-12-03 10:38): a 二軍 player cannot join a guild, a guild member cannot
  *     move to 二軍 of a team or to 自由市場 and back, or a place move drops his guild seat or the 二軍 team id.
+ *   - (part 4c) a game in a guild with a real 領隊 does not write leadDay, or a 系統工會 / removed / off-team day keeps one.
  * Usage: node tests/team_flag.check.mjs */
 import { createRequire } from 'node:module';
 import * as agents from '../functions/lib/agents.js';
@@ -62,12 +63,19 @@ const play = async (k, day = 0) => { const r = await call(agents.game, { k, now:
   if (free.teamSince !== 9 || JSON.stringify(free.teamDays) !== '{}' || teamOn(free, 9) !== false || teamOn(free, 8) !== true) bad(`a free agent's first game: ${JSON.stringify(free)}`);
   const old = creditGame({ train: { a: 1 }, teamDays: { 3: 1, 40: 1 }, teamSince: 3, ckpt: { day: 30, abil: {} } }, { growthDay: 41, day8: 1, onTeam: true }).player;
   if (Object.keys(old.teamDays).join() !== '40,41' || old.teamSince !== 3) bad(`cells older than the checkpoint stay: ${JSON.stringify(old.teamDays)}`); }
+/* part 4c: realLeader -> leadDay (領隊加成 light) */
+{ const p = { train: { a: 1 } };
+  if ('leadDay' in creditGame(p, { growthDay: 5, day8: 1, onTeam: true }).player) bad('creditGame without realLeader wrote leadDay');
+  const on = creditGame(p, { growthDay: 5, day8: 1, onTeam: true, realLeader: true }).player;
+  if (on.leadDay !== 5) bad(`realLeader on a team day: ${JSON.stringify(on)}`);
+  if ('leadDay' in creditGame({ ...on, games: null }, { growthDay: 6, day8: 2, onTeam: true, realLeader: false }).player) bad('a 系統工會 day kept leadDay');
+  if ('leadDay' in creditGame({ ...on, games: null }, { growthDay: 6, day8: 2, onTeam: false, realLeader: true }).player) bad('an off-team day kept leadDay'); }
 
 /* a fan who never made a guild move counts as on a team (GET /api/guild seats him in a 系統工會) */
 const ka = await fan();
 { const p = await play(ka); if (p.teamDays?.[GD] !== 1 || p.teamSince !== GD) bad(`a never-moved fan's day is not a team day: ${JSON.stringify(p.teamDays)}`); }
 { const g = await mine(ka); if (!g || !isSystemId(g.id)) bad('the fan was not seated in a 系統工會'); }
-{ const p = await play(ka, 1); if (p.teamDays?.[GD + 1] !== 1) bad('a 系統工會 seat is not a team day'); }
+{ const p = await play(ka, 1); if (p.teamDays?.[GD + 1] !== 1) bad('a 系統工會 seat is not a team day'); if ('leadDay' in p) bad('a 系統工會 (NPC 領隊) day paid 領隊加成'); }
 
 /* a playerless 領隊 founds a guild (#1303: one account = one role), a 二軍 player joins it: both dimensions at once (owner 2026-12-03 10:38) */
 const team = TEAMS[0].id;
@@ -84,7 +92,8 @@ is('a guild member moves to 二軍 of a team', await call(agents.place, { k: kb,
   if (p.place !== 'second' || p.team !== team) bad(`place move lost: ${p.place} ${p.team}`);
   if (g?.id !== gid) bad('a place move dropped his guild seat'); }
 { const p = await play(kb); if (p.teamDays?.[GD] !== 1 || p.team !== team) bad(`a 二軍 + guild player's game: ${JSON.stringify({ teamDays: p.teamDays, team: p.team })}`);
-  if (teamOn(p, GD) !== true) bad('teamOn: a 二軍 + guild day is off-team'); }
+  if (teamOn(p, GD) !== true) bad('teamOn: a 二軍 + guild day is off-team');
+  if (p.leadDay !== GD) bad(`a game in a guild with a real 領隊 did not mark leadDay: ${p.leadDay}`); }
 
 /* removed by the 領隊: guildless, not re-seated, his next game is an off-team day */
 { const ref = (await mine(kl)).members.find(m => !m.me && !m.npc)?.ref;
@@ -94,11 +103,12 @@ is('a guild member moves to 二軍 of a team', await call(agents.place, { k: kb,
   if (await mine(kb)) bad('a removed fan was seated on the second GET');
   const p = await play(kb, 1);
   if (p.teamDays?.[GD + 1] !== undefined || p.teamSince !== GD || teamOn(p, GD + 1) !== false || teamOn(p, GD) !== true) bad(`a removed fan's day: ${JSON.stringify({ teamDays: p.teamDays, teamSince: p.teamSince })}`);
-  if (p.place !== 'second' || p.team !== team) bad('removal from a guild changed his 二軍 place'); }
+  if (p.place !== 'second' || p.team !== team) bad('removal from a guild changed his 二軍 place');
+  if ('leadDay' in p) bad('a removed fan kept leadDay'); }
 
 /* he rejoins: team days again */
 is('b rejoins', await call(guild.join, { k: kb, body: { guild: gid } }), 200);
-{ const p = await play(kb, 2); if (p.teamDays?.[GD + 2] !== 1 || p.teamDays?.[GD + 1] !== undefined) bad(`rejoin: ${JSON.stringify(p.teamDays)}`); }
+{ const p = await play(kb, 2); if (p.teamDays?.[GD + 2] !== 1 || p.teamDays?.[GD + 1] !== undefined) bad(`rejoin: ${JSON.stringify(p.teamDays)}`); if (p.leadDay !== GD + 2) bad('rejoin did not mark leadDay'); }
 
 if (problems.length) { console.error('FAIL team_flag\n- ' + problems.join('\n- ')); process.exit(1); }
 console.log('team_flag ok: creditGame onTeam, guild / 系統工會 / never-moved = team day, removed = 自由市場, 二軍 + guild coexist');
