@@ -37,7 +37,8 @@ export function growTo(player, ratings, days, ckpt = null) {
   }
   return s;
 }
-/* #1035: an NPC / 系統 player has no daily growth yet (#923) but ages on the same 14-day season clock as a created one:
+/* #1035 / #1295: a 系統 filler now grows on the plain age curve too (functions/lib/agents.js grow, even split, no bonus, no rollSeed); this is only his age for a row that has no split to train:
+ * he ages on the same 14-day season clock as a created one:
  * the age after `days` whole days is ageOn's, stopped at RETIRE_AGE like growTo. Display only. */
 export const npcAgeAt = (age0, days) => Math.min(RETIRE_AGE, ageOn({ age0, day: Math.max(0, days) }));
 export const checkpointOf = s => ({ day: s.day, abil: { ...s.abil }, effort: s.effort || 0, pot: s.pot, wins: s.wins || 0, rolls: (s.rolls || []).map(x => ({ ...x })) });

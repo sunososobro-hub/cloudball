@@ -9,7 +9,7 @@ import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, is
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { withExperience, playedByGrowthDay, dateOfStandings } from '../../league/experience.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, CKPT_EVERY } from '../../league/growth.js';
-import { POT_START } from '../../league/training.js';
+import { POT_START, npcSplit } from '../../league/training.js';
 import { creditGame, utc8Day, lockRound, EFFORT_GAMES_FULL } from '../../league/effort.js';
 import { PRED_P_MIN, PRED_P_MAX } from '../../league/predict.js';
 import { memberKey, shardUrl } from '../../league/guild_lines.js';
@@ -268,7 +268,16 @@ const FREE = pid => 'free:' + pid;        /* players.agent_id of a released play
  * player.ckpt = { day, abil } is a checkpoint written back at most every CKPT_EVERY days; it never leaves the server. 系統 fillers do not grow but their age follows the same clock (#1035). */
 const grow = (r, now, played = null) => {
   const player = JSON.parse(r.player), ratings = JSON.parse(r.ratings);
-  if (player.system) return { player: { ...player, age: npcAgeAt(player.age, Math.floor((now - r.created_at) / DAY_MS)) }, ratings, save: null };   /* #1035: ages, does not grow */
+  const days = Math.max(0, Math.floor((now - r.created_at) / DAY_MS));
+  if (player.system && !player.train) return { player: { ...player, age: npcAgeAt(player.age, days) }, ratings, save: null };   /* #1035: no split to train: ages only */
+  if (player.system) {
+    /* #1295: a 系統 filler grows on the plain age curve (even split, no bonus, no rollSeed: no effort, no 覺醒), up to his own potential, with the same
+     * lazy replay and checkpoint as a created player (at most CKPT_EVERY days of replay per read). */
+    const ckpt = player.ckpt || null, s = growTo({ ...player, train: npcSplit({ split: player.train }) }, ratings, days, ckpt);
+    const view = viewOf(player, ratings, s), { ckpt: hidden, rollSeed: secret, exp: hiddenExp, ...shown } = view.player;
+    const save = s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...player, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null, mint: false } : null;
+    return { player: shown, ratings: view.ratings, save };
+  }
   if (!player.train) return { player, ratings, save: null };
   /* #1092 part 2: a player made before the rolls has no rollSeed. The first read mints his secret (randomSeed, never agents.seed) and replays him
    * from creation with it, so his potential is max(drawn, POT_START) plus the rolls his past effort earned; the secret is stored by that read's save

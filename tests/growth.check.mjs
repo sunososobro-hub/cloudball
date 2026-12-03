@@ -10,7 +10,7 @@
 import { createRequire } from 'node:module';
 import { CREATE, makePlayer } from '../league/freeagents.js';
 import { growTo, viewOf, checkpointOf, npcAgeAt, effortOn, CKPT_EVERY } from '../league/growth.js';
-import { ABIL_MAX, DAYS_PER_SEASON, ACTIVE_BONUS, LIFT_MAX, LIFT_DAYS, overallOf } from '../league/training.js';
+import { ABIL_MAX, DAYS_PER_SEASON, ACTIVE_BONUS, LIFT_MAX, LIFT_DAYS, overallOf, npcSplit } from '../league/training.js';
 import { EFFORT_GAMES_FULL } from '../league/effort.js';
 import { RETIRE_AGE } from '../league/callup.js';
 import { choiceOf } from '../league/tools/train_sim.mjs';
@@ -95,7 +95,28 @@ if (row.ovr !== a.ratings.ovr && Math.abs(row.ovr - a.ratings.ovr) > 6) bad('the
 const list = (await call(lib.list, { url: '/api/freeagents?sort=new' })).body.players, mineRow = list.find(x => x.id === a.id);
 if (!mineRow || !same(mineRow.ratings, a.ratings)) bad('the free-agent list shows other numbers than the player page');
 const sys = list.filter(x => x.player.system), sysRaw = sql.prepare("SELECT ratings FROM players WHERE agent_id LIKE 'sys:%' ORDER BY pid").all().map(x => JSON.parse(x.ratings));
-if (!sys.length || sys.some(x => x.ratings.ovr !== sysRaw.find(y => y.ovr === x.ratings.ovr)?.ovr)) bad('a 系統 filler grew');
+if (!sys.length || sys.some(x => x.ratings.ovr !== sysRaw.find(y => y.ovr === x.ratings.ovr)?.ovr)) bad('a 系統 filler moved on a fresh store (day 0)');
+/* #1295: a 系統 filler grows on the plain age curve: after 3 seasons he is better than his creation numbers while he has room, never passes his potential,
+ * and a fan-agent player of the same build with the daily bonus out-grows him. Same read twice = same numbers. */
+{ const sysRow = sql.prepare("SELECT pid, player, ratings FROM players WHERE agent_id LIKE 'sys:%' AND kind = 'bat' ORDER BY pid LIMIT 1").get(), p0 = JSON.parse(sysRow.player), R0 = JSON.parse(sysRow.ratings);
+  if (!(R0.pot > R0.ovr + 5)) bad(`#1295 test: the 系統 filler has no room to grow (ovr ${R0.ovr}, pot ${R0.pot})`);
+  const D = 3 * DAYS_PER_SEASON;
+  sql.prepare('UPDATE players SET created_at = created_at - ?1 WHERE pid = ?2').run(D * 86400000, sysRow.pid);
+  const row = () => sql.prepare('SELECT * FROM players WHERE pid = ?1').get(sysRow.pid), now = Date.now();
+  const g1 = lib.growRow(row(), now), g2 = lib.growRow(row(), now);
+  if (!same(g1, g2)) bad('#1295: two reads of a 系統 filler differ');
+  if (g1.ratings.ovr <= R0.ovr) bad(`#1295: a 系統 filler did not grow in 3 seasons (${R0.ovr} -> ${g1.ratings.ovr})`);
+  if (g1.ratings.ovr > R0.pot) bad(`#1295: a 系統 filler passed his potential (${g1.ratings.ovr} > ${R0.pot})`);
+  if (g1.player.age !== p0.age + 3) bad(`#1295: a 系統 filler aged to ${g1.player.age}, want ${p0.age + 3}`);
+  if (g1.player.effort || g1.player.lift || (g1.player.rolls || []).length) bad('#1295: a 系統 filler got effort, lift or 覺醒 rolls');
+  if ('ckpt' in g1.player || 'rollSeed' in g1.player) bad('#1295: a 系統 filler leaks his checkpoint or secret');
+  const npc = growTo({ ...p0, train: npcSplit({ split: p0.train }) }, R0, D), fan = growTo({ ...p0, bonus: Object.fromEntries(Array.from({ length: D }, (_, d) => [d, ACTIVE_BONUS])) }, R0, D);
+  if (overallOf(fan) <= overallOf(npc)) bad(`#1295: the daily fan (${overallOf(fan)}) does not out-grow the 系統 filler (${overallOf(npc)})`);
+  /* stops at the potential: a long replay never passes it */
+  const long = lib.growRow({ ...row(), created_at: now - 60 * DAYS_PER_SEASON * 86400000 }, now);
+  if (long.ratings.ovr > R0.pot) bad(`#1295: after 60 seasons the 系統 filler passed his potential (${long.ratings.ovr} > ${R0.pot})`);
+  if (long.save === undefined) bad('#1295: no save field');
+}
 const full = growTo(JSON.parse(row.player), JSON.parse(row.ratings), 100);
 if (!same(viewOf(JSON.parse(row.player), JSON.parse(row.ratings), full).ratings, a.ratings)) bad('the server numbers differ from a full replay from creation');
 
