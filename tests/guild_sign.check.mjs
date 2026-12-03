@@ -6,8 +6,8 @@
  *     seats nobody on the mound, puts one filler in two guilds, or writes anything (even a move count) when the guild is already full;
  *   - the free-agent list does not mark a signed filler `seated` (so the recruiting view hides him), or a filler can take the 總教練 seat.
  * #1046: also fails when 創團 with recruit 'auto' does not fill the new guild to GUILD_SEATS in the same request (every fielding position, a pitcher),
- * 'manual' (or no recruit) seats anyone but the founder, a bad recruit is accepted, `ready` is true before the guild is full or false once it is,
- * or entryRefusal (the future 報名 route) lets a short guild in / refuses a full one; and when ui/guild.js names other seat or recruit values.
+ * 'manual' (or no recruit) seats anyone but the founder, a bad recruit is accepted,
+ * or a guild of one carries an entry gate (#1308: none); and when ui/guild.js names other seat or recruit values.
  * Usage: node tests/guild_sign.check.mjs */
 import { createRequire } from 'node:module';
 import * as agents from '../functions/lib/agents.js';
@@ -117,7 +117,7 @@ db.sql.prepare('DELETE FROM players WHERE pid = ?').run(f1);
 const gone = await call(guild.mine, env, { k: ka });
 if (!(gone.body?.guild?.members || []).some(m => m.npc && m.player === null) || /undefined/.test(JSON.stringify(gone.body))) bad('a gone filler must show as an npc member with player null');
 
-/* #1046: 創團 自動招募 / 手動招募 and `ready`, on a fresh store (the one above has few free fillers left) */
+/* #1046: 創團 自動招募 / 手動招募 (no `ready` since #1308), on a fresh store (the one above has few free fillers left) */
 {
   const db2 = makeDb(), env2 = { DB: db2 }, seats = gid => Number(db2.sql.prepare('SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = ?').get(gid).n);
   const [ke, km, kn] = [key(), key(), key()];
@@ -139,26 +139,24 @@ if (!(gone.body?.guild?.members || []).some(m => m.npc && m.player === null) || 
   /* the founder has no player of his own, so his seat counts in neither group: every pitcher seat is filled, the fielders take the rest */
   if (kinds.bat !== guild.GUILD_SEATS - 1 - guild.PITCHER_SEATS || kinds.bat > guild.FIELDER_SEATS || kinds.pit !== guild.PITCHER_SEATS || roles.SP !== guild.PITCHER_GROUPS[0].seats || relief !== guild.PITCHER_GROUPS[1].seats || roles.CL !== guild.PITCHER_GROUPS[2].seats)
     bad(`自動招募 must follow the 26-man split (13 fielders, 13 pitchers: SP / relief / CL), got ${JSON.stringify({ kinds, roles })}`);
-  if (ga?.ready !== true || ga?.seats !== guild.GUILD_SEATS || auto.body?.seats !== guild.GUILD_SEATS) bad(`a full new guild must be ready with seats ${guild.GUILD_SEATS}: ${JSON.stringify({ ready: ga?.ready, seats: ga?.seats })}`);
+  if (ga?.seats !== guild.GUILD_SEATS || auto.body?.seats !== guild.GUILD_SEATS) bad(`a full new guild must show seats ${guild.GUILD_SEATS}: ${JSON.stringify({ seats: ga?.seats })}`);
   if (db2.sql.prepare('SELECT moves_today FROM guild_fans WHERE agent_id = (SELECT leader FROM guilds WHERE id = ?)').get(ga?.id)?.moves_today) bad('創團 must not count a move');
   const man = await found(km, { name: '手動團', recruit: guild.RECRUIT_MANUAL }); is('found with 手動招募', man, 201);
   const gm = man.body?.guild;
   if (!gm || seats(gm.id) !== 1 || gm.members.length !== 1 || !gm.members[0].leader) bad(`手動招募 must leave only the founder, got ${gm && seats(gm.id)}`);
-  if (gm?.ready !== false) bad('a guild of one must not be ready');
+  /* #1308 part 2a: no 26/26 entry gate; a guild of one plays (empty seats are stand-ins), so the view carries no `ready` flag and no refusal exists */
+  if (!gm || 'ready' in gm || ['NOT_FULL', 'isReady', 'entryRefusal'].some(k => k in guild)) bad('a guild of one must have no entry gate (no ready flag, no NOT_FULL / isReady / entryRefusal)');
   const old = await found(kn, { name: '舊版團' }); is('found with no recruit (old client)', old, 201);
   if (old.body?.guild && seats(old.body.guild.id) !== 1) bad('a create without recruit must stay 手動招募');
   is('autofill the 手動招募 guild', await call(guild.autofill, env2, { method: 'POST', k: km, body: {} }), 200);
   const after = (await call(guild.mine, env2, { k: km })).body?.guild;
-  if (after?.ready !== (seats(gm?.id) === guild.GUILD_SEATS)) bad(`ready must follow members == GUILD_SEATS (${seats(gm?.id)} seated, ready ${after?.ready})`);
+  if (!after || 'ready' in after) bad('an autofilled guild must carry no ready flag');
   const left = Number(db2.sql.prepare("SELECT COUNT(*) AS n FROM players p WHERE agent_id LIKE 'sys:%' AND NOT EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = p.agent_id)").get().n);
   const thin = (await found(ko, { name: '缺人團', recruit: guild.RECRUIT_AUTO })).body?.guild;
-  /* #1048: a thin pool tops itself up, so 自動招募 still reaches a full, ready roster */
-  if (left >= guild.GUILD_SEATS - 1 || !thin || thin.members.length !== guild.GUILD_SEATS || thin.ready !== true) bad(`自動招募 with too few free fillers (${left}) must refill the pool and reach ${guild.GUILD_SEATS} ready, got ${thin?.members.length}`);
+  /* #1048: a thin pool tops itself up, so 自動招募 still reaches a full roster */
+  if (left >= guild.GUILD_SEATS - 1 || !thin || thin.members.length !== guild.GUILD_SEATS) bad(`自動招募 with too few free fillers (${left}) must refill the pool and reach ${guild.GUILD_SEATS}, got ${thin?.members.length}`);
   const pool = db2.sql.prepare("SELECT agent_id, kind, ovr, player FROM players WHERE agent_id LIKE 'sys:%'").all(), pits = pool.filter(r => r.kind === 'pit').slice(0, guild.PITCHER_SEATS);
   if (guild.autofillPicks(pool.filter(r => !pits.includes(r)), pits, guild.GUILD_SEATS).some(r => r.kind === 'pit')) bad('autofill must add no pitcher to a guild that has PITCHER_SEATS of them');
-  const short = guild.entryRefusal(guild.GUILD_SEATS - 1), full = guild.entryRefusal(guild.GUILD_SEATS);
-  const sb = short && (await short.json());
-  if (!short || short.status !== 409 || sb?.why !== guild.NOT_FULL || sb?.need !== guild.GUILD_SEATS || full !== null) bad('entryRefusal must refuse a short guild (409 notfull) and let a full one in');
   const ui = (await import('node:fs')).readFileSync(new URL('../ui/guild.js', import.meta.url), 'utf8');
   if (!ui.includes("import { GUILD_SEATS } from '../league/guild_seats.js'") || /seats = \d|\/ ?\d+ 人|／\d/.test(ui) || !ui.includes(`RECRUIT_AUTO = '${guild.RECRUIT_AUTO}', RECRUIT_MANUAL = '${guild.RECRUIT_MANUAL}'`)) bad('ui/guild.js must take the seat count from league/guild_seats.js (no literal) and use the server recruit modes');
 }

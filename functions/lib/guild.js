@@ -9,6 +9,7 @@ import { wantedBy, recommendFor, RECOMMEND_AFTER_DAYS } from '../../league/guild
 import { popOf } from '../../league/guild_pop.js';
 import { POP_DAYS } from '../../league/predict.js';
 import { utc8Day } from '../../league/effort.js';
+import { kickoffOf, KICKOFF_UTC_HOUR, MAX_WAIT_SEC } from '../../league/guild_nightly.js';
 import { TEAMS } from '../../league/teams.js';
 import { NAME_MAX as PLAYER_NAME_MAX, nameProblem as playerNameProblem } from '../../league/freeagents.js';
 import { storedSet } from './agentset_store.js';
@@ -50,7 +51,7 @@ const viewOf = async (db, g, viewer) => {
   const lineup = lineupAtLock(await db.prepare('SELECT batting, sp FROM guild_lineups WHERE guild_id = ?1').bind(g.id).first());
   /* a member's ref names him to the 領隊 for a removal without showing his agent id */
   const refs = await Promise.all(rows.map(async r => (await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN)));
-  return { id: g.id, name: g.name, system: isSystemId(g.id), seats: GUILD_SEATS, ready: isReady(rows.length), color: GUILD_COLORS.includes(g.color) ? g.color : null, rest: g.rest === 1 || g.rest === true, base: baseView(g.base), created: g.created_at, lineup,
+  return { id: g.id, name: g.name, system: isSystemId(g.id), seats: GUILD_SEATS, color: GUILD_COLORS.includes(g.color) ? g.color : null, rest: isResting(g.rest), base: baseView(g.base), created: g.created_at, lineup,
     /* agent ids never leave the server: roles are flags on the member rows */
     members: rows.map((r, i) => {
       let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
@@ -84,11 +85,18 @@ const placeInSystem = async (db, agent) => {
   return done.meta.changes ? myGuild(db, agent) : null;
 };
 
-/* #1046 (owner 2026-11-29): a guild enters 友誼賽 (games against other guilds) only with every seat taken; 友誼賽 stays open (stand-ins fill empty spots).
- * `ready` in the guild view; a future 報名 route answers `entryRefusal(<members>)` when it is not null (409 notfull with have / need). */
-export const NOT_FULL = 'notfull';
-export const isReady = members => members >= GUILD_SEATS;
-export const entryRefusal = members => (isReady(members) ? null : fail(409, NOT_FULL, { have: members, need: GUILD_SEATS }));
+/* #1308 part 2a (owner 2026-12-03): no entry gate. A guild of any size plays one 公會賽 a night; empty seats are generated stand-ins (league/guild_standin.js).
+ * 休賽 is tonight only: guilds.rest holds the UTC+8 day number (league/effort.js utc8Day) of the night the guild sits out, 0 = plays. A press before
+ * the earliest lock export of today (the named kickoff minus MAX_WAIT_SEC, league/guild_nightly.js kickoffOf) rests tonight, a later one rests tomorrow.
+ * Old values (1 = the persistent switch of #978) are an old day, so they read as expired: no migration. */
+export const restNightAt = ms => {
+  const day = utc8Day(ms), cut = (day * 86400 + KICKOFF_UTC_HOUR * 3600 - MAX_WAIT_SEC) * 1000;
+  return ms < cut ? day : day + 1;
+};
+/* the night an export taken at `ms` is for: the UTC+8 day of the kickoff the nightly run picks for that moment */
+export const exportNightAt = ms => Math.floor(Date.parse(kickoffOf(Math.floor(ms / 1000)).date) / EXPORT_DAY_MS);
+/* the view's `rest`: a rest is set for the next night a press would rest (or later) */
+export const isResting = (stored, ms = Date.now()) => Number.isInteger(Number(stored)) && Number(stored) >= restNightAt(ms);
 
 /* a guild id: a fan guild's 12 hex, or a 系統工會 id (#916: joining one by choice uses the same join path as an invite) */
 export const isGuildId = id => typeof id === 'string' && (/^[0-9a-f]{12}$/.test(id) || isSystemId(id));
@@ -333,8 +341,8 @@ export const style = guarded(async ({ request, db, agent }) => {
   return json(200, { ok: true, guild: await viewOf(db, { ...g, name, color }, agent.id) });
 }, { needKey: true });
 
-/* POST /api/guild/rest { rest: true | false } (#978 part 2): the 領隊 sets or clears 休賽 (the guild sits out the nightly games, the nightly run reads `rest` from the export).
- * One explicit save, counted as a daily save (#808); setting the value it already has writes nothing. */
+/* POST /api/guild/rest { rest: true | false } (#978 part 2, #1308 part 2a): the 領隊 sets or clears 今晚休賽 (the guild sits out the next nightly game only,
+ * restNightAt; the nightly run reads `rest` from the export). One explicit save, counted as a daily save (#808); setting the value it already has writes nothing. */
 export const rest = guarded(async ({ request, db, agent }) => {
   const body = await readBody(request);
   if (!body || typeof body.rest !== 'boolean') return fail(400, 'invalid', { reasons: ['rest must be true or false'] });
@@ -342,8 +350,8 @@ export const rest = guarded(async ({ request, db, agent }) => {
   if (!g) return fail(404, 'none');
   if (g.leader !== agent.id) return fail(403, 'leader');
   if (isSystemId(g.id)) return fail(403, 'system');
-  const now = body.rest ? 1 : 0;
-  if ((g.rest ? 1 : 0) === now) return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });   /* unchanged: writes nothing */
+  const ms = Date.now(), now = body.rest ? restNightAt(ms) : 0;
+  if (isResting(g.rest, ms) === body.rest) return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });   /* unchanged: writes nothing */
   await db.prepare('INSERT OR IGNORE INTO guild_saves (agent_id) VALUES (?1)').bind(agent.id).run();
   if (!((await moveStep(db, 'guild_saves', 'agent_id', agent.id, 'save').run()).meta.changes > 0)) return limited();
   await db.prepare('UPDATE guilds SET rest = ?2 WHERE id = ?1').bind(g.id, now).run();
@@ -457,8 +465,8 @@ export const exportPage = guarded(async ({ request, db }) => {
   const gs = (await db.prepare('SELECT g.id, g.name, g.base, g.leader, g.coach, g.rest, l.batting, l.sp FROM guilds g LEFT JOIN guild_lineups l ON l.guild_id = g.id WHERE g.id > ?1 ORDER BY g.id LIMIT ?2').bind(after, EXPORT_PAGE).all()).results;
   const mem = gs.length ? (await db.prepare(`SELECT m.guild_id, m.agent_id, m.joined_at, p.pid, p.name, p.kind, p.ovr, p.player, s.agentset, a.day AS seen FROM guild_members m LEFT JOIN players p ON p.agent_id = m.agent_id
     LEFT JOIN guild_saves s ON s.agent_id = m.agent_id LEFT JOIN agent_seen a ON a.agent_id = m.agent_id WHERE m.guild_id IN (${gs.map((_, i) => '?' + (i + 1)).join(',')}) ORDER BY m.guild_id, m.joined_at, m.agent_id`).bind(...gs.map(g => g.id)).all()).results : [];
-  const today = Math.floor(Date.now() / EXPORT_DAY_MS);
-  const guilds = gs.map(g => ({ id: g.id, name: g.name, base: g.base, settings: null, ...(g.rest ? { rest: true } : {}), ...idleOf(g, mem, today), sp: lineupAtLock(g).sp, ...(lineupAtLock(g).saved ? { bo: lineupAtLock(g).batting } : {}),   /* #918 part 10: the saved starter (rotation slot), 0 when nothing is saved */
+  const ms = Date.now(), today = Math.floor(ms / EXPORT_DAY_MS), night = exportNightAt(ms);
+  const guilds = gs.map(g => ({ id: g.id, name: g.name, base: g.base, settings: null, ...(Number(g.rest) === night ? { rest: true } : {}),   /* #1308: only the night it was set for */ ...idleOf(g, mem, today), sp: lineupAtLock(g).sp, ...(lineupAtLock(g).saved ? { bo: lineupAtLock(g).batting } : {}),   /* #918 part 10: the saved starter (rotation slot), 0 when nothing is saved */
     members: mem.filter(r => r.guild_id === g.id).map(r => {
       let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
       /* #795 part 4b: his stored 經紀人 set (canonical, functions/lib/agentset_store.js) rides along as `tactics`, only when it is not all-neutral,

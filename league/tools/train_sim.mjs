@@ -27,6 +27,10 @@
  * Effort (#1072, option B of #1070): the batters for EFFORT_DAYS days under three EFFORT_PROFILES (hands-off, casual =
  * ACTIVE_BONUS on 3 of 7 days, daily); prints the overall p25 / median / p75, the median 汗水 lift (liftOf) and the share at or
  * above the day-1 snapshot's batter 一軍 p25 / median (league/site/players.json, the league fans see) and the star line.
+ * NPC vs 放養 vs 認真玩 (#1295): NPC_PLAYERS of the same created players (same age and potential) for NPC_SEASONS seasons through the
+ * product's own growth paths: NPC = league/roster_growth.js rosterGrowTo (a players.json row: even split, no bonus, no 覺醒), 放養 =
+ * league/growth.js growTo with nothing recorded (his split and his 覺醒 rolls), 認真玩 = growTo with ACTIVE_BONUS and EFFORT_GAMES_FULL
+ * games on every day; prints the overall gained by the end of each season (p25 / median / p75) and the share that gained at all.
  * Printed as it comes out, never tuned. */
 import { factoryPlayers } from './site.mjs';
 import { readFileSync } from 'node:fs';
@@ -34,6 +38,9 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { CREATE, makePlayer, potShareAtLeast } from '../freeagents.js';
 import { RATING_TOP } from '../ratings.js';
+import { rosterGrowTo } from '../roster_growth.js';
+import { growTo, viewOf } from '../growth.js';
+import { EFFORT_GAMES_FULL } from '../effort.js';
 import { RETIRE_AGE, slotPos, weakestAt, starters } from '../callup.js';
 import { trainDay, overallOf, ageOn, liftOf, declineFactor, defaultSplit, learnPitch, learnSplit, knownPitches, ACTIVE_BONUS, npcSplit, POT_START, ROLL_LAST_AGE, DAYS_PER_SEASON, SPLIT_TOTAL, LEARN_SHARE } from '../training.js';
 
@@ -194,6 +201,37 @@ export function effortTable(runs, t) {
   return out;
 }
 
+/* NPC vs 放養 vs 認真玩 per season (#1295 Acceptance). One created player (made with a rollSeed, as on the server) grown through the
+ * product's paths; gain = overall at the end of season k minus his creation overall, k = 1..seasons. The NPC is the same player as a
+ * league/site/players.json row (role, pos, age, abilities incl. pot), so age and potential are equal across the three modes. */
+export const NPC_SEASONS = 3, NPC_PLAYERS = 300;
+export const NPC_MODES = ['npc', 'hands-off', 'active'];
+export const npcRowOf = ({ player: p, ratings }) => ({ role: p.role ? 'P' : 'B', pos: p.role || p.pos, age: p.age, overall: ratings.ovr,
+  abilities: Object.fromEntries(Object.keys(ratings).filter(k => k !== 'ovr').map(k => [k, ratings[k]])) });
+export function npcSeasonRun(made, seasons = NPC_SEASONS) {
+  const { player: p, ratings } = made, days = seasons * DAYS_PER_SEASON, every = v => Object.fromEntries(Array.from({ length: days }, (_, d) => [d, v]));
+  const active = { ...p, bonus: every(ACTIVE_BONUS), played: every(EFFORT_GAMES_FULL) }, out = Object.fromEntries(NPC_MODES.map(m => [m, []]));
+  for (let k = 1; k <= seasons; k++) {
+    const d = k * DAYS_PER_SEASON;
+    out.npc.push(rosterGrowTo(p.id, npcRowOf(made), d).overall - ratings.ovr);
+    out['hands-off'].push(viewOf(p, ratings, growTo(p, ratings, d)).ratings.ovr - ratings.ovr);
+    out.active.push(viewOf(active, ratings, growTo(active, ratings, d)).ratings.ovr - ratings.ovr);
+  }
+  return out;
+}
+export function npcSeasonRuns(n = NPC_PLAYERS, seasons = NPC_SEASONS) {
+  const out = [], r = rng(SIM_SEED + 1295);
+  for (let i = 0; i < n; i++) out.push(npcSeasonRun(makePlayer((SIM_SEED * 100003 + i) >>> 0, choiceOf(i, r), (Math.imul(i + 1, 2654435761) ^ 1295) >>> 0), seasons));
+  return out;
+}
+/* per mode, per season: overall gain p25 / median / p75 and the share with a gain > 0 */
+export function npcSeasonTable(runs, seasons = NPC_SEASONS) {
+  return Object.fromEntries(NPC_MODES.map(m => [m, Array.from({ length: seasons }, (_, k) => {
+    const g = runs.map(x => x[m][k]).sort((a, b) => a - b);
+    return { q: [0.25, 0.5, 0.75].map(q => rank(g, q)), grew: g.filter(x => x > 0).length / g.length, mean: g.reduce((t, x) => t + x, 0) / g.length };
+  })]));
+}
+
 /* days until the first slot opens at pos on or after day `from`: the starters' retirement days from the real roster */
 export const WAIT_SEASONS = 20;
 export function slotDays(players, pos) {
@@ -267,6 +305,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const sb = snapshotBatters(), eff = effortTable(effort, sb);
   console.log(`effort (#1072): batters after ${EFFORT_DAYS} days; day-1 snapshot batter 一軍 (${sb.n}) p25 ${sb.bottom}, median ${sb.median}; overall p25/median/p75, median 汗水 lift, share >= p25 / median / star line ${RATING_TOP}:`);
   for (const [k, e] of Object.entries(eff)) console.log(`  ${k.padEnd(10)}: overall ${e.q.join('/')}, 汗水 +${e.lift}, >= ${sb.bottom} ${pct(e.p25)}, >= ${sb.median} ${pct(e.median)}, star ${pct(e.star)} (${e.n} batters)`);
+  const nt = npcSeasonTable(npcSeasonRuns()), NPC_LABEL = { npc: 'NPC', 'hands-off': '放養 hands-off', active: '認真玩 active' };
+  console.log(`NPC vs 放養 vs 認真玩 (#1295): ${NPC_PLAYERS} created players, same age and potential in each mode; overall gained by the end of season 1..${NPC_SEASONS} (${DAYS_PER_SEASON} days each), p25/median/p75 (mean), share that grew:`);
+  for (const m of NPC_MODES) console.log(`  ${NPC_LABEL[m].padEnd(16)}: ${nt[m].map((x, k) => `S${k + 1} +${x.q.join('/')} (${x.mean.toFixed(1)}) ${pct(x.grew)}`).join(', ')}`);
   console.log(`覺醒 rolls (#1092): ${ROLL_PLAYERS} created players, POT_START ${POT_START}, to age ${ROLL_LAST_AGE}; stars = peak overall >= ${STAR_POT}, won = share with >= 1 roll won, then potential and peak overall p10/median/p90:`);
   for (const [k, f] of Object.entries(EFFORT_PROFILES)) { const x = rollTable(rollRuns(f)); console.log(`  ${k.padEnd(10)}: stars ${pct(x.stars)}, won >= 1 ${pct(x.won)}, potential ${x.pot.join('/')}, peak overall ${x.peak.join('/')}`); }
   console.log(`call-up (#500): ready = overall at the weakest 一軍 starter of his position; a slot opens only when a starter reaches age ${RETIRE_AGE}. Days of ${DAYS_PER_SEASON} per season, the real roster, nobody else in the queue:`);

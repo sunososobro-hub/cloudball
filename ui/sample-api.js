@@ -45,7 +45,7 @@ const SAMPLE_COLORS = ['#c0392b', '#2980b9', '#27ae60', '#8e44ad'];
 const member = (ref, sp, extra = {}) => ({ ref, me: false, leader: false, coach: false, ...extra, player: { name: sp.name, kind: sp.kind, ovr: sp.ovr, pos: sp.player.pos || sp.player.role } });
 const filler = (ref, name, kind, ovr, pos) => ({ ref, me: false, leader: false, coach: false, npc: true, player: { name, kind, ovr, pos } });
 export const SAMPLE_GUILD = {
-  id: 'sample0guild', name: '樣本球團', system: false, seats: GUILD_SEATS, ready: false, color: SAMPLE_COLORS[1], rest: false, base: null, created: 0,
+  id: 'sample0guild', name: '樣本球團', system: false, seats: GUILD_SEATS, color: SAMPLE_COLORS[1], rest: false, base: null, created: 0,
   lineup: { batting: [0, 1, 2, 3, 4, 5, 6, 7, 8], sp: 0, saved: false },
   members: [
     member('s1', SAMPLE_PLAYERS[0], { me: true, leader: true, coach: true }),
