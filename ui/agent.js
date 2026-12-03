@@ -23,7 +23,7 @@ const BAT_RATINGS = { con: '打擊', pow: '長打', eye: '選球', spd: '速度'
 const PIT_RATINGS = { stuff: '球威', ctrl: '控球', arm: '臂力' };
 const KIND = { bat: '打者', pit: '投手' };
 const FIELD_ORDER = ['CF', 'LF', 'RF', 'SS', '2B', '3B', '1B', 'C'];   /* top to bottom of the field diagram, #1137 part 2 */
-const STEP_NAME = ['名字', '位置', '外型', '能力', '去向'], STEP_HEAD = ['他叫什麼名字？', '他守哪裡？', '他長什麼樣子？', '他的能力怎麼分？', '他先去哪裡？'];
+const STEP_NAME = ['名字', '位置', '外型', '能力', '去向'], STEP_HEAD = ['名字', '位置', '外型', '能力', '去向'];   /* #1296: one word per step */
 /* #438: where a new player starts (league/freeagents.js PLACES), one button each with its one-line text; the server stores it */
 export const PLACE = { second: ['二軍', '明天開始出賽，每場都有成績單。'], free: ['自由市場', '等球隊來挑。'] };
 const placeLabel = p => `${PLACE[p][0]}：${PLACE[p][1]}`;
@@ -208,13 +208,13 @@ function buildMaker(key, state) {
   const look = () => { showPreview({ ...specOfChoice(choice()), seed: shownName() }, shownName() ? `${shownName()}（還沒建立）` : '你正在捏的球員', true); cardLive(); };   /* the same object that is posted */
   const refresh = () => {
     const keys = pointKeys(state), free = budgetOf(state) - keys.reduce((t, k) => t + state.points[k], 0);
-    left.textContent = free ? `還有 ${free} 點沒分配。分完才能建立。` : '點數用完了。'; left.classList.toggle('ok', !free);
+    left.textContent = free ? `剩 ${free} 點` : '✓'; left.classList.toggle('ok', !free);
     if (state.kind === 'bat') fit.textContent = `守位適性：${positionFit(state.pos, { def: state.points.def, arm: state.points.arm })}`;   /* display points = his ratings (freeagents.check) */
     const typedWhy = typed.value.trim() ? nameProblem(typed.value) : '';
     typedMsg.textContent = typedWhy ? NAME_WHY(typedWhy) : ''; typedMsg.classList.toggle('err', !!typedWhy);
     make.disabled = !!validateCreate(choice()).length || !shownName() || draw.busy;
-    const block = typedWhy || !shownName() ? ['名字還沒好。', 0] : free ? [`還有 ${free} 點沒分配。`, 3] : validateCreate(choice()).length ? ['有一項選擇不對，請回頭檢查。', 1] : null;   /* #1137: say why 建立球員 is off, with a way to the step */
-    blockBox.hidden = !block || draw.busy; if (block) { blockMsg.textContent = block[0]; blockGo.dataset.step = String(block[1]); blockGo.textContent = `去第 ${block[1] + 1} 步：${STEP_NAME[block[1]]}`; }
+    const block = typedWhy || !shownName() ? ['名字？', 0] : free ? [`剩 ${free} 點`, 3] : validateCreate(choice()).length ? ['有誤', 1] : null;   /* #1137: say why 建立球員 is off, with a way to the step */
+    blockBox.hidden = !block || draw.busy; if (block) { blockMsg.textContent = block[0]; blockGo.dataset.step = String(block[1]); blockGo.textContent = `→ ${STEP_NAME[block[1]]}`; }
     cardLive(); if (step === 1) setHead();
     showNeeds();
   };
@@ -299,7 +299,7 @@ function buildMaker(key, state) {
       /* #441: 外觀 chips, only the look numbers the preview and the game draw (ui/preview-spec.js LOOK_CHIPS); look.skin stays 0 (draws nothing off max) */
       ...Object.entries(LOOK_CHIPS).map(([k, labels]) => chipGroup(LOOK_LEGEND[k], labels.map((l, i) => [i, l]), state.look[k], edit(v => { state.look = { ...state.look, [k]: Number(v) }; }))));
     const pts = el('fieldset', 'field'), grid = el('div', 'pts'), cap = CREATE.cap[state.kind], budget = budgetOf(state), keys = pointKeys(state);
-    pts.appendChild(el('legend', null, `把 ${budget} 點分給這幾項（每項 ${CREATE.floor} 到 ${cap}）`));
+    pts.appendChild(el('legend', null, `${budget} 點`)); pts.title = `每項 ${CREATE.floor}–${cap}`;
     for (const k of keys) {
       const row = el('div', 'pt'), input = el('input'), out = el('output', 'num', state.points[k]);
       input.type = 'range'; input.min = CREATE.floor; input.max = cap; input.step = 1; input.value = state.points[k]; input.setAttribute('aria-label', (bat ? BAT_RATINGS : PIT_RATINGS)[k]);
@@ -326,25 +326,26 @@ function buildMaker(key, state) {
   };
   const placeRow = chipGroup('一建立就去哪裡', PLACES.map(p => [p, placeLabel(p)]), place, v => { place = v; }, 'place');
   /* #1137 part 1: five steps, one visible at a time. The panels stay in the DOM, so values survive moving between steps and a failed submit. */
-  const panels = [nameField, el('div', 'pos-wrap'), more, abil, el('div')]; panels[1].append(card, side); panels[4].append(placeRow, blockBox, make, msg, el('p', 'left', KEY_WARN), (() => { const p = el('p', 'left', PRIVACY_NOTE), a = el('a', null, '詳細'); a.href = PRIVACY_HREF; a.target = '_blank'; a.rel = 'noopener'; p.append(' ', a); return p; })());
+  const panels = [nameField, el('div', 'pos-wrap'), more, abil, el('div')]; panels[1].append(card, side); panels[4].append(placeRow, blockBox, make, msg, (() => { const d = el('details', 'fine info'), a = el('a', null, '詳細'); a.href = PRIVACY_HREF; a.target = '_blank'; a.rel = 'noopener'; d.append(el('summary', null, `ⓘ ${KEY_SHORT}`), el('p', 'left', KEY_WARN), el('p', 'left', PRIVACY_NOTE), a); return d; })());   /* #1296: one short label; the long notes open on tap */
   const pills = el('ol', 'wiz-pills'), kick = el('div', 'wiz-kick'), head = el('h2'), nav = el('div', 'wiz-nav'), back = el('button', 'btn ghost'), next = el('button', 'btn');
   back.type = next.type = 'button'; back.onclick = () => go(step - 1); next.onclick = () => go(step + 1);
   const pillBtns = STEP_NAME.map((n, i) => { const li = el('li'), b = el('button', null, `${i + 1} ${n}`); b.type = 'button'; b.onclick = () => go(i); li.appendChild(b); pills.appendChild(li); return b; });
   let step = 0;
-  const setHead = () => { head.textContent = step === 1 && state.kind === 'pit' ? '他的角色是什麼？' : STEP_HEAD[step]; };
+  const setHead = () => { head.textContent = step === 1 && state.kind === 'pit' ? '角色' : STEP_HEAD[step]; };
   function go(n) {
     step = Math.max(0, Math.min(STEP_NAME.length - 1, n));
     panels.forEach((p, i) => { p.hidden = i !== step; p.classList.add('wiz-step'); });
     pillBtns.forEach((b, i) => { b.className = i < step ? 'done' : i === step ? 'cur' : 'later'; if (i === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute && b.removeAttribute('aria-current'); });
-    kick.textContent = `第 ${step + 1} 步・共 ${STEP_NAME.length} 步`; setHead();
+    kick.textContent = '●'.repeat(step + 1) + '○'.repeat(STEP_NAME.length - step - 1); kick.setAttribute('aria-label', `${step + 1} / ${STEP_NAME.length}`); setHead();   /* #1296: dots, not a sentence */
     back.hidden = step === 0; next.hidden = step === STEP_NAME.length - 1;
-    if (step) back.textContent = `← ${STEP_NAME[step - 1]}`; if (step < STEP_NAME.length - 1) next.textContent = `下一步：${STEP_NAME[step + 1]}`;
+    if (step) back.textContent = `← ${STEP_NAME[step - 1]}`; if (step < STEP_NAME.length - 1) next.textContent = `${STEP_NAME[step + 1]} →`;
   }
   nav.append(back, next); go(0);
   form.append(pills, kick, head, ...panels, nav); s.appendChild(form); s.hidden = false; refresh(); drawName(0); showClaim(key);
 }
 
 /* ---- account (#350): no button, no heading. A browser without a key makes one and signs up by itself, then shows the maker. ---- */
+const KEY_SHORT = '只存這個瀏覽器';
 const KEY_WARN = '不用註冊。你的球員只記在這個裝置的這個瀏覽器，換裝置或清除資料就找不回來。';
 /* #1152: the page footer note moved here, under 「建立球員」 */
 const PRIVACY_NOTE = '不用 cookie、不追蹤你。為了防止灌帳號，建立時會把你的網路位址打亂成一串代碼記一天，不會跟你的球員連在一起。';
