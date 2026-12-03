@@ -83,14 +83,14 @@ export function makePlay(players) {
 
 /* #917 part 6: the night's plan from the export. power = guildPower(...).all on the guild's base team (一軍); rank = the standings' order of the
  * season (prev.standings.rank), ids it does not know last in the power order the plan already gives. */
-export function planFor({ exp, night, prev = {}, players, season }) {
+export function planFor({ exp, night, prev = {}, players, season }) {   /* #1310 part 6: the season's last night is all finals (nightPlan `last`) */
   const guilds = exp.guilds.map(g => ({
     id: g.id, power: guildPower(g, baseFor(g, { players, tier: TEAM_ONE, teamIds: TEAMS.map(t => t.id), seed: `plan|${night}` })).all,
     rest: g.rest === true || !!(g.settings && g.settings.rest === true), idleDays: Number.isFinite(g.idleDays) ? g.idleDays : undefined,
   }));
   const order = ((prev.standings && prev.standings.rank) || []).map(r => r.id);
   const rank = ids => ids.slice().sort((a, b) => { const x = order.indexOf(a), y = order.indexOf(b); return (x < 0 ? Infinity : x) - (y < 0 ? Infinity : y); });
-  return nightPlan({ guilds, night, rank, teams: TEAMS.map(t => t.id), ...(Number.isInteger(season) ? { season } : {}) });   /* #1308: every active guild plays one game */
+  return nightPlan({ guilds, night, rank, teams: TEAMS.map(t => t.id), ...(Number.isInteger(season) ? { season } : {}), last: isLastNight(night) });   /* #1308: every active guild plays one game */
 }
 
 /* #917 part 7: the night files of `season` under <dir>/guilds/ (parsed, night order), the public history the NPC leave rule reads */

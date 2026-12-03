@@ -12,6 +12,9 @@
  *     league/site/guilds/standings.json        guild standings after that night, rank() order; `dates` = { "<night>": date } of the season (#1061 part 6)
  *     league/site/guilds/seasons/<season>.json  only with `last` (#1310 part 1, the season's last night): { season, closed: date, commit, champion, rank },
  *       `champion` = the first guild of the final standings (season.js rank), `rank` = those standings; standings.json then also carries `champion`.
+ *       #1310 part 6: with a `plan` whose top division (divisions[0], the strongest by power) plays its final that night, the champion is the winner
+ *       of that final (championOf), not the best W-L of the whole table (a lower division's record is made against weaker guilds); the seasons file
+ *       then also carries `finals` = [ { home, away, winner } ] of every division final that night, top division first. No plan = the old champion.
  *       Without `last` nothing changes, byte for byte. The next night (season + 1, league/guild_nightly.js nextNight) starts a clean table.
  *     league/site/guilds/lines/<season>/<NNN>.json  one of LINE_SHARDS files: { <player key>: [ [night, ...LINE_COLS], ... ] }; a pitcher's rows are [night, ...PIT_COLS]
  *       (`play` may return `pitchers` next to `players`: per side { <name>: [bf, outs, k, bb, r] }, the engine's own count, rule 10)
@@ -151,6 +154,19 @@ export function playGame({ home, away, byGuild, seedOf, play, rosterOf, standinS
   throw new Error(`guildNight: ${away} v ${home} still tied after ${TIE_REPLAYS} replays`);
 }
 
+/* #1310 part 6: the champion of a closing night. `games` = guildNight's played games; the top division's final winner when there is one, else rank[0]. */
+export function finalsOf(plan, games) {
+  return ((plan && plan.divisions) || []).filter(d => d.kind === 'final' && d.games.length).flatMap(d => {
+    const f = d.games[0], g = games.find(x => x.vs !== 'npc' && x.home === f.home && x.away === f.away);
+    return g ? [{ home: g.home, away: g.away, winner: g.score[1] > g.score[0] ? g.home : g.away }] : [];
+  });
+}
+export function championOf(plan, games, rank) {
+  const top = plan && plan.divisions && plan.divisions[0];
+  const f = top && top.kind === 'final' ? finalsOf({ divisions: [top] }, games)[0] : null;
+  return f ? f.winner : (rank.length ? rank[0].id : null);
+}
+
 export function guildNight({ exp, date, commit, season, night, prev = {}, plan, moves, play, rosterOf, beacon, round, last = false }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('guildNight: date must be YYYY-MM-DD');
   if (!Number.isInteger(season) || !Number.isInteger(night) || night < 0) throw new Error('guildNight: season and night must be whole numbers');
@@ -191,9 +207,10 @@ export function guildNight({ exp, date, commit, season, night, prev = {}, plan, 
   put(`${GUILD_DIR}/night-${date}.json`, { date, commit, season, night, ...(lh ? { round, beacon, lockHash: lh } : {}), games, ...marks, ...(Array.isArray(moves) && moves.length ? { moves } : {}) });
   /* #1061 part 6: `dates` = { "<night>": date } of every night of this season so far, so a reader maps a shard row's night to its date with this one file */
   const dates = { ...(prev.standings && prev.standings.season === season && prev.standings.dates && typeof prev.standings.dates === 'object' ? prev.standings.dates : {}), [night]: date };
-  const rank = S.rank(table).map(id => ({ id, ...table.teams[id] })), champion = last && rank.length ? { champion: rank[0].id } : {};
+  const rank = S.rank(table).map(id => ({ id, ...table.teams[id] })), champ = championOf(plan, games, rank), champion = last && champ !== null ? { champion: champ } : {};
   put(`${GUILD_DIR}/standings.json`, { season, night, date, commit, rank, teams: table.teams, games: table.games, dates, ...champion });
-  if (last === true) put(`${GUILD_DIR}/seasons/${season}.json`, { season, closed: date, commit, champion: rank.length ? rank[0].id : null, rank });
+  const finals = plan ? { finals: finalsOf(plan, games) } : {};   /* #1310 part 6: no plan = no key, the old seasons file byte for byte */
+  if (last === true) put(`${GUILD_DIR}/seasons/${season}.json`, { season, closed: date, commit, champion: champ, rank, ...finals });
   for (const i of Object.keys(shards).sort((a, b) => a - b)) put(`${GUILD_DIR}/lines/${season}/${String(i).padStart(3, '0')}.json`, sortKeys(shards[i]));
   return files;
 }
