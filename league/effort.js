@@ -20,6 +20,11 @@
  *                                time a value is given the row gets `teamSince = growthDay`, so earlier days stay team days (old rows, same
  *                                bytes); a free agent's first game starts an empty map, his day stays off-team. Omitted = nothing written.
  *                                Cells older than the checkpoint are dropped, as `bonus`.
+ *   leadLock(preds, a)           #1303 part 5: a playerless 領隊's 預測 lock of his guild's 友誼賽 (no player row, no growth credit):
+ *                                `preds` = his guild_saves.preds ({ <day8>: [lock] }, same shape as player.preds); a = { day8, pick, lockedAt }.
+ *                                { preds, lock, changed }: team picks only (LEAD_PICK: 勝 / 敗 / 總分), at most EFFORT_GAMES_FULL locks a
+ *                                UTC+8 day (the same cap as a player's, league/predict.js PRED_GAMES), roles ['leader']; days older than
+ *                                PRED_KEEP_DAYS are dropped. A player pick or a day at the cap changes nothing (the server writes nothing).
  *   lockRound(lockedAtMs)        the drand round whose randomness seeds the predicted game: the round after the lock (advisor R4 on #1200)
  *   predSeed(beacon, pid, n)     the game seed (32-bit unsigned) = sha256(beacon | pid | n); no beacon = the game is void, never a client seed */
 import { ACTIVE_BONUS } from './training.js';
@@ -37,6 +42,17 @@ export function predSeed(beacon, pid, n) {
   return parseInt(sha256Hex(`${beacon}|${pid}|${n}`).slice(0, SEED_HEX_DIGITS), 16) >>> 0;
 }
 const round4 = x => Math.round(x * 10000) / 10000;
+/* #1303 part 5: the team picks of league/predict.js menu (win / lose / runs-over-<line> / runs-under-<line>); a 領隊 has no batter or starter */
+export const LEAD_PICK = /^(win|lose|runs-(over|under)-\d+(\.5)?)$/;
+export function leadLock(preds, { day8, pick, lockedAt }) {
+  const kept = {};
+  for (const [d, list] of Object.entries(preds || {})) if (Number(d) > day8 - PRED_KEEP_DAYS && Array.isArray(list)) kept[d] = list;
+  const today = kept[day8] || [];
+  if (!pick || typeof pick.id !== 'string' || !LEAD_PICK.test(pick.id) || today.length >= EFFORT_GAMES_FULL) return { preds, lock: null, changed: false };
+  const lock = { n: today.length + 1, pick, lockedAt, roles: ['leader'] };
+  kept[day8] = [...today, lock];
+  return { preds: kept, lock, changed: true };
+}
 
 export function creditGame(player, { growthDay, day8, lock = null, onTeam, realLeader }) {
   if (!player || player.system || !player.train) return { player, games: 0, first: false, changed: false };
