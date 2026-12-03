@@ -9,6 +9,7 @@
  *                               engineUrl                      passed to the worker (pinned engine)
  *                               makeWorker()                   default: a module Worker of ./odds_worker.js
  *                               storage                        default: localStorage (errors = no persistent cache)
+ *                             #1299 b2: m.agents (his 打法 preset, league/friendly_choice.js applyChoice) goes to the worker; m.ap keys the cache
  *   clearMemory()             forget the in-memory tables (tests)
  * A cached table never calls onProgress and never starts a worker. Display only (rule 10): the payout uses the nightly
  * recompute's own table (#1208), never this one. */
@@ -60,7 +61,7 @@ export function oddsFor(m, opts = {}) {
       else if (x.type === 'error') { w.terminate(); reject(new Error(x.message)); }
     };
     w.onerror = e => { w.terminate(); reject(new Error((e && e.message) || 'odds worker failed')); };
-    w.postMessage({ id, m: { rosters: m.rosters, starters: m.starters, date: m.date, guildId: m.guildId, oppId: m.oppId, sims: m.sims }, engineUrl: opts.engineUrl });
+    w.postMessage({ id, m: { rosters: m.rosters, starters: m.starters, date: m.date, guildId: m.guildId, oppId: m.oppId, sims: m.sims, ...(m.agents ? { agents: m.agents } : {}) }, engineUrl: opts.engineUrl });
   });
   memory.set(key, p);
   p.catch(() => memory.delete(key));   /* a failed run is not cached: the next click tries again */

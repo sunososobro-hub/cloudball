@@ -11,6 +11,8 @@ import { ROSTERS } from '../league/players.js';
 import { oddsFor } from './odds_client.js';
 import { pickChoices, pickBox } from './pick_box.js';
 import { matchupOf, whoOf, pickBody, lockGame, leadOnly, leadBody } from './friendly_pick.js';
+import { applyChoice, cleanChoice, playSlot, DEFAULT_CHOICE } from '../league/friendly_choice.js';
+import { choiceBox, choiceBars, barsRow } from './choice_box.js';   /* #1299 part b2: 打序 / 打法 chips + 勝率 bars */
 import { friendlyLink } from '../league/friendly_link.js';
 import { pickParam } from './pick_end.js';
 import { myMemberIndex } from '../league/practice_guild.js';   /* #1299 part c: his seat in the 友誼賽 link (me=), for 「看他的精華」 */
@@ -339,17 +341,29 @@ function opponentPanel(box, o) {
  * the choice is held here (`picked`) and goes with the game's /api/player/game call (part 3); the end-of-game line is the next part. A table that fails = a plain line, the game still starts.
  * On the mirror the table is ui/sample-api.js SAMPLE_ODDS (part 4): no engine worker there, nothing is locked. */
 let picked = null, pickedGame = null;   /* #1208: the matchup the pick is locked on (ui/friendly_pick.js lockGame), for the nightly recompute */
+/* #1299 part b2: before the pick box, his 打序 band / 打法 (投法) chips (ui/choice_box.js) and two bars (勝率, his own line) from the odds
+ * table of the CHOSEN game (applyChoice rosters + agents, cached per oddsKey incl. ap). A chip click recomputes the table, re-locks
+ * (lockGame 4th argument) and clears the pick. A playerless 領隊 gets no chips (team picks only). A stale run never paints. */
 async function predictBox(box, before, g, r, pick) {
   const m = r && r.link ? matchupOf(r.link, ROSTERS) : null;
   if (!m) return;
-  const holder = el('div'), line = el('p', 'left', '賠率…');
-  holder.append(line); box.insertBefore(holder, before);
-  try {
-    const date = dayKey(), oppId = `${pick.kind}:${pick.id}`;
-    const odds = mirrorOdds(globalThis.SITE) || await oddsFor({ rosters: m.rosters, starters: m.starters, date, guildId: g.id, oppId }, { onProgress: t => { line.textContent = t; } });
-    picked = null; pickedGame = lockGame(m, g, { oppId, guildId: g.id, date, commit: ENGINE_PIN.commit });
-    holder.replaceChildren(pickBox(document, pickChoices(odds, whoOf(m, g)), c => { picked = c; }, { lead }));
-  } catch (e) { holder.replaceChildren(el('p', 'left', '賠率 –')); }
+  const holder = el('div'), line = el('p', 'left', '賠率…'), who = whoOf(m, g), date = dayKey(), oppId = `${pick.kind}:${pick.id}`;
+  let choice = { ...DEFAULT_CHOICE }, run = 0;
+  const chips = lead ? null : choiceBox(document, who, choice, c => { choice = c; draw(); });
+  const bars = el('div'), table = el('div');
+  holder.append(...(chips ? [chips] : []), bars, table); table.append(line); box.insertBefore(holder, before);
+  const draw = async () => {
+    const my = ++run, a = applyChoice(m, who, choice), c = cleanChoice(choice, who);
+    picked = null; pickedGame = null; table.replaceChildren(line); line.textContent = '賠率…';
+    try {
+      const odds = mirrorOdds(globalThis.SITE) || await oddsFor({ rosters: a.rosters, starters: a.starters, agents: a.agents, ap: c ? c.ap : undefined, date, guildId: g.id, oppId }, { onProgress: t => { if (my === run) line.textContent = t; } });
+      if (my !== run) return;
+      pickedGame = lockGame(m, g, { oppId, guildId: g.id, date, commit: ENGINE_PIN.commit }, choice);
+      bars.replaceChildren(...(chips ? [barsRow(document, choiceBars(odds, who, choice))] : []));
+      table.replaceChildren(pickBox(document, pickChoices(odds, { ...who, slot: playSlot(who, choice) }), x => { picked = x; }, { lead }));
+    } catch (e) { if (my === run) table.replaceChildren(el('p', 'left', '賠率 –')); }
+  };
+  await draw();
 }
 
 async function friendlyBox(parent, g) {

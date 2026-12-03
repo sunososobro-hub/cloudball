@@ -42,3 +42,7 @@
 .info summary{cursor:pointer;list-style:none;display:inline-block;padding:2px 8px}
 /* #1299 part e: 友誼賽 "what moved" row (ui/moved_row.js) */
 .moved-row .moved-item{display:inline-flex;align-items:center;gap:4px;margin-right:10px;white-space:nowrap}.moved-row .moved-item.off{opacity:.6}.moved-row progress{width:64px}
+/* #1299 part b2: 打序 / 打法 chips (ui/choice_box.js; .chip from agent.css, navy when pressed) and the 勝率 / own-line bars */
+#mine .choice{display:grid;gap:8px;margin:12px 0 4px}#mine .choice-row{align-items:center;gap:6px}#mine .choice-title{min-width:40px;font-size:13px;font-weight:700;color:var(--muted)}
+#mine .choice .chip{min-height:44px;padding:0 12px;background:#fff;color:#0f1c33}#mine .choice .chip[aria-pressed="true"]{background:#0d2a5c;border-color:#0d2a5c;color:#fff}
+.choice-bars{display:grid;gap:4px}.choice-bars .choice-bar{display:grid;grid-template-columns:auto 44px 1fr auto;align-items:center;gap:6px}.choice-bars progress{width:100%}
