@@ -1,6 +1,6 @@
 /* 領隊 hand-over and dissolving (#1055): the real handlers of functions/lib/guild.js (leader, leave, sign) against an in-memory SQLite behind the same
  * small D1 shim as tests/guild_sign.check.mjs. Fails when
- *   - a hand-over is accepted from a non-領隊, to himself, to an unknown ref, to a signed 系統球員 (npc seat), or does not move leader (and the 總教練 seat he held);
+ *   - a hand-over is accepted from a non-領隊, to himself, to an unknown ref, to a signed 系統球員 (npc seat), or does not move leader (#1303 part 3: the new 領隊 never holds 總教練, the NPC does);
  *   - the old 領隊 is not a plain member afterwards, or the new one cannot style the guild;
  *   - the 領隊 can leave while another fan member is in (409 handover, nothing written);
  *   - the last fan leaving (only npc seats left, or nobody) does not delete the guild, its lineup, every member row (the npc seats must be signable by
@@ -59,10 +59,11 @@ const rows = count('guild_members', 'guild_id = ?', gid);
 is('the 領隊 leaves with a fan member in', await call(guild.leave, { k: ka }), 409, guild.HANDOVER);
 if (count('guilds', 'id = ?', gid) !== 1 || count('guild_members', 'guild_id = ?', gid) !== rows) bad('a refused leave must write nothing');
 
-/* hand-over: the 領隊 is also 總教練, so the seat follows */
+/* hand-over (#1303 part 3): the member who is 總教練 becomes 領隊, so the seat goes back to the NPC */
+is('the member takes the 總教練 seat', await call(guild.coach, { k: ka, body: { ref: other.ref } }), 200);
 const ho = await hand(ka, other.ref); is('hand over', ho, 200);
 const after = await view(kb);
-if (!after?.members.find(m => m.me)?.leader || !after.members.find(m => m.me)?.coach) bad('the new 領隊 must be 領隊 and take the 總教練 seat the old one held');
+if (!after?.members.find(m => m.me)?.leader || after.members.some(m => m.coach) || after.npcCoach !== true) bad('the new 領隊 must be 領隊 and the 總教練 seat must go to the NPC');
 if ((await view(ka)).members.find(m => m.me)?.leader) bad('the old 領隊 must be a plain member');
 is('the old 領隊 hands over again', await hand(ka, other.ref), 403, 'leader');
 is('the new 領隊 styles the guild', await call(guild.style, { k: kb, body: { name: '新領隊團' } }), 200);
