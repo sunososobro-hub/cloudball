@@ -3,6 +3,7 @@
 import { DATA_FILES, MY_PLAYER_KEY, TABS, combine, mergeCreated, mergeLeavers, render, seasonLabel } from './site-data.js';
 import { lockPaths } from '../league/practice_lock.js';
 import { movesFrom, freeLeavers } from '../league/npc_leave.js';
+import { growRoster } from '../league/roster_growth.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
 import { SEEN_KEY, lastRoll } from './site/me.js';
 import { NEWEST_FILE, newestRows } from './site/newest.js';
@@ -65,7 +66,9 @@ const FA_PAGES = 1;
 async function created() { const st = newestRows(await get(NEWEST_FILE)); if (st && st.length) return st; /* #1226: static list first, API only as fallback */ const rows = []; let after = ''; for (let pg = 0; pg < FA_PAGES; pg++) { const r = await get(`/api/freeagents?sort=new${after}`); if (!r || !r.ok || !Array.isArray(r.players)) break; rows.push(...r.players); if (!r.more || !r.next) break; after = `&after=${encodeURIComponent(r.next)}`; } return rows; }
 const KEYS = Object.keys(DATA_FILES); /* teams, players, games, farm (#600 part 3: 二軍 replays), trial (#743: 試跑 season) */
 /* today's date in Taipei (the league's night), for the 試跑 season panel */
+/* #1295 part 3: the published league-roster NPCs have grown since the snapshot day (display only, rule 10) */
+const grownRoster = d => ({ ...d, players: growRoster(d.players, taipeiDay()) });
 const taipeiDay = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 /* #978 part 6: NPC leavers sent to the 自由市場, from the public night files of the last LOCK_LOOKBACK nights (static files, no D1 read); none = no rows */
 const leavers = () => Promise.all(lockPaths(taipeiDay()).map(p => get(p.replace('/lock-', '/night-')))).then(fs => freeLeavers(movesFrom(fs.filter(Boolean), Infinity))).catch(() => []);
-Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE), leavers()]).then(r => { data = mergeLeavers(mergeCreated(combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]]))), r[KEYS.length]), r[KEYS.length + 2]); data.today = taipeiDay(); data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; draw(); });
+Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE), leavers()]).then(r => { data = mergeLeavers(mergeCreated(grownRoster(combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]])))), r[KEYS.length]), r[KEYS.length + 2]); data.today = taipeiDay(); data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; draw(); });
