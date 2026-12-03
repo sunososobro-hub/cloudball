@@ -50,8 +50,12 @@ export const baseView = id => id ? { id, name: TEAMS.find(t => t.id === id)?.nam
 export const nameProblem = raw => { const w = playerNameProblem(raw); return w === 'name is already used by a league player' ? '' : w; };
 
 const viewOf = async (db, g, viewer) => {
-  const rows = (await db.prepare(`SELECT m.agent_id, p.agent_id AS pa, p.name, p.kind, p.ovr, p.player FROM guild_members m
+  const all = (await db.prepare(`SELECT m.agent_id, p.agent_id AS pa, p.name, p.kind, p.ovr, p.player FROM guild_members m
     LEFT JOIN players p ON p.agent_id = m.agent_id WHERE m.guild_id = ?1 ORDER BY m.joined_at, m.agent_id`).bind(g.id).all()).results;
+  /* #1377 B1: a signed 系統 / 自由市場 seat whose player was claimed by a fan has no player row left: the seat just goes (row deleted, not shown, not counted) */
+  const left = all.filter(r => !r.pa && isHeldSeat(r.agent_id));
+  const rows = left.length ? all.filter(r => !left.includes(r)) : all;
+  for (const r of left) await db.prepare('DELETE FROM guild_members WHERE guild_id = ?1 AND agent_id = ?2').bind(g.id, r.agent_id).run();
   const lineup = isNpcRole(g.coach) ? lineupAtLock(null) : lineupAtLock(await db.prepare('SELECT batting, sp FROM guild_lineups WHERE guild_id = ?1').bind(g.id).first());
   /* a member's ref names him to the 領隊 for a removal without showing his agent id */
   const refs = await Promise.all(rows.map(async r => (await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN)));
