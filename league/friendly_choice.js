@@ -17,6 +17,13 @@
  *   lockChoice(g)         the choice a 預測 lock carries (ui/friendly_pick.js lockGame -> functions/lib/agents.js cleanGame): { band, ap },
  *                         absent fields = DEFAULT_CHOICE, so a lock written before #1299 replays as today's game.
  * The lock (band / ap fields, hash of the applied nine) and the nightly rebuild (league/pred_hits.js replayLock) read these (#1299 b1 lock).
+ * Play link (#1299 b2 rest): the 開始 link carries the choice so play.html plays the chosen nine and preset, not the guild default.
+ *   choiceParam(who, c)   `c=` value `<seat>.<band>.<ap>`: seat = his guild slot 1..9 or `p` (the starter), band `-` = his own seat's band.
+ *                         '' when there is nothing to carry (平衡 in his own band, or a choice he cannot make).
+ *   parseChoiceParam(s)   -> { who: { slot, isSP }, choice } (cleanChoice'd) or null.
+ *   linkChoice(rosters, a, s)  rosters = league/practice_guild.js guildPlay rosters (by team index), a = league/friendly.js parseFriendly
+ *                         of x (his side = a.home, starters as ui/friendly_pick.js matchupOf) -> { rosters (new array, only a.home replaced),
+ *                         agents } or null for no / a bad param (play.html then plays the link as before). Display only: never counted (rule 24).
  * Left: 後援 for a pitcher, the UI chips (b2). */
 import { NORMAL, LEVEL_NEUTRAL, AGENT_SET_VERSION, validateSet } from './agentset.js';
 
@@ -82,6 +89,34 @@ export function playSlot(who, choice) {
   const c = cleanChoice(choice, who);
   if (!c || !c.band || kindOf(who) !== 'bat' || bandOf(who.slot) === c.band) return who && Number.isInteger(who.slot) ? who.slot : null;
   return BANDS[c.band][0];
+}
+
+const CHOICE_RE = /^([1-9]|p)\.(top|mid|low|-)\.([a-z]{1,12})$/;
+
+export function choiceParam(who, choice) {
+  const c = cleanChoice(choice, who);
+  if (!c) return '';
+  const band = c.band && bandOf(who.slot) !== c.band ? c.band : '-';
+  if (band === '-' && c.ap === 'balanced') return '';
+  return `${who.isSP ? 'p' : who.slot}.${band}.${c.ap}`;
+}
+
+export function parseChoiceParam(s) {
+  const x = CHOICE_RE.exec(String(s == null ? '' : s));
+  if (!x) return null;
+  const who = x[1] === 'p' ? { slot: null, isSP: true } : { slot: Number(x[1]), isSP: false };
+  const choice = cleanChoice({ band: x[2] === '-' ? null : x[2], ap: x[3] }, who);
+  return choice ? { who, choice } : null;
+}
+
+export function linkChoice(rosters, a, s) {
+  const p = parseChoiceParam(s);
+  if (!p || !Array.isArray(rosters) || !a || !Array.isArray(a.sp) || !rosters[a.home] || !rosters[a.away]) return null;
+  const r = applyChoice({ rosters: [rosters[a.home], rosters[a.away]], starters: [a.sp[1], a.sp[0]] }, p.who, p.choice);
+  const out = rosters.slice();
+  out[a.home] = r.rosters[0];
+  if (rosters.names) out.names = rosters.names;   /* guildRosters' seat names ride on the array */
+  return { rosters: out, agents: r.agents };
 }
 
 export const lockChoice = g => ({ band: g && g.band != null ? g.band : null, ap: g && g.ap != null ? g.ap : 'balanced' });

@@ -11,7 +11,7 @@ import { ROSTERS } from '../league/players.js';
 import { oddsFor } from './odds_client.js';
 import { pickChoices, pickBox } from './pick_box.js';
 import { matchupOf, whoOf, pickBody, lockGame, leadOnly, leadBody } from './friendly_pick.js';
-import { applyChoice, cleanChoice, playSlot, DEFAULT_CHOICE } from '../league/friendly_choice.js';
+import { applyChoice, cleanChoice, playSlot, choiceParam, DEFAULT_CHOICE } from '../league/friendly_choice.js';
 import { choiceBox, choiceBars, barsRow } from './choice_box.js';   /* #1299 part b2: 打序 / 打法 chips + 勝率 bars */
 import { friendlyLink } from '../league/friendly_link.js';
 import { pickParam } from './pick_end.js';
@@ -340,6 +340,7 @@ function opponentPanel(box, o) {
 /* 預測 (#1207 part 2, owner 2026-12-02 #1216): the pick box sits after the drawn opponent's lineup panel. The table comes from ui/odds_client.js (算賠率中…, kept per matchup);
  * the choice is held here (`picked`) and goes with the game's /api/player/game call (part 3); the end-of-game line is the next part. A table that fails = a plain line, the game still starts.
  * On the mirror the table is ui/sample-api.js SAMPLE_ODDS (part 4): no engine worker there, nothing is locked. */
+let chosenParam = '';   /* #1299 b2 rest: the 開始 link's `c=` (league/friendly_choice.js choiceParam), so play.html plays the chosen game */
 let picked = null, pickedGame = null;   /* #1208: the matchup the pick is locked on (ui/friendly_pick.js lockGame), for the nightly recompute */
 /* #1299 part b2: before the pick box, his 打序 band / 打法 (投法) chips (ui/choice_box.js) and two bars (勝率, his own line) from the odds
  * table of the CHOSEN game (applyChoice rosters + agents, cached per oddsKey incl. ap). A chip click recomputes the table, re-locks
@@ -354,6 +355,7 @@ async function predictBox(box, before, g, r, pick) {
   holder.append(...(chips ? [chips] : []), bars, table); table.append(line); box.insertBefore(holder, before);
   const draw = async () => {
     const my = ++run, a = applyChoice(m, who, choice), c = cleanChoice(choice, who);
+    chosenParam = chips ? choiceParam(who, choice) : '';
     picked = null; pickedGame = null; table.replaceChildren(line); line.textContent = '賠率…';
     try {
       const odds = mirrorOdds(globalThis.SITE) || await oddsFor({ rosters: a.rosters, starters: a.starters, agents: a.agents, ap: c ? c.ap : undefined, date, guildId: g.id, oppId }, { onProgress: t => { if (my === run) line.textContent = t; } });
@@ -370,7 +372,7 @@ async function friendlyBox(parent, g) {
   const box = el('div', 'practice versus'), teamIds = TEAMS.map(t => t.id);
   parent.append(el('h3', null, '友誼賽'), el('p', 'left fine seats-cpu', EMPTY_SEATS_LINE), box);
   box.appendChild(el('p', 'left', '抽籤…'));
-  lead = leadOnly(g, role.hasPlayer);
+  lead = leadOnly(g, role.hasPlayer); chosenParam = '';
   const url = lockUrl(await getJson(STANDINGS_URL)), opps = url ? versusOpponents(await getJson(url), g) : [];
   const players = await getJson('league/site/players.json');
   if (!players && (!g.base || opps.some(o => !o.base))) { box.replaceChildren(el('p', 'left', '⚠ 稍後再試')); return; }
@@ -391,7 +393,7 @@ async function friendlyBox(parent, g) {
     if (!r || !r.link) { say('⚠ 稍後再試', true); return; }
     const counted = creditPlay(picked, pickedGame);
     const pk = pickParam(picked), me = myMemberIndex(g);   /* #1207 part 4: play.html words the end line from pk; #1299 part c: me = his seat, for 「看他的精華」 (both display only) */
-    const extra = [...(pk ? [`pk=${pk}`] : []), ...(me >= 0 ? [`me=${me}`] : [])].join('&');
+    const extra = [...(pk ? [`pk=${pk}`] : []), ...(me >= 0 ? [`me=${me}`] : []), ...(chosenParam ? [`c=${chosenParam}`] : [])].join('&');
     const href = extra ? `${r.link}${r.link.includes('?') ? '&' : '?'}${extra}` : r.link;
     if (counted) keepRollClip(href, me);
     location.href = href;
