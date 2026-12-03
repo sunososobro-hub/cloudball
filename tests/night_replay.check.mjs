@@ -99,5 +99,26 @@ const oldLock = nightFiles({ ...base })[lockPath];
 throws(() => replayNight({ lockText: oldLock, beacon: b1, night, play, rosterOf }), /no kickoff round/, 'a lock without a round');
 throws(() => replayNight({ lockText, beacon: b1, pairs: [{ home: 'rzzzzzzzzzzz', away: 'raaaaaaaaaaa' }], play, rosterOf }), /not in the lock/, 'a pair not in the lock');
 
+
+/* #1308 part 1: a plan with a computer game: the lock carries the `vs: 'npc'` pair, the browser replay from the lock alone gives the night file's
+ * games byte for byte (rule 11), the computer side has no lines and the standings skip it */
+{ const plan = { divisions: [{ ids: ['raaaaaaaaaaa', 'rbbbbbbbbbbb', 'rccccccccccc'], kind: 'round', games: [{ home: 'raaaaaaaaaaa', away: 'rbbbbbbbbbbb' }], byes: ['rccccccccccc'] }],
+    npcGames: [{ guild: 'rccccccccccc', team: 'owls' }], rest: [], dormant: ['rddddddddddd'] };
+  const pb = { ...base, plan };
+  const lt = nightFiles({ ...pb, round })[lockPath], lp = JSON.parse(lt).pairs;
+  if (!lp || lp.length !== 2 || lp[1].away !== 'cpu:owls' || lp[1].vs !== 'npc' || 'vs' in lp[0]) bad(`#1308: lock pairs ${JSON.stringify(lp)}`);
+  const f1 = nightFiles({ ...pb, round, beacon: b1, published: lt }), f2 = nightFiles({ ...pb, round, beacon: b1, published: lt });
+  if (JSON.stringify(f1) !== JSON.stringify(f2)) bad('#1308: the same export + beacon gave other bytes');
+  const nf = JSON.parse(f1[nightPath]), st = JSON.parse(f1[`${GUILD_DIR}/standings.json`]);
+  const cg = nf.games.find(g => g.vs === 'npc');
+  if (!cg || cg.home !== 'rccccccccccc' || Object.keys(cg.lines).some(k => k.startsWith('cpu:')) || !Object.keys(cg.lines).length) bad('#1308: the computer game is missing, or its lines are wrong');
+  if (st.teams['cpu:owls'] || st.teams.rccccccccccc.w + st.teams.rccccccccccc.l !== 0 || st.teams.raaaaaaaaaaa.w + st.teams.raaaaaaaaaaa.l !== 1) bad('#1308: the standings counted the computer game');
+  if (nf.marks.rccccccccccc !== 'play') bad(`#1308: a guild that played the computer is marked ${nf.marks.rccccccccccc}`);
+  const rp = replayNight({ lockText: lt, beacon: b1, night: nf, play: page.play, rosterOf: page.rosterOf });
+  if (rp.state !== 'ok' || rp.games.length !== 2 || rp.games[1].vs !== 'npc') bad(`#1308: the replay from the lock is ${rp.state} ${rp.reason || ''}`);
+  const edited = { ...nf, games: nf.games.map(g => (g.vs ? { ...g, vs: undefined } : g)) };
+  if (replayNight({ lockText: lt, beacon: b1, night: edited, play: page.play, rosterOf: page.rosterOf }).state !== 'mismatch') bad('#1308: a night file that drops vs is not a mismatch');
+}
+
 if (problems.length) { console.error('night_replay check FAILED:\n  ' + problems.join('\n  ')); process.exit(1); }
 console.log(`night_replay check OK: ${night.games.length} games replayed from lock + beacon, 延播 x3, mismatch x3`);
