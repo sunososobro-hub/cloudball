@@ -2411,14 +2411,15 @@ if(window.SITE&&window.SITE.dev){const b=document.createElement('button');b.id='
  * segment the final score, and the reel stops. Every jump is a seekTo, so it fires 'cloudball:seek' like the bar. */
 const HL_CARD_S=3.2;/* s the card stays up after a jump (real time) */
 let hl=null;/* {segs, i, done, cardT}; segs is null while the booth's lines load */
-const hlCard=$('hlCard');
+const hlCard=$('hlCard'),hlSkip=$('hlSkip');/* #1299 part c: skip button, only while his clip (window.HL_CLIP, play.html &hl=<id>) plays */
 const hlScore=sc=>`${TEAMS[0].short} ${sc[0]}：${sc[1]} ${TEAMS[1].short}`;
 function hlShow(step,text,end){$('hlStep').textContent=step;$('hlText').textContent=text;$('hlEnd').hidden=!end;hlCard.classList.toggle('end',!!end);
   hlCard.hidden=false;hlCard.classList.remove('off');hl.cardT=end?Infinity:performance.now()+HL_CARD_S*1000}
-function hlStop(){hl=null;if(hlCard){hlCard.hidden=true;hlCard.classList.remove('end')}}
+function hlStop(){hl=null;if(hlSkip)hlSkip.hidden=true;if(hlCard){hlCard.hidden=true;hlCard.classList.remove('end')}}
 function hlGo(){const s=hl.segs[hl.i],e=game.ev[s.first];if(Math.abs(replayT-s.start)>SEEK_EPS)seekTo(s.start,s.first);
-  hlShow(`精華 ${hl.i+1}／${hl.segs.length}`,`${e.s0.inn} 局${e.s0.half?'下':'上'}・${hlScore(e.s0.sc)}`)}
-function startHighlights(){const H=window.HIGHLIGHTS,g=game;if(mode!=='opening'||!H)return;hlStop();
+  hlShow(`${hl.clip?'他的精華':'精華'} ${hl.i+1}／${hl.segs.length}`,`${e.s0.inn} 局${e.s0.half?'下':'上'}・${hlScore(e.s0.sc)}`)}
+function startHighlights(){const H=window.HIGHLIGHTS,C=window.HL_CLIP,g=game;if(mode!=='opening'||(!H&&!C))return;hlStop();
+  if(C){hl={segs:C,i:0,done:false,cardT:0,clip:true};paused=false;if(hlSkip)hlSkip.hidden=false;hlGo();return}/* #1299 part c: his clip, fixed segments from the record */
   const first=H.highlightSegments(g,[])[0];if(!first)return;/* the starts do not depend on the booth: jump now, play once the ends are known */
   hl={segs:null,i:0,done:false,cardT:0};paused=true;seekTo(first.start,first.first);hlShow('精華','準備中…');
   const go=lines=>{if(!hl||hl.segs||game!==g)return;hl.segs=H.highlightSegments(g,lines);paused=false;hlGo()};
@@ -2427,7 +2428,9 @@ function hlTick(){if(!hl)return;if(mode!=='opening'){hlStop();return}
   if(performance.now()>hl.cardT)hlCard.classList.add('off');
   if(!hl.segs||hl.done||paused||replayT<hl.segs[hl.i].end)return;
   if(hl.i+1<hl.segs.length){hl.i++;hlGo();return}
-  hl.done=true;plSetPaused(true);const fin=game.ev[game.ev.length-1];hlShow('終場',hlScore(fin.s0.sc),true)}
+  hlEnd()}
+function hlEnd(){hl.done=true;if(hlSkip)hlSkip.hidden=true;plSetPaused(true);const fin=game.ev[game.ev.length-1];hlShow('終場',hlScore(fin.s0.sc),true)}
+if(hlSkip)hlSkip.onclick=()=>{if(hl&&!hl.done)hlEnd()};
 $('hlAgain').onclick=()=>startHighlights();
 $('hlFull').onclick=()=>{hlStop();seekTo(0);plSetPaused(false)};
 function statusText(){const now=Date.now(),T=(now-gameStart)/1000,next=gameStart+CYCLE*1000;
@@ -2439,9 +2442,9 @@ function statusText(){const now=Date.now(),T=(now-gameStart)/1000,next=gameStart
   const left=Math.max(0,Math.floor((next-now)/1000));return{cls:'',txt:`下一場 ${fmtT(next)} 開賽`,sub:`倒數 ${Math.floor(left/60)} 分 ${left%60} 秒・可按「看重播」回顧上一場`}}
 const enter=(snd,hlWant)=>{$('intro').hidden=true;entryT0=performance.now();entryDraw=entryGap=0;entryLog.length=0;fpsAcc=fpsN=0;tierT0=performance.now();/* #133: frames drawn under the blurred entry card are not the game's frame rate */if(!LIVE_ENABLED){if(window.OPENING){startOpening();if(hlWant)startHighlights();else if(window.PA_JUMP){seekTo(window.PA_JUMP.t,window.PA_JUMP.i);note(window.PA_JUMP.note)}/* #804 part 8: play.html &p=<id> */}else startPractice()}if(snd){startAudio();if(ac){ac.resume();sndBtn.setAttribute('aria-pressed','true')}if(VOICE.available){sayOn=true;sayBtn.setAttribute('aria-pressed','true');sayHello([[0,'歡迎來到雲端職棒'],[1,'今晚一起來看球']])}}};
 $('enter').onclick=()=>enter(true);$('enterMute').onclick=()=>enter(false);$('enterHl').onclick=()=>enter(true,true);
-$('enterHl').hidden=!(window.OPENING&&window.HIGHLIGHTS);
+$('enterHl').hidden=!(window.OPENING&&(window.HIGHLIGHTS||window.HL_CLIP));
 /* ?hl=1 (#118): straight into the highlights, for a link in a post. Without a click the browser keeps the sound off: the first tap turns it on. */
-if(window.OPENING&&window.HIGHLIGHTS&&new URLSearchParams(location.search).get('hl')==='1')window.READY.then(()=>{enter(true,true);
+if(window.OPENING&&((window.HIGHLIGHTS&&new URLSearchParams(location.search).get('hl')==='1')||window.HL_CLIP))window.READY.then(()=>{enter(true,true);
   const unlock=()=>{removeEventListener('pointerdown',unlock,true);removeEventListener('keydown',unlock,true);if(ac&&ac.state!=='running')ac.resume()};
   addEventListener('pointerdown',unlock,true);addEventListener('keydown',unlock,true);setTimeout(()=>{if(!ac||ac.state!=='running')note('點一下畫面開聲音')},HL_CARD_S*1000)});
 

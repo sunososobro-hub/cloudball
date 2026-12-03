@@ -13,3 +13,4 @@
 .info{display:inline-block;vertical-align:middle}.info summary{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:var(--muted);cursor:pointer;list-style:none}.info summary::-webkit-details-marker{display:none}.info p{margin:4px 0;color:var(--muted);font-size:13px}
 .bar{display:inline-block;vertical-align:middle;width:96px;height:8px;border-radius:4px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
 .door .ico{font-size:28px;line-height:1}
+.me .title-badge{display:inline-block;margin-left:6px;font-size:.9em;line-height:1;vertical-align:baseline}

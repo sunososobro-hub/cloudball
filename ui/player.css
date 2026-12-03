@@ -34,3 +34,6 @@ body.studio #player{display:none}
 #hlCard.end{top:50%;transform:translate(-50%,-50%);padding:16px 24px 18px;pointer-events:auto}
 #hlEnd{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}#hlEnd[hidden]{display:none}
 body.studio #hlCard{display:none}
+/* #1299 part c: skip his clip (play.html &hl=<id>), bottom right above the bar area */
+#hlSkip{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(max(16px,env(safe-area-inset-bottom)) + 64px);z-index:8;min-height:44px;padding:0 18px}
+#hlSkip[hidden],body.studio #hlSkip{display:none}
