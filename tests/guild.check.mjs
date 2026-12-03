@@ -327,7 +327,7 @@ if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the max
   is('rename to a taken name', await sty(other, { name: '改名隊' }), 409, 'name');
 }
 
-/* #978 part 2: 休賽 by the 領隊 only, shown in the view and the export, unchanged writes nothing, a 系統工會 cannot rest */
+/* #978 part 2: 休賽 by the 領隊 only, shown in the view and the export, unchanged writes nothing, a 系統工會 cannot rest; #1308: tonight only */
 {
   const rst = (k, body) => call(guild.rest, env, { method: 'POST', k, body }), [kl, km, kn] = [key(), key(), key()];
   for (const k of [kl, km, kn]) is('register', await call(agents.register, env, { method: 'POST', k }), 201);
@@ -344,16 +344,35 @@ if (gc && [...gc.name].length !== guild.NAME_MAX) bad('a name of exactly the max
   is('rest that is not a boolean', await rst(kl, { rest: 'yes' }), 400, 'invalid');
   is('rest with no guild', await rst(kn, { rest: true }), 404, 'none');
   is('a member sets rest', await rst(km, { rest: true }), 403, 'leader');
-  if ('rest' in (await exp())) bad('a guild that plays must export no rest flag');
-  const on = await rst(kl, { rest: true }); is('the 領隊 sets rest', on, 200);
-  if (on.body?.guild?.rest !== true) bad('the view must show rest after it is set');
-  if ((await exp()).rest !== true) bad('the export must carry rest: true while resting');
-  const rows = () => db.sql.prepare('SELECT COALESCE(SUM(saves_today), 0) AS n FROM guild_saves').get().n, before = rows();
-  is('rest set again', await rst(kl, { rest: true }), 200);
-  if (rows() !== before) bad('setting the rest it already has must write nothing (no counter bump)');
-  const off = await rst(kl, { rest: false }); is('the 領隊 clears rest', off, 200);
-  if (off.body?.guild?.rest !== false || 'rest' in (await exp())) bad('clearing rest must show back and leave the export');
-  if ((await call(guild.mine, env, { k: kl })).body?.guild?.rest !== false) bad('mine must show rest false for a guild that plays');
+  /* #1308 part 2a: 休賽 is tonight only. A fixed clock (Taipei = UTC+8): 18:00 is before the earliest lock export (19:15), 19:30 is after it */
+  const realNow = Date.now, at = iso => { Date.now = () => Date.parse(iso); };
+  try {
+    at('2026-12-03T10:00:00Z');   /* 18:00 Taipei, Dec 3 */
+    if ('rest' in (await exp())) bad('a guild that plays must export no rest flag');
+    const on = await rst(kl, { rest: true }); is('the 領隊 sets rest', on, 200);
+    if (on.body?.guild?.rest !== true) bad('the view must show rest after it is set');
+    const rows = () => db.sql.prepare('SELECT COALESCE(SUM(saves_today), 0) AS n FROM guild_saves').get().n, before = rows();
+    is('rest set again', await rst(kl, { rest: true }), 200);
+    if (rows() !== before) bad('setting the rest it already has must write nothing (no counter bump)');
+    at('2026-12-03T11:30:00Z');   /* 19:30 Taipei: tonight's lock export */
+    if ((await exp())?.rest !== true) bad('a rest set before the lock must rest tonight (export rest: true)');
+    at('2026-12-04T11:30:00Z');   /* the next night's export */
+    if ('rest' in (await exp())) bad('a rest must be gone the next night (tonight only)');
+    if ((await call(guild.mine, env, { k: kl })).body?.guild?.rest !== false) bad('the view must show rest false once that night has passed');
+    const late = await rst(kl, { rest: true }); is('the 領隊 sets rest after the lock export', late, 200);   /* 19:30 Taipei, Dec 4 */
+    if (late.body?.guild?.rest !== true) bad('a rest set after the lock must show in the view');
+    if ('rest' in (await exp())) bad('a rest set after the lock must not rest tonight');
+    at('2026-12-05T11:30:00Z');
+    if ((await exp())?.rest !== true) bad('a rest set after the lock must rest the next night');
+    at('2026-12-06T10:00:00Z');
+    const back = await rst(kl, { rest: true }); is('rest again for a later night', back, 200);
+    const off = await rst(kl, { rest: false }); is('the 領隊 clears rest', off, 200);
+    at('2026-12-06T11:30:00Z');
+    if (off.body?.guild?.rest !== false || 'rest' in (await exp())) bad('clearing rest must show back and leave the export');
+    if ((await call(guild.mine, env, { k: kl })).body?.guild?.rest !== false) bad('mine must show rest false for a guild that plays');
+    db.sql.prepare('UPDATE guilds SET rest = 1 WHERE id = ?1').run(id);   /* the old persistent switch (#978) */
+    if ((await call(guild.mine, env, { k: kl })).body?.guild?.rest !== false || 'rest' in (await exp())) bad('an old rest value 1 must read as expired');
+  } finally { Date.now = realNow; }
   if (SYSTEM_GUILDS.some(g => (db.sql.prepare('SELECT rest FROM guilds WHERE id = ?1').get(g.id) || {}).rest)) bad('a 系統工會 never rests');
 }
 
