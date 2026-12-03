@@ -1,4 +1,4 @@
-/* Guilds, #800 part 1: one fan founds a guild and is its 領隊 (management) and, by default, its 總教練 (strategy, part 3).
+/* Guilds, #800 part 1: one fan founds a guild and is its 領隊 (management); its 總教練 (strategy, part 3) is an NPC until a member takes the seat (#1303 part 3).
  * Never official, no chat, $0. Uses the fan account of agents.js (key -> SHA-256 id) and the same D1 store; the engine is not touched
  * (rule 10). An old guild plays on the roster of one league team (`base`); a member replaces the NPC at his position (part 2).
  * #1001 (owner 2026-11-29): a new guild has no base team (`base` = ''); its empty seats are stand-ins at the lock (league/guild_base.js).
@@ -14,7 +14,7 @@ import { TEAMS } from '../../league/teams.js';
 import { NAME_MAX as PLAYER_NAME_MAX, nameProblem as playerNameProblem } from '../../league/freeagents.js';
 import { storedSet } from './agentset_store.js';
 import { isNeutral } from '../../league/agentset.js';
-import { SYSTEM_GUILDS, isSystemId, isSystemName, placeFan } from '../../league/system_guild.js';
+import { SYSTEM_GUILDS, isSystemId, isSystemName, placeFan, NPC_COACH, NPC_REF, isNpcRole } from '../../league/system_guild.js';
 import { GUILD_SEATS, FIELDER_SEATS, PITCHER_SEATS, PITCHER_GROUPS } from '../../league/guild_seats.js';
 
 export const NAME_MAX = PLAYER_NAME_MAX;          /* characters (code points) of a guild name */
@@ -38,6 +38,9 @@ export const lineupAtLock = row => {
   try { const batting = JSON.parse(row && row.batting); if (row && !lineupProblem(batting, row.sp)) return { batting, sp: row.sp, saved: true }; } catch (e) { /* fall through */ }
   return { ...AUTO_LINEUP, saved: false };
 };
+/* #1303 part 3: a guild whose 總教練 seat is the NPC's plays the automatic lineup (a save left by a 總教練 who has gone does not play) */
+const lineupOfGuild = g => lineupAtLock(isNpcRole(g && g.coach) ? null : g);
+export { NPC_REF };
 /* guild colours (#800 part 8): a fixed palette, so a request can never put its own text into a style; null = none chosen */
 export const GUILD_COLORS = ['#c0392b', '#e67e22', '#d4ac0d', '#27ae60', '#16a085', '#2980b9', '#8e44ad', '#7f8c8d'];
 /* a guild's base team as the page shows it: null for a guild without one (#1001) */
@@ -48,10 +51,10 @@ export const nameProblem = raw => { const w = playerNameProblem(raw); return w =
 const viewOf = async (db, g, viewer) => {
   const rows = (await db.prepare(`SELECT m.agent_id, p.name, p.kind, p.ovr, p.player FROM guild_members m
     LEFT JOIN players p ON p.agent_id = m.agent_id WHERE m.guild_id = ?1 ORDER BY m.joined_at, m.agent_id`).bind(g.id).all()).results;
-  const lineup = lineupAtLock(await db.prepare('SELECT batting, sp FROM guild_lineups WHERE guild_id = ?1').bind(g.id).first());
+  const lineup = isNpcRole(g.coach) ? lineupAtLock(null) : lineupAtLock(await db.prepare('SELECT batting, sp FROM guild_lineups WHERE guild_id = ?1').bind(g.id).first());
   /* a member's ref names him to the 領隊 for a removal without showing his agent id */
   const refs = await Promise.all(rows.map(async r => (await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN)));
-  return { id: g.id, name: g.name, system: isSystemId(g.id), seats: GUILD_SEATS, color: GUILD_COLORS.includes(g.color) ? g.color : null, rest: isResting(g.rest), base: baseView(g.base), created: g.created_at, lineup,
+  return { id: g.id, name: g.name, system: isSystemId(g.id), seats: GUILD_SEATS, color: GUILD_COLORS.includes(g.color) ? g.color : null, rest: isResting(g.rest), base: baseView(g.base), created: g.created_at, lineup, ...(isNpcRole(g.coach) ? { npcCoach: true } : {}),
     /* agent ids never leave the server: roles are flags on the member rows */
     members: rows.map((r, i) => {
       let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
@@ -191,7 +194,7 @@ export const create = guarded(async ({ request, db, agent }) => {
     await db.batch([
       ...(cur ? [db.prepare('DELETE FROM guild_members WHERE agent_id = ?1 AND guild_id = ?2').bind(agent.id, cur.id)] : []),
       /* #1303: the role test sits inside the INSERT: a player of this agent (made at the same moment) leaves leader NULL, the NOT NULL key fails and the batch writes nothing */
-      db.prepare('INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES (?1, ?2, ?3, CASE WHEN EXISTS (SELECT 1 FROM players WHERE agent_id = ?4) THEN NULL ELSE ?4 END, ?4, ?5)').bind(id, name, NO_BASE, agent.id, now),
+      db.prepare('INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES (?1, ?2, ?3, CASE WHEN EXISTS (SELECT 1 FROM players WHERE agent_id = ?4) THEN NULL ELSE ?4 END, ?6, ?5)').bind(id, name, NO_BASE, agent.id, now, NPC_COACH),
       db.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, ?2, ?3)').bind(agent.id, id, now),
       ...picks.map(r => seatStep(db, id, r.agent_id, now)),
     ]);
@@ -200,7 +203,7 @@ export const create = guarded(async ({ request, db, agent }) => {
     const now2 = await myGuild(db, agent);
     return fail(409, now2 && !isSystemId(now2.id) ? 'already' : (await hasPlayer(db, agent.id)) ? ROLE : 'name');
   }
-  return json(201, { ok: true, seats: GUILD_SEATS, guild: await viewOf(db, { id, name, base: NO_BASE, leader: agent.id, coach: agent.id, created_at: now }, agent.id) });
+  return json(201, { ok: true, seats: GUILD_SEATS, guild: await viewOf(db, { id, name, base: NO_BASE, leader: agent.id, coach: NPC_COACH, created_at: now }, agent.id) });
 }, { needKey: true });
 
 /* one counted move of this fan (join / leave / remove / hand-over): the first one makes his counter row, then the capped UPDATE. false = over the cap */
@@ -228,7 +231,7 @@ export const join = guarded(async ({ request, db, agent }) => {
     WHERE (SELECT COUNT(*) FROM guild_members WHERE guild_id = ?2) < ?4`).bind(agent.id, g.id, Date.now(), GUILD_SEATS).run().catch(() => null);
   if (!done) return fail(409, 'already');
   if (!done.meta.changes) return fail(409, 'full');
-  if (cur) await db.prepare('UPDATE guilds SET coach = leader WHERE id = ?1 AND coach = ?2').bind(cur.id, agent.id).run();
+  if (cur) await db.prepare('UPDATE guilds SET coach = ?3 WHERE id = ?1 AND coach = ?2').bind(cur.id, agent.id, NPC_COACH).run();
   return json(200, { ok: true, guild: await viewOf(db, g, agent.id) });
 }, { needKey: true });
 
@@ -247,7 +250,7 @@ const othersOf = async (db, gid, except) => {
   return { fans: ids.filter(id => !isHeldSeat(id)), held: ids.filter(isHeldSeat).length };
 };
 
-/* POST /api/guild/leave: a member leaves; a leaving 總教練's seat goes back to the 領隊. The 領隊 leaves only as the last fan (#1055): the guild is dissolved, else 409 handover */
+/* POST /api/guild/leave: a member leaves; a leaving 總教練's seat goes back to the NPC (#1303 part 3). The 領隊 leaves only as the last fan (#1055): the guild is dissolved, else 409 handover */
 export const leave = guarded(async ({ db, agent }) => {
   const g = await myGuild(db, agent);
   if (!g) return fail(404, 'none');
@@ -259,7 +262,7 @@ export const leave = guarded(async ({ db, agent }) => {
   }
   if (!(await countMove(db, agent))) return limited();
   await db.batch([
-    db.prepare('UPDATE guilds SET coach = leader WHERE id = ?1 AND coach = ?2').bind(g.id, agent.id),
+    db.prepare('UPDATE guilds SET coach = ?3 WHERE id = ?1 AND coach = ?2').bind(g.id, agent.id, NPC_COACH),
     db.prepare('DELETE FROM guild_members WHERE agent_id = ?1 AND guild_id = ?2').bind(agent.id, g.id),
   ]);
   return json(200, { ok: true, guild: null });
@@ -278,7 +281,7 @@ export const leader = guarded(async ({ request, db, agent }) => {
   for (const r of rows) if ((await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN) === body.ref) target = r.agent_id;
   if (!target || target === agent.id || isHeldSeat(target)) return fail(404, 'member');
   if (!(await countMove(db, agent))) return limited();
-  const coach = g.coach === agent.id ? target : g.coach;
+  const coach = g.coach === agent.id || g.coach === target ? NPC_COACH : g.coach;   /* #1303 part 3: the new 領隊 never holds 總教練 */
   await db.prepare('UPDATE guilds SET leader = ?2, coach = ?3 WHERE id = ?1 AND leader = ?4').bind(g.id, target, coach, agent.id).run();
   return json(200, { ok: true, guild: await viewOf(db, { ...g, leader: target, coach }, agent.id) });
 }, { needKey: true });
@@ -297,7 +300,7 @@ export const remove = guarded(async ({ request, db, agent }) => {
   if (!(await countMove(db, agent))) return limited();
   /* #1307 part 2: a removed fan gets his guild_fans row (no move counted), so the next GET does not seat him in a 系統工會 again: he is 自由市場 */
   await db.batch([
-    db.prepare('UPDATE guilds SET coach = leader WHERE id = ?1 AND coach = ?2').bind(g.id, target),
+    db.prepare('UPDATE guilds SET coach = ?3 WHERE id = ?1 AND coach = ?2').bind(g.id, target, NPC_COACH),
     db.prepare('DELETE FROM guild_members WHERE agent_id = ?1 AND guild_id = ?2').bind(target, g.id),
     ...(isHeldSeat(target) ? [] : [db.prepare('INSERT OR IGNORE INTO guild_fans (agent_id) VALUES (?1)').bind(target)]),
   ]);
@@ -360,16 +363,20 @@ export const rest = guarded(async ({ request, db, agent }) => {
   return json(200, { ok: true, guild: await viewOf(db, { ...g, rest: now }, agent.id) });
 }, { needKey: true });
 
-/* POST /api/guild/coach { ref }: the 領隊 hands the 總教練 seat to a member (the ref from the guild view; his own ref takes it back) */
+/* POST /api/guild/coach { ref }: the 領隊 hands the 總教練 seat to a member (the ref from the guild view), or back to the NPC (ref NPC_REF).
+ * #1303 part 3: the 領隊 himself is never 總教練 (409 role). */
 export const coach = guarded(async ({ request, db, agent }) => {
   const body = await readBody(request);
   if (!body || typeof body.ref !== 'string') return fail(400, 'invalid', { reasons: ['no member given'] });
   const g = await myGuild(db, agent);
   if (!g) return fail(404, 'none');
   if (g.leader !== agent.id) return fail(403, 'leader');
-  const rows = (await db.prepare('SELECT agent_id FROM guild_members WHERE guild_id = ?1').bind(g.id).all()).results;
-  let target = null;
-  for (const r of rows) if ((await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN) === body.ref) target = r.agent_id;
+  let target = body.ref === NPC_REF ? NPC_COACH : null;
+  if (!target) {
+    const rows = (await db.prepare('SELECT agent_id FROM guild_members WHERE guild_id = ?1').bind(g.id).all()).results;
+    for (const r of rows) if ((await sha256(`${g.id}:${r.agent_id}`)).slice(0, REF_LEN) === body.ref) target = r.agent_id;
+  }
+  if (target === agent.id) return fail(409, ROLE);
   if (!target || isHeldSeat(target)) return fail(404, 'member');   /* #1040: a 系統 filler (or a signed 自由市場 player) never takes the 總教練 seat */
   if (target !== g.coach) {
     if (!(await countMove(db, agent))) return limited();
@@ -468,7 +475,7 @@ export const exportPage = guarded(async ({ request, db }) => {
   const mem = gs.length ? (await db.prepare(`SELECT m.guild_id, m.agent_id, m.joined_at, p.pid, p.name, p.kind, p.ovr, p.player, s.agentset, a.day AS seen FROM guild_members m LEFT JOIN players p ON p.agent_id = m.agent_id
     LEFT JOIN guild_saves s ON s.agent_id = m.agent_id LEFT JOIN agent_seen a ON a.agent_id = m.agent_id WHERE m.guild_id IN (${gs.map((_, i) => '?' + (i + 1)).join(',')}) ORDER BY m.guild_id, m.joined_at, m.agent_id`).bind(...gs.map(g => g.id)).all()).results : [];
   const ms = Date.now(), today = Math.floor(ms / EXPORT_DAY_MS), night = exportNightAt(ms);
-  const guilds = gs.map(g => ({ id: g.id, name: g.name, base: g.base, settings: null, ...(Number(g.rest) === night ? { rest: true } : {}),   /* #1308: only the night it was set for */ ...idleOf(g, mem, today), sp: lineupAtLock(g).sp, ...(lineupAtLock(g).saved ? { bo: lineupAtLock(g).batting } : {}),   /* #918 part 10: the saved starter (rotation slot), 0 when nothing is saved */
+  const guilds = gs.map(g => ({ id: g.id, name: g.name, base: g.base, settings: null, ...(Number(g.rest) === night ? { rest: true } : {}),   /* #1308: only the night it was set for */ ...idleOf(g, mem, today), sp: lineupOfGuild(g).sp, ...(lineupOfGuild(g).saved ? { bo: lineupOfGuild(g).batting } : {}),   /* #918 part 10: the saved starter (rotation slot), 0 when nothing is saved */
     members: mem.filter(r => r.guild_id === g.id).map(r => {
       let pos = null; try { const p = JSON.parse(r.player || 'null'); pos = p && (p.pos || p.role) || null; } catch (e) { /* no player */ }
       /* #795 part 4b: his stored 經紀人 set (canonical, functions/lib/agentset_store.js) rides along as `tactics`, only when it is not all-neutral,

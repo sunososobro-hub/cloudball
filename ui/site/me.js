@@ -10,6 +10,7 @@ import { TEAMS } from '../../league/teams.js';
 import { seasonAt, nightDate } from '../../league/season_site.js';
 import { trialUrl } from '../../league/trial_games.js';
 import { paLink } from '../../render/pa_start.js';
+import { rollClip } from '../roll_clip.js';
 import { seasonLine, lineText, pitchLine, pitchText, batLog, pitLog, batGameText, pitGameText, careerRows, careerText, shapeText } from '../../league/player_stats.js';
 /* #586: 二軍 daily text report; `d.day` (a whole number, from the data) is today, else REPORT_DAY. Text only.
  * #600 part 3: report day N (1-based) is 二軍 night N - 1 of league/site/farm_games.json (`d.farm`); a day whose team played a
@@ -85,11 +86,14 @@ export const SEEN_KEY = 'cloudball.rollSeen.';
 export const winText = r => (r.jack ? `大覺醒 +${r.won}` : ABILITY_LABEL[r.name] ? `${ABILITY_LABEL[r.name]}覺醒 +${r.won}` : `覺醒！+${r.won}`);
 export const unseenWins = (p, seen) => (Array.isArray(p.rolls) ? p.rolls : []).filter(r => r && r.won > 0 && r.k > (Number.isFinite(seen) ? seen : 0));
 export const lastRoll = p => (Array.isArray(p.rolls) ? p.rolls : []).reduce((a, r) => (r && r.k > a ? r.k : a), 0);
-export const revealBox = (p, seen) => { const w = unseenWins(p, seen); return w.length ? `<p class="reveal" role="status">${w.map(r => esc(winText(r))).join('　')}</p>` : ''; };
+/* #1299 part d2: 「▶ 看覺醒」 after a win whose game this browser kept (ui/roll_clip.js rollClip; `book` = d.rollClips); none kept = no button */
+export const CLIP_BTN = '▶ 看覺醒';
+export const clipBtn = (r, book) => { const href = rollClip(book, r); return href ? ` <a class="roll-clip" href="${esc(href)}">${CLIP_BTN}</a>` : ''; };
+export const revealBox = (p, seen, book) => { const w = unseenWins(p, seen); return w.length ? `<p class="reveal" role="status">${w.map(r => esc(winText(r)) + clipBtn(r, book)).join('　')}</p>` : ''; };
 /* #1093 part 5: the 覺醒 history (every win so far, oldest first, 「第 k 抽　長打覺醒 +1」); stays after the reveal is seen; lost rolls are not
  * recorded, the potential never shows. Left out for a player with no win. */
-export const historyBox = p => { const w = unseenWins(p, 0).sort((a, b) => a.k - b.k);
-  return w.length ? `<section class="roll-log"><h3>覺醒紀錄</h3><ol>${w.map(r => `<li>第 ${esc(r.k)} 抽　${esc(winText(r))}</li>`).join('')}</ol></section>` : ''; };
+export const historyBox = (p, book) => { const w = unseenWins(p, 0).sort((a, b) => a.k - b.k);
+  return w.length ? `<section class="roll-log"><h3>覺醒紀錄</h3><ol>${w.map(r => `<li>第 ${esc(r.k)} 抽　${esc(winText(r))}${clipBtn(r, book)}</li>`).join('')}</ol></section>` : ''; };
 /* #1297 part 2: rank title as an icon badge beside the name (text-light UI, #1296). Rank among every player in the site
  * data (teams, 二軍, 自由市場, 系統); only 傳奇 / 明星 get a badge, 主力 shows none. Display only (rules 10, W16). */
 export { leagueOveralls };
@@ -108,5 +112,5 @@ export function view(d, id, sub) {
   if (sub === 'train') return trainShell;
   const where = p.team == null ? TIER_LABEL[p.tier === 2 ? 2 : 3] : p.tier === 3 ? TIER_LABEL[3] : `${esc(teamName(d, p.team))}　${esc(TIER_LABEL[p.tier] || '')}`;
   const trainEntry = '<p class="agent-entry"><a href="#me/train">訓練</a></p>';
-  return `<section class="me"><h2>${esc(p.name)}${titleBadge(d, p)}</h2>${revealBox(p, d.rollSeen)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd>${lightsRow(p)}<dt aria-label="狀態">🚩</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p)}${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('管理球員')}${guildCard(d.myGuild)}</section>`;
+  return `<section class="me"><h2>${esc(p.name)}${titleBadge(d, p)}</h2>${revealBox(p, d.rollSeen, d.rollClips)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd>${lightsRow(p)}<dt aria-label="狀態">🚩</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p, d.rollClips)}${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('管理球員')}${guildCard(d.myGuild)}</section>`;
 }

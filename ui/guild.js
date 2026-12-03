@@ -18,10 +18,11 @@ import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lin
 import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows } from '../league/guild_record.js';
 import { lockUrl, versusOpponents } from '../league/guild_versus.js';
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
-import { guildRoles } from '../league/system_guild.js';
+import { guildRoles, NPC_REF } from '../league/system_guild.js';
 import { lineupSeats, ROTATION_SLOTS } from '../league/guild_lineup_view.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
 import { EFFORT_GAMES_FULL, utc8Day, gamesToday } from '../league/effort.js';
+import { CLIPS_KEY, growthDayAt, gameClip, keepClip, readBook } from './roll_clip.js';   /* #1299 part d2: keep the clip of each counted game for 「看覺醒」 */
 import { mySpot, movedItems } from './moved_row.js';   /* #1299 part e: the 友誼賽 "what moved" row */
 import { callupOf } from './site/train.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
@@ -61,17 +62,24 @@ async function api(method, body, path = '') {
 }
 /* #1073: 汗水. One small POST per started 友誼賽 (at the moment a game starts) credits his daily growth bonus on the server
  * (POST /api/player/game, league/effort.js: 3 games = a full day, more add nothing). The game itself is never sent. No key / no player / closed = no count, the game still plays. */
-const sweat = { n: 0, id: null };
+const sweat = { n: 0, id: null, created: null };
 const authHeader = () => ({ authorization: `Bearer ${getKey()}` });
 async function loadSweat() {
   sweat.n = 0; if (!getKey() || isMirror()) return;
-  try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) { sweat.n = gamesToday(p, utc8Day(Date.now())); sweat.id = b.player.id ?? p.id ?? null; } } catch (e) { /* no count */ }
+  try { const res = await fetch('/api/player', { headers: authHeader(), cache: 'no-store' }), b = res.ok ? await res.json() : null, p = b && b.player && b.player.player; if (p) { sweat.n = gamesToday(p, utc8Day(Date.now())); sweat.id = b.player.id ?? p.id ?? null; sweat.created = Number.isFinite(b.player.created) ? b.player.created : null; } } catch (e) { /* no count */ }
 }
 const creditPlay = (pick, game) => {
-  if (!getKey() || isMirror() || sweat.n >= EFFORT_GAMES_FULL) return;   /* bonus already full: nothing to credit, skip the request (#1171) */
+  if (!getKey() || isMirror() || sweat.n >= EFFORT_GAMES_FULL) return false;   /* bonus already full: nothing to credit, skip the request (#1171) */
   sweat.n = Math.min(EFFORT_GAMES_FULL, sweat.n + 1);
   const body = pickBody(pick, game);   /* #1207 part 3: the pick is locked in the same request (server cleanPick; a bad one is ignored) */
   try { fetch('/api/player/game', { method: 'POST', headers: body ? { ...authHeader(), 'content-type': 'application/json' } : authHeader(), body, keepalive: true, cache: 'no-store' }).catch(() => {}); } catch (e) { /* the page leaves anyway */ }
+  return true;
+};
+/* #1299 part d2: a counted game's clip link under his growth day + game number (ui/roll_clip.js), so a 覺醒 roll it crossed can open it; this browser only */
+const keepRollClip = (href, me) => {
+  const day = growthDayAt(sweat.created, Date.now()), clip = gameClip(href, me);
+  if (sweat.id == null || day === null || !clip) return;
+  try { const k = CLIPS_KEY + sweat.id; localStorage.setItem(k, JSON.stringify(keepClip(readBook(localStorage.getItem(k)), day, sweat.n, clip))); } catch (e) { /* storage blocked: no 看覺醒 for this game */ }
 };
 /* #1299 part e: 汗水 bar + 球團賽 spot + 一軍 queue as one icon row (ui/moved_row.js); the 汗水 note stays behind ⓘ */
 const movedRow = (spot, callup) => { const w = el('div', 'moved'), row = el('p', 'left moved-row');
@@ -170,9 +178,10 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
       };
       li.appendChild(h);
     }
-    if (iAmLeader && !m.coach && !m.npc) {
-      const c = el('button', 'btn', '交棒總教練'); c.type = 'button';
-      c.onclick = async () => { c.disabled = true; const r = await api('POST', { ref: m.ref }, '/coach'); if (r.body && r.body.ok) { say('總教練已交棒。'); showGuild(r.body.guild); } else { c.disabled = false; fail(r); } };
+    /* #1303 part 3: the 領隊 is never 總教練; he hands the seat to a member, or gives it back to the NPC (電腦總教練) */
+    if (iAmLeader && !m.leader && !m.npc) {
+      const back = m.coach, c = el('button', 'btn', back ? '還給電腦' : '交棒總教練'); c.type = 'button';
+      c.onclick = async () => { c.disabled = true; const r = await api('POST', { ref: back ? NPC_REF : m.ref }, '/coach'); if (r.body && r.body.ok) { say(back ? '電腦當總教練。' : '總教練已交棒。'); showGuild(r.body.guild); } else { c.disabled = false; fail(r); } };
       li.appendChild(c);
     }
     /* #1173: a member line only when he has a record; the team-wide 「還沒出賽」 is the record line above */
@@ -356,10 +365,12 @@ async function friendlyBox(parent, g) {
   go.onclick = () => {
     const r = linkFor(crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
     if (!r || !r.link) { say('⚠ 稍後再試', true); return; }
-    creditPlay(picked, pickedGame);
+    const counted = creditPlay(picked, pickedGame);
     const pk = pickParam(picked), me = myMemberIndex(g);   /* #1207 part 4: play.html words the end line from pk; #1299 part c: me = his seat, for 「看他的精華」 (both display only) */
     const extra = [...(pk ? [`pk=${pk}`] : []), ...(me >= 0 ? [`me=${me}`] : [])].join('&');
-    location.href = extra ? `${r.link}${r.link.includes('?') ? '&' : '?'}${extra}` : r.link;
+    const href = extra ? `${r.link}${r.link.includes('?') ? '&' : '?'}${extra}` : r.link;
+    if (counted) keepRollClip(href, me);
+    location.href = href;
   };
   box.append(go, movedRow(spotOf(g, players), sweat.id != null && players ? callupOf(players, sweat.id) : null));
   predictBox(box, go, g, linkFor(0), pick);   /* not awaited: 開始 works while the table is computed */

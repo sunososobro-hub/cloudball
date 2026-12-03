@@ -5,7 +5,9 @@
  *   - the database has no 系統工會 rows, or a fan guild can take a league team's name (create or rename);
  *   - a fan with a player and no guild is not placed on GET /api/guild, a fan with no player is, or a fan who left is placed again;
  *   - a placed fan can save the lineup, rename, remove or hand over (the NPC 總教練 keeps the automatic lineup), or cannot leave or join by invite; a placed fan (he has a player) may found a guild (#1303: 409 role);
- *   - the guild page text (guildRoles) calls a 系統工會's NPC 領隊 / 總教練 "你" or a fan's own name, drops the note, or shows a fan guild's roles wrong;
+ *   - the guild page text (guildRoles) calls a 系統工會's NPC 領隊 / 總教練 "你" or a fan's own name, drops the note, or shows a fan guild's roles wrong
+ *     (#1303 part 3: a fan guild with the NPC 總教練 shows 電腦總教練, never the 領隊);
+ *   - the #1303 part 3 migration leaves a fan guild's 領隊 as 總教練, touches a 系統工會 or a real 總教練, or runs twice;
  *   - a 系統工會 is placed past GUILD_SEATS, or an answer shows an agent id;
  *   - a guildless fan cannot see the 系統工會 list, preview one or join one by choice, a placed fan cannot switch to another, a fan guild member sees the list,
  *     or a join by choice takes a full 系統工會, an unknown sys- id, or the one he is already in.
@@ -14,7 +16,7 @@ import { createRequire } from 'node:module';
 import * as agents from '../functions/lib/agents.js';
 import * as guild from '../functions/lib/guild.js';
 import { TEAMS } from '../league/teams.js';
-import { SYSTEM_GUILDS, TOP_DIVISION, placeFan, isSystemId, isSystemName, guildRoles, NPC_LEADER_TEXT, NPC_COACH_TEXT, SYSTEM_NOTE } from '../league/system_guild.js';
+import { SYSTEM_GUILDS, TOP_DIVISION, placeFan, isSystemId, isSystemName, guildRoles, NPC_LEADER_TEXT, NPC_COACH_TEXT, SYSTEM_NOTE, NPC_COACH, isNpcRole } from '../league/system_guild.js';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = (process.removeAllListeners('warning'), require('node:sqlite'));
@@ -35,6 +37,9 @@ if (rs.leader !== NPC_LEADER_TEXT || rs.coach !== NPC_COACH_TEXT || rs.note !== 
 const fv = { system: false, members: [{ leader: true, coach: false, me: true, player: null }, { leader: false, coach: true, me: false, player: { name: '阿華' } }] };
 const rf = guildRoles(fv, nm);
 if (rf.leader !== '你' || rf.coach !== '阿華' || rf.note !== '') bad('guildRoles: a fan guild shows its members, no note');
+const rn = guildRoles({ system: false, npcCoach: true, members: [{ leader: true, coach: false, me: true, player: null }] }, nm);
+if (rn.leader !== '你' || rn.coach !== NPC_COACH_TEXT || rn.note !== '') bad('guildRoles: a fan guild with the NPC 總教練 shows 電腦總教練 (#1303 part 3)');
+if (!isNpcRole(NPC_COACH) || /^[0-9a-f]{64}$/.test(NPC_COACH) || isNpcRole('a'.repeat(64)) || isNpcRole(null)) bad('NPC_COACH must be an npc: marker and never an agent id');
 const [a, b, c, d] = SYSTEM_GUILDS.map(g => g.id);
 if (placeFan({ [a]: 3, [b]: 1, [c]: 2, [d]: 2 }, 10, 'x') !== b) bad('placeFan must take the guild with the most open seats');
 if (placeFan({ [a]: 10, [b]: 10, [c]: 10, [d]: 10 }, 10, 'x') !== null) bad('placeFan must give null when every guild is full');
@@ -138,6 +143,22 @@ const [kp, gp] = placed[0];
 if (!gp?.system) bad('the first of the seat run must be placed');
 is('placed fan leaves', await call(guild.leave, env, { method: 'POST', k: kp }), 200);
 if ((await call(guild.mine, env, { k: kp })).body?.guild !== null) bad('a placed fan who left must stay guildless');
+
+/* #1303 part 3: the one-shot migration gives the NPC the 總教練 seat a fan 領隊 still holds; a 系統工會 and a real 總教練 stay as they are */
+{
+  const L = 'a'.repeat(64), M = 'b'.repeat(64), L2 = 'c'.repeat(64);
+  db.sql.prepare("DELETE FROM meta WHERE k = 'npc_coach'").run();
+  db.sql.prepare("INSERT INTO guilds (id, name, base, leader, coach, created_at) VALUES ('mig000000001', '舊團一', '', ?1, ?1, 1), ('mig000000002', '舊團二', '', ?2, ?3, 1)").run(L, L2, M);
+  await agents.migrateNpcCoach(db);
+  const coachOf = id => db.sql.prepare('SELECT coach FROM guilds WHERE id = ?1').get(id)?.coach;
+  if (coachOf('mig000000001') !== NPC_COACH) bad('migration: a fan guild whose 領隊 is 總教練 must get the NPC 總教練');
+  if (coachOf('mig000000002') !== M) bad('migration: a real member 總教練 must keep the seat');
+  for (const g of SYSTEM_GUILDS) if (coachOf(g.id) !== g.coach) bad(`migration: ${g.id} must keep its own NPC`);
+  db.sql.prepare("UPDATE guilds SET coach = leader WHERE id = 'mig000000001'").run();
+  await agents.migrateNpcCoach(db);
+  if (coachOf('mig000000001') !== L) bad('migration: it must run once per database (meta npc_coach)');
+  db.sql.prepare("DELETE FROM guilds WHERE id LIKE 'mig%'").run();
+}
 
 if (problems.length) { console.error(`FAILED: ${problems.length} problem(s)`); for (const p of problems) console.error('  ' + p); process.exit(1); }
 console.log(`OK system_guild: ${TEAMS.length} 系統工會 (NPC 領隊 + 總教練, top division), placement by open seats up to ${guild.GUILD_SEATS}, placed fans can join / leave but not found (#1303), a 系統工會 can be picked, team names reserved.`);
