@@ -7,7 +7,8 @@
  *   lineupHash(roster)        8 hex chars (FNV-1a) of the nine batters in order + the starter slots' names: the lineup a pick is locked on
  *   oddsSeed(date, guildId, oppId, hash)   public uint32 base seed of a matchup; game i of the table uses gameSeed(base, i)
  *   gameSeed(base, i)         uint32 seed of simulation i (FNV-1a of "base:i")
- *   computeOdds(m, onProgress)  m = { engine, rosters: [mine, opp] (league/guild_roster.js shape), starters: [mySP, oppSP], date, guildId, oppId, sims? }
+ *   computeOdds(m, onProgress)  m = { engine, rosters: [mine, opp] (league/guild_roster.js shape), starters: [mySP, oppSP], date, guildId, oppId, sims?,
+ *                               agents? } (agents = engine opts.agents, his 友誼賽 打法 preset, league/friendly_choice.js; absent = today's tables)
  *                             -> { sims, seed, hash, team: { win, runsOver }, bat: [9 x { hit, tb2, hr }], sp: { kOver, raMax } }
  *                             the shape league/predict.js menu() reads; my side plays away (index 0), as practiceGame does.
  *                             onProgress(done, total) is called every PROGRESS_EVERY games (the 「算賠率中…」 line).
@@ -40,7 +41,7 @@ export function computeOdds(m, onProgress) {
   const win = { n: 0 }, runs = RUNS_LINES.map(() => 0), bat = Array.from({ length: 9 }, () => ({ hit: 0, tb2: 0, hr: 0 }));
   const k = K_LINES.map(() => 0), ra = RA_MAX.map(() => 0);
   for (let i = 0; i < sims; i++) {
-    const g = m.engine.simGame(gameSeed(seed, i), {}, { teams: [0, 1], starters: sp, rosters: m.rosters });
+    const g = m.engine.simGame(gameSeed(seed, i), {}, { teams: [0, 1], starters: sp, rosters: m.rosters, ...(m.agents ? { agents: m.agents } : {}) });
     const score = g.final.sc;
     if (score[MINE] > score[1 - MINE]) win.n++;
     const total = score[0] + score[1];
