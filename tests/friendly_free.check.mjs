@@ -4,13 +4,16 @@
  *     entry) on the same game the browser box built (freeView -> friendlyLink seed 0 -> matchupOf), byte for byte, or is judged void,
  *   - that lock is judged when his entry is missing from the export, or a malformed 'free-' id is read,
  *   - the server's lock shape (functions/lib/agents.js cleanGame) drops a 'free-<pid>' guild or keeps a malformed one,
+ *   - (part 3b) freeMine (GET /api/guild `free` -> the ui/guild.js box's view) does not mark him as member 0, builds another link than freeView,
+ *     or accepts a guild entry / junk,
  *   - the same input gives other bytes (rule 11).
  * Usage: node tests/friendly_free.check.mjs */
 import * as engine from '../engine/index.js';
 import { hitsOf } from '../league/tools/pred_hits.mjs';
 import { replayLock, locksOf, hitsShard } from '../league/pred_hits.js';
 import { friendlyLink } from '../league/friendly_link.js';
-import { freeGuildId, isFreeGuildId, freeExport, freeView } from '../league/friendly_free.js';
+import { freeGuildId, isFreeGuildId, freeExport, freeView, freeMine } from '../league/friendly_free.js';
+import { myMemberIndex } from '../league/practice_guild.js';
 import { friendlySlate, opponentForGame } from '../league/friendly_slate.js';
 import { matchupOf } from '../ui/friendly_pick.js';
 import { lineupHash } from '../league/odds.js';
@@ -63,6 +66,13 @@ const gone = await run([{ guilds: [], free: [], preds: [row] }]);
 if (!gone.players[PID] || !gone.players[PID][0].void) fail('a lock with no export entry was judged: ' + JSON.stringify(gone.players[PID]));
 const badId = await run([{ guilds: [], free: [{ ...freeExport(PID, player), id: 'free-A B' }], preds: [{ ...row, guild: 'free-A B', pick: { ...row.pick, game: { ...game, guild: 'free-A B' } } }] }]);
 if (Object.values(badId.players).flat().some(x => !x.void)) fail('a malformed free id was read');
+
+/* part 3b: the box's view (freeMine) plays the same game as freeView and seats him as member 0 */
+const mine = freeMine(freeExport(PID, player));
+if (!mine || mine.id !== freeGuildId(PID) || myMemberIndex(mine) !== 0) fail('freeMine must mark him as member 0: ' + JSON.stringify(mine));
+const linkOf = g => friendlyLink({ g, pick: { kind: 'team', id: Number(opp.id) }, opps: [], median: undefined, seed: 7, commit, teamIds }).link;
+if (mine && linkOf(mine) !== linkOf(freeView(PID, player))) fail('freeMine builds another link than freeView');
+for (const x of [null, {}, { ...freeExport(PID, player), id: 'abcdef012345' }, { ...freeExport(PID, player), members: [] }]) if (freeMine(x) !== null) fail('freeMine accepted ' + JSON.stringify(x));
 
 if (bad) process.exit(1);
 console.log(`friendly_free.check: ok (slate per day + pid, ${PID} lock rebuilt and judged)`);
