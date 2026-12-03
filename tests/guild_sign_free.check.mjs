@@ -86,10 +86,11 @@ if (/[0-9a-f]{64}/.test(JSON.stringify(ex.body))) bad('the export must not show 
 const src = sql.prepare('SELECT * FROM players WHERE pid = ?1').get(p1.pid);
 const fill = n => { const row = { ...src, agent_id: `free:z${n}`, pid: `z${n}`, name: `替身${n}` }, cols = Object.keys(row); sql.prepare(`INSERT INTO players (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...cols.map(c => row[c])); return `z${n}`; };
 const kf = await found('滿員團'), gF = (await call(guild.mine, { method: 'GET', k: kf })).body.guild.id;
-for (let i = 1; i <= guild.GUILD_SEATS - 2; i++) sql.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, ?2, 0)').run('free:' + fill(i), gF);
+for (let i = 1; i <= guild.GUILD_SEATS - 1; i++)   /* #1303 part 4: the playerless 領隊 takes no seat */
+  sql.prepare('INSERT INTO guild_members (agent_id, guild_id, joined_at) VALUES (?1, ?2, 0)').run('free:' + fill(i), gF);
 is('the last seat', await sign(kf, fill(98)), 200);
 is('the guild is full', await sign(kf, fill(99)), 409, 'full');
-if (sql.prepare('SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = ?1').get(gF).n !== guild.GUILD_SEATS) bad('a guild must never hold more than GUILD_SEATS members');
+if (sql.prepare('SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = ?1').get(gF).n !== guild.GUILD_SEATS + 1) bad('a guild must never hold more than GUILD_SEATS members (+ the playerless 領隊)');
 if (sql.prepare("SELECT COUNT(*) AS n FROM guild_members WHERE agent_id = 'free:z99'").get().n) bad('a full guild must not take the player');
 /* each signing is one guild move: GUILD_MOVES_PER_DAY signings, then 429 */
 const kg = await found('簽約團');

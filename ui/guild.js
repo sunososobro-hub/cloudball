@@ -29,11 +29,13 @@ import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_
 import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
-const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', handover: '先交棒領隊：球團還有其他球迷，請先把領隊交給其中一位。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', autolimit: '今天自動招募的建團名額已用完，明天再試，或改選手動招募。', invalid: '團名或球隊有誤，請重新選。', role: '一個帳號只能當領隊或球員，不能兩個都當。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
+const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', autolimit: '今天自動招募的建團名額已用完，明天再試，或改選手動招募。', invalid: '團名或球隊有誤，請重新選。', role: '一個帳號只能當領隊或球員，不能兩個都當。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
 /* #1046: 創團 choices (the server's RECRUIT_AUTO / RECRUIT_MANUAL, functions/lib/guild.js), the form's default first */
 const RECRUIT_AUTO = 'auto', RECRUIT_MANUAL = 'manual';
 const RECRUIT = [[RECRUIT_AUTO, '自動招募', '創團時馬上用系統球員把空位補滿。'], [RECRUIT_MANUAL, '手動招募', '空位先留著，之後自己簽系統球員、複製邀請或按自動補滿。']];
-const countText = (g, seats) => `${g.members.length}／${seats}`;
+/* #1303 part 4: the 領隊 has no player and takes no seat; `taken` = seats held (older answers without it: every member row) */
+const takenOf = g => (Number.isFinite(g.taken) ? g.taken : g.members.length);
+const countText = (g, seats) => `${takenOf(g)}／${seats}`;
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const say = (text, err) => { const s = $('status'); s.textContent = text; s.hidden = !text; s.classList.toggle('err', !!err); };
@@ -168,16 +170,6 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
       x.onclick = async () => { x.disabled = true; const r = await api('POST', { ref: m.ref }, '/remove'); if (r.body && r.body.ok) { say(''); showGuild(r.body.guild); } else { x.disabled = false; fail(r); } };
       li.appendChild(x);
     }
-    if (iAmLeader && !m.leader && !m.npc) {
-      const h = el('button', 'btn', '交棒領隊'); h.type = 'button';
-      let armed = false;   /* second tap confirms (no browser dialog) */
-      h.onclick = async () => {
-        if (!armed) { armed = true; h.textContent = '再按一次確認交棒領隊'; return; }
-        h.disabled = true; const r = await api('POST', { ref: m.ref }, '/leader');
-        if (r.body && r.body.ok) { say('領隊已交棒。'); showGuild(r.body.guild); } else { h.disabled = false; armed = false; h.textContent = '交棒領隊'; fail(r); }
-      };
-      li.appendChild(h);
-    }
     /* #1303 part 3: the 領隊 is never 總教練; he hands the seat to a member, or gives it back to the NPC (電腦總教練) */
     if (iAmLeader && !m.leader && !m.npc) {
       const back = m.coach, c = el('button', 'btn', back ? '還給電腦' : '交棒總教練'); c.type = 'button';
@@ -198,12 +190,12 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
   copy.onclick = async () => { link.select(); try { await navigator.clipboard.writeText(link.value); say('已複製，貼到 LINE 給隊友。'); } catch (e) { say('長按連結複製。'); } };
   s.append(el('h3', null, '邀請隊友'), link, copy);
   {
-    /* #1055: the last fan out dissolves the guild: say so, and leave on the second tap */
-    const lastFan = iAmLeader && !g.members.some(m => !m.me && !m.npc);
+    /* #1055: the last fan out dissolves the guild; #1303 part 4: a 領隊 leaving while fans are in leaves the 電腦領隊. Say which, and leave on the second tap */
+    const lastFan = (iAmLeader || g.npcLeader) && !g.members.some(m => !m.me && !m.npc);
     const out = el('button', 'btn', '離團'); out.type = 'button';
     let armed = false;
     out.onclick = async () => {
-      if (lastFan && !armed) { armed = true; out.textContent = '你是最後一位，離開會解散球團（再按一次確認）'; return; }
+      if ((lastFan || iAmLeader) && !armed) { armed = true; out.textContent = lastFan ? '你是最後一位，離開會解散球團（再按一次確認）' : '離團後由電腦當領隊（再按一次確認）'; return; }
       out.disabled = true; const r = await api('POST', {}, '/leave');
       if (r.body && r.body.ok) { say(r.body.dissolved ? '球團已解散，團名可以再用。' : '你已離團，隨時可以再加入或創團。'); start(); } else { out.disabled = false; armed = false; out.textContent = '離團'; fail(r); }
     };
@@ -218,11 +210,11 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
  * the clipboard is blocked); 「自動補滿」 fills every open seat with 系統 fillers (POST /api/guild/autofill). */
 function recruitBox(parent, g, seats = GUILD_SEATS) {
   const box = el('div', 'recruit'); parent.append(el('h3', null, '招募球員'), box);
-  const open = seats - g.members.length, gone = new Set();
+  const open = seats - takenOf(g), gone = new Set();
   let kind = '', pos = '', page = 0, players = null, next = null;
   const signed = r => { if (r.body && r.body.ok) { showGuild(r.body.guild, seats); return true; } fail(r); return false; };
   const draw = () => {
-    box.replaceChildren(el('p', 'left', open > 0 ? `還有 ${open} 個空位（${g.members.length} / ${seats}）。` : `位置已滿（${seats} / ${seats}），要簽人先移除一位隊員。`));
+    box.replaceChildren(el('p', 'left', open > 0 ? `還有 ${open} 個空位（${takenOf(g)} / ${seats}）。` : `位置已滿（${seats} / ${seats}），要簽人先移除一位隊員。`));
     if (open > 0) {
       const auto = el('button', 'btn', '自動補滿'); auto.type = 'button';
       auto.onclick = async () => { auto.disabled = true; const r = await api('POST', {}, '/autofill'); if (signed(r)) say(r.body.signed ? `已簽下 ${r.body.signed} 位系統球員。` : '沒有可簽的系統球員了。'); else auto.disabled = false; };
@@ -455,7 +447,6 @@ function buildMaker(nameMax, system = [], market = null, hasPlayer = false) {
   const label = el('label', null, `團名（最多 ${nameMax} 個字）`), input = el('input'); input.type = 'text'; input.maxLength = nameMax; input.autocomplete = 'off';
   label.appendChild(input); m.appendChild(label);
   /* #1001: no base team; every seat starts empty and players come from the 自由市場 */
-  m.appendChild(el('p', 'left', '你是領隊也是總教練（之後可以交棒）。'));
   let recruit = RECRUIT_AUTO;
   const seg = el('div', 'seg'), note = el('p', 'left'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', '招募方式');
   const drawRecruit = () => {

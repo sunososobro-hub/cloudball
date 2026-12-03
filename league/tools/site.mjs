@@ -274,6 +274,27 @@ export function writeGuard(dir = OUT_DIR, { reset = false } = {}) {
   return closed;
 }
 
+/* #1310 part 7: the files under `dir` against a fresh export `fresh` ({ name: text }, siteFiles). Before any close every file must equal it.
+ * Once a season is closed (closedSeasons), the close owns players.json and teams.json (guild_night.mjs closeFiles), so those two are no longer
+ * the day-1 build: they must parse and pass validateSite with the games.json on disk instead; every other file must still equal the export.
+ * Returns problem strings (empty = fine). */
+export const CLOSE_OWNED = ['players.json', 'teams.json'];
+export function diskProblems(dir, fresh) {
+  const bad = [], closed = closedSeasons(dir).length > 0, disk = {};
+  for (const name of Object.keys(fresh)) {
+    try { disk[name] = readFileSync(path.join(dir, name), 'utf8'); } catch { bad.push(`league/site/${name} is missing: run node league/tools/site.mjs --write`); continue; }
+    if (closed && CLOSE_OWNED.includes(name)) continue;
+    if (disk[name] !== fresh[name]) bad.push(`league/site/${name} is stale or hand-edited: run node league/tools/site.mjs --write`);
+  }
+  if (closed && CLOSE_OWNED.every(n => n in disk) && 'games.json' in disk) {
+    let files = null;
+    try { files = { teams: JSON.parse(disk['teams.json']), players: JSON.parse(disk['players.json']), games: JSON.parse(disk['games.json']) }; }
+    catch (e) { bad.push(`closed season: a file does not parse: ${e.message}`); }
+    if (files) for (const p of validateSite(files)) bad.push(`closed season: ${p}`);
+  }
+  return bad;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const at = process.argv.indexOf('--fans');
   if (process.argv.includes('--write')) {
