@@ -5,14 +5,15 @@
  *   games.json    [{ id, season, date, home, away, score: [home, away], replay }]
  *
  *   node league/tools/site.mjs           print what would be written (no file is written)
- *   node league/tools/site.mjs --write   write the three files
+ *   node league/tools/site.mjs --write   write the three files (refused once a guild season is closed under league/site/guilds/seasons/,
+ *                 #1310 part 4; add --reset to start the league again from day 1)
  *   node league/tools/site.mjs --fans fans.json [--write]   real fans [{ team, player }] replace 系統 二軍 players (#437 part 5);
  *                 a fan who claimed a snapshot player moves that row to his team's 二軍 and drops `player.replaces` (#627 part 8)
  *
  * Export only: it reads the league modules and the recorded games and never changes an ability or a result
  * (rules 10, 11). No randomness, no clock: two runs give the same bytes. tests/leaguesite.check.mjs keeps the files
  * equal to this output, so regenerate them in the same PR as any change to the league modules they come from. */
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { TEAMS } from '../teams.js';
@@ -188,6 +189,16 @@ export function day1(site, seasons = DAY1_SEASONS, seed = DAY1_SEED) {
   return { ...site, players, teams: { ...site.teams, teams } };
 }
 
+/* #1295 part 5: season-end growth of the published roster. One season of daily growth (every NPC and 系統 row, the plain age curve up to his
+ * potential, `turnover_sim.trainSeason`) plus the season-end step (retire at RETIRE_AGE, cull, call-ups, rookies), written back into the 一軍 rosters
+ * of teams.json. Seeded by `seed` (the caller passes the season number); same input + seed = same output. Pure: returns new objects.
+ * Fan rows are not special-cased here: the nightly run (#1310) places them after the roll. */
+export function rollSeason(site, seed) {
+  const players = simulate(site.players, { seasons: 1, seed }).players;
+  const teams = site.teams.teams.map(t => ({ ...t, roster: Object.keys(players).filter(id => players[id].team === t.id && players[id].tier === TIER.FIRST) }));
+  return { ...site, players, teams: { ...site.teams, teams } };
+}
+
 /* validateSite({ teams, players, games }) -> list of plain problems; empty = fine. */
 export function validateSite({ teams, players, games }) {
   const bad = [], tiers = Object.values(TIER);
@@ -246,8 +257,28 @@ function committedPlayers(root) {
   try { return JSON.parse(readFileSync(path.join(root, 'league', 'site', 'players.json'), 'utf8')); } catch { return {}; }
 }
 
+/* #1310 part 4: the guild nightly run (league/tools/guild_night.mjs) closes a season by writing guilds/seasons/<N>.json and the 一軍 one year on
+ * into players.json + players_snapshot.js. `--write` rebuilds players.json from the factory league (day 1), so after a closed season it would undo
+ * every close. closedSeasons(dir) = the season numbers closed under `dir` (sorted); writeGuard refuses a write over a closed league unless `reset`
+ * (`--reset`: start the league again from day 1 on purpose). */
+export const CLOSED_DIR = path.join('guilds', 'seasons');
+export function closedSeasons(dir = OUT_DIR) {
+  let names = [];
+  try { names = readdirSync(path.join(dir, CLOSED_DIR)); } catch { return []; }
+  return names.map(n => /^(\d+)\.json$/.exec(n)).filter(Boolean).map(m => Number(m[1])).sort((a, b) => a - b);
+}
+export function writeGuard(dir = OUT_DIR, { reset = false } = {}) {
+  const closed = closedSeasons(dir);
+  if (closed.length && !reset) throw new Error(`site.mjs --write: season ${closed.join(', ')} already closed under ${path.join(dir, CLOSED_DIR)}; `
+    + 'writing would put players.json back to day 1 and undo the close. Pass --reset to start the league again from day 1.');
+  return closed;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const at = process.argv.indexOf('--fans');
+  if (process.argv.includes('--write')) {
+    try { writeGuard(OUT_DIR, { reset: process.argv.includes('--reset') }); } catch (e) { console.error(e.message); process.exit(1); }
+  }
   const files = siteFiles(undefined, at > 0 ? JSON.parse(readFileSync(process.argv[at + 1], 'utf8')) : []);
   if (process.argv.includes('--write')) {
     mkdirSync(OUT_DIR, { recursive: true });
