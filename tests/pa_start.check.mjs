@@ -3,6 +3,9 @@
  *   - a lineup batter's PA starts (render/pa_start.js) are not one per `pa_end` of his name and team in the stream, or not in game order,
  *   - a start frame is not a pitch to him, or its seek time is not PA_LEAD_S before that pitch,
  *   - a starting pitcher's first start is not his first pitch, or a bad / unknown id gives a jump,
+ *   - #1299 part c, the highlight clip (paClipSegments): a play that is not a PA-ending pitch to / by him, segments out of order or
+ *     overlapping, a segment not CLIP_LEAD_S before its first play, a clip over HL_MAX_SEC, a batter clip that drops a PA when all
+ *     of them fit, a starting pitcher with no clip, or a bad id with a clip,
  *   - the game is changed by the lookup (rule 10). The 我的球員 `&p=<id>` links: tests/player_stats.check.mjs.
  * Usage: node tests/pa_start.check.mjs */
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -39,12 +42,35 @@ for (const rec of recs) {
   const b0 = (R[0] || R[1]).bat[0], j0 = PS.paJump(g, A, b0.id, T);
   if (!j0 || !j0.note.includes(`共 ${j0.n} 個`)) bad('batter jump note');
   for (const id of ['nobody-here', 'bad id!', '', null]) if (PS.paJump(g, A, id, T)) bad(`id ${JSON.stringify(id)} gave a jump`);
+  /* #1299 part c: the highlight clip */
+  const clipOk = (id, mine, who) => {
+    const segs = PS.paClipSegments(g, A, id, T), all = g.ev.map((e, i) => (e.k === 'P' && e.pa && mine(e) ? i : -1)).filter(i => i >= 0);
+    let total = 0, prevEnd = -1;
+    segs.forEach((s, k) => {
+      total += s.end - s.start;
+      if (s.start < prevEnd) bad(`${who}: clip segment ${k} overlaps or is out of order`);
+      prevEnd = s.end;
+      eq(s.start, Math.max(0, g.ev[s.first].t - PS.CLIP_LEAD_S), `${who}: clip segment ${k} start`);
+      for (const i of s.plays) if (!all.includes(i)) bad(`${who}: clip play ${i} is not a PA-ending pitch of his`);
+    });
+    if (total > PS.HL_MAX_SEC + 1e-9) bad(`${who}: clip ${total.toFixed(1)} s > HL_MAX_SEC`);
+    const full = all.reduce((a, i) => { const e = g.ev[i]; return a + Math.min(g.dur, e.t + Math.min(e.d || 0, PS.CLIP_PLAY_MAX) + PS.CLIP_TAIL_S) - Math.max(0, e.t - PS.CLIP_LEAD_S); }, 0);
+    const n = segs.reduce((a, s) => a + s.plays.length, 0);
+    if (full <= PS.HL_MAX_SEC && n !== all.length) bad(`${who}: clip has ${n} of ${all.length} plays though all fit`);
+    if (all.length && !n) bad(`${who}: no clip`);
+    return n;
+  };
+  for (const t of [0, 1]) for (const b of (R[t] && R[t].bat) || []) clipOk(b.id, e => { const x = L.batterOf(e); return x && x.id === b.id; }, `${rec.seed} ${b.id}`);
+  for (const t of [0, 1]) { const first = g.ev.find(e => e.k === 'P' && e.pit && e.pit[0] === t), sp = first && R[t] && R[t].pit[first.pit[1]];
+    if (sp && !clipOk(sp.id, e => e.pit[0] === t && R[t].pit[e.pit[1]] === sp, `${rec.seed} ${sp.id}`)) bad(`${sp.id}: pitcher clip empty`); }
+  for (const id of ['nobody-here', 'bad id!', '', null]) if (PS.paClipSegments(g, A, id, T).length) bad(`id ${JSON.stringify(id)} gave a clip`);
   eq(PS.paStarts(g, null, b0.id, T).length, 0, 'no rosters gives no starts');
   eq(JSON.stringify(g.ev), before, `${rec.seed}: the lookup changed the game`);
 }
 if (checked < 18) bad(`only ${checked} batters checked`);
 eq(PS.paLink('play.html?t=1-0', 'fa-x1'), 'play.html?t=1-0&p=fa-x1', 'link on a replay url');
 eq(PS.paLink('play.html', 'a b'), 'play.html?p=a%20b', 'link encodes the id');
+eq(PS.clipLink('play.html?x=1-2-0-0-5', 'fa-x1'), 'play.html?x=1-2-0-0-5&hl=fa-x1', 'clip link');
 
 if (problems.length) { console.error(`pa_start: ${problems.length} problem(s)\n` + problems.join('\n')); process.exit(1); }
 console.log(`pa_start: ok (${checked} batters, ${recs.length} games)`);

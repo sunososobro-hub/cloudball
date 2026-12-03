@@ -219,13 +219,16 @@ export const roomFactor = (ovr, pot) => Math.min(1, Math.max(0, (pot - ovr) / PO
 
 /* #1203: `effort` (0..1) is the day's 汗水 share, counted from the games played (n / EFFORT_GAMES_FULL, league/growth.js `effortOn`). Left out it is
  * derived from the bonus as before, so a flat bonus gives the same bytes; a bonus that varies with a pick's hits can no longer cost 汗水 or 覺醒 rolls. */
-export function trainDay(s, r, bonus = 0, effort) {
+/* #1307 part 1: `rollOk` false = the day is off a team (自由市場, league/team_perks.js): a 覺醒 crossing still advances roll k (the secret
+ * sequence is unchanged) but makes no draw; it is counted in `s.skipped`, never banked. Left out = true (every old caller, same bytes). */
+export function trainDay(s, r, bonus = 0, effort, rollOk = true) {
   const jitter = r(), age = ageOn(s);
   s.day++;
   const e0 = s.effort || 0;
   s.effort = e0 + (effort === undefined ? Math.min(1, Math.max(0, bonus) / ACTIVE_BONUS) : Math.min(1, Math.max(0, effort)));   /* #1072: NPC / 系統 players have bonus 0 and gain no effort */
   if (s.rollSeed !== undefined && s.rollSeed !== null && age < ROLL_LAST_AGE) {   /* #1092: 覺醒 rolls, one per ROLL_EVERY effort days */
     for (let k = Math.floor(e0 / ROLL_EVERY) + 1; k <= Math.floor(s.effort / ROLL_EVERY); k++) {
+      if (!rollOk) { s.skipped = (s.skipped || 0) + 1; continue; }
       const x = rollK(s.rollSeed, k, s.pot);
       if (x.won) { s.pot = x.pot; s.wins = (s.wins || 0) + 1; (s.rolls = s.rolls || []).push({ k, won: x.won, jack: x.jack, name: rollName(s.rollSeed, k, s.split) }); }   /* #1093: the history the 覺醒 reveal reads */
     }

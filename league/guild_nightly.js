@@ -6,6 +6,7 @@
  *                         (a late or hand run plays at once); `date` = the Taipei day of the kickoff, `round` = the drand round of it (kickoff_seed.roundAt)
  *   nextNight(st, date)   { season, night } of the night of `date` after the published standings `st`; null when `st` already holds `date`.
  *                         No (valid) standings = season 1, night 0; after GUILD_SEASON_NIGHTS nights a new season starts at night 0
+ *   isLastNight(night)    true on the last night of a season (night GUILD_SEASON_NIGHTS - 1): that night's run also closes the season (#1310 part 1)
  *   fetchExport(base, fetch)   async: every page of GET <base>/api/guilds/export (keyset `?after=`), as the array of pages guild_night.mjs readExport reads */
 import { roundAt } from './kickoff_seed.js';
 
@@ -28,10 +29,11 @@ export function kickoffOf(nowSec) {
 }
 
 const whole = v => Number.isInteger(v) && v >= 0;
+export const isLastNight = night => whole(night) && night + 1 >= GUILD_SEASON_NIGHTS;
 export function nextNight(st, date) {
   if (!st || typeof st !== 'object' || !whole(st.season) || st.season < 1 || !whole(st.night)) return { season: 1, night: 0 };
   if (st.date === date) return null;
-  return st.night + 1 >= GUILD_SEASON_NIGHTS ? { season: st.season + 1, night: 0 } : { season: st.season, night: st.night + 1 };
+  return isLastNight(st.night) ? { season: st.season + 1, night: 0 } : { season: st.season, night: st.night + 1 };
 }
 
 export async function fetchExport(base, fetch) {
