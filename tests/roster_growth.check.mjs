@@ -5,7 +5,7 @@
  *   - a fan with the same age and potential (growTo, 認真玩 bonus every day) does not out-grow the NPC (#923).
  * Usage: node tests/roster_growth.check.mjs */
 import { readFileSync } from 'node:fs';
-import { rosterGrowTo } from '../league/roster_growth.js';
+import { rosterGrowTo, growRoster, rosterDays, ROSTER_SNAPSHOT_DAY } from '../league/roster_growth.js';
 import { growTo, viewOf } from '../league/growth.js';
 import { DAYS_PER_SEASON, ABIL_MAX, ACTIVE_BONUS } from '../league/training.js';
 import { RETIRE_AGE } from '../league/callup.js';
@@ -45,6 +45,17 @@ if (!young) bad('no young NPC with room in the snapshot to check');
     fan += viewOf(p, made.ratings, growTo(p, made.ratings, DAYS_PER_SEASON)).ratings.ovr - made.ratings.ovr; n++;
   }
   if (!n) bad('no batter sampled'); else if (!(npc >= 0) || !(fan > npc)) bad(`fan gain ${fan} not above NPC gain ${npc} over ${n} players`);
+}
+/* #1295 part 3: the site read */
+{ const day = n => new Date(Date.parse(`${ROSTER_SNAPSHOT_DAY}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+  if (rosterDays(ROSTER_SNAPSHOT_DAY) !== 0 || rosterDays(day(-5)) !== 0 || rosterDays('nope') !== 0 || rosterDays(day(42)) !== 42) bad('rosterDays is not whole days since the snapshot, floored at 0');
+  if (growRoster(P, ROSTER_SNAPSHOT_DAY) !== P) bad('snapshot day must return the rows untouched');
+  const g = growRoster(P, day(DAYS_PER_SEASON)), g2 = growRoster(P, day(DAYS_PER_SEASON));
+  if (Object.keys(g).length !== ids.length) bad('growRoster lost or added rows');
+  if (JSON.stringify(g) !== JSON.stringify(g2)) bad('growRoster differs between two runs');
+  if (JSON.stringify(g[ids[0]]) !== JSON.stringify(rosterGrowTo(ids[0], P[ids[0]], DAYS_PER_SEASON))) bad('growRoster row differs from rosterGrowTo');
+  if (JSON.stringify(P) !== frozen) bad('growRoster mutated the snapshot');
+  const up = ids.filter(i => g[i].overall > P[i].overall).length; if (!up) bad('a season after the snapshot nobody in the league grew');
 }
 if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
 console.log(`roster_growth ok: ${ids.length} NPCs, ${gained} of ${young} young ones gained in a season`);

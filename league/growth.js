@@ -11,8 +11,9 @@
  *                                   ckpt = { day, abil, effort, pot, wins } of an earlier run (floats, exact), or null. Stops at RETIRE_AGE.
  *   viewOf(player, ratings, state)  { player, ratings } with the grown whole numbers (ratings keys, ovr, pitches, age); pot stays hidden (#1092: the grown potential lives in the checkpoint only).
  *   checkpointOf(state)             { day, abil, effort, pot, wins } to store beside the player (+ `skipped` once a 覺醒 crossing was skipped).
- *   teamOn(player, day)             #1307: was he on a team (a guild) that day? player.team = { "<day>": 1 } is written by the server; a row
- *                                   without `team` or `teamSince` = always (old rows, same bytes); from `teamSince` on a day without a cell = no. */
+ *   teamOn(player, day)             #1307: was he on a team (a guild) that day? player.teamDays = { "<day>": 1 } is written by the server
+ *                                   (league/effort.js creditGame onTeam; not `team`, which holds the 二軍 team id); a row without `teamDays` or
+ *                                   `teamSince` = always (old rows, same bytes); from `teamSince` on a day without a cell = no. */
 import { mulberry32 } from '../engine/rng.js';
 import { EFFORT_GAMES_FULL } from './effort.js';
 import { trainDay, overallOf, ageOn, liftOf, KEYS, ACTIVE_BONUS } from './training.js';
@@ -26,8 +27,8 @@ export const bonusOn = (player, day) => { const b = player.bonus && player.bonus
 /* #1061 part 4: 比賽經驗 of a day (league/experience.js withExperience: player.exp = { "<day>": n }), kept apart from the mini-game bonus */
 export const expOn = (player, day) => { const x = player.exp && player.exp[day]; return typeof x === 'number' && x > 0 ? x : 0; };
 export const teamOn = (player, day) => {
-  if (!player.team || typeof player.team !== 'object' || !Number.isInteger(player.teamSince)) return true;
-  return day < player.teamSince || player.team[day] === 1;
+  if (!player.teamDays || typeof player.teamDays !== 'object' || !Number.isInteger(player.teamSince)) return true;
+  return day < player.teamSince || player.teamDays[day] === 1;
 };
 export const effortOn = (player, day) => { const n = player.played && player.played[day]; return Number.isInteger(n) && n >= 0 ? Math.min(1, n / EFFORT_GAMES_FULL) : undefined; };
 

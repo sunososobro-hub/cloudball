@@ -18,6 +18,7 @@
  *   guildRosters(g, a, base)          `base` (the engine's ROSTERS) with the guild's side swapped for guildRoster(...); other teams are the same objects
  *   guildShare(a, g, commit, base)    the 友誼賽 share link (league/friendly.js) + `m=`
  *   practiceMembers(view)             the members of a guild page view ({ player } rows) as link members: only his own players, pitchers other than SP are RP, at most MEMBERS_MAX
+ *   myMemberIndex(view) / memberSeatId(x, m, me)   #1299 part c: the viewer's member place, and his engine id in a guild link's game (for the clip link)
  *   practiceLink({ members, base, opp, sp, bo, seed, commit, page })   the link of a guild's practice game: the guild is the HOME side on team index `base`, `opp` is the NPC team, `sp` the guild's starter place 0..4, `bo` its saved batting order (optional); { link } or { problem }
  *   guildPlay(x, m, base, n)          for play.html: { status: 'none' (no m) | 'invalid' | 'ok', reason, rosters, team, teams } (rosters = guildRosters; team = the side's team index to patch into the viewer's ENGINE.ROSTERS; n = the other guild's members, optional, teams = every patched team index)
  *   versusLink({ mine, theirs, baseMine, baseTheirs, spMine, spTheirs, boMine, boTheirs, seed, commit, page })   #918 part 9: the link of 友誼賽, a guild against another guild's published members: mine = HOME on team `baseMine` (m=), theirs = AWAY on `baseTheirs` (n=); two guilds on one base team cannot meet; #1001 part 9: `standinMine` / `standinTheirs` for a guild with no base team
@@ -82,19 +83,29 @@ export function parseMembers(s) {
 }
 
 /* #1049: members in seating order: the best batter of each position (the lineup), SP by overall, relievers by overall, the closer, then the other batters (bench) by overall */
-export function practiceMembers(view) {
+function seatOrder(view) {
   const all = [];
   for (const m of (view && view.members) || []) {
     const p = m && m.player;
     if (!p) continue;
     const pos = p.kind === 'pit' ? (p.pos === 'SP' || p.pos === 'CL' ? p.pos : 'RP') : p.pos;
     const one = { player: { name: p.name, kind: p.kind, pos, ovr: p.ovr } };
-    if (!guildProblem({ side: 1, members: [one] })) all.push(one);
+    if (!guildProblem({ side: 1, members: [one] })) all.push({ one, me: m.me === true });
   }
-  const byOvr = (a, b) => b.player.ovr - a.player.ovr, bats = all.filter(m => m.player.kind === 'bat').sort(byOvr), pits = all.filter(m => m.player.kind === 'pit');
-  const seen = new Set(), starters = bats.filter(m => !seen.has(m.player.pos) && seen.add(m.player.pos)), bench = bats.filter(m => !starters.includes(m));
-  const pen = pos => pits.filter(m => m.player.pos === pos).sort(byOvr);
+  const byOvr = (a, b) => b.one.player.ovr - a.one.player.ovr, bats = all.filter(m => m.one.player.kind === 'bat').sort(byOvr), pits = all.filter(m => m.one.player.kind === 'pit');
+  const seen = new Set(), starters = bats.filter(m => !seen.has(m.one.player.pos) && seen.add(m.one.player.pos)), bench = bats.filter(m => !starters.includes(m));
+  const pen = pos => pits.filter(m => m.one.player.pos === pos).sort(byOvr);
   return [...starters, ...pen('SP'), ...pen('RP'), ...pen('CL'), ...bench].slice(0, MEMBERS_MAX);
+}
+export const practiceMembers = view => seatOrder(view).map(m => m.one);
+/* #1299 part c: the viewer's own member (the view row with `me: true`) as his place in practiceMembers, or -1 (not a member, no player, over MEMBERS_MAX) */
+export const myMemberIndex = view => seatOrder(view).findIndex(m => m.me);
+/* #1299 part c: his engine id in a guild link's game (guildRosters seats member n as `practice-<team>:<n>`); `me` = myMemberIndex, carried as play.html `me=`
+ * (display only: the clip link). null when m= or me does not parse. Whether he found a seat is the clip's question (no seat = no segments). */
+export function memberSeatId(x, m, me) {
+  const a = parseFriendly(x), g = /^([01])~/.exec(String(m || '')), n = Number(me);
+  if (!a || !g || !/^\d{1,2}$/.test(String(me ?? '')) || n >= MEMBERS_MAX) return null;
+  return `practice-${guildTeam({ side: Number(g[1]) }, a)}:${n}`;
 }
 
 /* `standin` (optional, #1001 part 7): the median overall of a guild with no base team; `base` is then only the team index that names the home side */

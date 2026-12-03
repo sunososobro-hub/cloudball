@@ -16,7 +16,7 @@
  *   replayFromLock({ lockText, night?, pairs?, fetch, nowSec?, relays?, timeoutMs?, play, rosterOf })   async: fetchBeacon(lock.round) then replayNight
  *
  * Same lock bytes + same beacon + same engine = the same games, byte for byte (rule 11). */
-import { playGame } from './guild_night.js';
+import { playGame, withCpu } from './guild_night.js';
 import { kickoffSeed, lockHash, isBeacon } from './kickoff_seed.js';
 import { fetchBeacon, DELAYED_LABEL } from './beacon.js';
 
@@ -36,17 +36,18 @@ export function replayNight({ lockText, beacon, pairs, night, play, rosterOf }) 
   const lock = parseLock(lockText), hex = beaconOf(beacon);
   if (!hex) return delayed((beacon && beacon.reason) || 'no beacon');
   if (typeof play !== 'function' || typeof rosterOf !== 'function') throw new Error('replayNight: pass the engine play and rosterOf');
-  const lh = lockHash(lockText), byGuild = Object.fromEntries(lock.guilds.map(g => [g.id, g]));
+  const lh = lockHash(lockText);
   const list = pairs || (Array.isArray(lock.pairs) ? lock.pairs : null) || (night && Array.isArray(night.games) ? night.games : null);
   if (!list) throw new Error('replayNight: pass pairs or the night file');
+  const byGuild = withCpu(Object.fromEntries(lock.guilds.map(g => [g.id, g])), list);   /* #1308: `cpu:<team>` sides are rebuilt from the pair */
   for (const { home, away } of list) if (!byGuild[home] || !byGuild[away]) throw new Error(`replayNight: ${away} v ${home} is not in the lock`);
   const seedOf = (home, away, n) => kickoffSeed({ beacon: hex, lockHash: lh, commit: lock.commit, home, away, replay: n });
-  const games = list.map(({ home, away }) => {
+  const games = list.map(({ home, away, vs }) => {
     const { seed, replays, r } = playGame({ home, away, byGuild, seedOf, play, rosterOf, standinSeed: lh });
-    return { home, away, seed, replays, score: r.score.slice(), r };
+    return { home, away, ...(vs === 'npc' ? { vs } : {}), seed, replays, score: r.score.slice(), r };
   });
   if (!night) return { state: 'ok', games };
-  const same = list.length === night.games.length && list.every((g, i) => g.home === night.games[i].home && g.away === night.games[i].away);
+  const same = list.length === night.games.length && list.every((g, i) => g.home === night.games[i].home && g.away === night.games[i].away && (g.vs || null) === (night.games[i].vs || null));
   const head = night.round !== lock.round ? 'round differs from the lock' : !same ? 'pairings differ from the night file' : night.lockHash !== lh ? 'lockHash differs from the lock bytes'
     : night.beacon !== hex ? 'beacon differs from the relays' : null;
   games.forEach((g, i) => { const p = night.games[i] || {}; g.ok = p.seed === g.seed && p.replays === g.replays && JSON.stringify(p.score) === JSON.stringify(g.score); });

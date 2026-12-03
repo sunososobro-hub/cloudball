@@ -13,7 +13,7 @@ const d = combine({ teams: [], players: { b1: bat, p1: pit }, games: [] });
 
 /* the entry: a 訓練 link on the created player, text when there is no id, the shell on #me/train */
 if (!render('me', d, 'b1').includes('href="#me/train"')) bad('我的球員 has no 訓練 link');
-if (!/你還沒有自己的球員/.test(render('me', d, '', 'train')) || render('me', d, '', 'train').includes('train-root')) bad('no player id: say so in text, no screen');
+if (!/還沒有球員/.test(render('me', d, '', 'train')) || render('me', d, '', 'train').includes('train-root')) bad('no player id: say so in text, no screen');
 if (!render('me', d, 'b1', 'train').includes('id="train-root"')) bad('#me/train has no screen shell');
 
 /* pure helpers */

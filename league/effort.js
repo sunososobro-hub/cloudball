@@ -15,6 +15,11 @@
  *                                PRED_KEEP_DAYS are dropped. The credit is unchanged: until the nightly recompute (T6) every predicted game
  *                                pays PRED_VOID (league/predict.js), which is exactly today's 1/EFFORT_GAMES_FULL, so nobody's growth moves.
  *                                A game past the cap stores no lock (later games are just for fun). The pick never reaches the engine (rule 10).
+ *                                a.onTeam (#1307 part 2): true = his account holds a guild seat right now (the server reads guild_members); the
+ *                                game day gets `teamDays[growthDay] = 1` (league/growth.js teamOn: 覺醒 rolls only on team days). The first
+ *                                time a value is given the row gets `teamSince = growthDay`, so earlier days stay team days (old rows, same
+ *                                bytes); a free agent's first game starts an empty map, his day stays off-team. Omitted = nothing written.
+ *                                Cells older than the checkpoint are dropped, as `bonus`.
  *   lockRound(lockedAtMs)        the drand round whose randomness seeds the predicted game: the round after the lock (advisor R4 on #1200)
  *   predSeed(beacon, pid, n)     the game seed (32-bit unsigned) = sha256(beacon | pid | n); no beacon = the game is void, never a client seed */
 import { ACTIVE_BONUS } from './training.js';
@@ -33,7 +38,7 @@ export function predSeed(beacon, pid, n) {
 }
 const round4 = x => Math.round(x * 10000) / 10000;
 
-export function creditGame(player, { growthDay, day8, lock = null }) {
+export function creditGame(player, { growthDay, day8, lock = null, onTeam }) {
   if (!player || player.system || !player.train) return { player, games: 0, first: false, changed: false };
   const n = gamesToday(player, day8);
   if (n >= EFFORT_GAMES_FULL) return { player, games: n, first: false, changed: false };
@@ -41,6 +46,12 @@ export function creditGame(player, { growthDay, day8, lock = null }) {
   for (const [d, v] of Object.entries(player.bonus || {})) if (Number(d) >= keep && typeof v === 'number') bonus[d] = v;
   bonus[growthDay] = round4(ACTIVE_BONUS * Math.min(1, (n + 1) / EFFORT_GAMES_FULL));
   const out = { ...player, bonus, games: { d: day8, n: n + 1 } };
+  if (typeof onTeam === 'boolean') {
+    const since = Number.isInteger(player.teamSince) ? player.teamSince : growthDay, days = {};
+    for (const [d, v] of Object.entries(player.teamDays || {})) if (Number(d) >= keep && v === 1) days[d] = 1;
+    if (onTeam) days[growthDay] = 1;
+    out.teamDays = days; out.teamSince = since;
+  }
   let rec = null;
   if (lock && lock.pick) {
     const preds = {};

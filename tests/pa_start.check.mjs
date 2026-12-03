@@ -71,6 +71,10 @@ if (checked < 18) bad(`only ${checked} batters checked`);
 eq(PS.paLink('play.html?t=1-0', 'fa-x1'), 'play.html?t=1-0&p=fa-x1', 'link on a replay url');
 eq(PS.paLink('play.html', 'a b'), 'play.html?p=a%20b', 'link encodes the id');
 eq(PS.clipLink('play.html?x=1-2-0-0-5', 'fa-x1'), 'play.html?x=1-2-0-0-5&hl=fa-x1', 'clip link');
+eq(PS.clipSearch('?x=1-2-0-0-5&m=0~a.b&pk=win.0.5', 'fa-x1'), '?x=1-2-0-0-5&m=0~a.b&pk=win.0.5&hl=fa-x1', 'clip search keeps the game params as written');
+eq(PS.clipSearch('?hl=old&x=1-2-0-0-5&p=b1&hl', 'fa-x1'), '?x=1-2-0-0-5&hl=fa-x1', 'clip search drops earlier hl / p');
+eq(PS.clipSearch('', 'a1'), '?hl=a1', 'clip search on a bare page');
+for (const id of ['bad id!', '', null, 'x'.repeat(41)]) eq(PS.clipSearch('?x=1-2-0-0-5', id), '', `clip search refuses ${JSON.stringify(id)}`);
 
 if (problems.length) { console.error(`pa_start: ${problems.length} problem(s)\n` + problems.join('\n')); process.exit(1); }
 console.log(`pa_start: ok (${checked} batters, ${recs.length} games)`);
