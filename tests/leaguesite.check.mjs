@@ -1,7 +1,9 @@
 /* Guards of the publishable site data (league/site/, written by league/tools/site.mjs, #336):
  * - the three files parse, and every id resolves (each roster id is in players.json on that team at tier 1,
  *   each game's teams exist, each team's record matches its games);
- * - the files on disk equal a fresh export, and two exports are identical (deterministic, nothing hand-edited);
+ * - the files on disk equal a fresh export, and two exports are identical (deterministic, nothing hand-edited); once the guild nightly run
+ *   closed seasons (league/site/guilds/seasons/<N>.json, #1310), disk equals the fresh export with every closed season's close
+ *   (league/tools/guild_night.mjs closeFiles) applied in order, so a committed closed season passes and a hand edit still fails;
  * - the export only reads: the factory players and ratings are unchanged by it;
  * - the empty-tier case (no 二軍, no free agents, season 0) and the filled one both validate, and broken files do not.
  * Usage: node tests/leaguesite.check.mjs */
@@ -10,18 +12,47 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { ROSTERS } from '../league/players.js';
 import { ratingsOf } from '../league/ratings.js';
-import { buildSite, validateSite, siteFiles, OUT_DIR, TIER, fullSecond } from '../league/tools/site.mjs';
+import { buildSite, validateSite, siteFiles, closedSeasons, OUT_DIR, TIER, fullSecond } from '../league/tools/site.mjs';
+import { closeFiles } from '../league/tools/guild_night.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const problems = [], bad = m => problems.push(m);
 
 const before = JSON.stringify(ROSTERS), ratedBefore = JSON.stringify(ROSTERS.flatMap(t => [...t.bat, ...t.pit]).map(ratingsOf));
 const fresh = siteFiles(ROOT), again = siteFiles(ROOT);
+/* #1310 part 7: the site files after the closed seasons `closed` (ascending): the day-1 export, then each season's closeFiles in order,
+ * exactly as the last night of each season wrote them. No closed season = the export itself. */
+const SITE = 'league/site/';
+function closedSite(files, closed) {
+  const out = { ...files };
+  for (const s of closed) {
+    const c = closeFiles(JSON.parse(out['players.json']), s, JSON.parse(out['teams.json']));
+    for (const [p, text] of Object.entries(c)) if (p.startsWith(SITE) && Object.hasOwn(out, p.slice(SITE.length))) out[p.slice(SITE.length)] = text;
+  }
+  return out;
+}
+const closed = closedSeasons(OUT_DIR), expected = closedSite(fresh, closed);
+const how = closed.length ? `stale or hand-edited (expected the day-1 export + closed season ${closed.join(', ')})` : 'stale or hand-edited: run node league/tools/site.mjs --write';
 for (const name of Object.keys(fresh)) {
   if (fresh[name] !== again[name]) bad(`${name}: two exports differ (not deterministic)`);
   let disk = null;
   try { disk = readFileSync(path.join(OUT_DIR, name), 'utf8'); } catch { bad(`league/site/${name} is missing: run node league/tools/site.mjs --write`); continue; }
-  if (disk !== fresh[name]) bad(`league/site/${name} is stale or hand-edited: run node league/tools/site.mjs --write`);
+  if (disk !== expected[name]) bad(`league/site/${name} is ${how}`);
+}
+/* The closed path itself: a closed season 1 changes players.json and teams.json (aged 一軍), leaves games.json alone, still validates,
+ * is deterministic, and a disk equal to the plain day-1 export would no longer pass. */
+{
+  const one = closedSite(fresh, [1]), twice = closedSite(fresh, [1]);
+  if (one['players.json'] !== twice['players.json'] || one['teams.json'] !== twice['teams.json']) bad('closed season: two replays differ');
+  if (one['players.json'] === fresh['players.json']) bad('closed season 1: players.json unchanged (the close did nothing)');
+  if (one['games.json'] !== fresh['games.json']) bad('closed season 1: games.json changed');
+  try {
+    const f = { teams: JSON.parse(one['teams.json']), players: JSON.parse(one['players.json']), games: JSON.parse(one['games.json']) };
+    for (const p of validateSite(f)) bad(`closed season 1: ${p}`);
+    const day1 = JSON.parse(fresh['players.json']);
+    for (const [id, p] of Object.entries(f.players)) if (p.tier === TIER.FIRST && day1[id] && p.age !== day1[id].age + 1) bad(`closed season 1: 一軍 ${id} age ${p.age}, expected ${day1[id].age + 1}`);
+    for (const [id, p] of Object.entries(day1)) if (p.tier !== TIER.FIRST && JSON.stringify(f.players[id]) !== JSON.stringify(p)) bad(`closed season 1: 二軍 / 自由市場 ${id} changed`);
+  } catch (e) { bad(`closed season 1: ${e.message}`); }
 }
 if (JSON.stringify(ROSTERS) !== before || JSON.stringify(ROSTERS.flatMap(t => [...t.bat, ...t.pit]).map(ratingsOf)) !== ratedBefore)
   bad('the export changed a player or a rating (it may only read)');
@@ -71,4 +102,4 @@ if (files) {
 }
 
 if (problems.length) { console.error(`leaguesite check: ${problems.length} problem(s)\n- ${problems.join('\n- ')}`); process.exit(1); }
-console.log(`leaguesite check: OK (${files ? Object.keys(files.players).length : 0} players, ${files ? files.games.length : 0} game(s), season ${files ? files.teams.season : '?'})`);
+console.log(`leaguesite check: OK (${files ? Object.keys(files.players).length : 0} players, ${files ? files.games.length : 0} game(s), season ${files ? files.teams.season : '?'}, closed seasons on disk: ${closed.length ? closed.join(', ') : 'none'})`);
