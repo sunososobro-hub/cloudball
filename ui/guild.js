@@ -61,7 +61,8 @@ const creditPlay = (pick, game) => {
   const body = pickBody(pick, game);   /* #1207 part 3: the pick is locked in the same request (server cleanPick; a bad one is ignored) */
   try { fetch('/api/player/game', { method: 'POST', headers: body ? { ...authHeader(), 'content-type': 'application/json' } : authHeader(), body, keepalive: true, cache: 'no-store' }).catch(() => {}); } catch (e) { /* the page leaves anyway */ }
 };
-const sweatLine = () => el('p', 'left', `汗水 ${sweat.n}／${EFFORT_GAMES_FULL}：今天打滿 ${EFFORT_GAMES_FULL} 場，成長加成全拿。`);
+const sweatLine = () => { const w = el('div'), bar = el('progress'); bar.max = EFFORT_GAMES_FULL; bar.value = Math.min(sweat.n, EFFORT_GAMES_FULL); bar.setAttribute('aria-label', '汗水');
+  w.append(el('p', 'left', `汗水 ${sweat.n}／${EFFORT_GAMES_FULL}`), bar, infoNote(`今天打滿 ${EFFORT_GAMES_FULL} 場，成長加成全拿。`)); return w; };
 const isClosed = r => !r.body || [0, 405, 501].includes(r.status) || (r.status === 404 && !r.body.why) || r.body.why === 'closed';
 
 const joinCode = () => { const c = new URLSearchParams(location.search).get('join'); return c && /^([0-9a-f]{12}|sys-[a-z]+)$/.test(c) ? c : ''; };
@@ -278,15 +279,17 @@ function restBox(parent, g) {
 /* 友誼賽 (#1216 part 4, owner 2026-12-02): ONE instant mode, replaces 練習賽 and 開打. The 球團 plays its own lineup against a DRAWN opponent
  * (league/friendly_slate.js: computer teams + the locked 球團, seeded by day + guild id, game n of the day meets slate n; nobody chooses). The opponent's lineup is shown
  * before the start. Empty seats on both sides are stand-ins (no 26-seat requirement). Computed in the browser by play.html from a link: zero server calls, never counted (rule 24), no daily limit (#1171). */
-const lineupLine = m => `${m.player.name}（${POS[m.player.pos] || m.player.pos}・綜合 ${m.player.ovr}）`;
+/* #1296 part 3: the 友誼賽 box is symbols and numbers: no sentences, the one note sits behind a ⓘ */
+const lineupLine = m => `${m.player.name} ${POS[m.player.pos] || m.player.pos} ${m.player.ovr}`;
+const infoNote = text => { const d = el('details', 'fine info'); d.append(el('summary', null, 'ⓘ'), el('p', 'left', text)); return d; };
 function opponentPanel(box, o) {
-  if (!o.members) { box.append(el('p', 'left', `對手：${o.name}（電腦球隊，陣容由球隊名單上場）`)); return; }
+  if (!o.members) { box.append(el('p', 'left', `對手 ${o.name} 🖥`)); return; }
   const bats = o.members.filter(m => m.player.kind === 'bat'), pits = o.members.filter(m => m.player.pos === 'SP');
   const order = o.bo.filter(i => i < bats.length).map(i => bats[i]);
-  box.append(el('p', 'left', `對手：${o.name}（${o.members.length} 人）`));
+  box.append(el('p', 'left', `對手 ${o.name} · ${o.members.length} 人`));
   const ol = el('ol', 'roster');
-  order.forEach((m, i) => ol.appendChild(el('li', 'p', `第 ${i + 1} 棒：${lineupLine(m)}`)));
-  box.append(ol, el('p', 'left', `先發投手：${pits[o.sp] || pits[0] ? lineupLine(pits[o.sp] || pits[0]) : '替補投手'}`));
+  order.forEach((m, i) => ol.appendChild(el('li', 'p', `${i + 1} ${lineupLine(m)}`)));
+  box.append(ol, el('p', 'left', `⚾ ${pits[o.sp] || pits[0] ? lineupLine(pits[o.sp] || pits[0]) : '替補'}`));
 }
 /* 預測 (#1207 part 2, owner 2026-12-02 #1216): the pick box sits after the drawn opponent's lineup panel. The table comes from ui/odds_client.js (算賠率中…, kept per matchup);
  * the choice is held here (`picked`) and goes with the game's /api/player/game call (part 3); the end-of-game line is the next part. A table that fails = a plain line, the game still starts.
@@ -295,38 +298,38 @@ let picked = null, pickedGame = null;   /* #1208: the matchup the pick is locked
 async function predictBox(box, before, g, r, pick) {
   const m = r && r.link ? matchupOf(r.link, ROSTERS) : null;
   if (!m) return;
-  const holder = el('div'), line = el('p', 'left', '算賠率中…');
+  const holder = el('div'), line = el('p', 'left', '賠率…');
   holder.append(line); box.insertBefore(holder, before);
   try {
     const date = dayKey(), oppId = `${pick.kind}:${pick.id}`;
     const odds = mirrorOdds(globalThis.SITE) || await oddsFor({ rosters: m.rosters, starters: m.starters, date, guildId: g.id, oppId }, { onProgress: t => { line.textContent = t; } });
     picked = null; pickedGame = lockGame(m, g, { oppId, guildId: g.id, date, commit: ENGINE_PIN.commit });
     holder.replaceChildren(pickBox(document, pickChoices(odds, whoOf(m, g)), c => { picked = c; }));
-  } catch (e) { holder.replaceChildren(el('p', 'left', '賠率暫時算不出來，直接開始也可以。')); }
+  } catch (e) { holder.replaceChildren(el('p', 'left', '賠率 –')); }
 }
 
 async function friendlyBox(parent, g) {
   const box = el('div', 'practice versus'), teamIds = TEAMS.map(t => t.id);
   parent.append(el('h3', null, '友誼賽'), box);
-  box.appendChild(el('p', 'left', '抽對手…'));
+  box.appendChild(el('p', 'left', '抽籤…'));
   const url = lockUrl(await getJson(STANDINGS_URL)), opps = url ? versusOpponents(await getJson(url), g) : [];
   const players = await getJson('league/site/players.json');
-  if (!players && (!g.base || opps.some(o => !o.base))) { box.replaceChildren(el('p', 'left', '友誼賽：暫時開不了，等一下再試。')); return; }
+  if (!players && (!g.base || opps.some(o => !o.base))) { box.replaceChildren(el('p', 'left', '⚠ 稍後再試')); return; }
   const median = players ? tierMedian(players, FIRST_TIER) : undefined;
   const mineBase = g.base ? TEAMS.findIndex(t => t.id === g.base.id) : -1;
   const pool = [...TEAMS.map((t, i) => ({ kind: 'team', id: i })), ...opps.map(o => ({ kind: 'guild', id: o.id }))];
   await loadSweat();
   const pick = opponentForGame({ pool, day: dayKey(), guildId: g.id, exclude: mineBase >= 0 ? [`team:${mineBase}`] : [] }, sweat.n + 1);
-  if (!pick) { box.replaceChildren(el('p', 'left', '友誼賽：暫時沒有對手，等一下再試。')); return; }
+  if (!pick) { box.replaceChildren(el('p', 'left', '⚠ 沒對手')); return; }
   const guildOpp = pick.kind === 'guild' ? opps.find(o => o.id === pick.id) : null;
   const opp = guildOpp || { name: TEAMS[Number(pick.id)].short, team: Number(pick.id) };
-  box.replaceChildren(el('p', 'left', '跟抽到的對手馬上打一場，不算戰績。'));
+  box.replaceChildren(infoNote('跟抽到的對手馬上打一場，不算戰績。'));
   opponentPanel(box, opp);
-  const go = el('button', 'btn', '開始友誼賽'); go.type = 'button';
+  const go = el('button', 'btn', '▶ 開始'); go.type = 'button';
   const linkFor = seed => friendlyLink({ g, pick, opps, median, seed, commit: ENGINE_PIN.commit, teamIds });   /* #1208: the nightly recompute rebuilds the same game */
   go.onclick = () => {
     const r = linkFor(crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
-    if (!r || !r.link) { say('這場開不了，等一下再試。', true); return; }
+    if (!r || !r.link) { say('⚠ 稍後再試', true); return; }
     creditPlay(picked, pickedGame);
     const pk = pickParam(picked), me = myMemberIndex(g);   /* #1207 part 4: play.html words the end line from pk; #1299 part c: me = his seat, for 「看他的精華」 (both display only) */
     const extra = [...(pk ? [`pk=${pk}`] : []), ...(me >= 0 ? [`me=${me}`] : [])].join('&');
