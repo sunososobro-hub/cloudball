@@ -126,8 +126,8 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   if (r.dom.maker.all(e => e.tag === 'legend').some(e => e.textContent.startsWith('球種'))) bad('#1153: a batter has no 球種 block');
   btn('改當投手').onclick();
   const on = () => r.dom.maker.all(e => e.tag === 'button' && e.attrs['aria-pressed'] === 'true' && ['直球', '滑球', '曲球', '變速球', '指叉球'].includes(e.textContent)).map(b => b.textContent).join();
-  const lines = () => r.dom.maker.all(e => e.tag === 'p' && /^(只練|兩種|三種)/.test(e.textContent)).map(e => e.textContent);
-  if (on() !== '直球' || lines()[0] !== '只練直球：升得最快。') bad(`#1153: a new pitcher starts with 直球 only and its line, saw ${on()} / ${lines()}`);
+  const lines = () => r.dom.maker.all(e => e.tag === 'p' && /^(一種|兩種|三種)/.test(e.textContent)).map(e => e.textContent);
+  if (on() !== '直球' || lines()[0] !== '一種球：升最快') bad(`#1153: a new pitcher starts with 直球 only and its line, saw ${on()} / ${lines()}`);
   for (const t of ['滑球', '曲球', '變速球', '指叉球']) if (!btn(t)) bad(`#1153: chip 「${t}」 missing`);
   btn('直球').onclick && btn('直球').onclick();
   if (!on().includes('直球')) bad('#1153: 直球 cannot be turned off');
@@ -135,7 +135,7 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   if (on() !== '直球,滑球,曲球' || !lines()[0].startsWith('三種球')) bad(`#1153: two extras make three pitches, saw ${on()} / ${lines()}`);
   btn('指叉球').onclick();
   if (on() !== '直球,滑球,曲球') bad(`#1153: a third extra does nothing, saw ${on()}`);
-  if (!r.dom.maker.textContent.includes('最多 3 種球')) bad('#1153: the refused tap says why');
+  if (!r.dom.maker.all(e => e.tag === 'p' && e.attrs.role === 'status').some(e => e.textContent === '最多 3 種')) bad('#1153: the refused tap says why');
   btn('滑球').onclick(); if (on() !== '直球,曲球' || !lines()[0].startsWith('兩種球')) bad(`#1153: taking one off gives two, saw ${on()} / ${lines()}`);
   if (!r.dom.cardPitches.textContent.includes('直球・曲球') || r.dom.cardPitches.hidden) bad(`#1153: the card lists his pitches, saw 「${r.dom.cardPitches.textContent}」`);
   const make = r.dom.maker.all(e => e.tag === 'button' && e.textContent === '建立球員')[0]; make.onclick(); await settle();
@@ -186,7 +186,7 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   else {
     const [second, free] = ['second', 'free'].map(v => chips.find(b => b.dataset.v === v));
     if (second.attrs['aria-pressed'] !== 'true' || free.attrs['aria-pressed'] !== 'false') bad('#438: 二軍 must be the default pick');
-    if (!second.textContent.startsWith('二軍：') || !free.textContent.startsWith('自由市場：')) bad('#438: each place button carries its name and one line');
+    if (second.textContent !== '二軍' || free.textContent !== '自由市場') bad('#438: each place button carries its name (#1296: the long line is gone)');
     const make = r.dom.maker.all(e => e.tag === 'button' && e.textContent === '建立球員')[0];
     make.onclick(); await settle();
     let post = r.bodies.find(b => b.url === '/api/player');
