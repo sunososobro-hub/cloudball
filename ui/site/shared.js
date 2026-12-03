@@ -5,6 +5,7 @@ import { placeOf } from '../../league/freeagents.js'; /* #438: where a created p
 import { temperOf, isTemper } from '../../league/temper.js'; /* #379: the temperament shown on the open card (display only) */
 import { nemesisLabel } from '../../league/rivals.js'; /* #379: 宿敵 text (display only; the engine decided every grudge) */
 import { seasonAt } from '../../league/season_site.js';
+import { titleOf, TITLE_REST } from '../../league/titles.js'; /* #1297: rank title icon (display only) */
 export const MY_PLAYER_KEY = 'cloudball.myPlayerId';
 export const TIER_LABEL = { 1: '一軍', 2: '二軍', 3: '自由市場' };
 export const ABILITY_LABEL = { con: '打擊', pow: '長打', eye: '選球', spd: '速度', arm: '傳球', stuff: '球威', ctrl: '控球', pot: '潛力' };
@@ -105,19 +106,23 @@ export function nemesisLine(d, rv, teamId) {
   const o = rv && rv.nemesis[teamId];
   return o && d.teams.some(t => t.id === o) ? `<p class="nem">${esc(nemesisLabel(teamName(d, o)))}</p>` : '';
 }
-function card(id, p, base, f, open, grudge = '') {
+/* #1297 part 3: rank title as an icon badge (傳奇 / 明星; 主力 none). `overalls` = every player's overall in the site data. */
+export const leagueOveralls = d => Object.values((d && d.players) || {}).map(q => q && q.overall).filter(Number.isFinite);
+export const badgeOf = (p, overalls) => { const t = titleOf(p.overall, overalls);
+  return t === TITLE_REST ? '' : ` <span class="title-badge" role="img" aria-label="${esc(t.name)}" title="${esc(t.name)}">${t.icon}</span>`; };
+function card(id, p, base, f, open, grudge = '', overalls = null) {
   const meta = [pos(p), handText(p), p.age != null ? `${esc(p.age)} 歲` : ''].filter(Boolean).join('　');
   const abilities = Object.entries(p.abilities || {}).filter(([, v]) => v != null);
   const panel = open ? `<dl class="ab">${abilities.map(([k, v]) => `<div><dt>${esc(ABILITY_LABEL[k] || k)}</dt><dd class="num">${esc(v)}</dd><span class="bar"><i style="width:${Math.max(0, Math.min(100, Number(v) || 0))}%"></i></span></div>`).join('') || `<div><dt>能力</dt><dd>—</dd></div>`}</dl>` : '';
   /* #379: the temperament (火爆 / 平穩 / 溫和): a stored one, else the fixed default of the player id (league/temper.js); no effect on ratings */
   const temper = open ? `<p class="tmp">脾氣 <b>${esc(temperOf({ id, temper: p.temper }))}</b></p>` : '';
   /* the open card links back to the list without it (tap again closes); the others link to themselves */
-  return `<div class="pc${open ? ' open' : ''}" data-id="${esc(id)}"><a class="pt" href="${esc(base)}/${f}${open ? '' : '/' + encodeURIComponent(id)}" aria-expanded="${open}"><span class="tile" style="--tc:${teamCss(p.team)}">${p.num != null ? `<span class="no">#${esc(p.num)}</span>` : ''}<b class="ov num">${esc(p.overall)}</b><small>評價</small></span><span class="info"><b class="nm">${esc(p.name)}${p.system === true ? '<i class="sys">系統</i>' : ''}</b><span class="meta">${meta}</span></span></a>${panel}${temper}${open ? grudge : ''}</div>`;
+  return `<div class="pc${open ? ' open' : ''}" data-id="${esc(id)}"><a class="pt" href="${esc(base)}/${f}${open ? '' : '/' + encodeURIComponent(id)}" aria-expanded="${open}"><span class="tile" style="--tc:${teamCss(p.team)}">${p.num != null ? `<span class="no">#${esc(p.num)}</span>` : ''}<b class="ov num">${esc(p.overall)}</b><small>評價</small></span><span class="info"><b class="nm">${esc(p.name)}${overalls ? badgeOf(p, overalls) : ''}${p.system === true ? '<i class="sys">系統</i>' : ''}</b><span class="meta">${meta}</span></span></a>${panel}${temper}${open ? grudge : ''}</div>`;
 }
 /* rows: [id, player] pairs; `filter` and `openId` come from the hash. Returns the groups (or the one filtered list); '' when nobody shows. */
 /* `grudge` (#379): the open card's grudgeLine, built by the tab (it has the data) */
-export function rosterCards(rows, { base, filter, openId, grudge = '' } = {}) {
-  const f = filterOf(filter), grid = list => !list.length ? '' : `<div class="pgrid">${list.map(([id, p]) => card(id, p, base, f, id === openId, grudge)).join('')}</div>`;
+export function rosterCards(rows, { base, filter, openId, grudge = '', overalls = null } = {}) {
+  const f = filterOf(filter), grid = list => !list.length ? '' : `<div class="pgrid">${list.map(([id, p]) => card(id, p, base, f, id === openId, grudge, overalls)).join('')}</div>`;
   if (f !== 'all') return grid(byOverall(rows.filter(([, p]) => groupKey(p) === f)));
   const sp = ([, p]) => (p.pos === 'RP' ? 1 : 0);
   const out = GROUPS.map(([k, label]) => { const g = rows.filter(([, p]) => groupKey(p) === k); return [label, k === 'p' ? g.sort((a, b) => sp(a) - sp(b) || byOverallCmp(a, b)) : byOverall(g)]; });
