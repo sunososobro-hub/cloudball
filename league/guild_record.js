@@ -23,6 +23,10 @@ export const recordText = rec => (rec
   ? `球團賽戰績（熱身賽季）：${rec.w} 勝 ${rec.l} 敗，得 ${rec.rf} 失 ${rec.ra}，第 ${rec.rank} 名（共 ${rec.of} 隊）。`
   : RECORD_NONE);
 
+/* #1377 B3: one icon line, every member sees it: the guild plays the nightly 公會戰 by default (#1308), only the 領隊's 休賽 switch (view `rest`) sits a night out */
+export const ENTERED_LINE = '⚾ 公會戰：出賽', REST_STATUS_LINE = '💤 公會戰：休賽';
+export const entryText = g => (g && g.rest ? REST_STATUS_LINE : ENTERED_LINE);
+
 /* #1060: last night's game and the standings table on the guild page, from the published night-<date>.json and lock-<date>.json of the
  * standings' `date` (names come from the lock; the engine's scores, rule 10).
  *   nightUrl(date) / lockUrlOf(date)       the two files of that night
