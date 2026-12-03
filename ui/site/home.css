@@ -60,3 +60,9 @@ a.vid:hover{border-color:var(--gold)}
 .trial .gl .farm-replay{display:inline-flex;align-items:center;min-height:44px;font-size:14px}.trial .gl .rl{display:flex;flex-wrap:wrap;gap:0 20px}
 .trial .empty{margin:0}
 .trial .health{margin:0;font-size:13px;color:var(--muted)}.trial .health.stale{color:#ff6b6b;font-weight:600}
+/* #1296 part 2: symbols instead of sentences */
+.join{grid-auto-flow:column;grid-template-columns:auto 1fr;align-items:center;justify-items:end}.join .jic{font-size:28px;letter-spacing:.1em;justify-self:start}
+.trial .info{display:inline-block;margin-left:8px;font-weight:400}.trial .info summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:-12px 0;color:var(--muted)}
+.trial .info summary::-webkit-details-marker{display:none}.trial .info span{font-size:12px;color:var(--muted)}
+.prog{display:inline-block;vertical-align:middle;width:96px;height:8px;margin-left:8px;border-radius:4px;background:var(--line);overflow:hidden}.prog i{display:block;height:100%;background:var(--accent)}
+.trial .health .dot{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:#3ecf8e}.trial .health.stale .dot{background:#ff6b6b}
