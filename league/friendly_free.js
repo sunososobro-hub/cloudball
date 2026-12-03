@@ -8,7 +8,9 @@
  *   isFreeGuildId(id)         true for a 'free-<pid>' id.
  *   freeExport(pid, player)   his one-member entry in the export shape (functions/lib/guild.js exportPage guilds[]): no base, no saved
  *                             order, starter slot 0; player = { name, kind, ovr, pos }. league/friendly_link.js exportView reads it.
- *   freeView(pid, player)     exportView(freeExport(...)): the viewOf shape friendlyLink takes, as the browser box builds it. */
+ *   freeView(pid, player)     exportView(freeExport(...)): the viewOf shape friendlyLink takes, as the browser box builds it.
+ *   freeMine(entry)           #1307 part 3b: GET /api/guild `free` (his freeExport entry, the same bytes the export carries) -> freeView with his one
+ *                             member marked `me` (ui/guild.js 友誼賽 box: myMemberIndex 0, 汗水 credit); null for anything that is not a free entry. */
 import { exportView } from './friendly_link.js';
 
 export const FREE_GUILD_PREFIX = 'free-';
@@ -25,3 +27,9 @@ export function freeExport(pid, player) {
 }
 
 export const freeView = (pid, player) => exportView(freeExport(pid, player));
+
+export function freeMine(entry) {
+  const v = entry && isFreeGuildId(entry.id) ? exportView(entry) : null;
+  if (!v || v.members.length !== 1 || !v.members[0] || !v.members[0].player) return null;
+  return { ...v, members: [{ ...v.members[0], me: true }] };
+}

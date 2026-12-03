@@ -165,7 +165,10 @@ export const mine = guarded(async ({ request, db, agent }) => {
   const hp = await hasPlayer(db, agent.id);
   /* #1303 part 5b: a playerless 領隊 of a fan guild gets today's 預測 lock count (POST /api/guild/pred), so his 友誼賽 box draws game n + 1 of the slate */
   const leadGames = view && !view.system && g.leader === agent.id && !hp ? await leadGamesToday(db, agent.id, Date.now()) : null;
-  return json(200, { ok: true, guild: view, hasPlayer: hp, leadGames, market: g ? null : await marketOf(db, agent, Date.now(), getJson), invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
+  /* #1307 part 3b: a guildless fan with a player gets his one-member 球團 entry for the 友誼賽 box (the same freeOf bytes the export carries, so the
+   * browser game and the nightly rebuild read the same overall) */
+  const free = !g && hp ? freeOf([await db.prepare('SELECT pid, name, kind, ovr, player FROM players WHERE agent_id = ?1').bind(agent.id).first()].filter(Boolean))[0] || null : null;
+  return json(200, { ok: true, guild: view, hasPlayer: hp, leadGames, market: g ? null : await marketOf(db, agent, Date.now(), getJson), ...(free ? { free } : {}), invite, systemGuilds, seats: GUILD_SEATS, nameMax: NAME_MAX, colors: GUILD_COLORS });
 }, { needKey: true });
 
 /* POST /api/guild { name, recruit? }: found a guild; the founder is 領隊 and 總教練 and the first member. No base team (#1001): a `base` in the body is ignored,

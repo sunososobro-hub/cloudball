@@ -27,6 +27,7 @@ import { mySpot, movedItems } from './moved_row.js';   /* #1299 part e: the 友�
 import { callupOf } from './site/train.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
 import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
+import { freeMine, isFreeGuildId } from '../league/friendly_free.js';   /* #1307 part 3b: a guildless player's 友誼賽 */
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
 const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', autolimit: '今天自動招募的建團名額已用完，明天再試，或改選手動招募。', invalid: '團名或球隊有誤，請重新選。', role: '一個帳號只能當領隊或球員，不能兩個都當。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
@@ -381,7 +382,7 @@ async function friendlyBox(parent, g) {
     if (counted) keepRollClip(href, me);
     location.href = href;
   };
-  box.append(go, ...(lead ? [] : [movedRow(spotOf(g, players), sweat.id != null && players ? callupOf(players, sweat.id) : null)]));   /* a 領隊 has no 汗水 / spot / 一軍 queue */
+  box.append(go, ...(lead ? [] : [movedRow(isFreeGuildId(g.id) ? null : spotOf(g, players), sweat.id != null && players ? callupOf(players, sweat.id) : null)]));   /* a guildless player has no 球團賽 spot */   /* a 領隊 has no 汗水 / spot / 一軍 queue */
   predictBox(box, go, g, linkFor(0), pick);   /* not awaited: 開始 works while the table is computed */
 }
 
@@ -457,10 +458,15 @@ function marketBox(market) {
   return out;
 }
 
-function buildMaker(nameMax, system = [], market = null, hasPlayer = false) {
+function buildMaker(nameMax, system = [], market = null, hasPlayer = false, free = null) {
   const m = $('maker'); m.replaceChildren(el('h2', null, '成立球團'));
-  /* #1303: one account = one role; a fan with a player does not found a guild (the server answers 409 role too) */
-  if (hasPlayer) { m.appendChild(el('p', 'left', '你已經是球員，不能再當領隊。')); if (system.length) m.append(...systemPicker(system)); m.prepend(...marketBox(market)); m.hidden = false; return; }
+  /* #1303: one account = one role; a fan with a player does not found a guild (the server answers 409 role too).
+   * #1307 part 3b: a guildless player (自由市場) keeps 友誼賽 + growth: the same box as a guild's, his one-member 球團 'free-<pid>' on stand-ins */
+  if (hasPlayer) {
+    m.appendChild(el('p', 'left', '你已經是球員，不能再當領隊。')); if (system.length) m.append(...systemPicker(system)); m.prepend(...marketBox(market));
+    const fg = freeMine(free); if (fg) friendlyBox(m, fg);
+    m.hidden = false; return;
+  }
   const label = el('label', null, `團名（最多 ${nameMax} 個字）`), input = el('input'); input.type = 'text'; input.maxLength = nameMax; input.autocomplete = 'off';
   label.appendChild(input); m.appendChild(label);
   /* #1001: no base team; every seat starts empty and players come from the 自由市場 */
@@ -500,6 +506,6 @@ async function start() {
   if (!r.body.ok) { say(WHY[r.body.why] || '讀不到你的球團，等一下再試。', true); return; }
   palette = Array.isArray(r.body.colors) ? r.body.colors : []; say('');
   role.hasPlayer = typeof r.body.hasPlayer === 'boolean' ? r.body.hasPlayer : null; role.leadGames = Number.isInteger(r.body.leadGames) ? r.body.leadGames : 0; $('mine').hidden = true; $('maker').hidden = true;
-  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : [], r.body.market, r.body.hasPlayer === true);
+  if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : [], r.body.market, r.body.hasPlayer === true, r.body.free || null);
 }
 start();
