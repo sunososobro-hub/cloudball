@@ -15,7 +15,7 @@
  *   hitsShard(date, commit, entries)  the shard league/site/preds/hits-<date>.json. entries: one per locked game,
  *                             { pid, guildId, n, pick: { id, p }, roles, slot, outcome } (outcome null = could not be recomputed -> void,
  *                             never floor-only). Only games n <= PRED_GAMES count. Result, sorted so the same input gives the same bytes:
- *                             { date, commit, players: { pid: [{ n, p, hit } | { n, void: true }] },
+ *                             { date, commit, players: { pid: [{ n, p, hit, id } | { n, void: true }] },   id = the pick id (#1232 reshape),
  *                               guilds: { guildId: { played: [pid], leader: [{ pid, n, p }], coach: [{ pid, n, p }] } } }
  *                             `played` = members with a counted game that day (team draws need it, #1210); role lists hold verified hits only.
  *   locksOf(pages, day8)      #1208 part 3: the locks of UTC+8 day day8 in the export pages (page-level `preds`, functions/lib/guild.js predsOf),
@@ -83,7 +83,7 @@ export function hitsShard(date, commit, entries) {
     seen.add(`${e.pid}|${e.n}`);   /* one record per game n: the first wins */
     const p = e.pick && typeof e.pick.p === 'number' ? e.pick.p : null;
     const hit = p === null || !e.outcome ? null : pickHit(e.pick.id, e.outcome, e.slot);
-    (players[e.pid] ||= []).push(hit === null ? { n: e.n, void: true } : { n: e.n, p, hit });
+    (players[e.pid] ||= []).push(hit === null ? { n: e.n, void: true } : { n: e.n, p, hit, id: e.pick.id });   /* id: the fold's reshape key (#1232) */
     if (e.guildId == null) continue;
     const g = guild(String(e.guildId));
     g.played.add(e.pid);
