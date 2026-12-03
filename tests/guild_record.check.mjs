@@ -47,6 +47,9 @@ for (const game of night.games) for (const [id, k] of [[game.home, 1], [game.awa
 }
 eq(lastNightText({ ...night, marks: { gz: 'bye' } }, lock, 'gz'), '上一場球團賽（2026-12-02）：這晚輪空。', 'bye line');
 eq(lastNightText(null, lock, 'ga'), null, 'no night file');
+/* #1308 part 2b: a game against a computer team names the league team + 🖥, never `cpu:<team>` */
+{ const t = lastNightText({ date: '2026-12-02', games: [{ home: 'ga', away: 'cpu:owls', score: [1, 4] }] }, lock, 'ga');
+  if (!t || !t.includes('新竹爆肝貓頭鷹 🖥') || t.includes('cpu:') || !t.endsWith('贏了。')) bad.push(`computer opponent line: ${t}`); }
 const rows = standingsRows(st, lock, st.rank[3].id, 2);
 eq(rows.map(r => r.place).join(), '1,2,4', 'top 2 + own row 4');
 eq(rows.map(r => r.me).join(), 'false,false,true', 'own row marked');

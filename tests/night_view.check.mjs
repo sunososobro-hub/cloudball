@@ -61,6 +61,11 @@ const lock = JSON.parse(lockText);
 { const res = await replayFromLock({ lockText, pairs: [], fetch: fakeFetch([b1, b1]), nowSec: after, relays, timeoutMs: 50, ...page }), v = nightView(res, lock);
   if (v.state !== 'ok' || v.rows.length) bad('empty pairs must be ok with no rows'); }
 if (nightView(null, null).note !== NONE_NOTE) bad('no lock note');
+/* #1308 part 2b: a computer team side shows its league name + 🖥, never the raw `cpu:<team>` id */
+{ const v = nightView({ state: 'ok', games: [{ home: 'vaaaaaaaaaaa', away: 'cpu:owls', score: [2, 5] }] }, lock);
+  if (v.rows.length !== 1 || v.rows[0].text !== '新竹爆肝貓頭鷹 🖥 2 : 5 頁面甲') bad(`computer side name: ${v.rows[0] && v.rows[0].text}`);
+  const u = nightView({ state: 'ok', games: [{ home: 'vaaaaaaaaaaa', away: 'cpu:nope', score: [2, 5] }] }, lock);
+  if (u.rows[0].text.includes('cpu:')) bad('an unknown computer team still shows the raw cpu: id'); }
 
 if (problems.length) { console.error('night_view check FAILED:\n  ' + problems.join('\n  ')); process.exit(1); }
 console.log(`night_view check OK: ${night.games.length} games, browser play = tool play, 延播, mismatch, lock loader`);
