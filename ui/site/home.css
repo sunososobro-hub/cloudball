@@ -60,3 +60,7 @@ a.vid:hover{border-color:var(--gold)}
 .trial .gl .farm-replay{display:inline-flex;align-items:center;min-height:44px;font-size:14px}.trial .gl .rl{display:flex;flex-wrap:wrap;gap:0 20px}
 .trial .empty{margin:0}
 .trial .health{margin:0;font-size:13px;color:var(--muted)}.trial .health.stale{color:#ff6b6b;font-weight:600}
+/* #1296 part 2: record as two coloured numbers, no 勝/敗 words */
+.home .wl{font-variant-numeric:tabular-nums;white-space:nowrap}
+.home .wl .w{color:#1a7f4b}
+.home .wl .l{color:#b3261e}

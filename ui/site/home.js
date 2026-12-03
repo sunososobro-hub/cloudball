@@ -11,7 +11,7 @@ import { TEAMS } from '../../league/teams.js';
 
 const finished = g => g && Array.isArray(g.score) && g.score.length === 2;
 const newestFirst = games => games.filter(finished).map((g, i) => [g, i]).sort((a, b) => String(b[0].date).localeCompare(String(a[0].date)) || b[1] - a[1]).map(x => x[0]);
-const recText = t => (t && t.record ? `${esc(t.record.w)} 勝 ${esc(t.record.l)} 敗` : '');
+const recText = t => (t && t.record ? `<span class="wl"><b class="w">${esc(t.record.w)}</b> – <b class="l">${esc(t.record.l)}</b></span>` : '');
 const strengthOf = (d, t) => { const m = meanOverall(tierOneRows(d, t)); return m == null ? null : m.toFixed(1); };
 
 /* ranks by wins; teams with the same wins share a rank and the next rank skips (1, 1, 3) */
@@ -30,8 +30,8 @@ function hero(d, g) {
   return `<section class="hero" aria-label="最新一場"><p class="eyebrow">最新一場${g.date ? `・${esc(g.date)}` : ''}<span class="fin">終場</span></p><div class="sb">${row(g.away, a)}${row(g.home, h)}</div>${goButton(g)}</section>`;
 }
 /* no finished game yet: the hero still carries 進球場 */
-const stage = () => `<section class="stage" aria-label="進球場"><p class="eyebrow">雲端職棒</p><h2>球場開門了</h2>${goButton(null)}</section>`;
-const joinCard = () => `<section class="join" aria-label="加入聯盟"><h2>捏一個你的球員，看他上場</h2><p>每人一位球員：名字和能力你決定，上場表現看他自己。</p><p class="acts"><a class="btn ghost" href="${esc(AGENT_PAGE)}">建立我的球員</a></p></section>`;
+const stage = () => `<section class="stage" aria-label="進球場"><p class="eyebrow">雲端職棒</p>${goButton(null)}</section>`;
+const joinCard = () => `<section class="join" aria-label="加入聯盟"><p class="acts"><a class="btn ghost" href="${esc(AGENT_PAGE)}" aria-label="建立我的球員">＋ 我的球員</a></p></section>`;
 
 function table(d) {
   const rows = standings(d).map(({ t, w, l, rank }) => `<tr><td class="num rk">${rank}</td><td><a class="tl" href="#teams/${encodeURIComponent(t.id)}">${logoImg(t.id, 128, 'lg', t.name)}${esc(t.name)}</a></td><td class="num">${w}</td><td class="num">${l}</td><td class="num">${esc(strengthOf(d, t) ?? '—')}</td></tr>`).join('');
@@ -45,17 +45,17 @@ function teamCards(d) {
     const st = strengthOf(d, t);
     return `<a class="hc" href="#teams/${encodeURIComponent(t.id)}"><span class="blk" style="--tc:${teamCss(t.id)}">${logoImg(t.id, 512, 'lg', t.name)}<b>${esc(t.name)}</b>${st ? `<span class="pw"><small>戰力</small><b class="num">${esc(st)}</b></span>` : ''}</span><span class="rec num">${recText(t)}</span><dl><div><dt>王牌</dt><dd>${person(rows, 'P')}</dd></div><div><dt>主砲</dt><dd>${person(rows, 'B')}</dd></div></dl></a>`;
   }).join('');
-  return `<section aria-label="四個球團"><h2 class="sec">四個球團</h2><div class="hcards">${cards}</div></section>`;
+  return `<section aria-label="四個球團"><div class="hcards">${cards}</div></section>`;
 }
 
 function videos(d, list) {
-  const hl = safeUrl(list[0].highlight), more = (hl ? `<a class="more" href="${esc(hl)}">看重點影片</a>` : '') + `<a class="more" href="#games">全部影片</a>`;
+  const hl = safeUrl(list[0].highlight), more = (hl ? `<a class="more" href="${esc(hl)}">看重點影片</a>` : '') + `<a class="more" href="#games">全部 ›</a>`;
   const items = list.slice(0, 3).map(g => {
     const link = replayLink(g.replay), [h, a] = g.score, cs = id => teamCss(id);
     const inner = `<span class="thumb" style="--a:${cs(g.away)};--h:${cs(g.home)}"><b class="num">${esc(a)} : ${esc(h)}</b></span><span class="vt"><b>${esc(teamName(d, g.away))} 對 ${esc(teamName(d, g.home))}</b><small class="num">${esc(g.date || '')}</small></span>`;
     return link ? `<a class="vid" href="${esc(link)}">${inner}</a>` : `<div class="vid">${inner}</div>`;
   }).join('');
-  return `<section aria-label="比賽影片"><h2 class="sec">比賽影片<span class="mores">${more}</span></h2><div class="vids">${items}</div></section>`;
+  return `<section aria-label="比賽影片"><h2 class="sec">▶<span class="mores">${more}</span></h2><div class="vids">${items}</div></section>`;
 }
 
 /* 試跑 season panel (#743 part 1): day N, tonight's pairings with starters (二軍 mirrors them), last night's scores,
@@ -77,7 +77,7 @@ export function trialPanel(d) {
   /* #743 part 3: one health line; red when the newest night is older than 36 h (the precomputed file ran out) */
   const hl = health(d.trial, d.today, d.hour);
   if (hl) parts.push(hl.date ? `<p class="health${hl.stale ? ' stale' : ''}">最近更新 ${esc(+hl.date.slice(5, 7))}/${esc(+hl.date.slice(8, 10))}・共 ${hl.games} 場<span class="dev-only">・引擎 ${esc(hl.commit || '?')}${hl.stale ? '・資料過期，請通知 so 哥' : ''}</span></p>` : `<p class="health">還沒有比賽結果<span class="dev-only">・引擎 ${esc(hl.commit || '?')}</span></p>`);
-  if (s.tonight.length) parts.push(`<h3>今晚（一軍、二軍同組）</h3><ul class="gl">${s.tonight.map(pair).join('')}</ul>`);
+  if (s.tonight.length) parts.push(`<h3>今晚</h3><ul class="gl">${s.tonight.map(pair).join('')}</ul>`);
   if (s.last.length) parts.push(`<h3>昨晚</h3><ul class="gl">${s.last.map(score).join('')}</ul>`);
   const rows = s.standings.map((t, i) => `<tr><td class="num rk">${i + 1}</td><td>${nm(t.id)}</td><td class="num">${t.w}</td><td class="num">${t.l}</td><td class="num">${t.rf}</td><td class="num">${t.ra}</td></tr>`).join('');
   parts.push(`<div class="tblscroll"><table class="dt st"><thead><tr><th>名次</th><th>球團</th><th>勝</th><th>敗</th><th>得分</th><th>失分</th></tr></thead><tbody>${rows}</tbody></table></div>`);
