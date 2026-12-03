@@ -92,7 +92,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS guild_fans (agent_id TEXT PRIMARY KEY, moved_day INTEGER NOT NULL DEFAULT 0, moves_today INTEGER NOT NULL DEFAULT 0)',
   /* #808: the fan's own save counter (caps.js kind 'save'), one row per fan, made on his first counted save.
    #795 part 4: `agentset` = his player's 經紀人 set in that same row ({"pid","set"} JSON, functions/lib/agentset_store.js), so a save is one row write */
-  'CREATE TABLE IF NOT EXISTS guild_saves (agent_id TEXT PRIMARY KEY, saved_day INTEGER NOT NULL DEFAULT 0, saves_today INTEGER NOT NULL DEFAULT 0, agentset TEXT)',
+  'CREATE TABLE IF NOT EXISTS guild_saves (agent_id TEXT PRIMARY KEY, saved_day INTEGER NOT NULL DEFAULT 0, saves_today INTEGER NOT NULL DEFAULT 0, agentset TEXT, preds TEXT)',
   /* #800 part 3: the 總教練's saved lineup, one row per guild (guild.js): order = JSON of the nine batting-slot numbers in batting order, sp = rotation slot */
   'CREATE TABLE IF NOT EXISTS guild_lineups (guild_id TEXT PRIMARY KEY, batting TEXT NOT NULL, sp INTEGER NOT NULL, saved_at INTEGER NOT NULL)',
 ];
@@ -186,6 +186,8 @@ const migrateAbils = async db => {
 const migrateSaves = async db => {
   const have = new Set(((await db.prepare("SELECT name FROM pragma_table_info('guild_saves')").all()).results || []).map(r => r.name));
   if (!have.has('agentset')) await db.prepare('ALTER TABLE guild_saves ADD COLUMN agentset TEXT').run();
+  /* #1303 part 5: a playerless 領隊's 預測 locks (league/effort.js leadLock) */
+  if (!have.has('preds')) await db.prepare('ALTER TABLE guild_saves ADD COLUMN preds TEXT').run();
 };
 /* #800 part 8 migration: a guilds table made before has no colour column (null = no colour chosen) */
 const migrateGuildColor = async db => {
