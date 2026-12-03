@@ -2,6 +2,7 @@
  * free-agent list. No free text anywhere: every choice is a button, a chip or a slider, and the server judges it again.
  * The account is a random 32-byte key kept in localStorage; the server stores only its SHA-256 (functions/lib/agents.js).
  * Every call that is not answered ok (no binding, production, offline, a static server) reads as 「還沒開放」. */
+import { PLACE_TEXT, FREE_LACKS, LACKS_LABEL, placeLabel } from './place_text.js';
 import { CREATE, validateCreate, pointKeys, budgetOf, positionFit, presetBody, presetHt, PLACES, DEFAULT_PLACE, placeOf, NAME_MAX as CREATE_NAME_MAX, nameProblem } from '../league/freeagents.js';
 import { makePreview } from './agent-preview.js';
 import { sampleOr, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
@@ -25,8 +26,7 @@ const KIND = { bat: '打者', pit: '投手' };
 const FIELD_ORDER = ['CF', 'LF', 'RF', 'SS', '2B', '3B', '1B', 'C'];   /* top to bottom of the field diagram, #1137 part 2 */
 const STEP_NAME = ['名字', '位置', '外型', '能力', '去向'], STEP_HEAD = ['名字', '位置', '外型', '能力', '去向'];   /* #1296: one word per step */
 /* #438: where a new player starts (league/freeagents.js PLACES), one button each with its one-line text; the server stores it */
-export const PLACE = { second: ['二軍', '明天開始出賽，每場都有成績單。'], free: ['自由市場', '等球隊來挑。'] };
-const placeLabel = p => PLACE[p][0];   /* #1296: label only; PLACE[p][1] is the long form (tooltip) */
+export const PLACE = PLACE_TEXT;   /* #1307 part 4a: shared with ui/site/me.js (ui/place_text.js); placeLabel = label only (#1296), PLACE[p][1] is the long form (tooltip) */
 const NAME_WHY = w => /empty/.test(w) ? '名字不能空白。' : /at most/.test(w) ? `名字最多 ${CREATE_NAME_MAX} 個字。` : /already used/.test(w) ? '這個名字已經是聯盟球員用了，換一個。' : '名字不能有 < > & 引號或控制字元。';
 const WHY = { limit: '今天的新帳號名額滿了，明天再來。', already: '你已經有一位球員了。', name: '這個名字剛被別人用掉，換一個。', invalid: '選項有誤，請重新選。', key: '帳號資料不對。', unknown: '伺服器找不到這個帳號。', [PREVIEW_WHY]: PREVIEW_NOTE };
 
@@ -325,6 +325,9 @@ function buildMaker(key, state) {
     else { if (r.body && r.body.why === 'invalid') go(1); refresh(); }
   };
   const placeRow = chipGroup('一建立就去哪裡', PLACES.map(p => [p, placeLabel(p)]), place, v => { place = v; }, 'place');
+  /* #1307 part 4a: one short line, what 自由市場 lacks next to 二軍, as crossed-out icons */
+  { const lacks = el('p', 'place-lacks'); lacks.setAttribute('aria-label', `${PLACE_TEXT.free[0]}${LACKS_LABEL}${FREE_LACKS.map(x => x[1]).join('、')}`);
+    lacks.append(`${PLACE_TEXT.free[0]}：`); for (const [i, t] of FREE_LACKS) { const x = el('s', null, i + t); x.title = t; lacks.append(x, ' '); } placeRow.appendChild(lacks); }
   /* #1137 part 1: five steps, one visible at a time. The panels stay in the DOM, so values survive moving between steps and a failed submit. */
   const panels = [nameField, el('div', 'pos-wrap'), more, abil, el('div')]; panels[1].append(card, side); panels[4].append(placeRow, blockBox, make, msg, (() => { const d = el('details', 'fine info'), a = el('a', null, '詳細'); a.href = PRIVACY_HREF; a.target = '_blank'; a.rel = 'noopener'; d.append(el('summary', null, `ⓘ ${KEY_SHORT}`), el('p', 'left', KEY_WARN), el('p', 'left', PRIVACY_NOTE), a); return d; })());   /* #1296: one short label; the long notes open on tap */
   const pills = el('ol', 'wiz-pills'), kick = el('div', 'wiz-kick'), head = el('h2'), nav = el('div', 'wiz-nav'), back = el('button', 'btn ghost'), next = el('button', 'btn');

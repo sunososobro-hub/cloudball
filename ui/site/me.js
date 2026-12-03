@@ -1,6 +1,7 @@
 /* 我的球員 tab (#335, split in #344): the visitor's own player, looked up by the id the browser remembers. Pure: `view(data, myId)`. */
 import { esc, empty, teamName, pos, abilityText, TIER_LABEL, ABILITY_LABEL, leagueOveralls, badgeOf } from './shared.js';
 import { trainShell, callupText } from './train.js';
+import { PLACE_TEXT, lacksHtml } from '../place_text.js';
 import { LIFT_MAX, ROLL_EVERY, ROLL_LAST_AGE, rollsLeft } from '../../league/training.js';
 import { avgText, minorsDays } from '../../league/minors_report.js';
 import { farmGameOn, farmUrl } from '../../league/farm.js';
@@ -47,11 +48,11 @@ export const CAREER_TITLE = '歷年';
 const careerBox = (d, id, p) => { if (!d.trial || !d.stats || !d.today) return ''; const s = seasonAt(d.trial, d.today); if (!s || s.state === 'before') return '';
   const rows = careerRows(d.stats, id, p.role, s.season); return rows.length ? `<section class="career"><h3>${CAREER_TITLE}</h3><ul>${rows.map(r => `<li>第 ${esc(r.season)} 季　${r.shape ? `${esc(shapeText(r.shape))}　` : ''}${esc(careerText(r.line, p.role === 'P'))}</li>`).join('')}</ul></section>` : ''; };
 /* #438: a created player's place (二軍 / 自由市場) and one button to move him to the other (wired in site-page.js; POST /api/player/place) */
-export const PLACE_TEXT = { second: ['二軍', '明天開始出賽，每場都有成績單。'], free: ['自由市場', '等球隊來挑。'] };
+export { PLACE_TEXT };   /* #1307 part 4a: one constant with ui/agent.js (ui/place_text.js) */
 /* #1296 part 4: a long sentence is not on the main path; it opens behind a small ⓘ (tap) */
 export const info = t => `<details class="info"><summary aria-label="說明">ⓘ</summary><p>${esc(t)}</p></details>`;
 const placeBox = p => { if (p.team != null || p.system === true || !PLACE_TEXT[p.place]) return ''; const to = p.place === 'second' ? 'free' : 'second';
-  return `<p class="place-now">目前在${esc(PLACE_TEXT[p.place][0])} ${info(PLACE_TEXT[p.place][1])} <button type="button" data-place="${to}">改去${esc(PLACE_TEXT[to][0])}</button> ${info(PLACE_TEXT[to][1])}</p><p class="place-msg" role="status" hidden></p>`; };
+  return `<p class="place-now">目前在${esc(PLACE_TEXT[p.place][0])} ${info(PLACE_TEXT[p.place][1])}${p.place === 'free' ? ' ' + lacksHtml('free') : ''} <button type="button" data-place="${to}">改去${esc(PLACE_TEXT[to][0])}</button> ${info(PLACE_TEXT[to][1])}</p><p class="place-msg" role="status" hidden></p>`; };
 /* the create/edit entry (#341): the 我的球員 tab always links to the fan-agent page, whether or not a player exists yet */
 export const AGENT_PAGE = 'agent.html';
 /* #1029: no player yet = two side-by-side doors (a player / a guild as 領隊); a player already = his own door, the guild one only as small text */
