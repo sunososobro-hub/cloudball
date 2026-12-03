@@ -19,3 +19,15 @@ export function rosterGrowTo(id, row, days) {
   return { ...structuredClone(row), age: Math.min(RETIRE_AGE, ageOn({ age0: row.age, day: Math.max(0, days) })), abilities,
     overall: overallOf({ ...s, abil: Object.fromEntries(keys.map(k => [k, abilities[k]])) }) };
 }
+
+/* #1295 part 3: the site read. ROSTER_SNAPSHOT_DAY = the Taipei day league/site/players.json was last regenerated (day 0 of the NPC clock);
+ * regenerating the file moves this date with it. `rosterDays(today)` = whole days since then (0 before it, never negative; bad input 0).
+ * `growRoster(players, today)` = a new { id: row } map with every row grown by `rosterGrowTo`; 0 days returns the same rows untouched. */
+export const ROSTER_SNAPSHOT_DAY = '2026-11-29';
+const DAY_MS = 86400000;
+export const rosterDays = (today, from = ROSTER_SNAPSHOT_DAY) => { const d = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS; return Number.isFinite(d) && d > 0 ? Math.floor(d) : 0; };
+export function growRoster(players, today) {
+  const days = rosterDays(today);
+  if (!days || !players || typeof players !== 'object') return players;
+  return Object.fromEntries(Object.entries(players).map(([id, row]) => [id, row && row.abilities ? rosterGrowTo(id, row, days) : row]));
+}
