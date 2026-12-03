@@ -113,10 +113,14 @@ if (wrong.length || !(list.body?.players || []).some(p => p.seated)) bad(`the fr
 const seatedIds = new Set((list.body?.players || []).filter(p => p.seated).map(p => p.id));
 if (!seatedIds.size || recruitRows(list.body?.players, fa.body?.guild, '').some(r => seatedIds.has(r.id))) bad('the recruiting view must list no seated filler');
 
-/* a signed filler whose row is gone (claimed / replaced) shows as an npc member with no player, never "undefined" */
+/* #1377 B1: a signed filler whose player row is gone (claimed by a fan) is not shown and his seat is freed: no member row, no "undefined", the guild count drops */
+const seatBefore = n(`SELECT COUNT(*) AS n FROM guild_members WHERE agent_id = 'sys:${f1}'`);
 db.sql.prepare('DELETE FROM players WHERE pid = ?').run(f1);
 const gone = await call(guild.mine, env, { k: ka });
-if (!(gone.body?.guild?.members || []).some(m => m.npc && m.player === null) || /undefined/.test(JSON.stringify(gone.body))) bad('a gone filler must show as an npc member with player null');
+if (seatBefore !== 1) bad('setup: the signed filler must hold a seat before his player is gone');
+if ((gone.body?.guild?.members || []).some(m => m.npc && m.player === null) || /undefined/.test(JSON.stringify(gone.body))) bad('a gone filler must not show as a member row');
+if (n(`SELECT COUNT(*) AS n FROM guild_members WHERE agent_id = 'sys:${f1}'`) !== 0) bad('a gone filler\'s seat row must be deleted');
+if (gone.body?.guild?.taken !== (gone.body?.guild?.members || []).filter(m => !(m.leader && !m.player)).length) bad('taken must match the shown members after a filler is gone: ' + JSON.stringify([gone.body?.guild?.taken, (gone.body?.guild?.members || []).map(m => [!!m.leader, !!m.player])]));
 
 /* #1046: 創團 自動招募 / 手動招募 (no `ready` since #1308), on a fresh store (the one above has few free fillers left) */
 {
