@@ -89,7 +89,7 @@ main h2{margin:0 0 10px;font-size:20px}
 /* #1137 part 1 (A2): player card on the left, one step at a time on the right. Mock colours: navy #0d2a5c, crimson #b8123e, page #e9edf4, card inner #1b3d7a / #163569 */
 .wiz{display:block;width:min(100%,1100px);margin:10px auto 0}
 .wiz[hidden]{display:none}
-.pcard{position:sticky;top:0;z-index:5;padding:8px;border-radius:14px;background:#0d2a5c;color:#fff}
+.pcard{position:relative;z-index:5;padding:8px;border-radius:14px;background:#0d2a5c;color:#fff}
 .pcard .stage{height:40vh;height:40svh;min-height:200px;max-height:480px;border:0;border-radius:10px;background:#1b3d7a}
 .pcard .stage-ctl button,.pcard .stage-kit button{border:1px solid #8aa2d4;background:#0d2a5c;color:#fff}
 .pcard .stage-kit button[aria-pressed=true]{background:#b8123e;border-color:#fff}
@@ -131,7 +131,7 @@ main h2{margin:0 0 10px;font-size:20px}
 @media(min-width:900px){
   .wiz{display:grid;grid-template-columns:420px minmax(0,1fr);gap:28px;align-items:start}
   .wiz.solo{grid-template-columns:420px}
-  .pcard{top:8px;padding:14px}
+  .pcard{position:sticky;top:8px;padding:14px}  /* sticky only beside the steps; on a phone it scrolls with the page (#1294) */
   .pcard .stage{padding-top:520px}
   .pc-stats{display:grid}
   .pc-info{display:block;padding:12px 2px 0}.pc-name{font-size:30px;letter-spacing:.15em}
