@@ -1,11 +1,10 @@
 /* 我的球員 tab (#335, split in #344): the visitor's own player, looked up by the id the browser remembers. Pure: `view(data, myId)`. */
-import { esc, empty, teamName, pos, abilityText, TIER_LABEL, ABILITY_LABEL } from './shared.js';
+import { esc, empty, teamName, pos, abilityText, TIER_LABEL, ABILITY_LABEL, leagueOveralls, badgeOf } from './shared.js';
 import { trainShell, callupText } from './train.js';
 import { LIFT_MAX, ROLL_EVERY, ROLL_LAST_AGE, rollsLeft } from '../../league/training.js';
 import { avgText, minorsDays } from '../../league/minors_report.js';
 import { farmGameOn, farmUrl } from '../../league/farm.js';
 import { TEAMS } from '../../league/teams.js';
-import { titleOf, TITLE_REST } from '../../league/titles.js';
 import { seasonAt, nightDate } from '../../league/season_site.js';
 import { trialUrl } from '../../league/trial_games.js';
 import { paLink } from '../../render/pa_start.js';
@@ -85,9 +84,8 @@ export const historyBox = p => { const w = unseenWins(p, 0).sort((a, b) => a.k -
   return w.length ? `<section class="roll-log"><h3>覺醒紀錄</h3><ol>${w.map(r => `<li>第 ${esc(r.k)} 抽　${esc(winText(r))}</li>`).join('')}</ol></section>` : ''; };
 /* #1297 part 2: rank title as an icon badge beside the name (text-light UI, #1296). Rank among every player in the site
  * data (teams, 二軍, 自由市場, 系統); only 傳奇 / 明星 get a badge, 主力 shows none. Display only (rules 10, W16). */
-export const leagueOveralls = d => Object.values((d && d.players) || {}).map(q => q && q.overall).filter(Number.isFinite);
-export const titleBadge = (d, p) => { const t = titleOf(p.overall, leagueOveralls(d));
-  return t === TITLE_REST ? '' : ` <span class="title-badge" role="img" aria-label="${esc(t.name)}" title="${esc(t.name)}">${t.icon}</span>`; };
+export { leagueOveralls };
+export const titleBadge = (d, p) => badgeOf(p, leagueOveralls(d));
 export function view(d, id, sub) {
   const p = id != null && id !== '' ? d.players[id] : null;
   if (!id) return empty('還沒有球員') + doors();
