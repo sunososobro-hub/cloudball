@@ -7,6 +7,9 @@
  *                                  true where the state unlocks the perk. `realLeader` = his guild has a real (not NPC) 領隊; it counts
  *                                  only inside a guild. A 系統工會 seat is a guild (公會戰, 覺醒) without 領隊加成.
  *   isFree(state)                  neither 二軍 nor a guild: 自由市場.
+ *   offTeamNow(player)             part 4b: true when his last credited game day (newest `bonus` cell) was off a team (growth.js teamOn
+ *                                  false): the server saw no guild seat then. Old rows (no teamDays / teamSince) and players with no
+ *                                  credited game stay false. Display only: it reads what the server recorded, never live membership.
  *
  * Sizes (named, no raw rating boost anywhere: #1297, rules W16):
  *   FREE_GROWTH_SHARE   友誼賽 growth for a free agent, as a share of a team player's (ACTIVE_BONUS * n / EFFORT_GAMES_FULL): 1, no cut.
@@ -17,6 +20,7 @@
 import { ROLL_EVERY } from './training.js';
 import { EXP_BONUS } from './experience.js';
 import { TEAM_SMALL_FULL } from './predict.js';
+import { teamOn } from './growth.js';
 
 export const FREE_GROWTH_SHARE = 1;
 export const GUILD_EXP_BONUS = EXP_BONUS;
@@ -37,3 +41,7 @@ export function perksOf({ place, inGuild, realLeader } = {}) {
   };
 }
 export const isFree = state => { const p = perksOf(state); return !p.farmGames && !p.guildWar; };
+export const lastGameDay = player => { const b = player && player.bonus && typeof player.bonus === 'object' ? player.bonus : {};
+  const days = Object.keys(b).map(Number).filter(Number.isInteger); return days.length ? Math.max(...days) : null; };
+export const offTeamNow = player => { if (!player || !Number.isInteger(player.teamSince)) return false; const day = lastGameDay(player);
+  return day !== null && !teamOn(player, day); };

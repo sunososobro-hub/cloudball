@@ -15,3 +15,5 @@
 .me .title-badge{display:inline-block;margin-left:6px;font-size:.9em;line-height:1;vertical-align:baseline}
 .place-lacks{font-size:.9em;opacity:.75}
 .place-lacks s{white-space:nowrap;margin-right:6px}
+/* #1307 part 4b: status lights + 覺醒 lock */
+.lights .light{display:inline-block;padding:1px 8px;border-radius:10px;border:1px solid var(--line);margin-right:4px}.lights .light.on{border-color:var(--accent);color:var(--accent)}.lights .light.off{opacity:.45;filter:grayscale(1)}.roll-lock{vertical-align:middle}
