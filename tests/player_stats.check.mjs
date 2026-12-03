@@ -13,6 +13,7 @@ import path from 'node:path';
 import { COLS, PCOLS, tally, seasonLine, rate, lineText, pitchTally, pitchLine, pitchText, inningsText, batLog, pitLog, batGameText, pitGameText, careerRows, careerText, SCOLS, shapeOf, shapeText } from '../league/player_stats.js';
 import { myPlayerView, combine } from '../ui/site-data.js';
 import { view as minorsView } from '../ui/site/minors.js';
+import { filterOf, sortOf, statValOf } from '../ui/site/shared.js';
 import { STAT_NONE, LOG_TITLE, CAREER_TITLE } from '../ui/site/me.js';
 import { nightDate } from '../league/season_site.js';
 
@@ -160,6 +161,23 @@ for (const g of tg.games) if (!nightsWithRows.has(g.day)) { fail(`night ${g.day}
   if (!h.includes('class="st"')) fail('minors tab shows no season numbers');
   if (mk('2026-11-20').includes('class="st"')) fail('a visit before the season must show no numbers');
   if (minorsView({ ...combine({ teams: [{ id: 0, name: '隊' }], players, games: [], trial }), today: '2026-12-03' }, null, 'all').includes('class="st"')) fail('no stats file must show no numbers');
+}
+
+/* #1380 part 2: sort keys ride in the filter segment (`p~k`); a stat sort lists the best number first, RA9 lowest first, no number last */
+{
+  if (filterOf('p~k') !== 'p' || sortOf('p~k') !== 'k' || sortOf('p~zzz') !== '' || sortOf('all') !== '' || sortOf('all~ovr') !== '' || filterOf('zzz~k') !== 'all') fail('filter~sort segment parsing');
+  const pl = { ...players, a2: { ...players.a1, name: '丁', overall: 70 } }, st = { ...stats, players: { ...stats.players, a2: rows.map(r => r.map((x, i) => (COLS[i] === 'h' || COLS[i] === 'd' || COLS[i] === 't' || COLS[i] === 'hr' ? 0 : x))) } };
+  const d = { ...combine({ teams: [{ id: 0, name: '隊' }], players: pl, games: [], trial, stats: st }), today: '2026-12-03' }, val = statValOf(d);
+  const idOf = html => [...html.matchAll(/class="pc[^"]*" data-id="([^"]+)"/g)].map(m => m[1]);
+  const byOvr = idOf(minorsView(d, null, 'all')), byAvg = idOf(minorsView(d, null, 'all~avg'));
+  if (!(val('a1', pl.a1, 'avg') > val('a2', pl.a2, 'avg'))) fail('sort fixture: a1 must out-hit a2');
+  if (byOvr.indexOf('a2') > byOvr.indexOf('a1')) fail('default order is by 評價 (a2 is 70)');
+  const bat = byAvg.filter(id => ['a1', 'a2', 'z1'].includes(id));
+  if (bat.join() !== 'a1,a2,z1') fail(`avg sort: best first, no number last, got ${bat}`);
+  const html = minorsView(d, null, 'all~avg');
+  if (!html.includes('aria-label="排序"') || !html.includes('#minors/all~hr') || !html.includes('#minors/p~avg')) fail('minors tab has no sort row that keeps the key');
+  if (!html.includes('href="#minors/all~avg/a1"')) fail('a card link must keep the sort key');
+  if (val('p1', pl.p1, 'avg') != null || val('a1', pl.a1, 'ra9') != null) fail('a key for the other role has no number');
 }
 
 const src = readFileSync(path.join(ROOT, 'league/player_stats.js'), 'utf8');

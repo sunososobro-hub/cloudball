@@ -76,7 +76,11 @@ export const FILTERS = [['all', '全部'], ['p', '投手'], ['c', '捕手'], ['i
 /* 全部 lists these groups in this order; a position in none of them (DH, for one) is listed last under 其他 and has no filter of its own */
 const GROUPS = [['p', '投手', ['SP', 'MR', 'RP', 'CL']], ['c', '捕手', ['C']], ['if', '內野手', ['1B', '2B', '3B', 'SS']], ['of', '外野手', ['LF', 'CF', 'RF']]];
 const OTHER = '其他';
-export const filterOf = f => (FILTERS.some(x => x[0] === f) ? f : 'all');
+/* #1380 part 2: the filter hash segment may carry a sort key, `<filter>~<key>` (e.g. #minors/p~k); no key = by 評價. */
+export const SORTS = [['ovr', '評價'], ['avg', '打擊率'], ['h', '安打'], ['hr', '全壘打'], ['ip', '局'], ['ra9', 'RA9'], ['k', '三振']];
+export const filterOf = f => { const k = String(f ?? '').split('~')[0]; return FILTERS.some(x => x[0] === k) ? k : 'all'; };
+export const sortOf = f => { const k = String(f ?? '').split('~')[1]; return SORTS.some(x => x[0] === k && k !== 'ovr') ? k : ''; };
+const seg = (f, s) => f + (s ? '~' + s : '');
 const groupKey = p => { const g = GROUPS.find(([, , ps]) => ps.includes(p.pos)) || (!p.pos && p.role === 'P' ? GROUPS[0] : null); return g ? g[0] : ''; };
 /* Team mark (#361): the owner's own files assets/logos/<team id>_<px>.webp (128 small, 512 big), found by team id. A plain <img> with the team name as alt and a fixed size;
  * a team with no file shows nothing (the broken image removes itself). `eager` only for what is above the fold, the rest loads lazily. */
@@ -85,9 +89,10 @@ export const logoImg = (id, px, cls, name, eager) => (/^[\w-]+$/.test(String(id 
 export const teamCss = id => { const t = TEAMS.find(x => x.id === id); return t && /^#[0-9a-f]{6}$/i.test(t.css) ? t.css : '#5b6479'; };
 const SIDE = { L: '左', R: '右', S: '左右' };
 const handText = p => (SIDE[p.hand] ? SIDE[p.hand] + (p.role === 'P' ? '投' : '打') : '');
-export function filterRow(base, filter) {
-  const f = filterOf(filter);
-  return `<nav class="flt" aria-label="位置篩選">${FILTERS.map(([k, label]) => `<a href="${esc(base)}/${k}" aria-current="${k === f}">${label}</a>`).join('')}</nav>`;
+export function filterRow(base, filter, sortable = false) {
+  const f = filterOf(filter), s = sortOf(filter);
+  const sorts = sortable ? `<nav class="flt srt" aria-label="排序">${SORTS.map(([k, label]) => `<a href="${esc(base)}/${seg(f, k === 'ovr' ? '' : k)}" aria-current="${k === (s || 'ovr')}">${label}</a>`).join('')}</nav>` : '';
+  return `<nav class="flt" aria-label="位置篩選">${FILTERS.map(([k, label]) => `<a href="${esc(base)}/${seg(k, s)}" aria-current="${k === f}">${label}</a>`).join('')}</nav>${sorts}`;
 }
 /* #379 part 15: rivalries from season.json `rivals` (league/rivals.js siteRivals). The file holds whole seasons computed ahead, so only a
  * finished season is shown (the one before today's, or the last when the run is over): no spoiler of nights not yet revealed.
@@ -126,12 +131,15 @@ function card(id, p, base, f, open, grudge = '', overalls = null, stat = null) {
 }
 /* rows: [id, player] pairs; `filter` and `openId` come from the hash. Returns the groups (or the one filtered list); '' when nobody shows. */
 /* `grudge` (#379): the open card's grudgeLine, built by the tab (it has the data) */
-export function rosterCards(rows, { base, filter, openId, grudge = '', overalls = null, stat = null } = {}) {
-  const f = filterOf(filter), grid = list => !list.length ? '' : `<div class="pgrid">${list.map(([id, p]) => card(id, p, base, f, id === openId, grudge, overalls, stat)).join('')}</div>`;
-  if (f !== 'all') return grid(byOverall(rows.filter(([, p]) => groupKey(p) === f)));
+export function rosterCards(rows, { base, filter, openId, grudge = '', overalls = null, stat = null, statVal = null } = {}) {
+  const f = filterOf(filter), s = sortOf(filter), fs = seg(f, s), grid = list => !list.length ? '' : `<div class="pgrid">${list.map(([id, p]) => card(id, p, base, fs, id === openId, grudge, overalls, stat)).join('')}</div>`;
+  /* #1380 part 2: a stat sort puts those with a number first (best first), the rest after, each tie by 評價 */
+  const order = list => { if (!s || !statVal) return byOverall(list); const v = ([id, p]) => statVal(id, p, s);
+    return list.slice().sort((a, b) => { const x = v(a), y = v(b); return (x == null) - (y == null) || (x == null ? 0 : (s === 'ra9' ? x - y : y - x)) || byOverallCmp(a, b); }); };
+  if (f !== 'all') return grid(order(rows.filter(([, p]) => groupKey(p) === f)));
   const sp = ([, p]) => (p.pos === 'SP' ? 0 : 1);
-  const out = GROUPS.map(([k, label]) => { const g = rows.filter(([, p]) => groupKey(p) === k); return [label, k === 'p' ? g.sort((a, b) => sp(a) - sp(b) || byOverallCmp(a, b)) : byOverall(g)]; });
-  out.push([OTHER, byOverall(rows.filter(([, p]) => !groupKey(p)))]);
+  const out = GROUPS.map(([k, label]) => { const g = rows.filter(([, p]) => groupKey(p) === k); return [label, k === 'p' && !s ? g.sort((a, b) => sp(a) - sp(b) || byOverallCmp(a, b)) : order(g)]; });
+  out.push([OTHER, order(rows.filter(([, p]) => !groupKey(p)))]);
   return out.filter(([, g]) => g.length).map(([label, g]) => `<section class="grp" aria-label="${label}"><h3>${label}<small class="num">${g.length}</small></h3>${grid(g)}</section>`).join('');
 }
 const byOverallCmp = (a, b) => (b[1].overall || 0) - (a[1].overall || 0) || String(a[1].name).localeCompare(String(b[1].name));
@@ -154,5 +162,18 @@ export function statOf(d) {
     if (p.role === 'P') { const l = pitchLine(d.stats, id, s.season, s.day); return l ? `<p class="st" aria-label="${esc(seasonLabel(d))}成績">${cell('局', inningsText(l.outs))}${cell('RA9', dec(l.ra9))}${cell('K', l.k)}</p>` : ''; }
     const l = seasonLine(d.stats, id, s.season, s.day);
     return l ? `<p class="st" aria-label="${esc(seasonLabel(d))}成績">${cell('打擊率', rate(l.avg))}${cell('安打', l.h)}${cell('全壘打', l.hr)}</p>` : '';
+  };
+}
+
+/* #1380 part 2: the number a sort key reads, for the same lines the cards show: (id, player, key) => number | null (no games, or the key is for the other role).
+ * ra9 sorts low first (rosterCards); a pitcher with no outs has no RA9. */
+export function statValOf(d) {
+  const s = d && d.trial && d.stats && d.today ? seasonAt(d.trial, d.today) : null;
+  if (!s || s.state === 'before') return () => null;
+  return (id, p, key) => {
+    if (!p) return null;
+    if (p.role === 'P') { const l = pitchLine(d.stats, id, s.season, s.day); return !l ? null : key === 'ip' ? l.outs : key === 'ra9' ? l.ra9 : key === 'k' ? l.k : null; }
+    const l = seasonLine(d.stats, id, s.season, s.day);
+    return !l ? null : key === 'avg' ? l.avg : key === 'h' ? l.h : key === 'hr' ? l.hr : null;
   };
 }
