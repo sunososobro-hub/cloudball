@@ -1,0 +1,79 @@
+/* 友誼賽 choices before the click (#1299 part b1, design: Opus advisor comment of 2026-12-03 11:03). Pure: no DOM, network, clock or
+ * randomness. A choice only reaches the engine through its existing decision inputs (rule 10): the batting order and the 經紀人 agent
+ * set of HIS player (league/agentset.js, read by engine/sim/game.js opts.agents). Nothing here draws, so a choice never shifts the
+ * game seed (rule 11), and 平衡 in his current band is today's game byte for byte.
+ *
+ *   BANDS                 batting-order bands a batter may pick: 1-2 (more PAs), 3-5 (RBI spots), 6-9 (fewer PAs, less pressure).
+ *   bandOf(slot)          the band key of a batting slot 1..9, or null.
+ *   PRESETS               打法 (bat: 積極 / 平衡 / 耐心) and 投法 (pit: 強攻 / 平衡 / 控球): 'normal'-row agent sets around LEVEL_NEUTRAL,
+ *                         each within AGENT_POOL. 'balanced' is the empty set (= no agent set: the engine's own decisions).
+ *   DEFAULT_CHOICE        { band: null, ap: 'balanced' }: band null = stay where the guild lineup put him.
+ *   cleanChoice(x, who)   a valid choice for him or null. who = ui/friendly_pick.js whoOf ({ slot, isSP }): a batter may set band + a
+ *                         bat preset, a starter only a pit preset (band stays null), a player out of the nine and not the starter nothing.
+ *   applyChoice(m, who, c)  m = { rosters: [mine, theirs], starters } (ui/friendly_pick.js matchupOf) -> { rosters, starters, agents }
+ *                         (new objects; m is not changed). A band other than his own swaps him with the occupant of the band's first
+ *                         slot, for this game only. agents = { <his roster name>: preset } or null for 平衡. An invalid choice = m as is.
+ * Left for later parts of #1299 b1: the choice in the 預測 lock (functions/lib/agents.js GAME_SHAPE), the lineup hash / odds key
+ * covering `ap`, the nightly rebuild (league/pred_hits.js replayLock, league/tools/pred_hits.mjs), 後援 for a pitcher. */
+import { NORMAL, LEVEL_NEUTRAL, AGENT_SET_VERSION, validateSet } from './agentset.js';
+
+export const BANDS = Object.freeze({ top: Object.freeze([1, 2]), mid: Object.freeze([3, 4, 5]), low: Object.freeze([6, 7, 8, 9]) });
+export const BAND_LABELS = Object.freeze({ top: '1-2棒', mid: '3-5棒', low: '6-9棒' });
+export const bandOf = slot => Object.keys(BANDS).find(k => BANDS[k].includes(slot)) || null;
+
+/* levels on the 'normal' row (the other situations inherit it). First guesses, sized so each preset spends the same points as the
+ * all-neutral grid (no preset is a free upgrade): bat swing_early + steal + bunt = 3 x LEVEL_NEUTRAL, pit fastball + edges + pickoff the same. */
+const UP = LEVEL_NEUTRAL + 1, DOWN = LEVEL_NEUTRAL - 1, MOST = LEVEL_NEUTRAL + 2, NONE = LEVEL_NEUTRAL - 2;
+const preset = (kind, normal) => Object.freeze({ v: AGENT_SET_VERSION, kind, rows: normal ? Object.freeze({ [NORMAL]: Object.freeze(normal) }) : Object.freeze({}) });
+export const PRESETS = Object.freeze({
+  bat: Object.freeze({
+    aggressive: preset('bat', { swing_early: UP, steal: UP, bunt: NONE }),   /* 積極: swing early, run, never bunt */
+    balanced: preset('bat', null),                                                /* 平衡: the engine's own decisions */
+    patient: preset('bat', { swing_early: NONE, steal: LEVEL_NEUTRAL, bunt: MOST }),   /* 耐心: take pitches, move runners over */
+  }),
+  pit: Object.freeze({
+    power: preset('pit', { fastball: MOST, edges: NONE, pickoff: LEVEL_NEUTRAL }),   /* 強攻: fastballs over the plate */
+    balanced: preset('pit', null),
+    control: preset('pit', { fastball: DOWN, edges: MOST, pickoff: DOWN }),          /* 控球: paint the edges, trade walks for Ks */
+  }),
+});
+export const PRESET_LABELS = Object.freeze({ aggressive: '積極', balanced: '平衡', patient: '耐心', power: '強攻', control: '控球' });
+export const DEFAULT_CHOICE = Object.freeze({ band: null, ap: 'balanced' });
+
+const kindOf = who => (who && who.isSP ? 'pit' : who && Number.isInteger(who.slot) && who.slot >= 1 && who.slot <= 9 ? 'bat' : null);
+
+export function cleanChoice(x, who) {
+  const kind = kindOf(who);
+  if (!kind || !x || typeof x !== 'object') return null;
+  const band = x.band == null ? null : x.band, ap = x.ap == null ? 'balanced' : x.ap;
+  if (typeof ap !== 'string' || !Object.hasOwn(PRESETS[kind], ap)) return null;
+  if (band !== null && (kind !== 'bat' || !Object.hasOwn(BANDS, band))) return null;
+  return { band, ap };
+}
+
+const copyRoster = r => ({ ...r, bat: (r.bat || []).slice() });
+
+export function applyChoice(m, who, choice) {
+  const c = cleanChoice(choice, who);
+  const mine = copyRoster(m.rosters[0]), out = { rosters: [mine, m.rosters[1]], starters: m.starters.slice(), agents: null };
+  if (!c) return out;
+  const kind = kindOf(who);
+  let name;
+  if (kind === 'bat') {
+    const from = who.slot - 1;
+    if (c.band && bandOf(who.slot) !== c.band) {
+      const to = BANDS[c.band][0] - 1;
+      [mine.bat[from], mine.bat[to]] = [mine.bat[to], mine.bat[from]];
+      name = mine.bat[to] && mine.bat[to].name;
+    } else name = mine.bat[from] && mine.bat[from].name;
+  } else {
+    const sp = (mine.pit || [])[m.starters[0]];
+    name = sp && sp.name;
+  }
+  const set = PRESETS[kind][c.ap];
+  if (name && c.ap !== 'balanced') out.agents = { [name]: set };
+  return out;
+}
+
+/* every preset is a valid agent set within the pool (tests/friendly_choice.check.mjs also asserts this) */
+export const presetProblems = () => Object.values(PRESETS).flatMap(k => Object.entries(k).flatMap(([id, s]) => validateSet(s).map(w => `${id}: ${w}`)));
