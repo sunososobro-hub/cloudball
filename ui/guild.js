@@ -13,6 +13,7 @@ import { pickChoices, pickBox } from './pick_box.js';
 import { matchupOf, whoOf, pickBody, lockGame } from './friendly_pick.js';
 import { friendlyLink } from '../league/friendly_link.js';
 import { pickParam } from './pick_end.js';
+import { myMemberIndex } from '../league/practice_guild.js';   /* #1299 part c: his seat in the 友誼賽 link (me=), for 「看他的精華」 */
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
 import { guildRecord, recordText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows } from '../league/guild_record.js';
 import { lockUrl, versusOpponents } from '../league/guild_versus.js';
@@ -330,8 +331,9 @@ async function friendlyBox(parent, g) {
     const r = linkFor(crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
     if (!r || !r.link) { say('⚠ 稍後再試', true); return; }
     creditPlay(picked, pickedGame);
-    const pk = pickParam(picked);   /* #1207 part 4: play.html words the end line from it (display only) */
-    location.href = pk ? `${r.link}${r.link.includes('?') ? '&' : '?'}pk=${pk}` : r.link;
+    const pk = pickParam(picked), me = myMemberIndex(g);   /* #1207 part 4: play.html words the end line from pk; #1299 part c: me = his seat, for 「看他的精華」 (both display only) */
+    const extra = [...(pk ? [`pk=${pk}`] : []), ...(me >= 0 ? [`me=${me}`] : [])].join('&');
+    location.href = extra ? `${r.link}${r.link.includes('?') ? '&' : '?'}${extra}` : r.link;
   };
   box.append(go, sweatLine());
   predictBox(box, go, g, linkFor(0), pick);   /* not awaited: 開始 works while the table is computed */
