@@ -67,6 +67,18 @@ for (const h of NEVER_MIRROR_HOSTS) { const r = siteOf(h); if (r.mark === 'mirro
   if (!html.includes(SAMPLE_PLAYERS[0].name)) bad('我的球員 on the mirror must draw the sample player');
   for (const w of ['/api/player/release', '/api/player/place']) if (sampleApi(w, { method: 'POST' }).status !== 403) bad(`${w} must be refused on the mirror`);
 }
+/* #1307: guild.html?sample=free on the mirror draws a guildless player (自由市場): no guild, a player, and a `free` entry that the 友誼賽 box
+ * reads (league/friendly_free.js freeMine marks the sample player as member 0); no other host gets it, and plain /api/guild keeps the sample guild */
+{
+  const { sampleApi, sampleOr, SAMPLE_FREE_Q, SAMPLE_PLAYERS } = await import('../ui/sample-api.js');
+  const { freeMine, freeGuildId } = await import('../league/friendly_free.js');
+  const r = sampleApi(`/api/guild?sample=${SAMPLE_FREE_Q}`), b = r.body;
+  if (r.status !== 200 || !b.ok || b.guild !== null || b.invite !== null || b.hasPlayer !== true) bad('GET /api/guild?sample=free on the mirror must answer a guildless player (no guild, no invite, hasPlayer)');
+  const fg = freeMine(b.free);
+  if (!fg || fg.id !== freeGuildId(SAMPLE_PLAYERS[0].id) || !fg.members[0].me || fg.members[0].player.name !== SAMPLE_PLAYERS[0].name) bad('the guildless sample must carry the sample player\'s free-<pid> 友誼賽 entry');
+  if (!sampleApi('/api/guild').body.guild) bad('plain GET /api/guild on the mirror must keep the sample guild');
+  if (sampleOr(undefined, `/api/guild?sample=${SAMPLE_FREE_Q}`, {}) !== null) bad('the guildless sample must not answer with no SITE');
+}
 /* #1141 part 3: guild.html on the mirror draws a sample guild (the sample player leads it, open seats left so the 領隊 tools show); its writes are refused,
  * and no other host gets it */
 {

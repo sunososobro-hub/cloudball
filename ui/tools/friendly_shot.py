@@ -2,10 +2,12 @@
 # drawn opponent, 預測 pick cards (risk dial + 成長 +x, part 6), 開始 and the "what moved" row (part e). Headless Chromium, the page
 # is served from the repo under a *.github.io host so SITE.name is 'mirror'; nothing else is fetched (other hosts are refused).
 # python3 ui/tools/friendly_shot.py REPO ui/friendly-390.png 390 (and ui/friendly-1280.png 1280); league/site/guilds/* is not in git, so the opponent is a team.
+# #1307: a 4th argument is the page query: `sample=free` shoots a guildless player's (自由市場) box, ui/friendly-free-390.png.
 import sys, os, asyncio, mimetypes, json
 from playwright.async_api import async_playwright
 REPO, OUT = sys.argv[1], sys.argv[2]
 W = int(sys.argv[3]) if len(sys.argv) > 3 else 390
+Q = ('?' + sys.argv[4]) if len(sys.argv) > 4 else ''
 HOST = 'http://cloudball.github.io/'
 
 async def main():
@@ -20,7 +22,7 @@ async def main():
       if not os.path.isfile(f): missing.append(u[len(HOST):]); return await r.fulfill(status=404)
       return await r.fulfill(path=f, content_type=mimetypes.guess_type(f)[0] or 'application/octet-stream')
     await pg.route('**/*', route)
-    await pg.goto(HOST + 'guild.html')
+    await pg.goto(HOST + 'guild.html' + Q)
     box = pg.locator('div.practice.versus')
     await box.locator('.moved-row').wait_for(timeout=60000)
     await pg.wait_for_function("() => !document.querySelector('div.practice.versus').textContent.includes('賠率…')", timeout=60000)

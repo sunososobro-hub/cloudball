@@ -6,6 +6,7 @@
 import { GUILD_SEATS } from '../league/guild_seats.js';
 import { defaultSet, pointsUsed, AGENT_POOL } from '../league/agentset.js';
 import { ODDS_SIMS, RUNS_LINES, K_LINES, RA_MAX } from '../league/odds.js';
+import { freeExport } from '../league/friendly_free.js';
 export const PREVIEW_WHY = 'preview';
 export const PREVIEW_NOTE = '預覽站只能看畫面，不能存。';
 
@@ -30,6 +31,7 @@ export function sampleApi(path, { method = 'GET' } = {}) {
   if (p === '/api/player') return { status: 200, body: { ok: true, player: null } };
   if (p === '/api/player/claimable') return { status: 200, body: { ok: true, players: SAMPLE_CLAIMABLE } };
   if (p === '/api/player/agentset') { const set = defaultSet(SAMPLE_PLAYERS[0].kind); return { status: 200, body: { ok: true, kind: set.kind, set, pool: AGENT_POOL[set.kind], used: pointsUsed(set) } }; }
+  if (p === '/api/guild' && url.searchParams.get('sample') === SAMPLE_FREE_Q) return { status: 200, body: SAMPLE_FREE_BODY() };
   if (p === '/api/guild') return { status: 200, body: { ok: true, guild: SAMPLE_GUILD, market: null, invite: null, systemGuilds: [], seats: GUILD_SEATS, nameMax: 12, colors: SAMPLE_COLORS } };
   return { status: 404, body: null };
 }
@@ -72,3 +74,11 @@ export const SAMPLE_ODDS = {
   sp: { kOver: keyed(K_LINES, [0.51, 0.36]), raMax: keyed(RA_MAX, [0.42, 0.58]) },
 };
 export const mirrorOdds = site => site && site.name === 'mirror' ? SAMPLE_ODDS : null;
+/* #1307: guild.html?sample=free on the mirror shows a guildless player (自由市場, shape of GET /api/guild for an account with a player and no
+ * guild seat): no guild, the 成立球團 view with his 友誼賽 box built from the `free` entry (league/friendly_free.js freeExport of the sample player). */
+export const SAMPLE_FREE_Q = 'free';
+const SAMPLE_FREE_BODY = () => {
+  const sp = SAMPLE_PLAYERS[0];
+  return { ok: true, guild: null, market: null, invite: null, systemGuilds: [], hasPlayer: true, leadGames: 0, seats: GUILD_SEATS, nameMax: 12, colors: SAMPLE_COLORS,
+    free: freeExport(sp.id, { name: sp.name, kind: sp.kind, ovr: sp.ovr, pos: sp.player.pos }) };
+};
