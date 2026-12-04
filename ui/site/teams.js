@@ -1,7 +1,7 @@
 /* 球團 tab (#335, split in #344, cards in #343): four team cards at a glance (logo, record, 王牌, 主砲, strength); tap a card to open its 一軍 roster below, tap again to close.
  * Pure: data in, HTML string out. The open team comes from the URL hash (#teams/<id>), so a card is a plain link and no state lives here.
  * Ace, top bat and strength are display summaries of the published ratings (best `overall`, mean `overall`); nothing here decides a game (rule 10). */
-import { esc, safeUrl, empty, byOverall, rosterCards, filterRow, filterOf, teamName, rivalsNow, grudgeLine, nemesisLine, leagueOveralls, statOf } from './shared.js';
+import { esc, safeUrl, empty, byOverall, rosterCards, filterRow, filterOf, teamName, rivalsNow, grudgeLine, nemesisLine, leagueOveralls, statOf, statValOf } from './shared.js';
 const rosterOf = (d, t) => byOverall((t.roster || []).filter(id => d.players[id]).map(id => [id, d.players[id]]));
 const star = (rows, role, label) => {
   const top = rows.find(([, p]) => p.role === role);
@@ -21,8 +21,8 @@ export function view(d, myId, openId, filter, cardId) {
   const open = d.teams.find(t => t.id === openId), rv = rivalsNow(d);
   let roster = '';
   if (open) {
-    const rows = rosterOf(d, open), f = filterOf(filter), base = '#teams/' + encodeURIComponent(open.id);
-    roster = `<section class="team" aria-label="${esc(teamName(d, open.id))}一軍"><h2>${esc(open.name)} 一軍<small>${rows.length} 人</small></h2>${rows.length ? filterRow(base, f) + (rosterCards(rows, { base, filter: f, openId: cardId, grudge: grudgeLine(d, rv, cardId), stat: statOf(d) }) || empty('這個位置沒有人。')) : empty('一軍名單是空的。')}</section>`;
+    const rows = rosterOf(d, open), f = filter, base = '#teams/' + encodeURIComponent(open.id);
+    roster = `<section class="team" aria-label="${esc(teamName(d, open.id))}一軍"><h2>${esc(open.name)} 一軍<small>${rows.length} 人</small></h2>${rows.length ? filterRow(base, f, true) + (rosterCards(rows, { base, filter: f, openId: cardId, grudge: grudgeLine(d, rv, cardId), stat: statOf(d), statVal: statValOf(d) }) || empty('這個位置沒有人。')) : empty('一軍名單是空的。')}</section>`;
   }
   return `<div class="cards">${d.teams.map(t => card(d, t, t === open, rv)).join('')}</div>${roster}`;
 }
