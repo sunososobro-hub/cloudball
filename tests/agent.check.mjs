@@ -61,7 +61,7 @@ const PIT = { kind: 'pit', role: 'SP', throws: 'R', build: 'power', look, points
 const is = (what, r, status, why) => { if (r.status !== status || (why && r.body?.why !== why)) bad(`${what}: expected ${status}${why ? ' ' + why : ''}, got ${r.status} ${JSON.stringify(r.body)}`); };
 
 /* closed: no binding, and a production host with a binding */
-const ROUTES = [[lib.register, 'POST'], [lib.draw, 'GET'], [lib.mine, 'GET'], [lib.create, 'POST'], [lib.list, 'GET'], [lib.release, 'POST'], [lib.reclaim, 'POST'], [lib.place, 'POST']];
+const ROUTES = [[lib.register, 'POST'], [lib.draw, 'GET'], [lib.mine, 'GET'], [lib.create, 'POST'], [lib.list, 'GET'], [lib.release, 'POST'], [lib.reclaim, 'POST'], [lib.place, 'POST'], [lib.claim, 'POST']];
 for (const [h, method] of ROUTES) {
   const none = await call(h, {}, { method, k: key() });
   if (none.status !== 503 || JSON.stringify(none.body) !== '{"ok":false,"why":"closed"}') bad(`no DB binding: expected 503 closed, got ${none.status} ${JSON.stringify(none.body)}`);
@@ -92,7 +92,7 @@ const seenCols = db.sql.prepare('PRAGMA table_info(reg_seen)').all().map(c => c.
 if (seenCols !== 'day,h') bad(`reg_seen must hold only day and h, has ${seenCols}`);
 const seen = db.sql.prepare('SELECT * FROM reg_seen').all();
 if (seen.some(r => r.h.includes('1.1.1.1') || r.h.includes('2.2.2.2'))) bad('an address is stored in the clear');
-for (const t of tables) if (!['agents', 'players', 'reg_salt', 'reg_seen', 'releases', 'meta', 'agent_seen'].includes(t)) bad(`unexpected table ${t}`);
+for (const t of tables) if (!['agents', 'players', 'reg_salt', 'reg_seen', 'releases', 'meta', 'agent_seen', 'guilds', 'guild_members', 'guild_fans', 'guild_saves', 'guild_lineups', 'guild_log', 'sqlite_sequence'].includes(t)) bad(`unexpected table ${t}`);
 db.sql.prepare("UPDATE reg_seen SET day='2000-01-01'").run(); db.sql.prepare("UPDATE reg_salt SET day='2000-01-01'").run();
 is('a new day', await call(lib.register, env, { method: 'POST', k: k3, ip: '3.3.3.3' }), 201);
 if (db.sql.prepare("SELECT COUNT(*) n FROM reg_seen WHERE day < date('now')").get().n || db.sql.prepare("SELECT COUNT(*) n FROM reg_salt WHERE day < date('now')").get().n) bad('rows of an older day were not deleted');
@@ -106,8 +106,8 @@ is('the daily total over its cap', await call(lib.register, tiny, { method: 'POS
 const d0 = await call(lib.draw, env, { k: k1, url: '/api/agent/draw?n=0' }); is('draw 0', d0, 200);
 const seed = db.sql.prepare('SELECT seed FROM agents WHERE id = ?').get(hash).seed >>> 0;
 if (d0.body?.name !== drawName(seed, 0)) bad('draw 0 is not drawName(seed, 0) of the agent');
-is('draw at the cap', await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${lib.DRAW_CAP}` }), 200);
-is('draw past the cap', await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${lib.DRAW_CAP + 1}` }), 400, 'cap');
+is('draw at the end of the range', await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${CREATE.maxNameDraw}` }), 200);
+is('draw past the range', await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${CREATE.maxNameDraw + 1}` }), 400, 'cap');
 is('draw with junk', await call(lib.draw, env, { k: k1, url: '/api/agent/draw?n=-1' }), 400, 'cap');
 
 /* create */
@@ -115,10 +115,10 @@ is('player of a new agent', await call(lib.mine, env, { k: k1 }), 200);
 if ((await call(lib.mine, env, { k: k1 })).body?.player !== null) bad('a new agent has no player');
 is('create with free text', await call(lib.create, env, { method: 'POST', k: k1, body: { ...BAT, nickname: 'x' } }), 400, 'invalid');
 is('create over the budget', await call(lib.create, env, { method: 'POST', k: k1, body: { ...BAT, points: { ...BAT.points, pow: 70 } } }), 400, 'invalid');
-is('create past the draw cap', await call(lib.create, env, { method: 'POST', k: k1, body: { ...BAT, nameDraw: lib.DRAW_CAP + 1 } }), 400, 'invalid');
+is('create past the draw range', await call(lib.create, env, { method: 'POST', k: k1, body: { ...BAT, nameDraw: CREATE.maxNameDraw + 1 } }), 400, 'invalid');
 is('create without a body', await call(lib.create, env, { method: 'POST', k: k1 }), 400, 'invalid');
 /* the agent's seed is random and a 系統 filler may hold the first name drawn: use the first free draw, as the page does (#437) */
-let nd = 0; while (nd < lib.DRAW_CAP && (await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${nd}` })).body?.taken) nd++;
+let nd = 0; while (nd < CREATE.maxNameDraw && (await call(lib.draw, env, { k: k1, url: `/api/agent/draw?n=${nd}` })).body?.taken) nd++;
 const ownBat = { ...BAT, nameDraw: nd };
 const made = await call(lib.create, env, { method: 'POST', k: k1, body: ownBat }); is('create', made, 201);
 if (made.body?.player?.name !== drawName(seed, nd)) bad('the created player does not carry the drawn name');
@@ -133,11 +133,16 @@ db.sql.prepare('UPDATE agents SET seed = ? WHERE id = ?').run(seed, id2);
 const shown = await call(lib.draw, env, { k: k2, url: `/api/agent/draw?n=${nd}` });
 if (shown.body?.taken !== true) bad('a name already taken is not marked taken in the draw');
 is('create with a taken name', await call(lib.create, env, { method: 'POST', k: k2, body: ownBat }), 409, 'name');
+/* #1063: a typed name: markup / over-length is refused, the name another player holds is refused (never a silent duplicate) */
+{ const { nameDraw, ...typed } = ownBat;
+  is('create with a typed name that has markup', await call(lib.create, env, { method: 'POST', k: k2, body: { ...typed, name: '<img src=x>' } }), 400, 'invalid');
+  is('create with an over-length typed name', await call(lib.create, env, { method: 'POST', k: k2, body: { ...typed, name: '長'.repeat(13) } }), 400, 'invalid');
+  is('create with a typed name another player holds', await call(lib.create, env, { method: 'POST', k: k2, body: { ...typed, name: made.body.player.name } }), 409, 'name'); }
 
 /* #435 release + reclaim: switch, reclaim, reclaim after another agent took him (refused), two rapid switches */
 { const rdb = makeDb(), renv = { DB: rdb }, ka = key(), kb = key(), post = (h, k, body) => call(h, renv, { method: 'POST', k, body });
   const mk = async (k, ip, c) => { const reg = await call(lib.register, renv, { method: 'POST', k, ip }); if (reg.status !== 201 && reg.status !== 200) bad('register ' + reg.status);
-    for (c.nameDraw = 0; c.nameDraw <= lib.DRAW_CAP; c.nameDraw++) { const r = await call(lib.create, renv, { method: 'POST', k, body: c }); if (r.status === 201) return r.body.player; } bad('no free name'); return null; };
+    for (c.nameDraw = 0; c.nameDraw <= CREATE.maxNameDraw; c.nameDraw++) { const r = await call(lib.create, renv, { method: 'POST', k, body: c }); if (r.status === 201) return r.body.player; } bad('no free name'); return null; };
   const pa = await mk(ka, '5.5.5.1', { ...BAT }), pb = await mk(kb, '5.5.5.2', { ...PIT });
   is('release without a key', await call(lib.release, renv, { method: 'POST' }), 401, 'key');
   is('release when a new agent has no player', await post(lib.release, key()), 401, 'unknown');
@@ -169,6 +174,31 @@ is('create with a taken name', await call(lib.create, env, { method: 'POST', k: 
   is('reclaim after another agent took him', await post(lib.reclaim, ka, { id: sw.id }), 409, 'taken');
   const kc = rdb.sql.prepare('SELECT COUNT(*) n FROM players WHERE agent_id = ?').get('c'.repeat(64)).n; if (kc !== 1) bad('the other agent lost the player he took'); }
 
+/* #627 part 2 claim: a 系統 二軍 filler becomes the fan's; refusals are named; one holder, one player per fan, nothing else changes */
+{ const cdb = makeDb(), cenv = { DB: cdb }, ka = key(), kb = key(), kc = key(), post = (k, body) => call(lib.claim, cenv, { method: 'POST', k, body });
+  for (const [k, ip] of [[ka, '6.6.6.1'], [kb, '6.6.6.2'], [kc, '6.6.6.3']]) await call(lib.register, cenv, { method: 'POST', k, ip });
+  const fill = cdb.sql.prepare("SELECT pid, name, ratings, ovr FROM players WHERE agent_id LIKE 'sys:%' ORDER BY pid").all();
+  if (fill.length < 3) bad('claim: need three 系統 fillers, have ' + fill.length);
+  else {
+    const [f1, f2, f3] = fill;
+    is('claim without a key', await call(lib.claim, cenv, { method: 'POST', body: { id: f1.pid } }), 401, 'key');
+    is('claim without an id', await post(ka, {}), 400, 'invalid');
+    is('claim of an unknown player', await post(ka, { id: 'nobody' }), 404, 'unknown');
+    is('claim a filler', await post(ka, { id: f1.pid }), 200);
+    const row = cdb.sql.prepare('SELECT agent_id, name, ratings, ovr, player FROM players WHERE pid = ?').get(f1.pid);
+    if (row.agent_id === 'sys:' + f1.pid || row.name !== f1.name || row.ratings !== f1.ratings || row.ovr !== f1.ovr || JSON.parse(row.player).system) bad('a claim must keep name and ratings, move the holder and drop `system`');
+    if ((await call(lib.mine, cenv, { k: ka })).body?.player?.id !== f1.pid) bad('after the claim the filler is his player');
+    is('a second claim by the same fan', await post(ka, { id: f2.pid }), 409, 'owned');
+    is('a claim of a player another fan holds', await post(kb, { id: f1.pid }), 409, 'taken');
+    cdb.sql.prepare("UPDATE players SET agent_id = 'free:' || pid WHERE pid = ?").run(f3.pid);
+    is('a released player is not a 系統 filler', await post(kb, { id: f3.pid }), 409);
+    if (cdb.sql.prepare('SELECT agent_id FROM players WHERE pid = ?').get(f2.pid).agent_id !== 'sys:' + f2.pid) bad('an untouched filler must stay a filler');
+    /* #999: the fan's seed is random, so his first name can hit a filler's (409 name): draw the next name until it is free, then the create must be 201 */
+    let made; for (let draw = 0; draw < 20; draw++) { made = await call(lib.create, cenv, { method: 'POST', k: kc, body: { ...BAT, nameDraw: draw } }); if (made.status !== 409) break; }
+    is('claim check: the fan creates a player first', made, 201);
+    is('claim by a fan who created a player first', await post(kc, { id: f2.pid }), 409, 'owned');
+  } }
+
 /* the list */
 const lister = makeDb(), lenv = { DB: lister }, keys = [];
 for (let i = 0; i < lib.PAGE_SIZE + 5; i++) {
@@ -176,10 +206,10 @@ for (let i = 0; i < lib.PAGE_SIZE + 5; i++) {
   is(`register ${i}`, await call(lib.register, lenv, { method: 'POST', k, ip: `10.0.${i}.1` }), 201);
   const c = i % 2 ? { ...PIT, points: { stuff: 66 - (i % 5), ctrl: 62, arm: CREATE.budget.pit - 128 + (i % 5) } } : { ...BAT };
   /* names are drawn at random, so two of the sample can meet: redraw like a fan would */
-  for (c.nameDraw = 0; c.nameDraw <= lib.DRAW_CAP; c.nameDraw++) if ((await call(lib.create, lenv, { method: 'POST', k, body: c })).status !== 409) break;
+  for (c.nameDraw = 0; c.nameDraw <= CREATE.maxNameDraw; c.nameDraw++) if ((await call(lib.create, lenv, { method: 'POST', k, body: c })).status !== 409) break;
 }
 const p0 = await call(lib.list, lenv, { url: '/api/freeagents?page=0' }); is('list page 0', p0, 200);
-const p1 = await call(lib.list, lenv, { url: '/api/freeagents?page=1' }); is('list page 1', p1, 200);
+const p1 = await call(lib.list, lenv, { url: `/api/freeagents?after=${encodeURIComponent(p0.body?.next)}` }); is('list page 1 (cursor)', p1, 200);
 const n0 = p0.body?.players?.length, n1 = p1.body?.players?.length, total = lister.sql.prepare('SELECT COUNT(*) n FROM players').get().n;
 if (n0 !== lib.PAGE_SIZE || p0.body.more !== (total > lib.PAGE_SIZE)) bad(`page 0 holds ${n0} players, more=${p0.body?.more}; ${total} stored`);
 if (n0 + n1 !== total || p1.body?.more !== false) bad(`pages hold ${n0 + n1} of ${total} players`);
@@ -198,6 +228,33 @@ if (junk.body?.sort !== 'ovr' || junk.body?.players?.map(p => p.ovr).some((o, i,
 const everything = JSON.stringify([p0.body, p1.body, newest.body]);
 for (const t of lister.sql.prepare('SELECT agent_id FROM players').all()) if (everything.includes(t.agent_id)) bad('the public list shows an agent id');
 is('list page past the max', await call(lib.list, lenv, { url: `/api/freeagents?page=${lib.MAX_PAGE + 1}` }), 400, 'page');
+/* #806: keyset paging walks every sort to the end with no row twice and none missing; each list query uses an index (no scan, no sort step)
+ * and reads at most PAGE_SIZE + 1 rows whatever the page; a bad cursor is a 400 */
+{ const seen = [], plans = [], spy = { sql: lister.sql, batch: lister.batch, prepare: t => { const st = lister.prepare(t); if (/FROM players\s+(WHERE[^O]*)?ORDER BY/.test(t) && /LIMIT \?1/.test(t)) return { ...st, bind: (...a) => { plans.push({ t, a }); return st.bind(...a); } }; return st; } };
+  for (const sort of ['ovr', 'new', 'con', 'pow', 'eye', 'spd', 'arm', 'stuff', 'ctrl', 'pot']) {
+    const ids = []; let after = '', n = 0;
+    for (;;) { const r = await call(lib.list, { DB: spy }, { url: `/api/freeagents?sort=${sort}${after}` }); if (r.status !== 200) { bad(`sort=${sort} cursor step ${n}: ${r.status}`); break; }
+      ids.push(...r.body.players.map(p => p.id)); if (!r.body.more) break; after = `&after=${encodeURIComponent(r.body.next)}`; if (++n > 20) { bad(`sort=${sort} never ends`); break; } }
+    if (new Set(ids).size !== ids.length || ids.length !== total) bad(`sort=${sort} walked ${ids.length} rows (${new Set(ids).size} distinct) of ${total}`);
+    seen.push(sort); }
+  if (!plans.length) bad('no list query was seen');
+  for (const { t, a } of plans) {
+    const plan = lister.sql.prepare('EXPLAIN QUERY PLAN ' + t).all(...a).map(r => r.detail).join(' | ');
+    if (!/USING (COVERING )?INDEX players_/.test(plan) || /SCAN players(?! USING)|TEMP B-TREE/.test(plan)) bad(`a list query is not an index walk: ${plan}`);
+    if (lister.sql.prepare(t).all(...a).length > lib.PAGE_SIZE + 1) bad('a list query returned more than PAGE_SIZE + 1 rows'); }
+  for (const x of ['abc', '1~2', 'x~y~z~w', '1~1~1~a;b', '1~1~1~1~1~1']) if ((await call(lib.list, lenv, { url: `/api/freeagents?sort=con&after=${encodeURIComponent(x)}` })).status !== 400) bad(`cursor ${x} must be a 400`);
+  /* the ability columns follow ovr: a growth write-back moves them with the grown ratings, and the ability sort reads them */
+  const row = lister.sql.prepare("SELECT pid, ratings FROM players WHERE kind = 'pit' AND agent_id NOT LIKE 'sys:%' LIMIT 1").get();
+  const r0 = JSON.parse(row.ratings), col = lister.sql.prepare('SELECT a_stuff s, a_ctrl c, a_arm a FROM players WHERE pid = ?').get(row.pid);
+  if (col.s !== Math.round(r0.stuff) || col.c !== Math.round(r0.ctrl) || col.a !== Math.round(r0.arm)) bad('the ability columns differ from the creation ratings at create time');
+  const bt = lister.sql.prepare("SELECT a_stuff s FROM players WHERE kind = 'bat' LIMIT 1").get(); if (bt.s !== -1) bad('a batter must hold -1 for stuff'); }
+
+/* #806 migration: a players table made before the a_* columns gets them, filled from the stored ratings, and the list works on it */
+{ const old = makeDb(); old.sql.exec("CREATE TABLE players (agent_id TEXT PRIMARY KEY, pid TEXT NOT NULL, name TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, ovr INTEGER NOT NULL, player TEXT NOT NULL, ratings TEXT NOT NULL, created_at INTEGER NOT NULL)");
+  old.sql.prepare("INSERT INTO players VALUES ('free:o1', 'o1', 'Old One', 'pit', 60, '{\"id\":\"o1\"}', '{\"ovr\":60,\"stuff\":71,\"ctrl\":55,\"arm\":50}', 1)").run();
+  const r = await call(lib.list, { DB: old }, { url: '/api/freeagents?sort=stuff' });
+  const c = old.sql.prepare("SELECT a_stuff s, a_con c FROM players WHERE pid = 'o1'").get();
+  if (r.status !== 200 || c?.s !== 71 || c?.c !== -1) bad(`an old players table is not migrated: ${r.status} ${JSON.stringify(c)}`); }
 
 /* nothing here may reach the engine's results or the production site by accident */
 const src = readFileSync(path.join(ROOT, 'functions/lib/agents.js'), 'utf8');
@@ -218,7 +275,7 @@ if (/engine\//.test(src.replace(/\/\*[\s\S]*?\*\//g, ''))) bad('functions/lib/ag
   if (sdb.sql.prepare('SELECT 1 FROM players WHERE pid = ?').get(oldest)) bad('the fan did not replace the oldest filler of his kind');
   if (sdb.sql.prepare("SELECT COUNT(*) n FROM players WHERE agent_id NOT LIKE 'sys:%'").get().n !== 1) bad('the fan row is missing');
   const again = makeDb(), aenv = { DB: again }; await call(lib.register, aenv, { method: 'POST', k: key() });
-  if (again.sql.prepare("SELECT COUNT(*) n FROM meta").get().n !== 1) bad('the seed marker is not written once');
+  if (again.sql.prepare("SELECT COUNT(*) n FROM meta WHERE k = 'system_seeded'").get().n !== 1) bad('the seed marker is not written once');
   await call(lib.list, aenv, { url: '/api/freeagents' }); if (again.sql.prepare("SELECT COUNT(*) n FROM players").get().n !== 2 * lib.SYSTEM_PER_KIND) bad('fillers were seeded twice');
   const listed = await call(lib.list, senv, { url: '/api/freeagents' }); if (!listed.body?.players?.some(p => p.player.system === true)) bad('the public list does not show the system flag'); }
 
@@ -226,7 +283,7 @@ if (/engine\//.test(src.replace(/\/\*[\s\S]*?\*\//g, ''))) bad('functions/lib/ag
 { const idb = makeDb(), ienv = { DB: idb }, ks = [key(), key(), key(), key()], D = INACTIVE_DAYS, DMS = 86400000, now = Date.now(), day = Math.floor(now / DMS);
   const post = (h, k, body) => call(h, ienv, { method: 'POST', k, body });
   const mk = async (k, i, c) => { await call(lib.register, ienv, { method: 'POST', k, ip: `7.7.7.${i}` });
-    for (c.nameDraw = 0; c.nameDraw <= lib.DRAW_CAP; c.nameDraw++) { const r = await call(lib.create, ienv, { method: 'POST', k, ip: `7.7.7.${i}`, body: c }); if (r.status === 201) return r.body.player; } bad('sweep: no free name'); return null; };
+    for (c.nameDraw = 0; c.nameDraw <= CREATE.maxNameDraw; c.nameDraw++) { const r = await call(lib.create, ienv, { method: 'POST', k, ip: `7.7.7.${i}`, body: c }); if (r.status === 201) return r.body.player; } bad('sweep: no free name'); return null; };
   const ps = [await mk(ks[0], 1, { ...BAT }), await mk(ks[1], 2, { ...PIT }), await mk(ks[2], 3, { ...BAT }), await mk(ks[3], 4, { ...PIT })];
   const hash = async k => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))].map(b => b.toString(16).padStart(2, '0')).join('');
   const ids = await Promise.all(ks.map(hash));
@@ -236,6 +293,7 @@ if (/engine\//.test(src.replace(/\/\*[\s\S]*?\*\//g, ''))) bad('functions/lib/ag
   idb.sql.prepare('UPDATE players SET created_at = ? WHERE agent_id = ?').run(now - (D + 5) * DMS, ids[3]);      /* never seen: created D + 5 days ago */
   idb.sql.prepare('UPDATE players SET created_at = ? WHERE agent_id = ?').run(now - 500 * DMS, ids[0]);
   idb.sql.prepare("UPDATE players SET created_at = ? WHERE agent_id = ? OR agent_id = ?").run(now - 500 * DMS, ids[1], ids[2]);
+  idb.sql.prepare("DELETE FROM meta WHERE k LIKE 'inactive_%'").run();   /* the keyed calls above already ran a (then empty) sweep chunk today (#807) */
   const sysBefore = idb.sql.prepare("SELECT COUNT(*) n FROM players WHERE agent_id LIKE 'sys:%'").get().n;
   const out = await lib.sweepInactive(idb, now);
   const owner = pid => idb.sql.prepare('SELECT agent_id a FROM players WHERE pid = ?').get(pid)?.a;
@@ -264,7 +322,7 @@ if (/engine\//.test(src.replace(/\/\*[\s\S]*?\*\//g, ''))) bad('functions/lib/ag
 { const pdb = makeDb(), penv = { DB: pdb };
   const post = (h, k, body) => call(h, penv, { method: 'POST', k, body });
   const [ka, kb] = [key(), key()]; is('register a', await post(lib.register, ka), 201); is('register b', await post(lib.register, kb), 201);
-  const mk = async (k, c) => { for (c.nameDraw = 0; c.nameDraw <= lib.DRAW_CAP; c.nameDraw++) { const r = await post(lib.create, k, c); if (r.status === 201) return r.body.player; } bad('no free name'); return null; };
+  const mk = async (k, c) => { for (c.nameDraw = 0; c.nameDraw <= CREATE.maxNameDraw; c.nameDraw++) { const r = await post(lib.create, k, c); if (r.status === 201) return r.body.player; } bad('no free name'); return null; };
   is('create with an unknown place', await post(lib.create, ka, { ...BAT, place: '一軍' }), 400, 'invalid');
   is('create with a place that is not text', await post(lib.create, ka, { ...BAT, place: 1 }), 400, 'invalid');
   const pa = await mk(ka, { ...BAT, place: 'free' }), pb = await mk(kb, { ...PIT, place: 'second' });

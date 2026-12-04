@@ -645,12 +645,14 @@ export const TONE_STEPS = [1.22, 1.11, 1, .88, .76], TONE_MID = 2;
 /* #541: skin colour off max. The skin maps load on max only, so every player had one plain colour. A plain material is the base colour times his map's
    factor (light / dark / old) times his tone step, cached per base material (the game shares one skin material, so it is never edited in place). */
 export const PLAIN_MAP_K = { light: 1, dark: .62, old: .94 };
+/* #541 part 6: off max nothing but this factor tells two bodies apart (face paint and the cap shade the face, the neck and chest in the shirt V show the bare factor), so the plain spread is wider than TONE_STEPS: lightest .. deepest, same order. */
+export const PLAIN_TONE_STEPS = [1.3, 1.12, .96, .78, .6];
 const PLAIN_TINTS = new WeakMap();
 function plainTint(base, key, step) {
   if (!base || !base.isMaterial) return base;
   let m = PLAIN_TINTS.get(base); if (!m) PLAIN_TINTS.set(base, m = new Map());
   const id = key + step; if (m.has(id)) return m.get(id);
-  const t = base.clone(), k = (PLAIN_MAP_K[key] ?? 1) * (TONE_STEPS[step] ?? 1); t.color.multiplyScalar(k); t.color.r = Math.min(1, t.color.r); t.color.g = Math.min(1, t.color.g); t.color.b = Math.min(1, t.color.b); m.set(id, t); return t;
+  const t = base.clone(), k = (PLAIN_MAP_K[key] ?? 1) * (PLAIN_TONE_STEPS[step] ?? 1); t.color.multiplyScalar(k); t.color.r = Math.min(1, t.color.r); t.color.g = Math.min(1, t.color.g); t.color.b = Math.min(1, t.color.b); m.set(id, t); return t;
 }
 export const toneStepOf = head => { let h = 2166136261 ^ ((((head | 0) >>> 0) % (HEAD_SHAPES.length * SKIN_KEYS.length * FACE_LOOKS * GEAR_SPAN)) >>> 0);   /* #559: the hair-style digit on top does not move the tone */ h = Math.imul(h ^ (h >>> 15), 2246822519); h = Math.imul(h ^ (h >>> 13), 3266489917); return ((h ^ (h >>> 16)) >>> 0) % TONE_STEPS.length };
 const skinKeyOf = head => SKIN_KEYS[Math.floor((head | 0) / HEAD_SHAPES.length) % SKIN_KEYS.length];
@@ -852,10 +854,18 @@ function faceHair(x, y, z, ax, eyeY, H) {
   const m = Math.min(1, Math.max(jaw * (H.jaw || 0), lip * (H.lip || 0), chin * (H.chin || 0)));
   return m * H.k * (1 - (H.grain || 0) * grain(x, y, z));
 }
+/* #236 part 14: vertices drawn by the skin group (1) or not (0). Face paint goes on these only, so every material of the body mesh can carry
+ * vertexColors (white = no change) and the plain kit and skin share one skinned fragment program: one driver compile fewer on every tier. */
+export function skinVertices(groups, IX, n) {
+  const m = new Uint8Array(n);
+  for (const [s, c, name] of groups) if (name === 'skin') for (let k = s; k < s + c; k++) m[IX[k]] = 1;
+  return m;
+}
 function faceColors(P, look = 0, eye = 0, hair = 0, eyeSp = 0) {
   const { DG, H } = PACK, n = H.n, C = new Uint8Array(n * 4).fill(255), J = H.joints, eyeY = J.eyeL[1], F = FACE_PAINT;
+  const SV = PACK.skinV || (PACK.skinV = skinVertices(PACK.groups, PACK.IX, n));
   for (let i = 0; i < n; i++) {
-    if (DG[i] !== B.neck) continue;
+    if (DG[i] !== B.neck || !SV[i]) continue;   /* eye spheres, hair and collar are neck vertices too: they stay white */
     const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], ax = Math.abs(x), fr = ramp(z, FACE.faceZ - .03, FACE.faceZ);
     if (!fr && !(look % FACE_HAIR.length)) continue;   /* facial hair reaches past the face front (jaw sides, under the chin) */
     const HT = STUBBLE_BY_HAIR[hair] || STUBBLE_BY_HAIR[0];
@@ -1105,6 +1115,9 @@ function clipFix(c, mirror, J) {
   return c.fix[key] = { tb, fix };
 }
 
+/* #236 part 14: every material of the body mesh multiplies the colour attribute (white off the skin, skinVertices), so the kit's plain materials
+ * and the plain skin build one program. Shared materials stay safe: three applies vertexColors only to geometry with a colour attribute. */
+export function bodyVertexColors(mats) { for (const m of mats) if (m && !m.vertexColors) { m.vertexColors = true; m.needsUpdate = true } return mats }
 function makeRealPlayer(opts, A) {
   const bd = { h: opts.height || buildHeight(opts.build || 'normal') };
   const jersey = asMat(opts.jersey ?? 0xffffff, .55), pants = asMat(opts.pants ?? 0xeeeeee, .75); let skin = asMat(opts.skin ?? 0xc99572, .62);
@@ -1135,6 +1148,7 @@ function makeRealPlayer(opts, A) {
   if (sk) skin = sk;
   const mesh = new THREE.SkinnedMesh(A.geo, kit ? [kit.jersey, kit.pants, skin, dark, kit.sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), kit.trim, kit.belt]
     : [jersey, pants, skin, dark, sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), jersey, dark]);
+  bodyVertexColors(mesh.material);
   mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh);
   g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
 
@@ -1252,7 +1266,8 @@ function makeRealPlayer(opts, A) {
        the figure's spot (hips travel is measured from there), dz = metres of g.position.z the caller already moved (taken back off).
        The clip holds only while the proxies stay as they were at this call: any later pose (another event, resetPose) drops it. */
     /* lw (optional, #274): [legs[0], legs[1]] clip weights for the leg bones (thigh to toe), in place of w; the rest of the body keeps w */
-    setMocap(clip, t, w, mirror, t0 = 0, dz = 0, lw = null) { f.mo = clip && w > 0 ? { clip, t, w, mirror, t0, dz, lw, key: proxyKey() } : null },
+    /* tilt (optional, #941 part 8): { x, z } rad, a turn of the trunk (spine bone) about the rig's x / z axes on top of the clip, times w */
+    setMocap(clip, t, w, mirror, t0 = 0, dz = 0, lw = null, tilt = null) { f.mo = clip && w > 0 ? { clip, t, w, mirror, t0, dz, lw, tilt, key: proxyKey() } : null },
     /* Metres the clip's hips travel along z (toward the plate) from clip time t0 to t on this figure: same scale as setMocap's root move.
        A caller that hands back from the clip to its own pose stands the figure there, so the hand-off moves nothing (#186, no glide). */
     moTravel(clip, t, t0 = 0) { const o = { q: clip.names.map(() => new THREE.Quaternion()), p: new THREE.Vector3() };
@@ -1269,7 +1284,7 @@ function makeRealPlayer(opts, A) {
   /* #207: the skin slot follows SKIN.full and the map of this head index; rebuild = same build again on the new (UV) pack */
   const plainEye = [mesh.material[6], mesh.material[7]];   /* #207 round 3: eye materials follow SKIN.full like the skin */
   f.applySkin = () => { const m = skinMat(tone, skinKeyOf(f.buildArgs[2]), toneStepOf(f.buildArgs[2])) || plainTint(plainSkin, skinKeyOf(f.buildArgs[2]), toneStepOf(f.buildArgs[2])), bp = (f.buildArgs[2] | 0), ew = eyeMat('white', bp) || plainEye[0], ei = eyeMat('iris', bp) || plainEye[1];
-    if (mesh.material[MAT.skin] !== m || mesh.material[6] !== ew || mesh.material[7] !== ei) { mesh.material[MAT.skin] = m; mesh.material[6] = ew; mesh.material[7] = ei; mesh.material = mesh.material.slice() } };
+    if (mesh.material[MAT.skin] !== m || mesh.material[6] !== ew || mesh.material[7] !== ei) { mesh.material[MAT.skin] = m; mesh.material[6] = ew; mesh.material[7] = ei; mesh.material = mesh.material.slice(); bodyVertexColors(mesh.material) } };
   f.rebuild = () => { f.buildKey = null; f.setBuild(...f.buildArgs) };
   LIVE.add(new WeakRef(f));
   if (opts.num != null) f.setNum(opts.num);
@@ -1311,7 +1326,7 @@ function makeRealPlayer(opts, A) {
   const MO_ORDER = []; { const walk = i => { MO_ORDER.push(i); PAR.forEach((p, k) => { if (p === i) walk(k) }) }; walk(0) }
   const PX = [up, hg, l0, l1, a0, a1, hips];
   const proxyKey = () => { let k = g.position.x + ',' + g.position.z; for (const o of PX) k += ',' + o.quaternion.x + ',' + o.quaternion.y + ',' + o.quaternion.z + ',' + o.quaternion.w + ',' + o.scale.y; return k };
-  let moDirty = false;
+  let moDirty = false; const _moE = new THREE.Euler();
   const moS = { q: [], p: new THREE.Vector3(), p0: new THREE.Vector3() }, moW = [], moT = bones.map(() => new THREE.Quaternion()), moSet = bones.map(() => false), _ml = new THREE.Quaternion();
   function moClear() { for (const i of MO_FREE) bones[i].quaternion.identity(); bones[0].position.copy(rootRest); moDirty = false }
   function moApply(m) {
@@ -1328,6 +1343,9 @@ function makeRealPlayer(opts, A) {
       _ml.copy(p < 0 ? moT[i] : _q4.copy(moT[p]).invert().multiply(moT[i]));
       const lg = MO_LEG[i]; bones[i].quaternion.slerp(_ml, m.lw && lg >= 0 ? m.lw[lg] : m.w);
     }
+    /* #941 part 8: the per-pitcher trunk tilt, in rig axes: spine' = root^-1 * R * root * spine (the spine hangs off the root bone) */
+    if (m.tilt && (m.tilt.x || m.tilt.z)) { _ml.setFromEuler(_moE.set(m.tilt.x * m.w, 0, m.tilt.z * m.w)); const q0 = bones[0].quaternion;
+      bones[B.spine].quaternion.premultiply(_q4.copy(q0).invert().multiply(_ml).multiply(q0)) }
     /* Hips travel in hip heights, measured from the clip's start spot; the caller's own stride (dz) comes back off */
     /* The root bone sits on the floor: its turn (the hips') pivots about the pelvis joint instead */
     const hh = pelvisAt.y, k = f.k || 1;

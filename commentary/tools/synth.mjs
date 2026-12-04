@@ -11,6 +11,7 @@
 //   --cap: stop requesting once the estimated cost of this run reaches this many US$ (exit 1)
 //   --only: make just these ids again, even when the file is there and up to date (a clip that came
 //           back far too long); every other line is left alone
+//   manifest.json keeps each kept clip's `dur` (seconds); a clip already there without one gets it on its next skip.
 //   input json: [{role, tone, text, id?, voice?, ctx?}]
 // Context (#108): `ctx` (written by make-sheet.mjs) tells the voice where the line sits, for delivery only:
 //   "neutral" = a row reused in other games (one fixed text, so the clip fits anywhere);
@@ -31,6 +32,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sameWords } from './transcript.mjs';
+import { fillDur } from './manifest-dur.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const args = process.argv.slice(2);
@@ -228,7 +230,7 @@ for (const l of lines) {
   const prev = manifest[id];
   const prevOk = existsSync(file) && prev && sameWords(prev.transcript, l.text);
   if (prevOk && !only) {
-    if (prev.hash === h) { counts.skipped++; console.log(`skip   ${id}`); continue; }
+    if (prev.hash === h) { if (!(prev.dur > 0) && fillDur(manifest, outDir).length) saveManifest(); counts.skipped++; console.log(`skip   ${id}`); continue; }
     if (!redo) { counts.stale++; console.log(`STALE  ${id} (voice settings changed; use --redo to regenerate)`); continue; }
   }
   if (existsSync(file) && !prevOk) console.log(`again  ${id} (the clip there does not say the line)`);
@@ -245,6 +247,7 @@ for (const l of lines) {
     }
     renameSync(tmp, file);
     manifest[id] = { hash: h, role: l.role, model: r.model, voice: l.voice || r.voice, tone: l.tone, text: l.text, transcript: got.transcript, transcriptMatch: true };
+    fillDur(manifest, outDir);   /* `dur`: the bank booth plays a clip only with its length (#605) */
     saveManifest();
     counts.made++; done = true;
     console.log(`made   ${id}${t > 1 ? ` (try ${t})` : ''}`);
