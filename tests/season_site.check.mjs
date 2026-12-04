@@ -14,7 +14,7 @@ const { siteFile, seasonAt, dayIndex, health } = await imp('league/season_site.j
 const { runSeason, runSeasons, siteRosters, siteSerialize, PLAYERS_IN, MIN_SITE_DAYS } = await imp('league/tools/season_run.mjs');
 const { readFileSync } = await import('node:fs');
 const { combine } = await imp('ui/site/shared.js');
-const { view } = await imp('ui/site/home.js');
+const { view, trialPanel } = await imp('ui/site/home.js');
 const problems = [], bad = s => problems.push(s), eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) bad(`${m}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); };
 
 /* determinism: the tool twice, byte for byte, and equal to the in-process run */
@@ -101,6 +101,19 @@ const p2 = view({ ...combine({ teams, trial: hand2 }), today: '2026-12-03' });
 for (const want of ['第 2 季 <b class="num">1/2</b>', '昨晚']) if (!p2.includes(want)) bad(`home on season 2 night 1: missing ${want}`);
 const real = view({ ...combine({ teams, trial: file }), today: '2026-11-28' });
 if (!real.includes('<b class="num">1/') || real.includes('昨晚')) bad('home on opening day: day 1, no last night');
+
+/* #1379: one standings table. While a 熱身賽季 runs, 戰績 shows its standings (A 1-0, D 1-0, B 0-1, C 0-1 after night 0) and the
+ * panel drops its own table; before the start and with no file the 戰績 table stays on the ledger records. */
+const rowsOf = html => [...html.matchAll(/<tr><td class="num rk">(\d+)<\/td><td>.*?>([A-D])隊<\/a><\/td><td class="num">(\d+)<\/td><td class="num">(\d+)<\/td>/g)].map(m => `${m[1]} ${m[2]} ${m[3]}-${m[4]}`);
+eq(rowsOf(page), ['1 A 1-0', '2 D 1-0', '3 B 0-1', '4 C 0-1'], 'home 戰績 = 熱身賽季 standings');
+if ((page.match(/<table/g) || []).length !== 1) bad('home: exactly one standings table while a 熱身賽季 runs');
+if (!page.includes('<small class="tier">一軍</small>')) bad('home: last night\'s score must say 一軍');
+const ledgerTeams = { season: '0', teams: ['A', 'B', 'C', 'D'].map((id, i) => ({ id, name: id + '隊', record: { w: i === 2 ? 1 : 0, l: i === 3 ? 1 : 0 } })) };
+const pre = view({ ...combine({ teams: ledgerTeams, trial: hand }), today: '2026-11-30' });
+eq(rowsOf(pre)[0], '1 C 1-0', 'home before the 熱身賽季 start: 戰績 from the ledger');
+eq((pre.match(/<table/g) || []).length, 2, 'home before the start: panel keeps its zero table, 戰績 stays the ledger');
+eq(rowsOf(view({ ...combine({ teams: ledgerTeams }), today: '2026-12-02' }))[0], '1 C 1-0', 'home with no 熱身賽季 file: 戰績 from the ledger');
+if (!trialPanel({ ...combine({ teams, trial: hand }), today: '2026-12-02' }).includes('<table')) bad('trialPanel alone keeps its standings table');
 
 const hp = view({ ...combine({ teams, trial: hand }), today: '2026-12-02', hour: 5 });
 if (!hp.includes('12/1・2 場<span class="dev-only">・引擎 x') || hp.includes('class="health stale"')) bad('home: health line missing or red on a fresh file');
