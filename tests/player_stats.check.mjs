@@ -16,6 +16,7 @@ import { view as minorsView } from '../ui/site/minors.js';
 import { filterOf, sortOf, statValOf } from '../ui/site/shared.js';
 import { STAT_NONE, LOG_TITLE, CAREER_TITLE } from '../ui/site/me.js';
 import { nightDate } from '../league/season_site.js';
+import { guideStats, statOrder } from '../ui/guide_stats.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const bad = [], fail = m => bad.push(m), eq = (a, b, m) => { if (a !== b) fail(`${m}: got ${a}, want ${b}`); };
@@ -178,6 +179,28 @@ for (const g of tg.games) if (!nightsWithRows.has(g.day)) { fail(`night ${g.day}
   if (!html.includes('aria-label="排序"') || !html.includes('#minors/all~hr') || !html.includes('#minors/p~avg')) fail('minors tab has no sort row that keeps the key');
   if (!html.includes('href="#minors/all~avg/a1"')) fail('a card link must keep the sort key');
   if (val('p1', pl.p1, 'avg') != null || val('a1', pl.a1, 'ra9') != null) fail('a key for the other role has no number');
+}
+
+/* #1380 part 3: the 名鑑 (guide.html) lines come from the same file; no file / season not begun = none; ra9 lowest first, no number last */
+{
+  const T = rd('league/site/season.json'), S = rd('league/site/player_stats.json');
+  if (guideStats(null, S, '2026-12-03') || guideStats(T, null, '2026-12-03') || guideStats(T, S, '') || guideStats(T, S, '2000-01-01')) fail('guide: no file, no date or a season not begun must give no stats');
+  const g = guideStats(T, S, '2026-12-03');
+  if (!g) fail('guide: shipped files give no stats on 2026-12-03');
+  else {
+    const hit = Object.keys(S.players).find(id => g.val({ id }, false, 'h') > 0), pit = Object.keys(S.pitchers).find(id => g.val({ id }, true, 'ip') > 0);
+    if (!hit || !pit) fail('guide: no batter or pitcher with a line in the shipped file');
+    else {
+      const bl = g.line({ id: hit }, false), pl = g.line({ id: pit }, true);
+      if (bl.map(x => x[0]).join() !== '打擊率,安打,全壘打' || bl.length !== g.bat.length) fail('guide: batter line labels');
+      if (pl.map(x => x[0]).join() !== '局,RA9,三振' || pl.length !== g.pit.length) fail('guide: pitcher line labels');
+      if (g.val({ id: hit }, true, 'ra9') != null || g.val({ id: pit }, false, 'avg') != null) fail('guide: a key of the other role has no number');
+    }
+    if (g.line({ id: 'nobody' }, false) !== null || g.val({ id: 'nobody' }, false, 'avg') !== null) fail('guide: a player with no game has no line');
+  }
+  const sorted = [['a', 2], ['b', null], ['c', 5]].sort((x, y) => statOrder(x[1], y[1], 'hr')).map(x => x[0]).join(), low = [['a', 2], ['b', null], ['c', 5]].sort((x, y) => statOrder(x[1], y[1], 'ra9')).map(x => x[0]).join();
+  if (sorted !== 'c,a,b' || low !== 'a,c,b') fail(`guide: stat order, got ${sorted} / ${low}`);
+  if (!/guideStats\(/.test(readFileSync(path.join(ROOT, 'ui/guide.js'), 'utf8'))) fail('guide.js does not use guideStats');
 }
 
 const src = readFileSync(path.join(ROOT, 'league/player_stats.js'), 'utf8');
