@@ -28,6 +28,10 @@ if (doorCount(member) !== 0 || member.includes('創團')) bad('member: no 創團
 /* legacy account holding both roles: player view + 我的球團 */
 const dual = view({ players: P, myGuild: { id: 'g3', name: '老團', lead: true } }, 'b1');
 if (!dual.includes('<h2>A') || !dual.includes(`${MY_GUILD}：老團`)) bad('dual legacy: player view and 我的球團 both');
+/* #1398: a remembered id that the site data does not hold: still the three doors, 管理球員 and the guild card */
+const ghost = view({ players: P, myGuild: { id: 'g5', name: '遠方團', lead: false } }, 'zz9');
+if (doorCount(ghost) !== 3 || !ghost.includes(`${MY_GUILD}：遠方團`) || !ghost.includes('管理球員')) bad('unknown id: doors, 管理球員 and 我的球團 must show');
+if (doorCount(view({ players: P }, 'zz9')) !== 3) bad('unknown id without a guild: still three doors');
 /* a guild name is escaped */
 if (view({ players: {}, myGuild: { id: 'g4', name: '<b>x', lead: true } }, '').includes('<b>x')) bad('guild name must be escaped');
 /* #1392: the top tab is 「我的」 (site-data.js TABS and the sitebar), never 我的球員 */

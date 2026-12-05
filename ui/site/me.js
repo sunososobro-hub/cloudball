@@ -108,7 +108,8 @@ export const lightsRow = p => { if (p.system === true || !('place' in p)) return
 export function view(d, id, sub) {
   const p = id != null && id !== '' ? d.players[id] : null;
   if (!id) return d.myGuild && d.myGuild.lead ? empty(LEAD_NONE) + guildCard(d.myGuild) : empty('還沒有球員') + doors();
-  if (!p) return empty('找不到球員') + agentEntry('建立球員');
+  /* #1398: a remembered id the site data does not hold (older than the newest page, or stale) still gets the create menu, 管理球員 and the 我的球團 card */
+  if (!p) return empty('找不到球員') + doors() + agentEntry('管理球員') + guildCard(d.myGuild);
   if (sub === 'train') return trainShell;
   const where = p.team == null ? TIER_LABEL[p.tier === 2 ? 2 : 3] : p.tier === 3 ? TIER_LABEL[3] : `${esc(teamName(d, p.team))}　${esc(TIER_LABEL[p.tier] || '')}`;
   const trainEntry = '<p class="agent-entry"><a href="#me/train">訓練</a></p>';
