@@ -23,7 +23,7 @@ const store = { load: k => { try { return localStorage.getItem(k); } catch (e) {
 function draw() {
   const tab = tabOf();
   $('tabs').innerHTML = TABS.map(([k, label]) => `<a role="tab" href="#${k}" aria-selected="${k === tab}">${label}</a>`).join('');
-  if (tab === 'me') loadGuild();
+  if (tab === 'me') { loadGuild(); loadMine(); }
   const mine = data.players[myId], onMe = tab === 'me' && mine && !parts()[1], seenK = Number(store.load(SEEN_KEY + myId));   /* #1093 part 4: 覺醒 wins show once per browser: draw them, then remember the newest roll */
   if (onMe) data.rollSeen = Number.isFinite(seenK) ? seenK : 0;
   if (onMe) data.rollClips = readBook(store.load(CLIPS_KEY + myId));   /* #1299 part d2: this browser's kept 友誼賽 clips, for 看覺醒 */
@@ -45,6 +45,22 @@ async function loadGuild() {
   const g = b && b.ok && b.guild;
   if (!g || !g.name) return;
   data.myGuild = { id: g.id, name: g.name, lead: Array.isArray(g.members) && g.members.some(m => m && m.me && m.leader) };
+  if (tabOf() === 'me') draw();
+}
+/* #1398 E2: the site data holds only the newest page of created players, so an older player's remembered id is missing. Once per load, on the
+ * 我的 tab after the data came in, a missing id asks GET /api/player with the key (one keyed D1 row): his row is merged in (a different id = the
+ * account's real player, remembered instead); no player on the account = a stale id, forgotten, the create menu shows. No key or no answer = unchanged. */
+let mineAsked = false, loaded = false;
+async function loadMine() {
+  if (mineAsked || !loaded || !myId || data.players[myId] || sampleOr(globalThis.SITE, '/api/player', {})) return;
+  let key = null; try { key = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage blocked */ }
+  if (!key) return; mineAsked = true;
+  let b = null; try { const res = await fetch('/api/player', { headers: { authorization: `Bearer ${key}` }, cache: 'no-store' }); b = res.ok ? await res.json() : null; } catch (e) { b = null; }
+  if (!b || b.ok !== true) return;
+  const row = b.player, id = row && (row.id ?? (row.player && row.player.id));
+  if (row && id != null && id !== '') { data = mergeCreated(data, [row]); if (!data.players[id]) return; myId = String(id); store.save(MY_PLAYER_KEY, myId); }
+  else if (!row) { myId = ''; try { localStorage.removeItem(MY_PLAYER_KEY); } catch (e) { /* storage blocked */ } }
+  else return;
   if (tabOf() === 'me') draw();
 }
 /* 換球員 / 解約 (#435): one POST with the browser's agent key; the player id is kept so the former agent can 取回 him on agent.html */
@@ -88,4 +104,4 @@ const grownRoster = d => ({ ...d, players: growRoster(d.players, taipeiDay()) })
 const taipeiDay = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 /* #978 part 6: NPC leavers sent to the 自由市場, from the public night files of the last LOCK_LOOKBACK nights (static files, no D1 read); none = no rows */
 const leavers = () => Promise.all(lockPaths(taipeiDay()).map(p => get(p.replace('/lock-', '/night-')))).then(fs => freeLeavers(movesFrom(fs.filter(Boolean), Infinity))).catch(() => []);
-Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE), leavers()]).then(r => { const prevGuild = data.myGuild; data = mergeLeavers(mergeCreated(grownRoster(combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]])))), r[KEYS.length]), r[KEYS.length + 2]); data.today = taipeiDay(); if (prevGuild) data.myGuild = prevGuild; data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; draw(); });
+Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE), leavers()]).then(r => { const prevGuild = data.myGuild; data = mergeLeavers(mergeCreated(grownRoster(combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]])))), r[KEYS.length]), r[KEYS.length + 2]); data.today = taipeiDay(); if (prevGuild) data.myGuild = prevGuild; data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; loaded = true; draw(); });
