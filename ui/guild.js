@@ -21,6 +21,7 @@ import { guildRecord, recordText, entryText, STANDINGS_URL, nightUrl, lockUrlOf,
 import { lockUrl, versusOpponents } from '../league/guild_versus.js';
 import { logLines } from '../league/guild_log.js';
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
+import { coachNote } from './guild_coach.js';
 import { guildRoles, NPC_REF } from '../league/system_guild.js';
 import { lineupSeats, ROTATION_SLOTS } from '../league/guild_lineup_view.js';
 import { GUILD_SEATS } from '../league/guild_seats.js';
@@ -530,5 +531,6 @@ async function start() {
   palette = Array.isArray(r.body.colors) ? r.body.colors : []; say('');
   role.hasPlayer = typeof r.body.hasPlayer === 'boolean' ? r.body.hasPlayer : null; role.leadGames = Number.isInteger(r.body.leadGames) ? r.body.leadGames : 0; $('mine').hidden = true; $('maker').hidden = true;
   if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : [], r.body.market, r.body.hasPlayer === true, r.body.free || null);
+  { const n = coachNote(location.hash, !!r.body.guild); if (n && !$('maker').hidden) $('maker').prepend(el('p', 'left', n)); }
 }
 start();
