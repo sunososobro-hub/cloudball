@@ -1,16 +1,16 @@
-/* #1029 / #1303 part 1: 我的球員 doors, one role per account. No role: two doors (建立球員 -> agent.html, 創團 -> guild.html; the NPC 總教練 note behind ⓘ). A 領隊 (d.myGuild.lead):
+/* #1029 / #1303 part 1: 我的球員 doors, one role per account. No role: three doors (建立球員 -> agent.html, 創領隊 = 創團 -> guild.html, 創教練 -> guild.html#coach; the NPC 總教練 note behind ⓘ). A 領隊 (d.myGuild.lead):
  * no 建立球員 door, a 我的球團 card. A player: no 創團 door and no guild hint; a member gets a plain 我的球團 link. A legacy account with both: player view + 我的球團.
  * Usage: node tests/me_doors.check.mjs */
-import { view, GUILD_PAGE, AGENT_PAGE, DOOR_PLAYER, DOOR_GUILD, GUILD_NOTE, MY_GUILD, LEAD_NONE } from '../ui/site/me.js';
+import { view, GUILD_PAGE, AGENT_PAGE, DOOR_PLAYER, DOOR_GUILD, DOOR_COACH, GUILD_NOTE, MY_GUILD, LEAD_NONE } from '../ui/site/me.js';
 const bad = m => { console.error('FAIL', m); process.exit(1); };
 const doorCount = h => (h.match(/class="door"/g) || []).length;
 /* no role */
 const none = view({ players: {} }, '');
-if (doorCount(none) !== 2) bad('no role: exactly two doors');
+if (doorCount(none) !== 3) bad('no role: exactly three doors (#1392)');
 if (!none.includes(`href="${AGENT_PAGE}"`) || !none.includes(`href="${GUILD_PAGE}"`)) bad('doors must link agent.html and guild.html');
-if (!none.includes(DOOR_PLAYER[0]) || !none.includes(DOOR_GUILD[0])) bad('door labels missing');
+if (!none.includes(DOOR_PLAYER[0]) || !none.includes(DOOR_GUILD[0]) || !none.includes(DOOR_COACH[0]) || !none.includes(`href="${GUILD_PAGE}#coach"`)) bad('door labels missing');
 if (none.includes('總教練你自己當') || !GUILD_NOTE.includes('電腦') || !none.includes(GUILD_NOTE)) bad('創團 door must say the NPC holds 總教練');
-if ([DOOR_PLAYER[0], DOOR_GUILD[0], MY_GUILD.replace(/^\S+ /, '')].some(l => [...l].length > 4)) bad('labels <= 4 characters (#1296)');
+if ([DOOR_PLAYER[0], DOOR_GUILD[0], DOOR_COACH[0], MY_GUILD.replace(/^\S+ /, '')].some(l => [...l].length > 4)) bad('labels <= 4 characters (#1296)');
 /* 領隊 without a player */
 const lead = view({ players: {}, myGuild: { id: 'g1', name: '藍鳥會', lead: true } }, '');
 if (doorCount(lead) !== 0) bad('領隊: no door at all (no 建立球員, no second 創團)');
@@ -30,4 +30,9 @@ const dual = view({ players: P, myGuild: { id: 'g3', name: '老團', lead: true 
 if (!dual.includes('<h2>A') || !dual.includes(`${MY_GUILD}：老團`)) bad('dual legacy: player view and 我的球團 both');
 /* a guild name is escaped */
 if (view({ players: {}, myGuild: { id: 'g4', name: '<b>x', lead: true } }, '').includes('<b>x')) bad('guild name must be escaped');
+/* #1392: the top tab is 「我的」 (site-data.js TABS and the sitebar), never 我的球員 */
+import { TABS } from '../ui/site-data.js';
+import { readFileSync } from 'node:fs';
+if (TABS.find(t => t[0] === 'me')[1] !== '我的') bad('tab #me must read 我的');
+if (!readFileSync(new URL('../ui/sitebar.js', import.meta.url), 'utf8').includes("['me', '我的']")) bad('sitebar tab #me must read 我的');
 console.log('me_doors ok');
