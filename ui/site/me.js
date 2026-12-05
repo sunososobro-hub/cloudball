@@ -1,4 +1,4 @@
-/* 我的球員 tab (#335, split in #344): the visitor's own player, looked up by the id the browser remembers. Pure: `view(data, myId)`. */
+/* 「我的」 tab (was 我的球員; #1392: renamed, the empty state is the create menu 創球員 / 創領隊 / 創教練; 創團 = the 創領隊 door -> guild.html) (#335, split in #344): the visitor's own player, looked up by the id the browser remembers. Pure: `view(data, myId)`. */
 import { esc, empty, teamName, pos, abilityText, TIER_LABEL, ABILITY_LABEL, leagueOveralls, badgeOf } from './shared.js';
 import { trainShell, callupText } from './train.js';
 import { PLACE_TEXT, lacksHtml } from '../place_text.js';
@@ -60,9 +60,9 @@ export const AGENT_PAGE = 'agent.html';
 /* #1029: no player yet = two side-by-side doors (a player / a guild as 領隊). #1303 part 1: one account = one role. `d.myGuild` ({ id, name, lead }, from
  * GET /api/guild, site-page.js; absent = none or unknown) decides: a 領隊 gets a 我的球團 card and no 建立球員 door; a player gets no 創團 door (a member a
  * plain 我的球團 link). The 領隊 is never 總教練: the NPC holds that seat until a real person takes it (GUILD_NOTE, behind ⓘ, #1296). */
-export const GUILD_PAGE = 'guild.html', DOOR_PLAYER = ['建立球員', '🧢'], DOOR_GUILD = ['創團', '🏟'], MY_GUILD = '🏟 我的球團';
+export const GUILD_PAGE = 'guild.html', DOOR_PLAYER = ['建立球員', '🧢'], DOOR_GUILD = ['創領隊', '🏟'], DOOR_COACH = ['創教練', '📋'], MY_GUILD = '🏟 我的球團';
 export const GUILD_NOTE = '創團的人當領隊；總教練先由電腦當，等真人來接。', LEAD_NONE = '你是領隊';
-const doors = () => `<div class="doors"><a class="door" href="${AGENT_PAGE}"><span class="ico" aria-hidden="true">${DOOR_PLAYER[1]}</span><b>${DOOR_PLAYER[0]}</b></a><a class="door" href="${GUILD_PAGE}"><span class="ico" aria-hidden="true">${DOOR_GUILD[1]}</span><b>${DOOR_GUILD[0]}</b></a></div>${info(GUILD_NOTE)}`;
+const doors = () => `<div class="doors"><a class="door" href="${AGENT_PAGE}"><span class="ico" aria-hidden="true">${DOOR_PLAYER[1]}</span><b>${DOOR_PLAYER[0]}</b></a><a class="door" href="${GUILD_PAGE}"><span class="ico" aria-hidden="true">${DOOR_GUILD[1]}</span><b>${DOOR_GUILD[0]}</b></a><a class="door" href="${GUILD_PAGE}#coach"><span class="ico" aria-hidden="true">${DOOR_COACH[1]}</span><b>${DOOR_COACH[0]}</b></a></div>${info(GUILD_NOTE)}`;
 const guildCard = g => g && g.name ? `<p class="agent-entry my-guild"><a href="${GUILD_PAGE}">${MY_GUILD}：${esc(g.name)}</a></p>` : '';
 const agentEntry = label => `<p class="agent-entry"><a href="${AGENT_PAGE}">${esc(label)}</a></p>`;
 /* #435: 換球員 / 解約 (wired in site-page.js; the server does the release, functions/api/player/release.js) */

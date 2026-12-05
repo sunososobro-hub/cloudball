@@ -3,7 +3,7 @@
  * index.html draws the same pills itself (`#tabs`, ui/site-page.js); `NAV` below must keep the keys of `TABS` in ui/site-data.js
  * (tests/sitebar.check.mjs compares them). Style: `.sitebar` in ui/guide.css. */
 (function (root) {
-  var NAV = [['home', '首頁'], ['teams', '球團'], ['games', '比賽影片'], ['me', '我的球員'], ['minors', '二軍'], ['fa', '自由市場']];
+  var NAV = [['home', '首頁'], ['teams', '球團'], ['games', '比賽影片'], ['me', '我的'], ['minors', '二軍'], ['fa', '自由市場']];
   function html(current) {
     return '<header class="sitebar"><a class="mark" href="index.html#home">雲端職棒</a>'
       + '<nav aria-label="雲端職棒">' + NAV.map(function (t) {
