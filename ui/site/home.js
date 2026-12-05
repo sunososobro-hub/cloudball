@@ -4,14 +4,14 @@
 import { esc, safeUrl, empty, teamOf, teamName, teamCss, tierOneRows, meanOverall, bestOf, logoImg } from './shared.js';
 import { replayLink, GAME_PAGE } from './games.js';
 import { AGENT_PAGE } from './me.js';
-import { seasonAt, health } from '../../league/season_site.js';
+import { seasonAt, health, nightDate } from '../../league/season_site.js';
 import { farmGameOn, farmUrl } from '../../league/farm.js';
 import { trialUrl } from '../../league/trial_games.js';
 import { TEAMS } from '../../league/teams.js';
 
 const finished = g => g && Array.isArray(g.score) && g.score.length === 2;
 const newestFirst = games => games.filter(finished).map((g, i) => [g, i]).sort((a, b) => String(b[0].date).localeCompare(String(a[0].date)) || b[1] - a[1]).map(x => x[0]);
-const recText = t => (t && t.record ? `${esc(t.record.w)}–${esc(t.record.l)}` : '');
+const recText = (t, d) => { const r = t && (d ? recordOf(d, t) : t.record); return r ? `${esc(r.w)}–${esc(r.l)}` : ''; };
 const strengthOf = (d, t) => { const m = meanOverall(tierOneRows(d, t)); return m == null ? null : m.toFixed(1); };
 
 /* ranks by wins; teams with the same wins share a rank and the next rank skips (1, 1, 3) */
@@ -26,7 +26,7 @@ const goButton = g => `<p class="acts"><a class="btn go" href="${esc((g && repla
 /* scoreboard hero (#1025): two rows like a broadcast score bug, away on top; the winner's row is marked */
 function hero(d, g) {
   const [h, a] = g.score, win = Number(h) > Number(a) ? g.home : Number(a) > Number(h) ? g.away : '';
-  const row = (id, score) => `<div class="sb-row${id === win ? ' win' : ''}">${logoImg(id, 128, 'lg', teamName(d, id), true)}<span class="sd"><b class="tn">${esc(teamName(d, id))}</b><span class="rc">${recText(teamOf(d, id)) || '&nbsp;'}</span></span><b class="sc num">${esc(score)}</b></div>`;
+  const row = (id, score) => `<div class="sb-row${id === win ? ' win' : ''}">${logoImg(id, 128, 'lg', teamName(d, id), true)}<span class="sd"><b class="tn">${esc(teamName(d, id))}</b><span class="rc">${recText(teamOf(d, id), d) || '&nbsp;'}</span></span><b class="sc num">${esc(score)}</b></div>`;
   return `<section class="hero" aria-label="最新一場"><p class="eyebrow">${g.date ? esc(g.date) : ''}<span class="fin">終</span></p><div class="sb">${row(g.away, a)}${row(g.home, h)}</div>${goButton(g)}</section>`;
 }
 /* no finished game yet: the hero still carries 進球場 */
@@ -41,9 +41,26 @@ export function homeStandings(d) {
   if (!s) return standings(d);
   return s.standings.map(({ id, w, l }, i) => ({ t: teamOf(d, id) || { id, name: teamName(d, id) }, w, l, rank: i + 1 }));
 }
+/* #1393: the 戰績 table and the team cards read one source: the 熱身賽季 standings while one runs, else the ledger record */
+export const recordOf = (d, t) => { const r = trialOf(d) ? homeStandings(d).find(x => x.t.id === t.id) : null; return r ? { w: r.w, l: r.l } : t.record; };
+/* #1393: every game the 戰績 table counts, newest night first, each with its 重播 link (trial_games.json, rule 24: never the ledger); no score in the text */
+export function trialGameList(d) {
+  const s = trialOf(d);
+  if (!s) return [];
+  const seasonOf = n => (Number.isInteger(n.season) ? n.season : 1), out = [];
+  for (const n of d.trial.nights.slice().sort((a, b) => b.day - a.day)) {
+    if (seasonOf(n) !== s.season || n.day >= s.day) continue;
+    n.games.forEach((g, slot) => out.push({ date: nightDate(d.trial.start, n.day), away: g.away, home: g.home, url: trialUrl(n.day, slot) }));
+  }
+  return out;
+}
+function gameList(d) {
+  const items = trialGameList(d).map(g => `<li><span class="num">${esc(g.date)}</span> ${esc(teamName(d, g.away))} <span class="at">對</span> ${esc(teamName(d, g.home))}<a class="farm-replay" href="${esc(g.url)}">重播</a></li>`).join('');
+  return items ? `<ul class="gl rp" aria-label="重播">${items}</ul>` : '';
+}
 function table(d) {
   const rows = homeStandings(d).map(({ t, w, l, rank }) => `<tr><td class="num rk">${rank}</td><td><a class="tl" href="#teams/${encodeURIComponent(t.id)}">${logoImg(t.id, 128, 'lg', t.name)}${esc(t.name)}</a></td><td class="num">${w}</td><td class="num">${l}</td><td class="num">${esc(strengthOf(d, t) ?? '—')}</td></tr>`).join('');
-  return `<section aria-label="戰績"><h2 class="sec">戰績</h2><div class="tblscroll"><table class="dt st"><thead><tr><th>#</th><th>隊</th><th>勝</th><th>敗</th><th>戰力</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  return `<section aria-label="戰績"><h2 class="sec">戰績</h2><div class="tblscroll"><table class="dt st"><thead><tr><th>#</th><th>隊</th><th>勝</th><th>敗</th><th>戰力</th></tr></thead><tbody>${rows}</tbody></table></div>${gameList(d)}</section>`;
 }
 
 const person = (rows, role) => { const p = bestOf(rows, role); return p ? `${esc(p.name)}${p.overall != null ? ` <b class="num">${esc(p.overall)}</b>` : ''}` : '—'; };
@@ -51,7 +68,7 @@ function teamCards(d) {
   const cards = d.teams.map(t => {
     const rows = tierOneRows(d, t);
     const st = strengthOf(d, t);
-    return `<a class="hc" href="#teams/${encodeURIComponent(t.id)}"><span class="blk" style="--tc:${teamCss(t.id)}">${logoImg(t.id, 512, 'lg', t.name)}<b>${esc(t.name)}</b>${st ? `<span class="pw"><small>戰力</small><b class="num">${esc(st)}</b></span>` : ''}</span><span class="rec num">${recText(t)}</span><dl><div><dt>王牌</dt><dd>${person(rows, 'P')}</dd></div><div><dt>主砲</dt><dd>${person(rows, 'B')}</dd></div></dl></a>`;
+    return `<a class="hc" href="#teams/${encodeURIComponent(t.id)}"><span class="blk" style="--tc:${teamCss(t.id)}">${logoImg(t.id, 512, 'lg', t.name)}<b>${esc(t.name)}</b>${st ? `<span class="pw"><small>戰力</small><b class="num">${esc(st)}</b></span>` : ''}</span><span class="rec num">${recText(t, d)}</span><dl><div><dt>王牌</dt><dd>${person(rows, 'P')}</dd></div><div><dt>主砲</dt><dd>${person(rows, 'B')}</dd></div></dl></a>`;
   }).join('');
   return `<section aria-label="四個球團"><h2 class="sec">球團</h2><div class="hcards">${cards}</div></section>`;
 }
