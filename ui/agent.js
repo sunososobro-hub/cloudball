@@ -11,7 +11,7 @@ import { claimBox } from './claimbox.js';
 import { TEAMS } from '../league/teams.js';
 import { ratingRow } from './bars.js';
 import { attachCompare } from './compare.js';
-import { specOfChoice, specOfRow, LOOK_CHIPS, LOOK_LEGEND } from './preview-spec.js';
+import { makerSpec, specOfRow, LOOK_CHIPS, LOOK_LEGEND } from './preview-spec.js';
 import { needsOf, slotLine, abilityTag, compareLine, overallOfPoints, RBI_NOTE, WORD } from '../league/needs.js';
 
 const KEY_NAME = 'cloudball.agentKey';
@@ -172,6 +172,7 @@ export const PITCH_LINE = n => n <= 1 ? '一種球：升最快' : n === 2 ? '兩
 function buildMaker(key, state) {
   const s = $('maker'); s.replaceChildren();
   const draw = { n: 0, name: '', busy: false };
+  const faceSeed = crypto.getRandomValues(new Uint32Array(1))[0].toString(36);   /* #1407: the preview face, drawn once; the name never shapes it */
   let place = DEFAULT_PLACE;   /* #438: not part of the choice validateCreate judges; posted beside it */
   const form = el('div'), nameBox = el('div', 'namebox'), nameText = el('b', null, '…');
   nameBox.append(nameText);   /* #1132: no redraw button; the name is typed, or this one drawn once */
@@ -205,7 +206,7 @@ function buildMaker(key, state) {
   };
   const shownName = () => typed.value.trim() || draw.name;
   const choice = () => typed.value.trim() ? { ...state, name: typed.value.trim() } : { ...state, nameDraw: draw.n };
-  const look = () => { showPreview({ ...specOfChoice(choice()), seed: shownName() }, shownName() ? `${shownName()}（還沒建立）` : '你正在捏的球員', true); cardLive(); };   /* the same object that is posted */
+  const look = () => { showPreview(makerSpec(choice(), faceSeed), shownName() ? `${shownName()}（還沒建立）` : '你正在捏的球員', true); cardLive(); };   /* the same object that is posted */
   const refresh = () => {
     const keys = pointKeys(state), free = budgetOf(state) - keys.reduce((t, k) => t + state.points[k], 0);
     left.textContent = free ? `剩 ${free} 點` : '✓'; left.classList.toggle('ok', !free);
