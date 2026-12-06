@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CREATE, makePlayer, validateCreate } from '../league/freeagents.js';
-import { specOfChoice, specOfRow, sameSpec, snapBody, LOOK_CHIPS, LOOK_LEGEND, KITS, FREE_KIT, POSES, POSE_CLIPS, withDress, kitPaint, PREVIEW_OPEN, yawOfSide, flipSide, flipZoom, frameOf } from '../ui/preview-spec.js';
+import { specOfChoice, specOfRow, makerSpec, sameSpec, snapBody, LOOK_CHIPS, LOOK_LEGEND, KITS, FREE_KIT, POSES, POSE_CLIPS, withDress, kitPaint, PREVIEW_OPEN, yawOfSide, flipSide, flipZoom, frameOf } from '../ui/preview-spec.js';
 
 const problems = [], bad = m => problems.push(m);
 /* points come from CREATE, so a change of the budget or the ability list never breaks this guard */
@@ -17,6 +17,11 @@ const specs = Object.keys(CREATE.builds).map(b => specOfChoice({ ...base, build:
 for (let i = 0; i < specs.length; i++) for (let j = i + 1; j < specs.length; j++) if (sameSpec(specs[i], specs[j])) bad(`builds ${i} and ${j} give the same preview spec`);
 if (sameSpec(specOfChoice(base), specOfChoice({ ...base, bats: 'L' }))) bad('left and right batting side give the same preview spec');
 if (sameSpec(specOfChoice(base), specOfChoice({ ...base, look: { ...base.look, head: 3 } }))) bad('look.head does not change the preview spec');
+/* #1407: the maker's face never follows the name: same choice + same face seed, two typed names (or two drawn names) -> the same spec */
+if (!sameSpec(makerSpec({ ...base, name: '王小明' }, 'k3x'), makerSpec({ ...base, name: '王小明二' }, 'k3x'))) bad('typing a name changes the maker preview (face must not follow the name)');
+if (!sameSpec(makerSpec({ ...base, nameDraw: 0 }, 'k3x'), makerSpec({ ...base, nameDraw: 4 }, 'k3x'))) bad('drawing another name changes the maker preview');
+if (makerSpec({ ...base, name: '王小明' }, 'k3x').seed !== 'k3x') bad('the maker preview must carry its face seed');
+if (sameSpec(makerSpec(base, 'k3x'), makerSpec(base, 'k3y'))) bad('the face seed does not reach the maker preview');
 const pit = { kind: 'pit', role: 'SP', throws: 'L', build: 'slim', look: { head: 1, skin: 0, hair: 0 }, points: even('pit'), nameDraw: 0 };
 if (specOfChoice(pit).hand !== 'L' || specOfChoice(pit).kind !== 'pit') bad('a left-handed pitcher must preview as a left-handed pitcher');
 
