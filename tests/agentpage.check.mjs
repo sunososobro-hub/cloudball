@@ -90,7 +90,7 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   for (const need of ['左外野', '中外野', '右外野', '三壘手', '游擊手', '二壘手', '一壘手', '捕手', '指定打擊', '投手']) if (!texts.includes(need)) bad(`#1137 part 2: the 位置 step lacks 「${need}」`);
   if (texts.includes('打者') || texts.includes('改當投手') || texts.includes('改當打者')) bad('#1408: no 打者 chip and no 改當 swap chips: one picker holds every spot');
   for (const need of ['左打', '右打']) if (!r.dom.maker.all(e => e.tag === 'button').some(b => b.textContent === need)) bad(`#1134: the 位置 step lacks the chip 「${need}」`);
-  if (!buttons(r.dom).includes('標準')) bad('#1137: the 外型 step lacks the 體型 chips');
+  if (!r.dom.maker.all(e => e.className === 'pad').length) bad('#1409: the 外型 step lacks the 身形 pad');
   /* the diagram buttons move state.pos (the posted choice); the pressed one follows; 改當投手 swaps to the role chips and back */
   const pressed = () => r.dom.maker.all(e => e.tag === 'button' && e.dataset.v && e.attrs['aria-pressed'] === 'true' && e.className.includes('chip')).map(b => b.textContent);
   const btn = t => r.dom.maker.all(e => e.tag === 'button' && e.textContent === t)[0];
@@ -107,14 +107,14 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
 {
   const r = await run({}), form = r.dom.maker.children[0];
   const panels = form.children.filter(c => / wiz-step\b/.test(' ' + c.className)), vis = () => panels.map(p => !p.hidden).join();
-  if (panels.length !== 5 || vis() !== 'true,false,false,false,false') bad(`#1137: expected 5 step panels with only the first shown, saw ${panels.length} / ${vis()}`);
+  if (panels.length !== 4 || vis() !== 'true,false,false,false') bad(`#1137/#1409: expected 4 step panels with only the first shown, saw ${panels.length} / ${vis()}`);
   const pills = r.dom.maker.all(e => e.tag === 'ol')[0], pb = pills ? pills.all(e => e.tag === 'button') : [];
-  if (pb.map(b => b.textContent.replace(/^\d /, '')).join() !== '名字,位置,外型,能力,去向') bad('#1137: pills must be 名字 位置 外型 能力 去向');
+  if (pb.map(b => b.textContent.replace(/^\d /, '')).join() !== '名字,位置,外型,去向') bad('#1409: pills must be 名字 位置 外型 去向 (外型 and 能力 are one step)');
   const next = r.dom.maker.all(e => e.tag === 'button' && e.textContent.endsWith(' →'))[0];
   if (!next || next.textContent !== '位置 →') bad('#1137/#1296: the primary button says <next step> →');
-  else { next.onclick(); if (vis() !== 'false,true,false,false,false') bad('#1137: next shows the second step only'); }
-  pb[4] && pb[4].onclick(); if (vis() !== 'false,false,false,false,true') bad('#1137: tapping a pill jumps to its step');
-  if (!panels[4].all(e => e.tag === 'button' && e.textContent === '建立球員').length) bad('#1137: 建立球員 is on the last step');
+  else { next.onclick(); if (vis() !== 'false,true,false,false') bad('#1137: next shows the second step only'); }
+  pb[3] && pb[3].onclick(); if (vis() !== 'false,false,false,true') bad('#1137: tapping a pill jumps to its step');
+  if (!panels[3].all(e => e.tag === 'button' && e.textContent === '建立球員').length) bad('#1137: 建立球員 is on the last step');
   pb[2] && pb[2].onclick(); const draw = r.dom.maker.all(e => e.tag === 'input' && e.attrs['aria-label'] === '球員名字')[0];
   if (draw && draw.value !== '') bad('#1137: typed values stay in the DOM across steps');
 }
