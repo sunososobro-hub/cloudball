@@ -173,3 +173,10 @@ main h2{margin:0 0 10px;font-size:20px}
 .pitch-line{font-weight:600}
 .place-lacks{margin:6px 0 0;font-size:.9em;opacity:.75}
 .place-lacks s{white-space:nowrap;margin-right:6px}
+/* #1409: 身形 pad (x weight, y height) */
+.pad { position: relative; width: 100%; max-width: 320px; aspect-ratio: 1; margin: 6px 0; border: 1px solid currentColor; border-radius: 8px; touch-action: none; background: linear-gradient(to right, transparent 49.7%, rgba(128,128,128,.4) 50%, transparent 50.3%), linear-gradient(to bottom, transparent 49.7%, rgba(128,128,128,.4) 50%, transparent 50.3%); }
+.pad:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.pad-dot { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: currentColor; pointer-events: none; }
+.pad-x, .pad-y { position: absolute; font-size: 12px; opacity: .7; pointer-events: none; }
+.pad-x { left: 6px; bottom: 4px; } .pad-y { right: 6px; top: 4px; }
+.pad-hint { min-height: 1.4em; }

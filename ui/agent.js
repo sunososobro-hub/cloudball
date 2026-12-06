@@ -12,6 +12,7 @@ import { TEAMS } from '../league/teams.js';
 import { ratingRow } from './bars.js';
 import { attachCompare } from './compare.js';
 import { specOfChoice, specOfRow, LOOK_CHIPS, LOOK_LEGEND } from './preview-spec.js';
+import { baseSpread, bodyOfPad, padOfBody, nudge, quadrantOf, QUADRANT_HINT, NUDGE_MAX } from '../league/bodypad.js';
 import { needsOf, slotLine, abilityTag, compareLine, overallOfPoints, RBI_NOTE, WORD } from '../league/needs.js';
 
 const KEY_NAME = 'cloudball.agentKey';
@@ -24,7 +25,7 @@ const BAT_RATINGS = { con: '打擊', pow: '長打', eye: '選球', spd: '速度'
 const PIT_RATINGS = { stuff: '球威', ctrl: '控球', arm: '臂力' };
 const KIND = { bat: '打者', pit: '投手' };
 const FIELD_ORDER = ['CF', 'LF', 'RF', 'SS', '2B', '3B', '1B', 'C'];   /* top to bottom of the field diagram, #1137 part 2 */
-const STEP_NAME = ['名字', '位置', '外型', '能力', '去向'], STEP_HEAD = ['名字', '位置', '外型', '能力', '去向'];   /* #1296: one word per step */
+const STEP_NAME = ['名字', '位置', '外型', '去向'], STEP_HEAD = ['名字', '位置', '外型', '去向'];   /* #1409: 外型 and 能力 are one step */   /* #1296: one word per step */
 /* #438: where a new player starts (league/freeagents.js PLACES), one button each with its one-line text; the server stores it */
 export const PLACE = PLACE_TEXT;   /* #1307 part 4a: shared with ui/site/me.js (ui/place_text.js); placeLabel = label only (#1296), PLACE[p][1] is the long form (tooltip) */
 const NAME_WHY = w => /empty/.test(w) ? '名字不能空白。' : /at most/.test(w) ? `名字最多 ${CREATE_NAME_MAX} 個字。` : /already used/.test(w) ? '這個名字已經是聯盟球員用了，換一個。' : '名字不能有 < > & 引號或控制字元。';
@@ -213,7 +214,7 @@ function buildMaker(key, state) {
     const typedWhy = typed.value.trim() ? nameProblem(typed.value) : '';
     typedMsg.textContent = typedWhy ? NAME_WHY(typedWhy) : ''; typedMsg.classList.toggle('err', !!typedWhy);
     make.disabled = !!validateCreate(choice()).length || !shownName() || draw.busy;
-    const block = typedWhy || !shownName() ? ['名字？', 0] : free ? [`剩 ${free} 點`, 3] : validateCreate(choice()).length ? ['有誤', 1] : null;   /* #1137: say why 建立球員 is off, with a way to the step */
+    const block = typedWhy || !shownName() ? ['名字？', 0] : free ? [`剩 ${free} 點`, 2] : validateCreate(choice()).length ? ['有誤', 1] : null;   /* #1137: say why 建立球員 is off, with a way to the step */
     blockBox.hidden = !block || draw.busy; if (block) { blockMsg.textContent = block[0]; blockGo.dataset.step = String(block[1]); blockGo.textContent = `→ ${STEP_NAME[block[1]]}`; }
     cardLive(); if (step === 1) setHead();
     showNeeds();
@@ -238,21 +239,46 @@ function buildMaker(key, state) {
   swap.onclick = () => { const to = state.kind === 'bat' ? 'pit' : 'bat'; for (const k of Object.keys(state)) delete state[k]; Object.assign(state, defaults(to)); buildFields(); refresh(); look(); };
   const card = el('fieldset', 'field card'), fields = el('div', 'card-rows'), side = el('div', 'pos-side'), more = el('div'), abil = el('div');
   card.append(el('legend', null, '球員類型'), fields);
-  /* #442: body mix (whole percents, sum <= CREATE.bodyMax) and height (whole cm) sliders; presets above fill them */
-  function bodyFields() {
-    const box = el('fieldset', 'field'), grid = el('div', 'pts'), hgrid = el('div', 'pts'), fine = el('details', 'fine'), keys = CREATE.bodyKeys, [lo, hi] = CREATE.htRange.map(h => Math.round(h * 100));
-    box.appendChild(el('legend', null, '身形'));
-    const slider = (label, min, max, value, aria, onset, unit, g = grid) => {
-      const row = el('div', 'pt'), input = el('input'), out = el('output', 'num', value + unit);
-      input.type = 'range'; input.min = min; input.max = max; input.step = 1; input.value = value; input.setAttribute('aria-label', aria);
-      input.oninput = () => { const v = onset(Number(input.value)); input.value = v; out.textContent = v + unit; look(); refresh(); };
-      row.append(el('span', null, label), input, out); g.appendChild(row);
+  /* #1409 part 1: 身形 pad (x weight, y height). It sets the body mix, the height and the base spread of the points (league/bodypad.js);
+   * the ability sliders below nudge single abilities by at most NUDGE_MAX, zero-sum, so the total stays and 綜合 does not climb. */
+  const bodyState = { w: 0.5, h: 0.5, base: {} };
+  function padBlock() {
+    const box = el('fieldset', 'field bodypad'), pad = el('div', 'pad'), dot = el('span', 'pad-dot'), hint = el('p', 'left pad-hint');
+    box.appendChild(el('legend', null, '身形：體重 ↔ 身高'));
+    pad.tabIndex = 0; pad.setAttribute('role', 'group'); pad.setAttribute('aria-label', '身形：左右是體重，上下是身高（方向鍵可調）'); pad.append(el('span', 'pad-x', '輕 ← 體重 → 重'), el('span', 'pad-y', '高 ↑ 身高 ↓ 矮'), dot);
+    const paint = () => {
+      dot.style.left = `${bodyState.w * 100}%`; dot.style.top = `${(1 - bodyState.h) * 100}%`;
+      hint.textContent = QUADRANT_HINT[state.kind][quadrantOf(bodyState.w, bodyState.h)];
     };
-    for (const k of keys) slider(BODY[k], 0, CREATE.bodyMax, state.body[k], BODY[k], v => {   /* stops where the other two leave room */
-      const others = keys.reduce((t, o) => t + (o === k ? 0 : state.body[o]), 0); return (state.body[k] = Math.min(v, CREATE.bodyMax - others)); }, '%');
-    slider('身高', lo, hi, Math.round(state.ht * 100), '身高（公分）', v => { state.ht = v / 100; return v; }, ' cm', hgrid);
-    fine.append(el('summary', null, '細調'), el('p', 'left', `合計 ≤ ${CREATE.bodyMax}%`), grid);   /* #1137: the three body sliders sit behind 細調 */
-    box.append(hgrid, fine); return box;
+    const set = (w, h, quiet) => {
+      bodyState.w = Math.max(0, Math.min(1, w)); bodyState.h = Math.max(0, Math.min(1, h));
+      Object.assign(state, bodyOfPad(bodyState.w, bodyState.h));   /* body {slim,power,heavy} + ht */
+      bodyState.base = baseSpread(state.kind, pointKeys(state), bodyState.w, bodyState.h); state.points = { ...bodyState.base };
+      paint(); abilityBlock(); if (!quiet) { look(); refresh(); }   /* quiet: first build, before the step state exists */
+    };
+    const at = ev => { const r = pad.getBoundingClientRect(); return r && r.width ? set((ev.clientX - r.left) / r.width, 1 - (ev.clientY - r.top) / r.height) : null; };
+    pad.onpointerdown = ev => { at(ev); if (pad.setPointerCapture && ev.pointerId != null) pad.setPointerCapture(ev.pointerId); pad.onpointermove = e => { if (e.buttons) at(e); }; };
+    pad.onkeydown = ev => { const d = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[ev.key]; if (d) { if (ev.preventDefault) ev.preventDefault(); set(bodyState.w + d[0], bodyState.h + d[1]); } };
+    pad.dataset.set = '1'; pad.set = set;
+    box.append(pad, hint); box.padSet = set; box.paint = paint; return box;
+  }
+  /* the ability sliders: base +- NUDGE_MAX each; raising one lowers another (nudge), the rest of the sum is untouched */
+  function abilityBlock() {
+    const bat = state.kind === 'bat', keys = pointKeys(state), grid = el('div', 'pts'), names = bat ? BAT_RATINGS : PIT_RATINGS, cap = CREATE.cap[state.kind], base = bodyState.base;
+    abil.replaceChildren(); for (const k of Object.keys(tags)) delete tags[k];
+    const pts = el('fieldset', 'field'), outs = {}, inputs = {};
+    pts.appendChild(el('legend', null, `能力（身形定底，每項最多再調 ±${NUDGE_MAX}，總和不變）`)); pts.title = `每項 ${CREATE.floor}–${cap}`;
+    const sync = () => { for (const k of keys) { inputs[k].value = state.points[k]; outs[k].textContent = state.points[k]; } };
+    for (const k of keys) {
+      const row = el('div', 'pt'), input = el('input'), out = el('output', 'num', state.points[k]); outs[k] = out; inputs[k] = input;
+      input.type = 'range'; input.min = Math.max(CREATE.floor, base[k] - NUDGE_MAX); input.max = Math.min(cap, base[k] + NUDGE_MAX); input.step = 1; input.value = state.points[k]; input.setAttribute('aria-label', names[k]);
+      input.oninput = () => { state.points = nudge(state.kind, state.points, base, k, Number(input.value)); sync(); refresh(); };
+      row.append(el('span', null, names[k]), input, out); grid.appendChild(row);
+      if (WORD[k]) { const tag = el('span', 'left need'); tags[k] = tag; grid.appendChild(tag); }
+    }
+    if (bat) pts.appendChild(el('p', 'left', RBI_NOTE));
+    pts.append(grid, left); if (bat) pts.appendChild(fit); abil.appendChild(pts);
+    if (!bat) abil.appendChild(pitchBlock());
   }
   /* #1153: 球種. 直球 is fixed on; up to CREATE.starterPitches - 1 others toggle. A tap over the limit does nothing and says why. */
   function pitchBlock() {
@@ -293,26 +319,11 @@ function buildMaker(key, state) {
       fields.append(chipRow('投手角色', Object.entries(ROLE).filter(([v]) => CREATE.roles.includes(v)), state.role, edit(v => { state.role = v; refresh(); })), extra);
     }
     side.replaceChildren(handBox, info);
-    more.append(
-      chipGroup('體型', Object.keys(CREATE.builds).map(b => [b, BUILD[b]]), null, v => { state.body = presetBody(v); state.ht = presetHt(v); buildFields(); refresh(); look(); }),
-      bodyFields(),
+    const pb = padBlock(); { const p0 = padOfBody(state.body, state.ht); bodyState.w = p0.w; bodyState.h = p0.h; }
+    more.append(pb,
       /* #441: 外觀 chips, only the look numbers the preview and the game draw (ui/preview-spec.js LOOK_CHIPS); look.skin stays 0 (draws nothing off max) */
-      ...Object.entries(LOOK_CHIPS).map(([k, labels]) => chipGroup(LOOK_LEGEND[k], labels.map((l, i) => [i, l]), state.look[k], edit(v => { state.look = { ...state.look, [k]: Number(v) }; }))));
-    const pts = el('fieldset', 'field'), grid = el('div', 'pts'), cap = CREATE.cap[state.kind], budget = budgetOf(state), keys = pointKeys(state);
-    pts.appendChild(el('legend', null, `${budget} 點`)); pts.title = `每項 ${CREATE.floor}–${cap}`;
-    for (const k of keys) {
-      const row = el('div', 'pt'), input = el('input'), out = el('output', 'num', state.points[k]);
-      input.type = 'range'; input.min = CREATE.floor; input.max = cap; input.step = 1; input.value = state.points[k]; input.setAttribute('aria-label', (bat ? BAT_RATINGS : PIT_RATINGS)[k]);
-      input.oninput = () => {   /* cannot go over the budget: it stops where the other abilities leave room */
-        const others = keys.reduce((t, o) => t + (o === k ? 0 : state.points[o]), 0);
-        const v = Math.min(Number(input.value), cap, budget - others); input.value = v; state.points[k] = v; out.textContent = v; refresh();
-      };
-      row.append(el('span', null, (bat ? BAT_RATINGS : PIT_RATINGS)[k]), input, out); grid.appendChild(row);
-      if (WORD[k]) { const tag = el('span', 'left need'); tags[k] = tag; grid.appendChild(tag); }
-    }
-    if (bat) pts.appendChild(el('p', 'left', RBI_NOTE));
-    pts.append(grid, left); if (bat) pts.appendChild(fit); abil.appendChild(pts);
-    if (!bat) abil.appendChild(pitchBlock());
+      ...Object.entries(LOOK_CHIPS).map(([k, labels]) => chipGroup(LOOK_LEGEND[k], labels.map((l, i) => [i, l]), state.look[k], edit(v => { state.look = { ...state.look, [k]: Number(v) }; }))), abil);
+    pb.padSet(bodyState.w, bodyState.h, true);
   }
   buildFields();
   make.onclick = async () => {
@@ -329,7 +340,7 @@ function buildMaker(key, state) {
   { const lacks = el('p', 'place-lacks'); lacks.setAttribute('aria-label', `${PLACE_TEXT.free[0]}${LACKS_LABEL}${FREE_LACKS.map(x => x[1]).join('、')}`);
     lacks.append(`${PLACE_TEXT.free[0]}：`); for (const [i, t] of FREE_LACKS) { const x = el('s', null, i + t); x.title = t; lacks.append(x, ' '); } placeRow.appendChild(lacks); }
   /* #1137 part 1: five steps, one visible at a time. The panels stay in the DOM, so values survive moving between steps and a failed submit. */
-  const panels = [nameField, el('div', 'pos-wrap'), more, abil, el('div')]; panels[1].append(card, side); panels[4].append(placeRow, blockBox, make, msg, (() => { const d = el('details', 'fine info'), a = el('a', null, '詳細'); a.href = PRIVACY_HREF; a.target = '_blank'; a.rel = 'noopener'; d.append(el('summary', null, `ⓘ ${KEY_SHORT}`), el('p', 'left', KEY_WARN), el('p', 'left', PRIVACY_NOTE), a); return d; })());   /* #1296: one short label; the long notes open on tap */
+  const panels = [nameField, el('div', 'pos-wrap'), more, el('div')]; panels[1].append(card, side); panels[3].append(placeRow, blockBox, make, msg, (() => { const d = el('details', 'fine info'), a = el('a', null, '詳細'); a.href = PRIVACY_HREF; a.target = '_blank'; a.rel = 'noopener'; d.append(el('summary', null, `ⓘ ${KEY_SHORT}`), el('p', 'left', KEY_WARN), el('p', 'left', PRIVACY_NOTE), a); return d; })());   /* #1296: one short label; the long notes open on tap */
   const pills = el('ol', 'wiz-pills'), kick = el('div', 'wiz-kick'), head = el('h2'), nav = el('div', 'wiz-nav'), back = el('button', 'btn ghost'), next = el('button', 'btn');
   back.type = next.type = 'button'; back.onclick = () => go(step - 1); next.onclick = () => go(step + 1);
   const pillBtns = STEP_NAME.map((n, i) => { const li = el('li'), b = el('button', null, `${i + 1} ${n}`); b.type = 'button'; b.onclick = () => go(i); li.appendChild(b); pills.appendChild(li); return b; });
