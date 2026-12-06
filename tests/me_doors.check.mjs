@@ -1,4 +1,4 @@
-/* #1029 / #1303 part 1: 我的球員 doors, one role per account. No role: three doors (建立球員 -> agent.html, 創領隊 = 創團 -> guild.html, 創教練 -> guild.html#coach; the NPC 總教練 note behind ⓘ). A 領隊 (d.myGuild.lead):
+/* #1029 / #1303 part 1: 我的球員 doors, one role per account. No role: two doors (創教練 hidden in the MVP) (建立球員 -> agent.html, 創領隊 = 創團 -> guild.html, 創教練 -> guild.html#coach; the NPC 總教練 note behind ⓘ). A 領隊 (d.myGuild.lead):
  * no 建立球員 door, a 我的球團 card. A player: no 創團 door and no guild hint; a member gets a plain 我的球團 link. A legacy account with both: player view + 我的球團.
  * Usage: node tests/me_doors.check.mjs */
 import { view, GUILD_PAGE, AGENT_PAGE, DOOR_PLAYER, DOOR_GUILD, DOOR_COACH, GUILD_NOTE, MY_GUILD, LEAD_NONE } from '../ui/site/me.js';
@@ -6,9 +6,10 @@ const bad = m => { console.error('FAIL', m); process.exit(1); };
 const doorCount = h => (h.match(/class="door"/g) || []).length;
 /* no role */
 const none = view({ players: {} }, '');
-if (doorCount(none) !== 3) bad('no role: exactly three doors (#1392)');
+if (doorCount(none) !== 2) bad('no role: exactly two doors, 創教練 hidden for the MVP (owner 2026-12-06)');
 if (!none.includes(`href="${AGENT_PAGE}"`) || !none.includes(`href="${GUILD_PAGE}"`)) bad('doors must link agent.html and guild.html');
-if (!none.includes(DOOR_PLAYER[0]) || !none.includes(DOOR_GUILD[0]) || !none.includes(DOOR_COACH[0]) || !none.includes(`href="${GUILD_PAGE}#coach"`)) bad('door labels missing');
+if (!none.includes(DOOR_PLAYER[0]) || !none.includes(DOOR_GUILD[0])) bad('door labels missing');
+if (none.includes(DOOR_COACH[0]) || none.includes('#coach')) bad('創教練 door must stay hidden in the MVP');
 if (none.includes('總教練你自己當') || !GUILD_NOTE.includes('電腦') || !none.includes(GUILD_NOTE)) bad('創團 door must say the NPC holds 總教練');
 if ([DOOR_PLAYER[0], DOOR_GUILD[0], DOOR_COACH[0], MY_GUILD.replace(/^\S+ /, '')].some(l => [...l].length > 4)) bad('labels <= 4 characters (#1296)');
 /* 領隊 without a player */
@@ -30,8 +31,8 @@ const dual = view({ players: P, myGuild: { id: 'g3', name: '老團', lead: true 
 if (!dual.includes('<h2>A') || !dual.includes(`${MY_GUILD}：老團`)) bad('dual legacy: player view and 我的球團 both');
 /* #1398: a remembered id that the site data does not hold: still the three doors, 管理球員 and the guild card */
 const ghost = view({ players: P, myGuild: { id: 'g5', name: '遠方團', lead: false } }, 'zz9');
-if (doorCount(ghost) !== 3 || !ghost.includes(`${MY_GUILD}：遠方團`) || !ghost.includes('管理球員')) bad('unknown id: doors, 管理球員 and 我的球團 must show');
-if (doorCount(view({ players: P }, 'zz9')) !== 3) bad('unknown id without a guild: still three doors');
+if (doorCount(ghost) !== 2 || !ghost.includes(`${MY_GUILD}：遠方團`) || !ghost.includes('管理球員')) bad('unknown id: doors, 管理球員 and 我的球團 must show');
+if (doorCount(view({ players: P }, 'zz9')) !== 2) bad('unknown id without a guild: still two doors');
 /* a guild name is escaped */
 if (view({ players: {}, myGuild: { id: 'g4', name: '<b>x', lead: true } }, '').includes('<b>x')) bad('guild name must be escaped');
 /* #1392: the top tab is 「我的」 (site-data.js TABS and the sitebar), never 我的球員 */
