@@ -24,7 +24,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 
 /* api(path, opts) -> { status, body } as ui/agent.js; isClosed(r) as there; onClaimed(row) gets the claimed player row; onPick(row) previews a row (optional) */
 export function claimBox({ api, key, isClosed, onClaimed, onPick }) {
-  const s = el('section', 'claimbox'), list = el('ul', 'roster claim-list'), msg = el('p', 'status'), head = el('h2', null, '或是認領一位現成的球員');
+  const s = el('section', 'claimbox'), list = el('ul', 'roster claim-list'), msg = el('p', 'status'), head = el('h2', null, '認領現成球員');
   msg.setAttribute('role', 'status'); msg.hidden = true;
   s.append(head, el('p', 'left', '這些是球隊二軍或自由市場的現成球員，名字、能力、年齡都不變，認領後從今天起算成長。一軍球員不能認領。'), list, msg);
   const say = (t, err) => { msg.textContent = t; msg.hidden = !t; msg.classList.toggle('err', !!err); };
