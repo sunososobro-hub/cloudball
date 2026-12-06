@@ -2,7 +2,7 @@
  * light = faster, heavy = more power; a nudge keeps the sum, stays inside base +- NUDGE_MAX and never lifts 綜合 past the slack. */
 import { CREATE } from '../league/freeagents.js';
 import { overallOfPoints } from '../league/needs.js';
-import { baseSpread, bodyOfPad, padOfBody, nudge, NUDGE_MAX, OVR_SLACK } from '../league/bodypad.js';
+import { bodyProblems, baseSpread, bodyOfPad, padOfBody, nudge, NUDGE_MAX, OVR_SLACK } from '../league/bodypad.js';
 let bad = 0; const fail = m => { bad++; console.error('FAIL', m); };
 const KEYS = { bat: ['con', 'pow', 'eye', 'spd', 'arm', 'def'], pit: ['stuff', 'ctrl', 'arm'] };
 const sum = p => Object.values(p).reduce((t, v) => t + v, 0);
@@ -28,4 +28,15 @@ for (const kind of ['bat', 'pit']) {
   }
 }
 const p = padOfBody(bodyOfPad(0.25, 0.5).body, bodyOfPad(0.25, 0.5).ht); if (Math.abs(p.w - 0.25) > 0.02 || Math.abs(p.h - 0.5) > 0.03) fail(`pad round trip: ${JSON.stringify(p)}`);
+/* #1409 part 2: the server's judge. Pad points pass (also nudged); a spread the body cannot make, or a lifted 綜合, does not; a preset build is not judged */
+for (const kind of ['bat', 'pit']) {
+  const keys = KEYS[kind], { body, ht } = bodyOfPad(0.1, 0.9), pad = padOfBody(body, ht), base = baseSpread(kind, keys, pad.w, pad.h);
+  const mk = points => ({ kind, body, ht, points });
+  if (bodyProblems(mk(base)).length) fail(`${kind}: base spread refused: ${bodyProblems(mk(base))}`);
+  const n = nudge(kind, base, base, keys[0], base[keys[0]] + 3); if (bodyProblems(mk(n)).length) fail(`${kind}: nudged spread refused: ${bodyProblems(mk(n))}`);
+  const far = { ...base, [keys[0]]: base[keys[0]] + 8, [keys[1]]: base[keys[1]] - 8 }; if (!bodyProblems(mk(far)).length) fail(`${kind}: a spread 8 points off the body's base passed`);
+  const all = Object.fromEntries(keys.map(k => [k, CREATE.floor])); all[keys[0]] = sum(base) - CREATE.floor * (keys.length - 1);
+  if (!bodyProblems(mk(all)).length) fail(`${kind}: a one-ability spread passed`);
+  if (bodyProblems({ kind, build: 'normal', points: far }).length) fail(`${kind}: a build without a body was judged`);
+}
 if (!bad) console.log('OK body pad (budget kept, floor/cap, 綜合 slack, light=speed heavy=power, nudges zero-sum)'); else process.exit(1);

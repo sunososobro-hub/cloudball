@@ -5,6 +5,7 @@
  * Account: the browser makes a random 32-byte key (64 hex characters) and sends it as `Authorization: Bearer <key>`.
  * The server keeps only SHA-256(key). No password, no e-mail, no cookie.
  * Who counts: the owner's word in #179. Game outcomes are never touched here (rule 10): a created player is a row. */
+import { bodyProblems } from '../../league/bodypad.js';
 import { validateCreate, makePlayer, drawName, CREATE, PLACES, DEFAULT_PLACE, isPlace } from '../../league/freeagents.js';
 import { releaseInactive, canClaim, FREE_TIER } from '../../league/inactive.js';
 import { withExperience, playedByGrowthDay, dateOfStandings } from '../../league/experience.js';
@@ -407,6 +408,7 @@ export const create = guarded(async ({ request, db, agent }) => {
   /* #438: `place` is the start place, not part of the player choice of league/freeagents.js; left out = DEFAULT_PLACE */
   const { place = DEFAULT_PLACE, ...choice } = body;
   const reasons = validateCreate(choice);
+  if (!reasons.length) reasons.push(...bodyProblems(choice));   /* #1409: points must be ones the 身形 pad could make */
   if (!isPlace(place)) reasons.push(`place must be one of ${PLACES.join(', ')}`);
   if (reasons.length) return fail(400, 'invalid', { reasons });
   if (await db.prepare('SELECT 1 AS x FROM players WHERE agent_id = ?1').bind(agent.id).first()) return fail(409, 'already');

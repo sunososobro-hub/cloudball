@@ -72,3 +72,15 @@ export function nudge(kind, points, base, k, want) {
   }
   return out;
 }
+/* #1409 part 2: the server's side of the pad. A creation that gives a body and a height must hold points the pad could have made:
+ * every ability within NUDGE_MAX (+1 for the pad's whole-percent rounding) of the base spread of the pad position the body reads back to,
+ * and 綜合 at most 2 x OVR_SLACK over the even spread (the body's slack plus the nudges'). Builds without a body (presets) are not judged here.
+ * Returns the reasons (empty = fine); run it after validateCreate, which has already vouched for the shape. */
+export function bodyProblems(c) {
+  if (!c || c.body === undefined || c.ht === undefined || !c.points) return [];
+  const kind = c.kind, keys = Object.keys(c.points), { w, h } = padOfBody(c.body, c.ht), base = baseSpread(kind, keys, w, h), out = [];
+  for (const k of keys) if (Math.abs(c.points[k] - base[k]) > NUDGE_MAX + 1) out.push(`${k} is ${c.points[k]}: this body allows ${base[k]} +- ${NUDGE_MAX}`);
+  const even = baseSpread(kind, keys, 0.5, 0.5);
+  if (overallOfPoints(kind, c.points) > overallOfPoints(kind, even) + 2 * OVR_SLACK) out.push('points rate higher overall than this body allows');
+  return out;
+}
