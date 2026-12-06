@@ -826,6 +826,13 @@ function shapeHead(P, S, R = {}) {
 const FACE_PAINT = { capShade: .34, socket: .28, brow: .75, mouth: .55, nostril: .35, chinShade: .18 };
 const EYE_BLACK = { k: .82, dy: .016, h: .0055, w: .019 };   /* darkening, metres under the eye line, half height, half width */
 const LIP_RGB = [.82, .56, .56], CHEEK_RGB = [1, .9, .88];
+/* #541 part 7: the chin's shadow on the throat and the shirt's on the V of the chest. Face paint darkened only the face (cap brim .70 at the eye band,
+   .93-.98 mid face, measured on the pack), so the bare throat and V (1.0) read paler than the face on every tint (ui/look6-390.jpg). Front skin below
+   the chin is darkened by `k` right under the chin, fading to `k * low` at the collar (`botY`); `zIn`..`zOut` fades it in from the side of the neck.
+   Nothing below `botY - fade` or wider than `xIn`..`xOut` (arms and shoulders keep their bare tone). Facial hair under the chin multiplies on top. */
+export const THROAT = { k: .22, low: .55, topY: FACE.chinY - .01, botY: 1.5, fade: .04, zIn: 0, zOut: .04, xIn: .09, xOut: .12 };
+export const throatShade = (x, y, z) => y >= FACE.chinY ? 1 : 1 - THROAT.k * (THROAT.low + (1 - THROAT.low) * ramp(y, THROAT.botY, THROAT.topY))
+  * ramp(y, THROAT.botY - THROAT.fade, THROAT.botY) * ramp(z, THROAT.zIn, THROAT.zOut) * (1 - ramp(Math.abs(x), THROAT.xIn, THROAT.xOut));
 /* #207 step 2 (max pack only): facial hair painted over the skin map as a multiplier, per player from headOf. `k` = how much the skin is
  * darkened at full cover, `grain` = share of that broken up per vertex (stubble reads as dots, not a stain). Zones: jaw (cheeks down to the
  * chin and under it, up the sideburns), lip (moustache), chin (goatee). Shares add up to 1. The tint keeps a little blue in shaved skin. */
@@ -865,11 +872,13 @@ function faceColors(P, look = 0, eye = 0, hair = 0, eyeSp = 0) {
   const { DG, H } = PACK, n = H.n, C = new Uint8Array(n * 4).fill(255), J = H.joints, eyeY = J.eyeL[1], F = FACE_PAINT;
   const SV = PACK.skinV || (PACK.skinV = skinVertices(PACK.groups, PACK.IX, n));
   for (let i = 0; i < n; i++) {
-    if (DG[i] !== B.neck || !SV[i]) continue;   /* eye spheres, hair and collar are neck vertices too: they stay white */
-    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], ax = Math.abs(x), fr = ramp(z, FACE.faceZ - .03, FACE.faceZ);
-    if (!fr && !(look % FACE_HAIR.length)) continue;   /* facial hair reaches past the face front (jaw sides, under the chin) */
+    if (!SV[i]) continue;   /* eye spheres, hair and collar are neck vertices too: they stay white */
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], ax = Math.abs(x), th = throatShade(x, y, z);
+    if (DG[i] !== B.neck) { if (th < 1) C[i * 4] = C[i * 4 + 1] = C[i * 4 + 2] = Math.round(th * 255); continue }   /* #541 part 7: the V of the chest */
+    const fr = ramp(z, FACE.faceZ - .03, FACE.faceZ);
+    if (!fr && !(look % FACE_HAIR.length)) { if (th < 1) C[i * 4] = C[i * 4 + 1] = C[i * 4 + 2] = Math.round(th * 255); continue }   /* facial hair reaches past the face front (jaw sides, under the chin) */
     const HT = STUBBLE_BY_HAIR[hair] || STUBBLE_BY_HAIR[0];
-    let r = 1, g = 1, b = 1; const mul = (k, cr = k, cg = k, cb = k) => { r *= cr; g *= cg; b *= cb };
+    let r = th, g = th, b = th; const mul = (k, cr = k, cg = k, cb = k) => { r *= cr; g *= cg; b *= cb };
     const cap = ramp(y, eyeY - .035, eyeY + .03); mul(1 - F.capShade * cap * fr);                                  /* The cap brim's shadow on the upper face */
     const de = Math.hypot(ax - FACE.eyeX - eyeSp, (y - eyeY) * 1.3); mul(1 - F.socket * g1(de, 0, .021) * fr);              /* Eye sockets */
     const by = FACE.browY + .006 * g1(ax, .036, .018), brow = g1(y, by, .0055) * ramp(ax, .01, .018) * (1 - ramp(ax, .055, .066));
