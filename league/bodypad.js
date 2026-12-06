@@ -72,3 +72,19 @@ export function nudge(kind, points, base, k, want) {
   }
   return out;
 }
+
+/* #1409 part 2: the server's side. A choice that posts a custom body + height must post points inside what the pad allows: each ability within
+ * base +- (NUDGE_MAX + PAD_ROUND) of the base spread of the pad position that body and height sit on, and 綜合 at most OVR_SLACK above the base's.
+ * PAD_ROUND covers the pad position rounding to whole percents and centimetres. A preset `build` carries no pad, so it is not judged here.
+ * Returns the reasons (empty = fine); call it after validateCreate has passed. */
+export const PAD_ROUND = 1;
+export function validateBodyPoints(c) {
+  if (!c || c.body === undefined || c.ht === undefined || !c.points) return [];
+  const keys = Object.keys(c.points), { w, h } = padOfBody(c.body, c.ht), base = baseSpread(c.kind, keys, w, h), cap = CREATE.cap[c.kind], out = [];
+  for (const k of keys) {
+    const lo = Math.max(CREATE.floor, base[k] - NUDGE_MAX - PAD_ROUND), hi = Math.min(cap, base[k] + NUDGE_MAX + PAD_ROUND);
+    if (c.points[k] < lo || c.points[k] > hi) out.push(`${k} must be from ${lo} to ${hi} for this body and height`);
+  }
+  if (!out.length && overallOfPoints(c.kind, c.points) > overallOfPoints(c.kind, base) + OVR_SLACK) out.push('this body and height cannot raise the overall rating');
+  return out;
+}
