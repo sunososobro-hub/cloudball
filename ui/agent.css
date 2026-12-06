@@ -66,7 +66,8 @@ main h2{margin:0 0 10px;font-size:20px}
 .as-bar{display:flex;gap:8px;margin:8px 0 0}
 @media(min-width:1000px){.agentset{width:min(100%,980px);margin-inline:auto}}
 /* #627 part 3b: the 認領 box (ui/claimbox.js): one column, 44 px taps */
-.claimbox{margin-top:26px}
+.claimbox{margin-top:12px}
+.mode-bar{width:min(100%,1100px);margin:10px auto 0}.mode-bar[hidden]{display:none}.mode-bar button{flex:1 1 0}
 .claimbox h2{margin:0 0 6px}
 .claim-row .who{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .claim-row .tag{font-size:12px;padding:1px 8px;border-radius:10px;border:1px solid currentColor;opacity:.8}

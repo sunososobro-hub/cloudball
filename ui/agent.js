@@ -96,7 +96,16 @@ function playerRow(row) {
 async function showClaim(key) {
   const host = $('claim'); if (!host) return;
   const box = claimBox({ api, key, isClosed, onClaimed: row => showMine(row), onPick: row => showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`) });
-  host.replaceChildren(box); await box.load(); host.hidden = box.hidden;
+  host.replaceChildren(box); await box.load(); host.hidden = true;
+  /* #1406: one entry, two choices inside it: 新創一位 (the maker) or 認領現成 (the list). Nobody to claim = no switch, the maker alone. */
+  const bar = $('mode'); if (!bar || box.hidden) return;
+  const set = claim => {
+    host.hidden = !claim; $('maker').hidden = claim; if ($('wiz')) $('wiz').classList.toggle('solo', claim);
+    for (const b of bar.children) b.setAttribute('aria-pressed', String((b.dataset.v === 'claim') === claim));
+  };
+  bar.replaceChildren();
+  for (const [v, t] of [['make', '新創一位'], ['claim', '認領現成']]) { const b = el('button', null, t); b.type = 'button'; b.dataset.v = v; b.onclick = () => set(v === 'claim'); bar.appendChild(b); }
+  set(false); bar.hidden = false;
 }
 
 /* ---- your player ---- */
@@ -105,7 +114,7 @@ function showMine(row) {
   const s = $('mine'); s.replaceChildren(el('h2', null, '你的球員'));
   const ul = el('ul', 'roster me'); ul.appendChild(playerRow(row)); s.append(ul, placeBox(row), el('p', 'left', '1 / 1'));
   if (pid != null && (row.kind === 'bat' || row.kind === 'pit')) s.append(agentSetBox({ api, key: store.get(), pid, kind: row.kind, storage: localStorage, isClosed }));   /* #795 part 5 */
-  s.hidden = false; $('maker').hidden = true; if ($('wiz')) $('wiz').classList.add('solo'); if ($('claim')) $('claim').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
+  s.hidden = false; $('maker').hidden = true; if ($('wiz')) $('wiz').classList.add('solo'); if ($('claim')) $('claim').hidden = true; if ($('mode')) $('mode').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
 }
 
 /* #438: 目前在 二軍 / 自由市場, and one button to move him to the other place (POST /api/player/place; nothing else changes) */
