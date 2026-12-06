@@ -2,7 +2,7 @@
  * light = faster, heavy = more power; a nudge keeps the sum, stays inside base +- NUDGE_MAX and never lifts 綜合 past the slack. */
 import { CREATE } from '../league/freeagents.js';
 import { overallOfPoints } from '../league/needs.js';
-import { baseSpread, bodyOfPad, padOfBody, nudge, NUDGE_MAX, OVR_SLACK } from '../league/bodypad.js';
+import { baseSpread, bodyOfPad, padOfBody, nudge, validateBodyPoints, NUDGE_MAX, PAD_ROUND, OVR_SLACK } from '../league/bodypad.js';
 let bad = 0; const fail = m => { bad++; console.error('FAIL', m); };
 const KEYS = { bat: ['con', 'pow', 'eye', 'spd', 'arm', 'def'], pit: ['stuff', 'ctrl', 'arm'] };
 const sum = p => Object.values(p).reduce((t, v) => t + v, 0);
@@ -28,4 +28,19 @@ for (const kind of ['bat', 'pit']) {
   }
 }
 const p = padOfBody(bodyOfPad(0.25, 0.5).body, bodyOfPad(0.25, 0.5).ht); if (Math.abs(p.w - 0.25) > 0.02 || Math.abs(p.h - 0.5) > 0.03) fail(`pad round trip: ${JSON.stringify(p)}`);
+/* #1409 part 2: the server judges a custom body + height against its points */
+for (const kind of ['bat', 'pit']) {
+  const keys = KEYS[kind];
+  for (const [w, h] of [[0, 0], [1, 1], [0.25, 0.75], [0.5, 0.5], [0.8, 0.1]]) {
+    const nb = bodyOfPad(w, h), ch = { kind, body: nb.body, ht: nb.ht }, pw = padOfBody(nb.body, nb.ht), base = baseSpread(kind, keys, pw.w, pw.h);
+    let r = validateBodyPoints({ ...ch, points: base }); if (r.length) fail(`${kind} ${w},${h}: the pad's own base refused: ${r}`);
+    const k = keys[0], nudged = nudge(kind, base, base, k, base[k] + 99); r = validateBodyPoints({ ...ch, points: nudged }); if (r.length) fail(`${kind} ${w},${h}: a legal nudge refused: ${r}`);
+    const other = baseSpread(kind, keys, 1 - w, 1 - h);   /* the opposite corner's spread under this body */
+    if (keys.some(x => Math.abs(other[x] - base[x]) > NUDGE_MAX + PAD_ROUND) && !validateBodyPoints({ ...ch, points: other }).length) fail(`${kind} ${w},${h}: the opposite body's points accepted`);
+    const skew = { ...base, [k]: base[k] + NUDGE_MAX + 3, [keys[1]]: base[keys[1]] - NUDGE_MAX - 3 };
+    if (!validateBodyPoints({ ...ch, points: skew }).length) fail(`${kind} ${w},${h}: a move past the nudge cap accepted`);
+  }
+  if (validateBodyPoints({ kind, build: 'normal', points: evenOf(kind) }).length) fail(`${kind}: a preset build must not be judged`);
+}
+function evenOf(kind) { return baseSpread(kind, KEYS[kind], 0.5, 0.5); }
 if (!bad) console.log('OK body pad (budget kept, floor/cap, 綜合 slack, light=speed heavy=power, nudges zero-sum)'); else process.exit(1);
