@@ -28,6 +28,10 @@ export function specOfChoice(c) {
   return { kind: c.kind, hand: bat ? c.bats : c.throws, body: snapBody(body), ht: c.body ? c.ht : mid(B.ht), ...lookOf(c.look), id: null, num: null };
 }
 
+/* #1407: the maker's preview. The face comes from `faceSeed` (drawn once when the maker opens), never from the name, so typing or
+   drawing a name does not re-roll the face; name / nameDraw are not read here at all. */
+export const makerSpec = (c, faceSeed) => ({ ...specOfChoice(c), seed: String(faceSeed) });
+
 /* a row of /api/freeagents or /api/player: { kind, player, ratings } */
 export function specOfRow(row) {
   const p = row.player, bat = row.kind === 'bat';

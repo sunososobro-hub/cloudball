@@ -27,11 +27,11 @@ class El {
   addEventListener() {}
   all(test, out = []) { if (test(this)) out.push(this); for (const c of this.children) c.all?.(test, out); return out; }
 }
-const IDS = ['account', 'status', 'wiz', 'stage', 'stageCap', 'cardInfo', 'cardName', 'cardMeta', 'cardBadge', 'cardOvr', 'cardStats', 'cardPitches', 'maker', 'claim', 'mine'];
+const IDS = ['account', 'status', 'wiz', 'stage', 'stageCap', 'cardInfo', 'cardName', 'cardMeta', 'cardBadge', 'cardOvr', 'cardStats', 'cardPitches', 'maker', 'claim', 'mine', 'mode'];
 const page = () => Object.fromEntries(IDS.map(id => [id, Object.assign(new El('div'), { hidden: id !== 'status' })]));
 
 /* one run of the page: `mode` says what the browser and the server do */
-async function run({ key = null, storage = true, agent = 'ok', mine = null, made = null }) {
+async function run({ key = null, storage = true, agent = 'ok', mine = null, made = null, claimable = null }) {
   const dom = page(), calls = [], bodies = [], store = new Map(); if (key) store.set('cloudball.agentKey', key);
   globalThis.document = { getElementById: id => dom[id], createElement: t => new El(t), querySelectorAll: () => [], addEventListener() {}, hidden: false, body: new El('body') };
   globalThis.window = { requestIdleCallback() {} };   /* the 3D preview never boots here */
@@ -46,6 +46,7 @@ async function run({ key = null, storage = true, agent = 'ok', mine = null, made
     if (url.startsWith('/api/agent/draw')) return reply({ ok: true, n: 0, name: '測試', taken: false });
     if (url === '/api/agent' && method === 'POST') return agent === 'ok' ? reply({ ok: true, new: true }) : { status: 429, json: async () => ({ ok: false, why: 'limit' }) };
     if (url === '/api/player' && method === 'POST' && made) return { status: 201, json: async () => ({ ok: true, player: made }) };
+    if (url === '/api/player/claimable' && claimable) return reply({ ok: true, players: claimable });
     if (url === '/api/player/place' && method === 'POST') { const b = JSON.parse(opt.body); return reply({ ok: true, place: b.place, ...(b.team ? { team: b.team } : {}) }); }
     if (url === '/api/player' && method === 'GET') return mine === 'unknown' ? reply({ ok: false, why: 'unknown' }) : reply({ ok: true, player: mine });
     return reply({ ok: false, why: 'closed' });
@@ -67,6 +68,18 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   if (r.dom.maker.textContent.includes('先成為經紀人') || buttons(r.dom).includes('一鍵開始')) bad('the maker must not show the old register heading or button');
   if (r.dom.status.textContent && !r.dom.status.hidden) bad(`fresh load: no status line expected once signed up, saw 「${r.dom.status.textContent}」`);
 }
+/* 1a. #1406: with someone to claim, one entry holds 新創一位 / 認領現成: the maker shows first, the switch swaps it for the list and back; nobody to claim = no switch */
+{
+  const row = { id: 'fa-c', kind: 'bat', ovr: 40, player: { id: 'fa-c', name: '可認領', num: 7, pos: 'SS', hand: 'R', age: 22, place: 'second' } };
+  const r = await run({ claimable: [row] }), mode = r.dom.mode, tabs = mode.all(e => e.tag === 'button');
+  if (mode.hidden || tabs.map(b => b.textContent).join() !== '新創一位,認領現成') bad(`#1406: expected the 新創一位 / 認領現成 switch, saw 「${tabs.map(b => b.textContent)}」`);
+  else {
+    if (r.dom.maker.hidden || !r.dom.claim.hidden) bad('#1406: the maker shows first, the claim list hidden');
+    tabs[1].onclick(); if (!r.dom.maker.hidden || r.dom.claim.hidden) bad('#1406: 認領現成 shows the list and hides the maker');
+    tabs[0].onclick(); if (r.dom.maker.hidden || !r.dom.claim.hidden) bad('#1406: 新創一位 brings the maker back');
+  }
+  const none = await run({ claimable: [] }); if (!none.dom.mode.hidden || !none.dom.claim.hidden) bad('#1406: nobody to claim = no switch, no list');
+}
 /* 1b. #1134 / #1137: one 球員類型 card holds the 位置 field (part 2: buttons on a small field, 指定打擊 chip, 改當投手 chip); 打擊方向 sits beside it; 體型 presets are on the 外型 step */
 {
   const r = await run({}), legends = r.dom.maker.all(e => e.tag === 'legend').map(e => e.textContent);
@@ -74,8 +87,8 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   if (cards.length !== 1 || !legends.includes('球員類型')) bad(`#1134: expected one 球員類型 card, saw ${cards.length}`);
   for (const old of ['位置類型', '守備位置', '打擊方向', '體型預設']) if (legends.includes(old)) bad(`#1134: 「${old}」 must not be a heading of its own`);
   const texts = cards[0] ? cards[0].all(e => e.tag === 'button').map(b => b.textContent) : [];
-  for (const need of ['左外野', '中外野', '右外野', '三壘手', '游擊手', '二壘手', '一壘手', '捕手', '指定打擊', '改當投手']) if (!texts.includes(need)) bad(`#1137 part 2: the 位置 step lacks 「${need}」`);
-  if (texts.includes('打者') || texts.includes('投手')) bad('#1137 part 2: the 打者 / 投手 chips are replaced by 改當投手');
+  for (const need of ['左外野', '中外野', '右外野', '三壘手', '游擊手', '二壘手', '一壘手', '捕手', '指定打擊', '投手']) if (!texts.includes(need)) bad(`#1137 part 2: the 位置 step lacks 「${need}」`);
+  if (texts.includes('打者') || texts.includes('改當投手') || texts.includes('改當打者')) bad('#1408: no 打者 chip and no 改當 swap chips: one picker holds every spot');
   for (const need of ['左打', '右打']) if (!r.dom.maker.all(e => e.tag === 'button').some(b => b.textContent === need)) bad(`#1134: the 位置 step lacks the chip 「${need}」`);
   if (!r.dom.maker.all(e => e.className === 'pad').length) bad('#1409: the 外型 step lacks the 身形 pad');
   /* the diagram buttons move state.pos (the posted choice); the pressed one follows; 改當投手 swaps to the role chips and back */
@@ -84,10 +97,11 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   if (!pressed().includes('游擊手')) bad(`#1137 part 2: 游擊手 is the default pick, pressed: ${pressed()}`);
   btn('捕手').onclick(); if (!pressed().includes('捕手') || pressed().includes('游擊手')) bad(`#1137 part 2: tapping 捕手 presses only 捕手, pressed: ${pressed()}`);
   btn('指定打擊').onclick(); if (!pressed().includes('指定打擊') || pressed().includes('捕手')) bad('#1137 part 2: 指定打擊 chip picks DH and unpicks the field button');
-  btn('改當投手').onclick();
-  for (const role of ['先發投手', '中繼投手', '後援投手', '終結投手']) if (!btn(role)) bad(`#1137 part 2: after 改當投手 the chip 「${role}」 is missing`);
-  if (btn('左外野') || !btn('改當打者') || !btn('右投')) bad('#1137 part 2: a pitcher sees roles, 右投 and 改當打者, no field');
-  btn('終結投手').onclick(); btn('改當打者').onclick(); if (!btn('左外野') || !pressed().includes('游擊手')) bad('#1137 part 2: 改當打者 brings the field back with the default position');
+  btn('投手').onclick();
+  for (const role of ['先發投手', '中繼投手', '後援投手', '終結投手']) if (!btn(role)) bad(`#1408: after tapping 投手 the chip 「${role}」 is missing`);
+  if (!btn('左外野') || !btn('指定打擊') || !btn('右投') || !pressed().includes('投手') || pressed().includes('指定打擊')) bad(`#1408: a pitcher still sees the whole field with 投手 pressed, plus 右投 and roles; pressed: ${pressed()}`);
+  btn('終結投手').onclick(); btn('指定打擊').onclick(); if (btn('先發投手') || !pressed().includes('指定打擊') || !btn('右打')) bad('#1408: tapping DH on the diagram turns the pitcher back into a batter');
+  btn('左外野').onclick(); if (!pressed().includes('左外野')) bad('#1408: a field spot stays pickable after DH');
 }
 /* 1c. #1137 part 1: five steps, one panel visible at a time; the pills and the next / back buttons move between them; 建立球員 lives on the last step */
 {
@@ -124,7 +138,7 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   const row = { id: 'fa-p', kind: 'pit', player: { id: 'fa-p', name: '測試', num: 9, role: 'SP', throws: 'R', age: 20, place: 'second' }, ratings: { stuff: 50, ctrl: 50, arm: 50, ovr: 50 } };
   const r = await run({ made: row }), btn = t => r.dom.maker.all(e => e.tag === 'button' && e.textContent === t)[0];
   if (r.dom.maker.all(e => e.tag === 'legend').some(e => e.textContent.startsWith('球種'))) bad('#1153: a batter has no 球種 block');
-  btn('改當投手').onclick();
+  btn('投手').onclick();
   const on = () => r.dom.maker.all(e => e.tag === 'button' && e.attrs['aria-pressed'] === 'true' && ['直球', '滑球', '曲球', '變速球', '指叉球'].includes(e.textContent)).map(b => b.textContent).join();
   const lines = () => r.dom.maker.all(e => e.tag === 'p' && /^(一種|兩種|三種)/.test(e.textContent)).map(e => e.textContent);
   if (on() !== '直球' || lines()[0] !== '一種球：升最快') bad(`#1153: a new pitcher starts with 直球 only and its line, saw ${on()} / ${lines()}`);
@@ -141,7 +155,7 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   const make = r.dom.maker.all(e => e.tag === 'button' && e.textContent === '建立球員')[0]; make.onclick(); await settle();
   const post = r.bodies.find(b => b.url === '/api/player');
   if (!post || JSON.stringify(post.body.pitches) !== '["直球","曲球"]') bad(`#1153: the create call carries pitches, saw ${JSON.stringify(post && post.body.pitches)}`);
-  btn('改當打者').onclick(); r.bodies.length = 0; make.onclick(); await settle();
+  btn('捕手').onclick(); r.bodies.length = 0; make.onclick(); await settle();
   const post2 = r.bodies.find(b => b.url === '/api/player');
   if (post2 && post2.body.pitches !== undefined) bad('#1153: a batter posts no pitches');
 }

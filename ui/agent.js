@@ -11,7 +11,7 @@ import { claimBox } from './claimbox.js';
 import { TEAMS } from '../league/teams.js';
 import { ratingRow } from './bars.js';
 import { attachCompare } from './compare.js';
-import { specOfChoice, specOfRow, LOOK_CHIPS, LOOK_LEGEND } from './preview-spec.js';
+import { makerSpec, specOfRow, LOOK_CHIPS, LOOK_LEGEND } from './preview-spec.js';
 import { baseSpread, bodyOfPad, padOfBody, nudge, quadrantOf, QUADRANT_HINT, NUDGE_MAX } from '../league/bodypad.js';
 import { needsOf, slotLine, abilityTag, compareLine, overallOfPoints, RBI_NOTE, WORD } from '../league/needs.js';
 
@@ -97,7 +97,16 @@ function playerRow(row) {
 async function showClaim(key) {
   const host = $('claim'); if (!host) return;
   const box = claimBox({ api, key, isClosed, onClaimed: row => showMine(row), onPick: row => showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`) });
-  host.replaceChildren(box); await box.load(); host.hidden = box.hidden;
+  host.replaceChildren(box); await box.load(); host.hidden = true;
+  /* #1406: one entry, two choices inside it: 新創一位 (the maker) or 認領現成 (the list). Nobody to claim = no switch, the maker alone. */
+  const bar = $('mode'); if (!bar || box.hidden) return;
+  const set = claim => {
+    host.hidden = !claim; $('maker').hidden = claim; if ($('wiz')) $('wiz').classList.toggle('solo', claim);
+    for (const b of bar.children) b.setAttribute('aria-pressed', String((b.dataset.v === 'claim') === claim));
+  };
+  bar.replaceChildren();
+  for (const [v, t] of [['make', '新創一位'], ['claim', '認領現成']]) { const b = el('button', null, t); b.type = 'button'; b.dataset.v = v; b.onclick = () => set(v === 'claim'); bar.appendChild(b); }
+  set(false); bar.hidden = false;
 }
 
 /* ---- your player ---- */
@@ -106,7 +115,7 @@ function showMine(row) {
   const s = $('mine'); s.replaceChildren(el('h2', null, '你的球員'));
   const ul = el('ul', 'roster me'); ul.appendChild(playerRow(row)); s.append(ul, placeBox(row), el('p', 'left', '1 / 1'));
   if (pid != null && (row.kind === 'bat' || row.kind === 'pit')) s.append(agentSetBox({ api, key: store.get(), pid, kind: row.kind, storage: localStorage, isClosed }));   /* #795 part 5 */
-  s.hidden = false; $('maker').hidden = true; if ($('wiz')) $('wiz').classList.add('solo'); if ($('claim')) $('claim').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
+  s.hidden = false; $('maker').hidden = true; if ($('wiz')) $('wiz').classList.add('solo'); if ($('claim')) $('claim').hidden = true; if ($('mode')) $('mode').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
 }
 
 /* #438: 目前在 二軍 / 自由市場, and one button to move him to the other place (POST /api/player/place; nothing else changes) */
@@ -173,6 +182,7 @@ export const PITCH_LINE = n => n <= 1 ? '一種球：升最快' : n === 2 ? '兩
 function buildMaker(key, state) {
   const s = $('maker'); s.replaceChildren();
   const draw = { n: 0, name: '', busy: false };
+  const faceSeed = crypto.getRandomValues(new Uint32Array(1))[0].toString(36);   /* #1407: the preview face, drawn once; the name never shapes it */
   let place = DEFAULT_PLACE;   /* #438: not part of the choice validateCreate judges; posted beside it */
   const form = el('div'), nameBox = el('div', 'namebox'), nameText = el('b', null, '…');
   nameBox.append(nameText);   /* #1132: no redraw button; the name is typed, or this one drawn once */
@@ -206,7 +216,7 @@ function buildMaker(key, state) {
   };
   const shownName = () => typed.value.trim() || draw.name;
   const choice = () => typed.value.trim() ? { ...state, name: typed.value.trim() } : { ...state, nameDraw: draw.n };
-  const look = () => { showPreview({ ...specOfChoice(choice()), seed: shownName() }, shownName() ? `${shownName()}（還沒建立）` : '你正在捏的球員', true); cardLive(); };   /* the same object that is posted */
+  const look = () => { showPreview(makerSpec(choice(), faceSeed), shownName() ? `${shownName()}（還沒建立）` : '你正在捏的球員', true); cardLive(); };   /* the same object that is posted */
   const refresh = () => {
     const keys = pointKeys(state), free = budgetOf(state) - keys.reduce((t, k) => t + state.points[k], 0);
     left.textContent = free ? `剩 ${free} 點` : '✓'; left.classList.toggle('ok', !free);
@@ -234,9 +244,8 @@ function buildMaker(key, state) {
   };
   typed.oninput = () => { look(); refresh(); };
 
-  /* #1137 part 2: a batter picks his position on a small field (buttons stand where the fielder stands); the chip 「改當投手」 swaps the field for the 投手角色 chips and back */
-  const swap = el('button', 'chip', ''); swap.type = 'button'; swap.dataset.swap = '1';
-  swap.onclick = () => { const to = state.kind === 'bat' ? 'pit' : 'bat'; for (const k of Object.keys(state)) delete state[k]; Object.assign(state, defaults(to)); buildFields(); refresh(); look(); };
+  /* #1408: one picker for every spot: the field diagram holds the fielders, the pitcher on the mound and DH beside the field. Tapping 投手 switches to the pitcher kind (role chips below), tapping any other spot switches back to a batter. */
+  const switchTo = to => { if (state.kind === to) return; for (const k of Object.keys(state)) delete state[k]; Object.assign(state, defaults(to)); };
   const card = el('fieldset', 'field card'), fields = el('div', 'card-rows'), side = el('div', 'pos-side'), more = el('div'), abil = el('div');
   card.append(el('legend', null, '球員類型'), fields);
   /* #1409 part 1: 身形 pad (x weight, y height). It sets the body mix, the height and the base spread of the points (league/bodypad.js);
@@ -304,20 +313,18 @@ function buildMaker(key, state) {
     const bat = state.kind === 'bat'; fields.replaceChildren(); more.replaceChildren(); abil.replaceChildren(); for (const k of Object.keys(tags)) delete tags[k];
     const handRow = chipRow(bat ? '打擊方向' : '投球手', CREATE.hands.map(h => [h, bat ? `${HAND[h]}打` : `${HAND[h]}投`]), bat ? state.bats : state.throws, edit(v => { state[bat ? 'bats' : 'throws'] = v; }));
     const handBox = el('div', 'field'); handBox.append(el('div', 'hand-t', bat ? '打擊方向' : '投球手'), handRow);
-    swap.textContent = bat ? '改當投手' : '改當打者'; swap.setAttribute('aria-label', bat ? '改當投手：換成選投手角色' : '改當打者：換成在球場上選位置');
-    const extra = el('div', 'chips'); extra.setAttribute('role', 'group'); extra.setAttribute('aria-label', '其他');
-    if (bat) {
-      const fieldBox = el('div', 'field-pos'), dia = el('div', 'field-dia'); fieldBox.setAttribute('role', 'group'); fieldBox.setAttribute('aria-label', '守備位置'); dia.setAttribute('aria-hidden', 'true');
-      const setPos = v => { for (const b of [...fieldBox.children, ...extra.children]) if (b.dataset && b.dataset.v) b.setAttribute('aria-pressed', String(b.dataset.v === v)); };
-      const pick = v => { state.pos = v; setPos(v); refresh(); look(); };
-      fieldBox.appendChild(dia);
-      for (const v of FIELD_ORDER) if (CREATE.positions.includes(v)) { const b = el('button', 'chip fp fp-' + v.toLowerCase(), POS[v]); b.type = 'button'; b.dataset.v = v; b.onclick = () => pick(v); fieldBox.appendChild(b); }
-      if (CREATE.positions.includes('DH')) { const b = el('button', 'chip', POS.DH); b.type = 'button'; b.dataset.v = 'DH'; b.onclick = () => pick('DH'); extra.appendChild(b); }
-      extra.appendChild(swap); setPos(state.pos); fields.append(fieldBox, extra);
-    } else {
-      extra.appendChild(swap);
-      fields.append(chipRow('投手角色', Object.entries(ROLE).filter(([v]) => CREATE.roles.includes(v)), state.role, edit(v => { state.role = v; refresh(); })), extra);
-    }
+    const fieldBox = el('div', 'field-pos'), dia = el('div', 'field-dia'); fieldBox.setAttribute('role', 'group'); fieldBox.setAttribute('aria-label', '守備位置'); dia.setAttribute('aria-hidden', 'true');
+    const cur = () => bat ? state.pos : 'P';
+    const setPos = () => { for (const b of fieldBox.children) if (b.dataset && b.dataset.v) b.setAttribute('aria-pressed', String(b.dataset.v === cur())); };
+    const pickBat = v => { if (state.kind !== 'bat') { switchTo('bat'); state.pos = v; buildFields(); refresh(); look(); return; } state.pos = v; setPos(); refresh(); look(); };
+    const pickPit = () => { if (state.kind === 'pit') return; switchTo('pit'); buildFields(); refresh(); look(); };
+    fieldBox.appendChild(dia);
+    const spot = (v, label, cls, fn) => { const b = el('button', 'chip fp ' + cls, label); b.type = 'button'; b.dataset.v = v; b.onclick = fn; fieldBox.appendChild(b); };
+    for (const v of FIELD_ORDER) if (CREATE.positions.includes(v)) spot(v, POS[v], 'fp-' + v.toLowerCase(), () => pickBat(v));
+    spot('P', '投手', 'fp-p', pickPit);
+    if (CREATE.positions.includes('DH')) spot('DH', POS.DH, 'fp-dh', () => pickBat('DH'));
+    setPos(); fields.append(fieldBox);
+    if (!bat) fields.append(chipRow('投手角色', Object.entries(ROLE).filter(([v]) => CREATE.roles.includes(v)), state.role, edit(v => { state.role = v; refresh(); })));
     side.replaceChildren(handBox, info);
     const pb = padBlock(); { const p0 = padOfBody(state.body, state.ht); bodyState.w = p0.w; bodyState.h = p0.h; }
     more.append(pb,
