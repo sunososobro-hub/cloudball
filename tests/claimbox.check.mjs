@@ -87,23 +87,19 @@ for (const [name, list] of [['closed', { status: 404, body: { ok: false, why: 'c
 }
 /* 5. pure helpers */
 if (claimMeta(rows[0]) !== '游擊手・左打' || claimMeta(rows[1]) !== '先發投手・右投') bad(`claimMeta: saw ${claimMeta(rows[0])} / ${claimMeta(rows[1])}`);
-/* 5b. #627 part 7: only a 自由市場 row has a team picker (留在自由市場 + the 4 teams); a chosen team rides on the POST, none = exactly {id}; a full team shows its reason */
+/* 5b. #1405: 認領 only claims. No team picker on any row (a 自由市場 row too); the POST is exactly {id}; a refusal shows its reason */
 {
   const { box, calls } = await make({ claim: { status: 409, body: { ok: false, why: 'full' } } });
-  const sels = box.all(e => e.tag === 'select');
-  if (sels.length !== 1) bad(`exactly one team picker (the 自由市場 row), saw ${sels.length}`);
-  const sel = sels[0], opts = sel.all(e => e.tag === 'option');
-  if (opts.length !== 5 || opts[0].value !== '' || !opts[0].textContent.includes('自由市場')) bad('picker = 留在自由市場 + 4 teams');
-  sel.value = opts[2].value;
+  if (box.all(e => e.tag === 'select').length !== 0) bad('no team picker on a claim row (#1405)');
+  if (/留在自由市場|加入.*二軍/.test(box.textContent)) bad('no 留在自由市場 / 加入X二軍 choice text (#1405)');
   const btn = box.all(e => e.tag === 'button')[2]; await btn.onclick({ stopPropagation() {} });
   const post = calls.find(c => c.method === 'POST');
-  if (!post || JSON.stringify(post.body) !== JSON.stringify({ id: 'owls-b3', team: opts[2].value })) bad(`team must ride on the POST, saw ${JSON.stringify(post && post.body)}`);
+  if (!post || JSON.stringify(post.body) !== JSON.stringify({ id: 'owls-b3' })) bad(`the POST must be exactly {id}, saw ${JSON.stringify(post && post.body)}`);
   const line = box.all(e => e.tag === 'p' && e.attrs.role === 'status')[0];
-  if (line.textContent !== CLAIM_WHY.full) bad('a full team shows its reason');
+  if (line.textContent !== CLAIM_WHY.full) bad('a refusal shows its reason');
 }
 /* 6. the page has the host section and the stylesheet gives the button a 44 px tap */
 if (!/<section id="claim" hidden><\/section>/.test(readFileSync(path.join(ROOT, 'agent.html'), 'utf8'))) bad('agent.html needs <section id="claim" hidden>');
-if (!/\.claim-team\{[^}]*min-height:44px/.test(readFileSync(path.join(ROOT, 'ui/agent.css'), 'utf8'))) bad('.claim-team must be at least 44 px tall');
 if (!/\.claim-take\{[^}]*min-height:44px/.test(readFileSync(path.join(ROOT, 'ui/agent.css'), 'utf8'))) bad('.claim-take must be at least 44 px tall');
 
 console.log(problems.length ? problems.map(p => 'FAIL ' + p).join('\n') : 'OK claim box (list, claim post, 4 named refusals, hidden when closed or empty, 44 px tap)');
