@@ -154,9 +154,9 @@ main h2{margin:0 0 10px;font-size:20px}
 .fp-cf{left:50%;top:8px}.fp-lf{left:17%;top:54px}.fp-rf{left:83%;top:54px}
 .fp-ss{left:33%;top:112px}.fp-2b{left:67%;top:112px}
 .fp-3b{left:16%;top:178px}.fp-1b{left:84%;top:178px}
-.fp-c{left:50%;top:246px}
+.fp-c{left:50%;top:246px}.fp-p{left:50%;top:180px}.fp-dh{left:84%;top:246px}
 @media(min-width:900px){.field-pos{height:330px}.field-dia{top:150px;width:150px;height:150px;margin-left:-75px}.field-pos .fp{min-width:76px;padding:0 14px;font-size:15px}
-  .fp-cf{top:14px}.fp-lf{left:12%;top:58px}.fp-rf{left:88%;top:58px}.fp-ss{top:124px}.fp-2b{top:124px}.fp-3b{left:13%;top:200px}.fp-1b{left:87%;top:200px}.fp-c{top:270px}}
+  .fp-cf{top:14px}.fp-lf{left:12%;top:58px}.fp-rf{left:88%;top:58px}.fp-ss{top:124px}.fp-2b{top:124px}.fp-3b{left:13%;top:200px}.fp-1b{left:87%;top:200px}.fp-c{top:270px}.fp-p{top:203px}.fp-dh{left:87%;top:270px}}
 
 /* #1152: the card grows (420 px from 900 px); the preview gets the freed height (390 px: 48svh, desktop: 520 px) and the buttons sit in ONE wrapping row under it, inside the card, never on the figure.
    The stage is the preview (padding-top) plus the bar in normal flow; ui/agent-preview.js sizes the canvas to stage height - bar height. */
