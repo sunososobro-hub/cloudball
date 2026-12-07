@@ -213,3 +213,10 @@ export function gameTurfNear(tier, phone = false) {
   const c = (phone ? TUFT_COUNT.phone : TUFT_COUNT.desktop).near;
   return tier <= 0 ? c[1] : tier <= GAME_TURF_TIERS ? c[0] : 0;
 }
+
+/* ---- per-park turf on the tufts (#1420 part 7) ----
+ * game.js TURF gives each park a grass colour gain and `even` (how much of the grass's light/dark variation is flattened; < 0 =
+ * patchier). The ground mixes its variation toward 1 by `even`; the tufts do the same with their per-tuft tint (turf_mesh.js mirrors
+ * this in TSL), floored so a patchy park never draws a black tuft. The colour gain multiplies root and tip alike. */
+export const TINT_FLOOR = .3;
+export const tuftTint = (tint, even = 0) => Math.max(TINT_FLOOR, tint + (1 - tint) * even);

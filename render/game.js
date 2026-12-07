@@ -404,10 +404,11 @@ function updateBlades(){const cp=camera.getWorldPosition(_cw),dir=camera.getWorl
 /* #1420 part 6: real grass on the game ground (render/park_looks/turf_mesh.js, the look B1 tufts): near + far instanced tuft layers on the
    field map's grass, count by tier (turf.js gameTurfNear: tier 0 start, tier 1 minimum, lower none). While they draw, the close-up blades
    above stay hidden. Zoom-aware (uLod = lodDist(1, fov)), so the centre-field pitch camera sees mound-to-plate grass as near grass.
-   Root/tip colour from the field map's grass stripe (#317a36); per-park turf gains (applyTurf) are not applied to the tufts yet. `?off=grass` (dev) = today's ground. */
+   Root/tip colour from the field map's grass stripe (#317a36); part 7: the park's turf uniforms (turfU, applyTurf) recolour them too, and warmUp compiles them. `?off=grass` (dev) = today's ground. */
 const REAL_GRASS_SRGB=0x317a36,IS_MOBILE_TURF=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches;let realGrass=null;
-if(!OFF.has('grass'))import(new URL('park_looks/turf_mesh.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
-  const g=new THREE.Color(REAL_GRASS_SRGB).toArray(),G=M.realTurf({phone:IS_MOBILE_TURF,grass:g});G.group.visible=false;scene.add(G.group);realGrass={M,G,n:-1}}).catch(err=>console.warn('real grass off',err));
+const REAL_GRASS_WAIT_MS=3000;/* part 7: warmUp waits at most this long for the tuft module before it compiles without them */
+const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_looks/turf_mesh.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
+  const g=new THREE.Color(REAL_GRASS_SRGB).toArray(),G=M.realTurf({phone:IS_MOBILE_TURF,grass:g,gain:turfU.grass,even:turfU.even});G.group.visible=false;scene.add(G.group);realGrass={M,G,n:-1}}).catch(err=>console.warn('real grass off',err));
 function updateRealGrass(){if(!realGrass)return false;const {M,G}=realGrass,n=M.gameTurfNear(gfxTier,IS_MOBILE_TURF);
   if(n!==realGrass.n){realGrass.n=n;G.set(n);G.group.visible=n>0}if(n<=0)return false;G.uLod.value=M.lodDist(1,camera.fov);return true}
 
@@ -2668,6 +2669,9 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
   let parF=0,serF=0,nObj=0;const setF=()=>{warmTotal=1;warmLoaded=WARM_PAR_SHARE*parF+(1-WARM_PAR_SHARE)*serF;if(run===1)for(const q of BOOT_COMPILE_Q)if(warmLoaded>=q-1e-9)BOOT_MARK(`c${Math.round(q*100)}`);warmBarTick(performance.now())};
   const prog=ev=>{if(run!==warmRun)return;nObj=ev.total;serF=ev.total?ev.loaded/ev.total:1;setF()};
   if(run===1)BOOT_MARK('w0');
+  /* #1420 part 7: the real-grass tufts are compiled with the rest (shown for the compile when this tier draws them; updateRealGrass re-sets them after) */
+  await Promise.race([realGrassReady,new Promise(r=>setTimeout(r,REAL_GRASS_WAIT_MS))]);if(run!==warmRun)return;
+  if(realGrass&&realGrass.M.gameTurfNear(gfxTier,IS_MOBILE_TURF)>0){realGrass.G.group.visible=true;realGrass.n=-1}
   const wq=WQ.enter();if(await wq.ready==='timeout')entryNote('wq');if(run!==warmRun){wq.leave();return}/* #236 part 16: one warm-up compiles at a time; a newer one took over while this waited */
   /* #162: time each compiled object of the first warm-up: from getForRenderAsync to its new pipelines done (or to the pipeline lookup when nothing
      new is made); the BOOT_SLOW_N slowest go into BOOT.t as s1..sN = "material name or type / object name or type, xN = instances / vN = vertices:ms".
