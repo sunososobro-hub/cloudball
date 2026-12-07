@@ -122,3 +122,30 @@ export const TUFT_COUNT = { desktop: { near: [16000, 40000, 65000], far: [11000,
 export const farFor = (near, c) => Math.round(c.far[0] + (c.far[2] - c.far[0]) * (near - c.near[0]) / (c.near[2] - c.near[0]));
 /* wind (shader mirror): sway in m at the tip per m of tuft height */
 export const WIND = { amp: .22, dir: [.8, .45], f: [1.3, 2.7] };
+
+/* ---- pebbles on the infield dirt (#1420 part 3) ----
+ * `placePebbles(n, seed)`: n small stones on the infield skin, home and mound circles and bag cut-outs (the approved demo's
+ * "few thousand instanced pebbles"), never on grass, chalk, the plate / batter's boxes, the rubber or a base. Out per pebble:
+ * x, z, yaw, size (m), stretch (x/z scale share), shade (grey 0..1, tinted red-brown by the look). Same stones every load; any
+ * prefix is an even thinning (phones draw fewer). */
+export const PEBBLE_FLOATS = 6;
+export const PEBBLE = { count: { desktop: 3200, phone: 1200 }, size: [.006, .028], shade: [.25, .6], edge: .08,
+  plate: [2, 1.8], rubber: .6, bag: .45, chalk: .05 };   /* clear zones: |x| < 2 and -1.8 < z < 1.8 around home (plate + boxes), m */
+export function pebbleKeep(x, z) {
+  if (dirtIn(x, z) < PEBBLE.edge || areaIn(x, z) < PEBBLE.edge || chalkIn(x, z) > -PEBBLE.chalk) return false;   /* skin in foul ground past the stands is not field */
+  if (Math.abs(x) < PEBBLE.plate[0] && Math.abs(z) < PEBBLE.plate[1]) return false;
+  if (Math.hypot(x - INF_C[0], z - INF_C[1]) < PEBBLE.rubber) return false;
+  return !BAGS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < PEBBLE.bag);
+}
+export function placePebbles(n, seed = 14203) {
+  const rnd = mulberry32(seed), out = new Float32Array(n * PEBBLE_FLOATS), [s0, s1] = PEBBLE.size, [g0, g1] = PEBBLE.shade;
+  let k = 0;
+  for (let guard = 0; k < n && guard < n * 40; guard++) {
+    const r = INF_R * Math.sqrt(rnd()), a = rnd() * 2 * Math.PI, x = INF_C[0] + Math.cos(a) * r, z = INF_C[1] + Math.sin(a) * r;
+    if (!pebbleKeep(x, z)) continue;
+    const q = rnd() * rnd();   /* mostly grit, a few bigger stones */
+    out.set([x, z, rnd() * 2 * Math.PI, s0 + (s1 - s0) * q, 1 + rnd(), g0 + (g1 - g0) * rnd()], k * PEBBLE_FLOATS);
+    k++;
+  }
+  return out.subarray(0, k * PEBBLE_FLOATS);
+}
