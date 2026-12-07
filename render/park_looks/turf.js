@@ -239,3 +239,10 @@ export function packFigs(list, out = new Float32Array(FIG_MAX * FIG_FLOATS)) {
   for (let i = 0; i < FIG_MAX; i++) { const f = list[i], on = f && f[2] > 0 && f[3] > 0; out.set(on ? f : [0, 0, 1, 0], i * FIG_FLOATS); }
   return out;
 }
+
+/* ---- zoom-aware game ground detail (#1420 part 9) ----
+ * game.js fades the ground's fine albedo/normal detail toward flat by eye distance (#132: GROUND_FADE 25..70 m, max .85). By raw
+ * distance the centre-field pitch camera (112 m away, 5.5 deg lens) saw only the flattened ground, the mound and plate dirt included.
+ * The fade now runs on lodDist, capped at the raw distance (min(lod, 1)): telephoto shots sharpen, wide shots stay as they were. */
+export const GAME_GROUND_FADE = { near: 25, far: 70, max: .85 };
+export const gameGroundFade = (d, fovDeg) => GAME_GROUND_FADE.max * smooth(GAME_GROUND_FADE.near, GAME_GROUND_FADE.far, d * Math.min(1, lodDist(1, fovDeg)));

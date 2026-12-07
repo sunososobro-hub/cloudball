@@ -3,7 +3,7 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
+import { gameGroundFade, GAME_GROUND_FADE, smooth, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 let zonesD = ''; const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
@@ -134,5 +134,12 @@ if (gameTurfNear(0, true) >= gameTurfNear(0, false)) b('phone game tufts not few
   if (figShade(FIG_MAX + 2, 0, many) !== 1 || !near(figShade(FIG_MAX - 1, 0, many), .55)) b('packFigs does not drop figures past FIG_MAX');
   const reuse = packFigs([[1, 1, .3, .45]], packFigs([[9, 9, .3, .45], [5, 5, .3, .45]]));
   if (figShade(5, 5, reuse) !== 1 || figShade(9, 9, reuse) !== 1) b('packFigs leaves stale figures in a reused buffer'); }
+/* 10. part 9: game ground detail fade is zoom-aware: the centre-field pitch camera (112 m, 5.5 deg) keeps the mound and plate detail
+   (raw distance flattened them to the max), the wide high-home shot (55 deg) fades exactly as before, never more */
+{ const raw = d => GAME_GROUND_FADE.max * smooth(GAME_GROUND_FADE.near, GAME_GROUND_FADE.far, d);
+  const plate = Math.hypot(1.6, 16, 112), mound = Math.hypot(1.6, 16, 112 - 18.4);
+  if (!(raw(plate) > .8 && gameGroundFade(plate, 5.5) < .05 && gameGroundFade(mound, 5.5) < .05)) b(`CF camera ground fade plate/mound ${gameGroundFade(plate, 5.5).toFixed(3)}/${gameGroundFade(mound, 5.5).toFixed(3)} (raw ${raw(plate).toFixed(3)})`);
+  for (const d of [10, 30, 50, 80, 140]) for (const f of [42, 55, 62]) if (Math.abs(gameGroundFade(d, f) - raw(d)) > 1e-12) b(`wide shot ground fade changed at ${d} m, ${f} deg`);
+  for (const d of [10, 30, 50, 80, 140]) for (const f of [5.5, 16, 30]) if (gameGroundFade(d, f) > raw(d) + 1e-12) b(`telephoto fades more than raw at ${d} m, ${f} deg`); }
 if (bad.length) { console.error('turf check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
 console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m, ground tone mean dirt/grass ${zonesD}`);

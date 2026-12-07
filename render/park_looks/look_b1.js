@@ -13,8 +13,9 @@ import { WALL_H, NET } from './layout.js';
 import { buildPark, paintField, startPage, PHONE } from './park.js';
 import { seatCrowd, SHIRTS } from './crowd_seats.js';
 import { realTurf } from './turf_mesh.js';
+import { groundVary } from './ground_vary.js';
 import { bakeAtlas, cardCrowd } from './crowd_cards.js';
-import { lodDist, placePebbles, PEBBLE, PEBBLE_FLOATS, GROUND, GROUND_MEAN, HASH_P } from './turf.js';
+import { lodDist, placePebbles, PEBBLE, PEBBLE_FLOATS } from './turf.js';
 
 /* field map colours (sRGB): one grass colour, the stripes come from the shader */
 const PAL = { grass: '#3f7a2e', grass2: '#3f7a2e', dirt: '#a0683f', track: '#8c5c3a', chalk: '#f4f4ee' };
@@ -31,27 +32,9 @@ const TREES = PHONE ? 140 : 260, SEED = 1056, ADS = ['雲端職棒', 'CLOUD BASE
 const tex = (n, rep, srgb) => { const t = new THREE.TextureLoader().load(new URL(`../../assets/tex/${n}.jpg`, import.meta.url).href); t.wrapS = t.wrapT = THREE.RepeatWrapping;
   if (rep) t.repeat.set(rep, rep); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };  /* detail maps stay raw (luma vs the measured sRGB mean) */
 
-/* #1420 part 4: ground variation, the TSL mirror of turf.js dirtToneRaw / grassToneRaw (same hash, noise, constants; divided by
- * GROUND_MEAN). Off with &turf=0 (today's ground). ld = zoom-aware camera distance (uGroundLod = lodDist(1, fov), set per frame). */
+/* #1420 part 4: ground variation (TSL in ground_vary.js since part 9, shared with the game ground). Off with &turf=0 (today's ground).
+ * uGroundLod = lodDist(1, fov), set per frame. */
 const uGroundLod = uniform(1);
-const tH21 = Fn(([q]) => { const p = fract(mod(q, HASH_P).mul(vec2(123.34, 456.21))).toVar(); p.addAssign(dot(p, p.add(45.32))); return fract(p.x.mul(p.y)); });
-const tVn = Fn(([q]) => {
-  const i = floor(q), f = fract(q), u = f.mul(f).mul(float(3).sub(f.mul(2)));
-  const a = tH21(i), b = tH21(i.add(vec2(1, 0))), c = tH21(i.add(vec2(0, 1))), d = tH21(i.add(vec2(1, 1)));
-  return a.add(b.sub(a).mul(u.x)).add(c.sub(a).mul(u.y)).add(a.sub(b).sub(c).add(d).mul(u.x).mul(u.y));
-});
-const tFbm = q0 => { let q = q0, s = float(0), a = .5; for (let i = 0; i < 4; i++) { s = s.add(tVn(q).mul(a)); q = q.mul(2.03).add(17); a *= .5; } return s.div(.9375); };
-const swing = (amp, v) => float(1).add(v.mul(2).sub(1).mul(amp));   /* 1 + amp * (2v - 1) */
-function groundVary(p) {
-  const D = GROUND.dirt, G = GROUND.grass, nk = float(1).sub(smoothstep(GROUND.near[0], GROUND.near[1], distance(cameraPosition, positionWorld).mul(uGroundLod)));
-  const fb = (o, sc) => tFbm(p.mul(sc).add(o));
-  const dirt = swing(D.patch.amp, smoothstep(.25, .75, fb(D.patch.off, D.patch.scale)))
-    .mul(float(1).sub(smoothstep(.55, .85, fb(D.damp.off, D.damp.scale)).mul(D.damp.amp)))
-    .mul(swing(D.streak.amp, tFbm(vec2(p.x.mul(D.streak.scale[0]), p.y.mul(D.streak.scale[1])))))
-    .mul(swing(nk.mul(D.grain.amp), tVn(p.mul(D.grain.scale[0])).mul(.5).add(tVn(p.mul(D.grain.scale[1])).mul(.5))));
-  const grass = swing(G.patch.amp, smoothstep(.3, .7, fb(G.patch.off, G.patch.scale))).mul(swing(nk.mul(G.grain.amp), tVn(p.mul(G.grain.scale))));
-  return { dirt: dirt.div(GROUND_MEAN.dirt), grass: grass.div(GROUND_MEAN.grass) };
-}
 
 /* ground: the field map x CC0 detail (grass or dirt by the map's own colour) x mowing checkerboard on the grass x track AO
  * (x the part 4 ground variation when `vary`) */
@@ -64,7 +47,7 @@ function groundMat(map, lm, vary) {
   const mow = float(1).add(cell.mul(MOW_K).mul(float(1 - MOW_VIEW).add(view.mul(MOW_VIEW))));
   const ao = lm || float(1).sub(smoothstep(TRACK_AO[0], TRACK_AO[1], length(p)).mul(TRACK_AO[2]));   /* baked: the lightmap carries the track AO */
   const m = lm ? new THREE.MeshBasicNodeMaterial() : new THREE.MeshStandardNodeMaterial({ roughness: 1 });
-  const v = vary ? groundVary(p) : { dirt: float(1), grass: float(1) };
+  const v = vary ? groundVary(p, uGroundLod) : { dirt: float(1), grass: float(1) };
   m.colorNode = f.rgb.mul(mix(dD.mul(v.dirt), dG.mul(mow).mul(v.grass), isG)).mul(ao); return m;
 }
 
