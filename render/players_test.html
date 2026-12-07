@@ -44,7 +44,7 @@ footer input{flex:1;accent-color:var(--a);height:40px}
   <h1>球員骨架測試</h1>
   <div class="grp" id="modes" role="group" aria-label="動作">
     <button data-m="pitch" aria-pressed="true">投球</button><button data-m="bat" aria-pressed="false">打擊</button>
-    <button data-m="run" aria-pressed="false">跑步</button><button data-m="crouch" aria-pressed="false">蹲捕</button><button data-m="stand" aria-pressed="false">站立</button>
+    <button data-m="run" aria-pressed="false">跑步</button><button data-m="crouch" aria-pressed="false">蹲捕</button><button data-m="stand" aria-pressed="false">站立</button><button data-m="ready" aria-pressed="false">守備預備</button>
   </div>
   <div class="grp" role="group" aria-label="慣用手">
     <button id="hand" aria-pressed="false">左投</button><button id="play" aria-pressed="true">播放</button><button id="slow" aria-pressed="false">慢速 .25×</button>
@@ -56,6 +56,7 @@ footer input{flex:1;accent-color:var(--a);height:40px}
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { makePlayer, makeBat, BUILDS, loadPlayerAssets, loadClip, footDrift, rigFootDrift, headOf, headOfPlayer, HEAD_SHAPES, gearOf, HAIR_TONES, STUBBLE_BY_HAIR, EYE } from './players.js';
+import { restPose } from './rest.js';   /* #1421 part 2: standing with weight; ?plain = the old straight rest pose, for before/after */
 {
 
 const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search);
@@ -135,7 +136,7 @@ function build() {
 }
 function reset(f) { const R = f.rig; for (const o of [R.up, R.hips, R.hg, R.l0, R.l1, R.a0, R.a1]) { o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1) } f.g.position.y = 0 }
 
-const DUR = { pitch: 4.6, bat: 3.6, run: 2, crouch: 1, stand: 1 };
+const DUR = { pitch: 4.6, bat: 3.6, run: 2, crouch: 1, stand: 1, ready: 1 };
 let u = +(Q.get('u') || 0), playing = !Q.has('pause'), speed = 1, maxTipErr = 0;
 const _h = new THREE.Vector3();
 function pose(u) {
@@ -151,6 +152,7 @@ function pose(u) {
     } else if (mode === 'bat') poseBatter(f, { swing: true, zy: .5, c0: [0, 1], pa: false, r: 'foul' }, u);
     else if (mode === 'run') runPose(f, u + i * .13);
     else if (mode === 'crouch') { crouch(f, f.rig, 1, CROUCH_FWD, CROUCH_SPLAY, CROUCH_LEAN, CROUCH_SHRINK); aimWorld(f.rig, f.rig.a0, -BAT_SHOULDER_X, x + (f.mirrored ? .1 : -.1), .65, MITT_Z); aimWorld(f.rig, f.rig.a1, BAT_SHOULDER_X, x, .5, MITT_Z - .3) }
+    else if ((mode === 'stand' || mode === 'ready') && !Q.has('plain')) f.g.position.y = -restPose(f.rig, mode, { side: i & 1 }) * f.k;
   });
 }
 function placeLabels() {
