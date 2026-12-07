@@ -139,7 +139,7 @@ const turfU={grass:TSL.uniform(new THREE.Vector3(1,1,1)),dirt:TSL.uniform(new TH
 const groundLodU=TSL.uniform(1);let groundN=null;
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {texture,positionWorld,mx_fractal_noise_float:fn,vec2,vec3,float,clamp:tc,mix,smoothstep,uv,dot,normalMap}=TSL;
   const map=fieldTex(),m=new THREE.MeshStandardNodeMaterial({roughness:.95,metalness:0});const base=texture(map,uv()),w=positionWorld.xz;
-  const isGrass=smoothstep(.02,.12,base.g.sub(base.r));/* Field map: more green than red = grass */
+  const isGrassMap=smoothstep(.02,.12,base.g.sub(base.r));/* Field map: more green than red = grass */
   const LUM=vec3(.2126,.7152,.0722),GR_MEAN=.118,DR_MEAN=.147;/* Mean texture luminance (linear) */
   /* Sample at two scales to reduce visible tiling */
   const gUV=w.div(2.6),gUV2=w.div(9.1).add(vec2(.37,.71)),dUV=w.div(3.2),dUV2=w.div(11.3).add(vec2(.13,.52));
@@ -150,13 +150,17 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
      from centre field is not carpet; the mowing check (diagonal squares, GROUND_CHECK_K) is seen from any side and survives that shot. */
   const eyeD=positionWorld.sub(TSL.cameraPosition).length().mul(TSL.min(groundLodU,1)),fade=smoothstep(GROUND_FADE_NEAR,GROUND_FADE_FAR,eyeD).mul(GROUND_FADE_MAX);/* #1420 part 9: zoom-aware (turf.js gameGroundFade), telephoto only sharpens */
   const cu=w.x.add(w.y).div(GROUND_CHECK_M),cv=w.x.sub(w.y).div(GROUND_CHECK_M),chk=TSL.sin(cu.mul(Math.PI)).mul(TSL.sin(cv.mul(Math.PI))).sign().mul(GROUND_CHECK_K);
-  const kRaw=mix(dK.add(big),mix(gK.add(big),float(1),turfU.even),isGrass);
-  const k=tc(mix(kRaw,float(1).add(big),fade).add(chk.mul(isGrass)),.45,1.7);
-  groundN={m,isGrass,w};m.colorNode=base.rgb.mul(k).mul(mix(dC.rgb.div(vec3(.20,.14,.08)).mul(.25).add(.75),vec3(1),isGrass)).mul(mix(turfU.dirt,turfU.grass,isGrass));
-  const nG=texture(tex('grass_n'),gUV),nD=texture(tex('dirt_n'),dUV);
-  m.normalNode=normalMap(mix(nD,nG,isGrass),vec2(mix(float(1.2),float(.8),isGrass)).mul(float(1).sub(fade)));
-  const oG=texture(tex('grass_orm'),gUV),oD=texture(tex('dirt_orm'),dUV);const orm=mix(oD,oG,isGrass);
-  m.roughnessNode=tc(orm.g.mul(.3).add(.75),.82,1);/* Grass and dirt must be very matte: too glossy and backlight turns them into a white sheet */m.aoNode=mix(float(1),orm.r,.6);return m})());ground.name='old:field';ground.rotation.x=-Math.PI/2;ground.position.z=-55;ground.receiveShadow=true;scene.add(ground);
+  /* #1420 part 10: build(colour, isGrass, tone) sets the ground's nodes; at load the field map's own colour and mask, then (ground_vary.js loaded)
+     the crisp analytic layout and the part 4 variation */
+  const build=(rgb,isGrass,tone)=>{
+    const kRaw=mix(dK.add(big),mix(gK.add(big),float(1),turfU.even),isGrass);
+    const k=tc(mix(kRaw,float(1).add(big),fade).add(chk.mul(isGrass)),.45,1.7);
+    m.colorNode=rgb.mul(k).mul(mix(dC.rgb.div(vec3(.20,.14,.08)).mul(.25).add(.75),vec3(1),isGrass)).mul(mix(turfU.dirt,turfU.grass,isGrass)).mul(tone);
+    const nG=texture(tex('grass_n'),gUV),nD=texture(tex('dirt_n'),dUV);
+    m.normalNode=normalMap(mix(nD,nG,isGrass),vec2(mix(float(1.2),float(.8),isGrass)).mul(float(1).sub(fade)));
+    const oG=texture(tex('grass_orm'),gUV),oD=texture(tex('dirt_orm'),dUV);const orm=mix(oD,oG,isGrass);
+    m.roughnessNode=tc(orm.g.mul(.3).add(.75),.82,1);/* Grass and dirt must be very matte: too glossy and backlight turns them into a white sheet */m.aoNode=mix(float(1),orm.r,.6)};
+  build(base.rgb,isGrassMap,float(1));groundN={m,w,base,build};return m})());ground.name='old:field';ground.rotation.x=-Math.PI/2;ground.position.z=-55;ground.receiveShadow=true;scene.add(ground);
 /* #150: code-generated surface detail (no download). genTex(size, w, h, fn) fills a canvas pixel by pixel: fn(u, v) -> [r, g, b] in 0..1.
    srgb = colour map; otherwise data (normal / roughness). Cached by key. */
 /* #162: PARK_SHADERS = the shader side of #150 (noise on the outer ground and the stand concrete, painted-steel maps, pillowed pad normals).
@@ -421,9 +425,12 @@ const REAL_GRASS_WAIT_MS=3000;/* part 7: warmUp waits at most this long for the 
 const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_looks/turf_mesh.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
   const g=new THREE.Color(REAL_GRASS_SRGB).toArray(),G=M.realTurf({phone:IS_MOBILE_TURF,grass:g,gain:turfU.grass,even:turfU.even});G.group.visible=false;scene.add(G.group);realGrass={M,G,n:-1}}).catch(err=>console.warn('real grass off',err));
 /* #1420 part 9: the part 4 ground variation (look B1's dirt patches, damp areas, raked streaks, near grain; grass patches and grain) on the
-   game ground, every tier, phones included (shader cost only). `?off=groundvary` = the ground before part 9. warmUp waits for it with the tufts. */
+   game ground, every tier, phones included (shader cost only). `?off=groundvary` = the ground before part 9.
+   Part 10: the grass/dirt/chalk layout and colours from the analytic shapes (fieldCrisp), sharp at any zoom instead of the 8.5 cm/px field map
+   magnified ~10x by the broadcast lens; `?off=crisp` = the field map's colours with the variation. warmUp waits for it with the tufts. */
 const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
-  if(!groundN)return;const {m,isGrass,w}=groundN,v=M.groundVary(w,groundLodU);m.colorNode=m.colorNode.mul(TSL.mix(v.dirt,v.grass,isGrass));m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
+  if(!groundN)return;const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb),isG=F?F.isGrass:TSL.smoothstep(.02,.12,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
+  build(F?F.rgb:base.rgb,isG,TSL.mix(v.dirt,v.grass,isG));m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
 function updateRealGrass(){if(!realGrass)return false;const {M,G}=realGrass,n=M.gameTurfNear(gfxTier,IS_MOBILE_TURF);
   if(n!==realGrass.n){realGrass.n=n;G.set(n);G.group.visible=n>0}if(n<=0)return false;G.uLod.value=M.lodDist(1,camera.fov);return true}
 

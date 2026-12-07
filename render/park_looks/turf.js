@@ -246,3 +246,24 @@ export function packFigs(list, out = new Float32Array(FIG_MAX * FIG_FLOATS)) {
  * The fade now runs on lodDist, capped at the raw distance (min(lod, 1)): telephoto shots sharpen, wide shots stay as they were. */
 export const GAME_GROUND_FADE = { near: 25, far: 70, max: .85 };
 export const gameGroundFade = (d, fovDeg) => GAME_GROUND_FADE.max * smooth(GAME_GROUND_FADE.near, GAME_GROUND_FADE.far, d * Math.min(1, lodDist(1, fovDeg)));
+
+/* ---- crisp field layout on the game ground (#1420 part 10) ----
+ * The game ground took its grass/dirt/chalk layout and colours from field_tex.js's 3072 px map: 8.5 cm per pixel, so the broadcast
+ * lens (about 8 mm per screen pixel at the centre-field camera) magnified every edge into a ~10x blur. The shader now draws the same
+ * shapes analytically (ground_vary.js fieldCrisp mirrors these): signed metres > 0 inside, antialiased over one screen pixel.
+ * Every signed distance is continuous (a jump would blur over the pixel footprint). Colours are field_tex.js's (sRGB). The map stays the source of the small white marks (bases, plate, rubber, boxes). */
+export const FIELD_COL = { stripe: ['#317a36', '#27662c'], foul: '#2c6331', diamond: '#3a8440', dirt: '#9c6b42', track: '#7a5a3c', chalk: '#ffffff' };
+export const STRIPE_M = 6, STRIPE_Z0 = -150;      /* field_tex.js mowing bands: 6 m along z from z = -150 */
+export const fieldTrack = (x, z) => Math.min(Math.hypot(x, z) - TRACK_R, WALL_R - Math.hypot(x, z), (-z - Math.abs(x)) * S2);
+export const fieldDirt = (x, z) => Math.max(dirtIn(x, z), fieldTrack(x, z));
+export const fieldChalk = (x, z) => Math.min(CHALK_HALF - Math.abs((-z - Math.abs(x)) * S2), WALL_R - (Math.abs(x) - z) * S2, (Math.abs(x) - z) * S2);
+export const fieldDiamond = (x, z) => (DIAMOND_R - (Math.abs(x) + Math.abs(z - DIAMOND_Z))) * S2;
+/* 'chalk' | 'track' | 'dirt' | 'diamond' | 'stripe0' | 'stripe1' | 'foul' */
+export function fieldKind(x, z) {
+  if (fieldChalk(x, z) > 0) return 'chalk';
+  if (fieldTrack(x, z) > 0) return 'track';
+  if (dirtIn(x, z) > 0) return 'dirt';
+  if (fieldDiamond(x, z) > 0) return 'diamond';
+  if ((-z - Math.abs(x)) >= 0 && Math.hypot(x, z) < TRACK_R) return 'stripe' + (Math.floor((z - STRIPE_Z0) / STRIPE_M) % 2);
+  return 'foul';
+}
