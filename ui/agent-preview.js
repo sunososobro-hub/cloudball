@@ -5,10 +5,12 @@
  * neither WebGPU nor WebGL is there, or any download fails, the box says so and the form keeps working with numbers only.
  * Kit buttons and a cap toggle (#595 part 1); pose buttons 站姿 / 打擊預備 (#595 part 2: the game's mocap batting stance, clip loaded on first use). #441 part 3: it opens from the front with a close-up of the head; 轉身 shows the back, 全身 / 特寫 switches the frame;
  * drag sideways to turn it by hand (touch-action: pan-y keeps the page scrollable). Nothing moves by itself, so it draws on demand only. */
-import { sameSpec, PREVIEW_OPEN, yawOfSide, flipSide, flipZoom, frameOf, KITS, POSES, POSE_CLIPS, DEFAULT_DRESS, withDress, kitPaint } from './preview-spec.js';
+import { restPose, CONTACT } from '../render/rest.js';
+import { sameSpec, PREVIEW_OPEN, yawOfSide, flipSide, flipZoom, frameOf, KITS, POSES, POSE_CLIPS, DEFAULT_DRESS, withDress, teamOfKit } from './preview-spec.js';
 
 const SKIN = 0xc99572;   /* skin is the game's default until #151 decides the look numbers; the kit colours come from ui/preview-spec.js kitPaint (#595) */
 const FOV = 28, MAX_DPR = 2, CAM_RISE = 0.09;
+const FABRIC_REPEAT = 5, FABRIC_NORMAL = .6, CS_Y = .006;   /* #1444: as render/game.js (fabric maps on the jersey material, repeat 5, normal .6, roughness in G); the contact patch numbers are render/rest.js CONTACT */
 const BAT_COLOR = 0xc9a06a, LEATHER = 0x8a5a2b;
 const BAT_ARM_X = -0.45, BAT_GRIP_X = 1.4;   /* batter pose (#439): right arm swings forward by ARM_X; the bat turns by GRIP_X inside the hand (the hand bone is already tipped back by the arm and elbow), so the barrel stands up, leaning a little toward the pitcher. Measured: tip 0.8 m above the hand, 0.2 m forward of it */
 const SAY = { loading: '3D 預覽載入中…', off: '這台裝置畫不出 3D 預覽，用數字一樣可以建立球員。', fail: '3D 預覽讀不到，用數字一樣可以建立球員。' };
@@ -41,8 +43,19 @@ export function makePreview(host) {
     scene.add(pivot, new THREE.HemisphereLight(0xdfe8ff, 0x232830, 1.5));
     const key = new THREE.DirectionalLight(0xfff1dc, 2.4); key.position.set(2.2, 3.4, 3.2); scene.add(key);
     const rim = new THREE.DirectionalLight(0x9ec3ff, 1.2); rim.position.set(-3, 2.2, -2.5); scene.add(rim);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(0.62, 40), new THREE.MeshBasicMaterial({ color: 0x0b0d12, transparent: true, opacity: 0.55 }));
-    floor.rotation.x = -Math.PI / 2; floor.position.y = 0.002; pivot.add(floor);
+    const csMap = (() => { const c = document.createElement('canvas'); c.width = c.height = CONTACT.tex; const g = c.getContext('2d'), n = CONTACT.tex, gr = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+      gr.addColorStop(0, `rgba(0,0,0,${CONTACT.alpha})`); gr.addColorStop(CONTACT.midStop, `rgba(0,0,0,${CONTACT.alpha * CONTACT.midAlpha})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, n, n); return new THREE.CanvasTexture(c); })();
+    const patch = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0, map: csMap, transparent: true, depthWrite: false }));
+    patch.position.y = CS_Y; pivot.add(patch);   /* #1444: the game's soft dark patch under the feet (was a flat disc) */
+    PL.setCleats(true);   /* the pale cleat sole, as in the game */
+    const fab = () => { const L = new THREE.TextureLoader(), t = n => { const x = L.load('./assets/tex/' + n + '.jpg'); x.wrapS = x.wrapT = THREE.RepeatWrapping; x.repeat.set(FABRIC_REPEAT, FABRIC_REPEAT); x.anisotropy = 4; return x; };
+      return { normalMap: t('fabric_n'), roughnessMap: t('fabric_orm') }; };
+    const maps = fab(), kits = new Map();
+    const kitOf = id => {   /* one shared side kit per button (jersey material carries the fabric maps; makeKit clones it for pants, trim, ...) */
+      let k = kits.get(id); if (k) return k;
+      const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...maps }); m.normalScale.set(FABRIC_NORMAL, FABRIC_NORMAL);
+      k = PL.makeKit(m); PL.setKit(k, teamOfKit(id), false); kits.set(id, k); return k;
+    };
 
     let clips = {}, cur = null;
     let f = null, kind = null, hairIx = -1, built = '', bat = null, side = PREVIEW_OPEN.side, zoom = PREVIEW_OPEN.zoom, yaw = yawOfSide(side), ht = 1.8, dragging = false, w = 0, h = 0, lastX = 0;
@@ -62,8 +75,7 @@ export function makePreview(host) {
         if (f) { pivot.remove(f.g); bat = null; }   /* body geometry is cached in players.js, so nothing to free */
         kind = s.kind; hairIx = hIx; built = key;
         const batter = s.kind === 'bat';
-        const paint = kitPaint(s.kit, PL);   /* the cap is made of the jersey material, so a team kit (jersey = cap colour) and the grey kit need no extra step */
-        f = PL.makePlayer({ jersey: paint.jersey, pants: paint.pants, sock: paint.sock, skin: SKIN, hair: PL.HAIR_TONES[hairIx], head: s.cap ? 'cap' : 'none', role: batter ? 'batter' : undefined, throws: 'R', glove: !batter, parent: pivot });
+                f = PL.makePlayer({ kit: kitOf(s.kit), skin: SKIN, hair: PL.HAIR_TONES[hairIx], head: s.cap ? 'cap' : 'none', role: batter ? 'batter' : undefined, throws: 'R', glove: !batter, parent: pivot });
         if (f.glove) f.glove.traverse(m => { if (m.isMesh) m.material = new THREE.MeshStandardMaterial({ color: LEATHER, roughness: 0.6 }); });
         if (batter) {   /* bat held in the right hand, barrel up and a little forward: the one pose (was rotation.x -0.35, which laid the barrel flat behind the hip) */
           bat = PL.makeBat(BAT_COLOR); f.sockets.handR.add(bat); bat.rotation.x = BAT_GRIP_X; f.arms[1].rotation.x = BAT_ARM_X;
@@ -83,6 +95,12 @@ export function makePreview(host) {
         PL.loadClip('./' + P.url).then(c => { clips[s.pose] = c; if (cur) { pose(cur); draw(); } }).catch(e => { console.warn('pose clip', e); delete clips[s.pose]; });
       }
       f.setMocap(clip || null, P ? P.t : 0, clip ? 1 : 0, false, P ? P.t : 0, 0);
+      if (clip) f.g.position.y = 0;
+      else {   /* #1444: 站姿 = the game's standing with weight (render/rest.js), the weight leg from his key so a row of men does not all lean the same way; the batter keeps his bat arm */
+        f.g.position.y = -restPose(f.rig, 'stand', { key: s.id ?? 'draw:' + (s.seed ?? '') }) * f.k;
+        if (bat) f.arms[1].rotation.x = BAT_ARM_X;
+      }
+      const r = 2 * CONTACT.r * f.k; patch.scale.set(r, 1, r);
       if (!bat) return;
       if (clip) {
         f.g.updateMatrixWorld(true); const a = f.handWorld(1, V()), b = f.handWorld(0, V());

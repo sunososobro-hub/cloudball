@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CREATE, makePlayer, validateCreate } from '../league/freeagents.js';
-import { specOfChoice, specOfRow, makerSpec, sameSpec, snapBody, LOOK_CHIPS, LOOK_LEGEND, KITS, FREE_KIT, POSES, POSE_CLIPS, withDress, kitPaint, PREVIEW_OPEN, yawOfSide, flipSide, flipZoom, frameOf } from '../ui/preview-spec.js';
+import { specOfChoice, specOfRow, makerSpec, sameSpec, snapBody, LOOK_CHIPS, LOOK_LEGEND, KITS, FREE_KIT, POSES, POSE_CLIPS, withDress, kitPaint, teamOfKit, FREE_TEAM, PREVIEW_OPEN, yawOfSide, flipSide, flipZoom, frameOf } from '../ui/preview-spec.js';
 
 const problems = [], bad = m => problems.push(m);
 /* points come from CREATE, so a change of the budget or the ability list never breaks this guard */
@@ -87,6 +87,21 @@ if (PL) for (const v of LOOK_CHIPS.hair.keys()) if (PL.gearOf(PL.headOfPlayer({ 
     for (const [i, p] of pa.entries()) for (const part of ['jersey', 'pants', 'sock', 'cap']) if (!Number.isInteger(p[part]) || p[part] < 0 || p[part] > 0xffffff) bad(`kit ${ids[i]}: ${part} is not a colour`);
     for (const p of pa.slice(1)) if (p.pants === FREE_KIT.pants) bad('a team kit must change the pants too');
   }
+}
+
+/* #1444: the preview paints each button with the game's setKit on a team entry; every button must be a different team (colour pair) and the free kit has no logo id */
+{
+  const teams = KITS.map(k => teamOfKit(k.id));
+  if (teams[0] !== FREE_TEAM || FREE_TEAM.id) bad('the free-agent button must paint the free team (no id, no logo)');
+  for (let i = 0; i < teams.length; i++) { if (!Number.isInteger(teams[i].color) || !Number.isInteger(teams[i].color2)) bad(`kit ${KITS[i].id}: colour / color2 missing for setKit`); for (let j = i + 1; j < teams.length; j++) if (teams[i].color === teams[j].color && teams[i].color2 === teams[j].color2) bad(`kits ${KITS[i].id} and ${KITS[j].id} paint the same`); }
+  if (teamOfKit('nope') !== FREE_TEAM) bad('an unknown kit id must fall back to the free team');
+  /* the stand pose and the contact patch come from render/rest.js: two keys lean on both legs, the weight sole stays on the ground, the patch numbers are the game's */
+  const R = await import('../render/rest.js'), sides = new Set();
+  for (let i = 0; i < 40; i++) sides.add(R.restValues('stand', { key: 'draw:k' + i }).side);
+  if (sides.size !== 2) bad('stand pose: 40 preview keys all lean on the same leg');
+  const lift = R.soleLift('stand', { key: 'draw:k1' }); if (!lift.some(v => Math.abs(v) < 1e-9)) bad('stand pose: no sole on the ground');
+  const gm = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8').match(/CS_R=([\d.]+),CS_R_CROUCH=([\d.]+),CS_PATCH_A=([\d.]+)/);
+  if (!gm || +gm[1] !== R.CONTACT.r || +gm[2] !== R.CONTACT.rCrouch || +gm[3] !== R.CONTACT.alpha) bad('render/rest.js CONTACT differs from the contact patch numbers in render/game.js');
 }
 
 /* #595 part 2: pose buttons. Each pose is a different preview spec for a batter; a pitcher stays in the stand pose (batting stance is batter-only);
