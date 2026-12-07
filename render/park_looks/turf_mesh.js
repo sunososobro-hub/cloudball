@@ -1,0 +1,39 @@
+/* render/park_looks/turf_mesh.js (#1420 part 6): the real-grass tuft meshes, shared by look B1 (look_b1.js) and the game ground
+ * (render/game.js, imported on demand). Moved out of look_b1.js unchanged except for the parameters: `phone` picks the count table,
+ * `grass` is the turf's linear RGB (root = x TUFT_TONE[0], tip = x TUFT_TONE[1]). Pure placement and numbers stay in turf.js.
+ * Two instanced tuft layers (near = fine 3-blade tufts, far = wide 1-triangle tufts), drawn in TSL (runs on WebGPU and the WebGL
+ * fallback). Per tuft: x, z, yaw, height (aP) and tint, dry (aC). The shader mirrors turf.js: zoom-aware distance (lodDist via
+ * uLod = lodDist(1, fov)), layer fade, blade widening 3.5 % per lod metre, slow wind on t^2. Normals straight up (lit like the
+ * ground); root = the turf's dark green, tip lighter, dry patches toward straw. */
+import * as THREE from 'three/webgpu';
+import { vec3, float, mix, sin, cos, smoothstep, attribute, positionLocal, uniform, time, distance, cameraPosition } from 'three/tsl';
+import { NEAR, FAR, placeLayer, tuftGeometry, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND } from './turf.js';
+export { lodDist, gameTurfNear } from './turf.js';
+
+export const TUFT_TONE = [.8, 1.45];   /* root = ground colour (linear) x .8, tip x 1.45 */
+const DRY = [1.5, 1.15, .7], DRY_K = .45;   /* dry tips: warmer, at most this share */
+/* both windings instead of DoubleSide: a DoubleSide back face flips the up normal and goes black (as game.js found) */
+const both = idx => { const o = new Uint16Array(idx.length * 2); o.set(idx); for (let i = 0; i < idx.length; i += 3) o.set([idx[i], idx[i + 2], idx[i + 1]], idx.length + i); return new THREE.BufferAttribute(o, 1); };
+export function realTurf({ phone = false, grass }) {
+  const C = phone ? TUFT_COUNT.phone : TUFT_COUNT.desktop, uLod = uniform(1), meshes = [];
+  for (const L of [NEAR, FAR]) {
+    const max = (L === NEAR ? C.near : C.far)[2], T = placeLayer(L, max), n = T.length / TUFT_FLOATS, P = new Float32Array(n * 4), A = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { const o = i * TUFT_FLOATS; P.set([T[o], T[o + 1], T[o + 2], T[o + 3]], i * 4); A.set([T[o + 4], T[o + 5]], i * 2); }
+    const g = tuftGeometry(L), geo = new THREE.InstancedBufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3)); geo.setAttribute('tt', new THREE.BufferAttribute(g.t, 1));
+    geo.setAttribute('normal', new THREE.BufferAttribute(g.pos.map((v, i) => i % 3 === 1 ? 1 : 0), 3)); geo.setIndex(both(g.idx));
+    geo.setAttribute('aP', new THREE.InstancedBufferAttribute(P, 4)); geo.setAttribute('aC', new THREE.InstancedBufferAttribute(A, 2)); geo.instanceCount = n;
+    const aP = attribute('aP', 'vec4'), aC = attribute('aC', 'vec2'), t = attribute('tt', 'float'), p = positionLocal, c = cos(aP.z), s = sin(aP.z);
+    const ld = distance(cameraPosition, vec3(aP.x, 0, aP.y)).mul(uLod), [o0, o1, i0, i1] = L.fade;
+    const k = aP.w.mul(float(1).sub(smoothstep(o0, o1, ld))).mul(smoothstep(i0, i1, ld)), wide = float(1).add(ld.mul(WIDEN));
+    const wv = sin(time.mul(WIND.f[0]).add(aP.x.mul(.35)).add(aP.y.mul(.27))).add(sin(time.mul(WIND.f[1]).add(aP.x.mul(1.1)).sub(aP.y.mul(.8))).mul(.5)).mul(t.mul(t)).mul(aP.w).mul(WIND.amp);
+    const rx = p.x.mul(c).sub(p.z.mul(s)).mul(wide).mul(k), rz = p.x.mul(s).add(p.z.mul(c)).mul(wide).mul(k);
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
+    m.positionNode = vec3(rx.add(aP.x).add(wv.mul(WIND.dir[0])), p.y.mul(k), rz.add(aP.y).add(wv.mul(WIND.dir[1])));
+    m.colorNode = mix(vec3(...grass).mul(TUFT_TONE[0]), vec3(...grass).mul(TUFT_TONE[1]), t).mul(mix(vec3(1), vec3(...DRY), aC.y.mul(t).mul(DRY_K))).mul(aC.x);
+    const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; meshes.push({ mesh, geo, n });
+  }
+  const set = near => { meshes[0].geo.instanceCount = Math.min(meshes[0].n, near); meshes[1].geo.instanceCount = Math.min(meshes[1].n, farFor(near, C)); };
+  return { group: new THREE.Group().add(...meshes.map(o => o.mesh)), set, uLod, min: C.near[0], start: C.near[1], max: C.near[2], far: () => meshes[1].geo.instanceCount };
+}
+

@@ -12,7 +12,8 @@ import { placeTufts, nextBudget, wallU, WALL_R } from './tour.js';
 import { WALL_H, NET } from './layout.js';
 import { buildPark, paintField, startPage, PHONE } from './park.js';
 import { seatCrowd, SHIRTS } from './crowd_seats.js';
-import { NEAR, FAR, placeLayer, tuftGeometry, lodDist, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND, placePebbles, PEBBLE, PEBBLE_FLOATS, GROUND, GROUND_MEAN, HASH_P } from './turf.js';
+import { realTurf } from './turf_mesh.js';
+import { lodDist, placePebbles, PEBBLE, PEBBLE_FLOATS, GROUND, GROUND_MEAN, HASH_P } from './turf.js';
 
 /* field map colours (sRGB): one grass colour, the stripes come from the shader */
 const PAL = { grass: '#3f7a2e', grass2: '#3f7a2e', dirt: '#a0683f', track: '#8c5c3a', chalk: '#f4f4ee' };
@@ -141,37 +142,8 @@ function turf() {
   return { mesh, set: k => geo.setDrawRange(0, k * BLADES * VPB) };
 }
 
-/* #1420 part 2: real grass. Two instanced tuft layers from turf.js (near = fine 3-blade tufts, far = wide 1-triangle tufts), drawn in
- * TSL (runs on WebGPU and the WebGL fallback). Per tuft: x, z, yaw, height (aP) and tint, dry (aC). The shader mirrors turf.js:
- * zoom-aware distance (lodDist via uLod = lodDist(1, fov)), layer fade, blade widening 3.5 % per lod metre, slow wind on t^2.
- * Normals straight up (lit like the ground); root = the turf's dark green, tip lighter, dry patches toward straw. &turf=0 = the old short blades. */
-const GRASS_LIN = new THREE.Color(PAL.grass).toArray(), TUFT_TONE = [.8, 1.45];   /* root = ground colour (linear) x .8, tip x 1.45 */
-const DRY = [1.5, 1.15, .7], DRY_K = .45;   /* dry tips: warmer, at most this share */
-/* both windings instead of DoubleSide: a DoubleSide back face flips the up normal and goes black (as game.js found) */
-const both = idx => { const o = new Uint16Array(idx.length * 2); o.set(idx); for (let i = 0; i < idx.length; i += 3) o.set([idx[i], idx[i + 2], idx[i + 1]], idx.length + i); return new THREE.BufferAttribute(o, 1); };
-function realTurf() {
-  const C = PHONE ? TUFT_COUNT.phone : TUFT_COUNT.desktop, uLod = uniform(1), meshes = [];
-  for (const L of [NEAR, FAR]) {
-    const max = (L === NEAR ? C.near : C.far)[2], T = placeLayer(L, max), n = T.length / TUFT_FLOATS, P = new Float32Array(n * 4), A = new Float32Array(n * 2);
-    for (let i = 0; i < n; i++) { const o = i * TUFT_FLOATS; P.set([T[o], T[o + 1], T[o + 2], T[o + 3]], i * 4); A.set([T[o + 4], T[o + 5]], i * 2); }
-    const g = tuftGeometry(L), geo = new THREE.InstancedBufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3)); geo.setAttribute('tt', new THREE.BufferAttribute(g.t, 1));
-    geo.setAttribute('normal', new THREE.BufferAttribute(g.pos.map((v, i) => i % 3 === 1 ? 1 : 0), 3)); geo.setIndex(both(g.idx));
-    geo.setAttribute('aP', new THREE.InstancedBufferAttribute(P, 4)); geo.setAttribute('aC', new THREE.InstancedBufferAttribute(A, 2)); geo.instanceCount = n;
-    const aP = attribute('aP', 'vec4'), aC = attribute('aC', 'vec2'), t = attribute('tt', 'float'), p = positionLocal, c = cos(aP.z), s = sin(aP.z);
-    const ld = distance(cameraPosition, vec3(aP.x, 0, aP.y)).mul(uLod), [o0, o1, i0, i1] = L.fade;
-    const k = aP.w.mul(float(1).sub(smoothstep(o0, o1, ld))).mul(smoothstep(i0, i1, ld)), wide = float(1).add(ld.mul(WIDEN));
-    const wv = sin(time.mul(WIND.f[0]).add(aP.x.mul(.35)).add(aP.y.mul(.27))).add(sin(time.mul(WIND.f[1]).add(aP.x.mul(1.1)).sub(aP.y.mul(.8))).mul(.5)).mul(t.mul(t)).mul(aP.w).mul(WIND.amp);
-    const rx = p.x.mul(c).sub(p.z.mul(s)).mul(wide).mul(k), rz = p.x.mul(s).add(p.z.mul(c)).mul(wide).mul(k);
-    const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
-    m.positionNode = vec3(rx.add(aP.x).add(wv.mul(WIND.dir[0])), p.y.mul(k), rz.add(aP.y).add(wv.mul(WIND.dir[1])));
-    m.colorNode = mix(vec3(...GRASS_LIN).mul(TUFT_TONE[0]), vec3(...GRASS_LIN).mul(TUFT_TONE[1]), t).mul(mix(vec3(1), vec3(...DRY), aC.y.mul(t).mul(DRY_K))).mul(aC.x);
-    const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; meshes.push({ mesh, geo, n });
-  }
-  const set = near => { meshes[0].geo.instanceCount = Math.min(meshes[0].n, near); meshes[1].geo.instanceCount = Math.min(meshes[1].n, farFor(near, C)); };
-  return { group: new THREE.Group().add(...meshes.map(o => o.mesh)), set, uLod, min: C.near[0], start: C.near[1], max: C.near[2], far: () => meshes[1].geo.instanceCount };
-}
-
+/* #1420 part 2: real grass, now in turf_mesh.js (part 6: shared with the game ground). &turf=0 = the old short blades. */
+const GRASS_LIN = new THREE.Color(PAL.grass).toArray();
 /* #1420 part 3: a few thousand instanced pebbles on the infield dirt (turf.js placePebbles), squashed low-poly stones in red-brown
  * greys, receiving the sun shadow. On with the real turf (&turf=0 drops them too). */
 const PEBBLE_TINT = [1.15, .85, .75], PEBBLE_FLAT = .7;
@@ -223,7 +195,7 @@ export async function start(hud) {
   if (baked) scene.add(baked, out, net); else scene.add(buildPark({ ground: groundMat(map, null, real), surround: M(COL.surround, { roughness: 1, map: tex('grass_c', 400, 1) }), wall: wallMat(), trim: M(COL.trim, { roughness: .5 }),
     stand: M(COL.seats, { map: tex('concrete_c', .5, 1) }), roof: M(COL.roof, { metalness: .5, roughness: .55 }), steel: M(COL.steel, { metalness: .6, roughness: .5 }), board: M(COL.board),
     net: new THREE.MeshBasicMaterial({ color: 0xdde2ea, transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide }) }));
-  const G = real ? realTurf() : turf();
+  const G = real ? realTurf({ phone: PHONE, grass: GRASS_LIN }) : turf();
   const [bMin, bMax] = real ? [G.min, G.max] : [TUFTS[0], TUFTS[2]]; let budget = real ? G.start : TUFTS[1], cam = null; G.set(budget);
   if (new URLSearchParams(location.search).get('crowd') !== '0') scene.add(crowd());
   if (real) scene.add(pebbles());
