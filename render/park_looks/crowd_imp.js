@@ -44,3 +44,42 @@ export function fanPose(v, t, ex = 0) {
   if (u >= len) return 0;
   return u < len * IMP_WAVE_SHARE ? 2 : 1;
 }
+
+/* Part 7: the card and the figures baked into it. A card is IMP_CARD [w, h] m, its bottom on the fan's seat plane (crowd_seats.js y),
+ * centred on the seat; the cell's pixels map onto it 1:1 (same aspect as IMP_CELL). */
+export const IMP_CARD = [1.3, 1.95];
+const SEAT_Y = .35, SKIN_I = [0, 2, 1, 3];          /* seat surface above the row floor (the capsule crowd's torso bottom was .31) */
+/* Plain-clothes figure fig in pose p as boxes and balls in the fan's local frame (front = +z, metres, y up from the seat plane).
+ * Part: { k: 'box' | 'ball', m: 'shirt' | 'pants' | 'skin' | 'hair' | 'shoe', c: [x, y, z], s: [w, h, d] (ball: s[0] = r), rx: x tilt rad }.
+ * The baker turns each into a mesh; 'shirt' is drawn white and also marks the shirt mask (the card tints it per fan). */
+export function figureParts(fig, p) {
+  const wide = [1, 1.12, .92, 1.25][fig], cap = fig === 1, long = fig === 2, out = [], P = (k, m, c, s, rx = 0) => out.push({ k, m, c, s, rx });
+  const sit = p === 0, hipY = sit ? SEAT_Y + .08 : .86, tw = .34 * wide, td = .2 * wide, th = .5, neck = hipY + th;
+  P('box', 'shirt', [0, hipY + th / 2, sit ? -.02 : 0], [tw, th, td], sit ? -.08 : 0);                 /* torso */
+  P('ball', 'skin', [0, neck + .14, sit ? .01 : 0], [.105]);                                           /* head */
+  P('ball', 'hair', [0, neck + .18, sit ? -.01 : -.02], [.1]);                                         /* hair cap (behind / over the face) */
+  if (cap) P('box', 'shirt', [0, neck + .25, .05], [.2, .05, .22]);                                    /* ball cap, in the shirt colour */
+  if (long) P('box', 'hair', [0, neck + .06, -.07], [.2, .2, .06]);                                    /* long hair down the back */
+  for (const s of [-1, 1]) {
+    const lx = s * .1 * wide;
+    if (sit) {
+      P('box', 'pants', [lx, SEAT_Y, .2], [.14 * wide, .14, .44]);                                     /* thigh, forward on the seat */
+      P('box', 'pants', [lx, SEAT_Y / 2, .4], [.12 * wide, SEAT_Y, .12]);                              /* shin down to the floor */
+      P('box', 'shoe', [lx, .04, .45], [.11, .08, .22]);
+    } else {
+      P('box', 'pants', [lx, hipY / 2 + .04, 0], [.14 * wide, hipY - .08, .15]);
+      P('box', 'shoe', [lx, .04, .04], [.11, .08, .24]);
+    }
+    const shX = s * (tw / 2 + .05), wave = p === 2 && s > 0;     /* wave: the right arm up */
+    if (wave) { P('box', 'shirt', [shX, neck + .12, 0], [.1, .26, .1]); P('box', 'skin', [shX + s * .02, neck + .38, 0], [.08, .26, .08]); }
+    else if (sit) { P('box', 'shirt', [shX, neck - .14, 0], [.1, .26, .1]); P('box', 'skin', [shX * .8, SEAT_Y + .16, .14], [.08, .08, .26]); }
+    else { P('box', 'shirt', [shX, neck - .14, 0], [.1, .26, .1]); P('box', 'skin', [shX, neck - .4, 0], [.08, .28, .08]); }
+  }
+  for (const q of out) if (q.m === 'skin' && q.k === 'ball') q.tone = SKIN_I[fig];
+  return out;
+}
+/* The atlas cell a fan shows: view from the camera, row from its variant and pose. Returns [u0, v0] (cell size = 1 / atlasSize cols, rows). */
+export function fanCell(v, x, z, yaw, cx, cz, t, ex) {
+  const c = atlasCell(v.fig, fanPose(v, t, ex), viewIndex(x, z, yaw, cx, cz));
+  return [c[0], c[1]];
+}

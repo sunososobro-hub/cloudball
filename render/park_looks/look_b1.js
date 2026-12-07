@@ -13,6 +13,7 @@ import { WALL_H, NET } from './layout.js';
 import { buildPark, paintField, startPage, PHONE } from './park.js';
 import { seatCrowd, SHIRTS } from './crowd_seats.js';
 import { realTurf } from './turf_mesh.js';
+import { bakeAtlas, cardCrowd } from './crowd_cards.js';
 import { lodDist, placePebbles, PEBBLE, PEBBLE_FLOATS, GROUND, GROUND_MEAN, HASH_P } from './turf.js';
 
 /* field map colours (sRGB): one grass colour, the stripes come from the shader */
@@ -114,6 +115,8 @@ function crowd() {
   }
   g.add(body, head); g.traverse(o => { o.frustumCulled = false; o.castShadow = false; }); return g;
 }
+/* no game here: the preview's excitement drifts slowly between quiet and a little loud, so stands and waves show */
+const IMP_EX = t => .15 + .15 * Math.sin(t / 23);
 const M0 = col => new THREE.MeshStandardMaterial({ color: col, roughness: .9 }), SKIN = [0xf1c9a5, 0xd9a27a, 0xb8825a, 0x8a5a3c, 0x5e3b27];
 
 function envTex() {
@@ -197,7 +200,9 @@ export async function start(hud) {
     net: new THREE.MeshBasicMaterial({ color: 0xdde2ea, transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide }) }));
   const G = real ? realTurf({ phone: PHONE, grass: GRASS_LIN }) : turf();
   const [bMin, bMax] = real ? [G.min, G.max] : [TUFTS[0], TUFTS[2]]; let budget = real ? G.start : TUFTS[1], cam = null; G.set(budget);
-  if (new URLSearchParams(location.search).get('crowd') !== '0') scene.add(crowd());
+  /* #1421 D part 7: impostor cards (crowd_cards.js) baked after the renderer exists; &imp=0 = the capsule crowd */
+  const qs = new URLSearchParams(location.search), imp = qs.get('crowd') !== '0' && qs.get('imp') !== '0' ? cardCrowd(seatCrowd(PHONE ? 2 : 1, SEED), PHONE) : null;
+  if (imp) scene.add(imp.mesh); else if (qs.get('crowd') !== '0') scene.add(crowd());
   if (real) scene.add(pebbles());
   scene.add(real ? G.group : G.mesh, trees(), ridge(320, 25, 60, SEED + 2, 0x4c6a50, 0x6f8aa0), ridge(480, 60, 130, SEED + 3, 0x7e93ab, 0x9fb1c6));
   const sd = normalize(vec3(...SUN_DIR)), dir = normalize(positionWorld), skyM = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false });
@@ -209,8 +214,9 @@ export async function start(hud) {
   const sc = sun.shadow.camera; sc.left = sc.bottom = -170; sc.right = sc.top = 170; sc.near = 20; sc.far = 600;
   sun.shadow.mapSize.setScalar(baked ? 1024 : PHONE ? 1024 : 2048);   /* baked: the map only shades blades and trees */ sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 3; scene.add(sun, sun.target);
   const page = await startPage(scene, { exposure: EXPOSURE, shadowType: THREE.PCFSoftShadowMap,
-    tick: () => { if (real && cam) G.uLod.value = uGroundLod.value = lodDist(1, cam.fov); },
+    tick: t => { if (real && cam) G.uLod.value = uGroundLod.value = lodDist(1, cam.fov); if (imp && cam) imp.update(cam.position.x, cam.position.z, t, IMP_EX(t)); },
     adapt: ms => { budget = nextBudget(budget, ms, bMin, bMax); G.set(budget); },
     hud: m => hud(real ? `每格 ${m.ms.toFixed(1)} ms・草叢 近 ${(budget / 1000).toFixed(0)}k 遠 ${(G.far() / 1000).toFixed(0)}k` : `每格 ${m.ms.toFixed(1)} ms・草 ${(budget * BLADES / 1000).toFixed(0)}k 片`) });
-  cam = page.cam; return page;
+  cam = page.cam; if (imp) try { imp.setAtlas(bakeAtlas(page.R, PHONE)); } catch (e) { console.warn('crowd atlas failed, empty stands:', e); }
+  return page;
 }
