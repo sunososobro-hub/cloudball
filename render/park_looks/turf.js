@@ -97,3 +97,28 @@ export function placeLayer(layer, n, seed = 1420) {
 export const lodDist = (d, fovDeg) => d * Math.tan(fovDeg * Math.PI / 360) / Math.tan(REF_FOV * Math.PI / 360);
 export const layerFade = (layer, ld) => { const [o0, o1, i0, i1] = layer.fade; return (1 - smooth(o0, o1, ld)) * smooth(i0, i1, ld); };
 export const bladeWiden = ld => 1 + WIDEN * ld;
+
+/* ---- the tuft mesh (#1420 part 2): one tuft in its own frame, y = 0..1 (the shader scales it by the tuft height) ----
+ * `blades` blades fanned 2.1 rad apart, each bent forward (lean grows with t^2), shorter for later blades; segs 2 = 5-vertex
+ * tapered blade (near), segs 1 = one triangle (far). Out: { pos: Float32Array xyz, t: Float32Array height share 0..1 (root ->
+ * tip, colour and wind), idx: Uint16Array }. Normals are all straight up (the blades are lit like the ground). */
+export const BLADE_H = [1, .78, .6], BLADE_LEAN = [.22, .16], BLADE_SPREAD = .09;
+export function tuftGeometry(layer) {
+  const pos = [], t = [], idx = [], w = layer.width;
+  for (let b = 0; b < layer.blades; b++) {
+    const yaw = b * 2.1 + .4, hh = BLADE_H[b % BLADE_H.length], lean = BLADE_LEAN[0] + BLADE_LEAN[1] * b, c = Math.cos(yaw), s = Math.sin(yaw);
+    const ox = Math.cos(yaw * 1.7) * BLADE_SPREAD, oz = Math.sin(yaw * 1.7) * BLADE_SPREAD, base = pos.length / 3;
+    const push = (x, v) => { const z = lean * v * v; pos.push(x * c - z * s + ox, v * hh, x * s + z * c + oz); t.push(v); };
+    if (layer.segs === 1) { push(-w / 2, 0); push(w / 2, 0); push(0, 1); idx.push(base, base + 1, base + 2); }
+    else { push(-w / 2, 0); push(w / 2, 0); push(-w * .36, .5); push(w * .36, .5); push(0, 1); idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4); }
+  }
+  return { pos: new Float32Array(pos), t: new Float32Array(t), idx: new Uint16Array(idx) };
+}
+
+/* ---- how many tufts (#1420 part 2) ---- [min, start, max] per layer; the frame-time budget (tour.js nextBudget) moves the near
+ * count inside [min, max] and the far count follows in proportion. The demo's 260k + 190k were never run on a real GPU: these are
+ * a quarter of that on desktop, a tenth on phones, and the meter cuts them further when frames run long. */
+export const TUFT_COUNT = { desktop: { near: [16000, 40000, 65000], far: [11000, 28000, 48000] }, phone: { near: [6000, 14000, 26000], far: [4000, 10000, 19000] } };
+export const farFor = (near, c) => Math.round(c.far[0] + (c.far[2] - c.far[0]) * (near - c.near[0]) / (c.near[2] - c.near[0]));
+/* wind (shader mirror): sway in m at the tip per m of tuft height */
+export const WIND = { amp: .22, dir: [.8, .45], f: [1.3, 2.7] };
