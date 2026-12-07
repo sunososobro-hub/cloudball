@@ -217,6 +217,6 @@ export async function start(hud) {
     tick: t => { if (real && cam) G.uLod.value = uGroundLod.value = lodDist(1, cam.fov); if (imp && cam) imp.update(cam.position.x, cam.position.z, t, IMP_EX(t)); },
     adapt: ms => { budget = nextBudget(budget, ms, bMin, bMax); G.set(budget); },
     hud: m => hud(real ? `每格 ${m.ms.toFixed(1)} ms・草叢 近 ${(budget / 1000).toFixed(0)}k 遠 ${(G.far() / 1000).toFixed(0)}k` : `每格 ${m.ms.toFixed(1)} ms・草 ${(budget * BLADES / 1000).toFixed(0)}k 片`) });
-  cam = page.cam; if (imp) try { imp.setAtlas(bakeAtlas(page.R, PHONE)); } catch (e) { console.warn('crowd atlas failed, empty stands:', e); }
+  cam = page.cam; if (imp) try { imp.setAtlas(bakeAtlas(page.R, PHONE, qs.get('impbody') === '0'));   /* #1421 part 9: &impbody=0 = box figures */ } catch (e) { console.warn('crowd atlas failed, empty stands:', e); }
   return page;
 }

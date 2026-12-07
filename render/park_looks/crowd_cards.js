@@ -5,7 +5,8 @@
  * camera a few times a second. One draw call for the whole crowd. look_b1.js: &imp=0 = the capsule crowd. */
 import * as THREE from 'three/webgpu';
 import { texture, attribute, cameraPosition, vec2, vec3, normalize, mix } from 'three/tsl';
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, atlasSize, figureParts, fanVariant, fanCell } from './crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, atlasSize, figureParts, fanVariant, fanCell, bodyPose } from './crowd_imp.js';
+import { makePlayer } from '../players.js';
 import { SHIRTS } from './crowd_seats.js';
 
 const MAT_C = { shirt: 0xe8e8e8, pants: [0x2c3a52, 0x4a4438, 0x23262b, 0x6b6450], hair: [0x1c1612, 0x3a2a1c, 0x2a1d14, 0x8a8a86], shoe: 0x2a2a2a };
@@ -13,7 +14,22 @@ const SKIN_C = [0xf1c9a5, 0xd9a27a, 0xb8825a, 0x8a5a3c];
 const BAKE_AMB = 1.1, BAKE_KEY = 2.2, BAKE_KEY_DIR = [.3, .9, .6];   /* bake light: soft sky + a high frontal key, so every view reads lit */
 const CELL_DT = .25;                                                  /* s between cell updates */
 
-function figureScene(mask) {
+/* Part 9: figure fig in pose p as the players' own body (makePlayer: the MakeHuman pack when loaded, else the code body) in plain clothes.
+ * The shirt is one white material; the mask pass swaps every material for white (shirt) or black, so the card tints only the shirt. */
+function bodyFigure(fig, p, mask, mats) {
+  const q = bodyPose(fig, p), shirt = mats.shirt ??= new THREE.MeshStandardMaterial({ color: MAT_C.shirt, roughness: .9 });
+  const f = makePlayer({ build: q.build, head: q.head, throws: 'L', jersey: shirt, pants: MAT_C.pants[fig], sock: MAT_C.pants[fig], skin: SKIN_C[[0, 2, 1, 3][fig]], hair: MAT_C.hair[fig] });
+  f.legs.forEach(l => { l.rotation.x = q.leg[0]; l.scale.y = q.leg[1]; });
+  f.arms.forEach((a, i) => { a.rotation.x = q.arms[i][0]; a.scale.y = q.arms[i][1]; });
+  f.g.position.y = -q.drop * q.k;
+  if (mask) {
+    const W = mats.w ??= new THREE.MeshBasicMaterial({ color: 0xffffff }), K = mats.k ??= new THREE.MeshBasicMaterial({ color: 0x000000 });
+    f.g.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(m => m === shirt ? W : K) : o.material === shirt ? W : K; });
+  }
+  return f.g;
+}
+
+function figureScene(mask, boxes) {
   const scene = new THREE.Scene(), [cw, ch] = IMP_CARD, rows = IMP_FIGS * IMP_POSES.length;
   const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 12, 8), mats = {};
   const mat = (m, fig, tone) => {
@@ -25,7 +41,8 @@ function figureScene(mask) {
     const parts = figureParts(fig, p), row = fig * IMP_POSES.length + p;
     for (let v = 0; v < IMP_VIEWS; v++) {
       const g = new THREE.Group();
-      for (const q of parts) {
+      if (!boxes) g.add(bodyFigure(fig, p, mask, mats));
+      else for (const q of parts) {
         const m = new THREE.Mesh(q.k === 'box' ? box : ball, mat(q.m, fig, q.tone));
         m.position.set(...q.c); if (q.k === 'box') m.scale.set(...q.s); else m.scale.setScalar(q.s[0]); m.rotation.x = q.rx; g.add(m);
       }
@@ -38,15 +55,17 @@ function figureScene(mask) {
   return scene;
 }
 
-/* Bake both atlases with the page's renderer. Returns { color, mask } textures (linear, mipmapped). */
-export function bakeAtlas(R, phone) {
+/* Bake both atlases with the page's renderer. Returns { color, mask } textures (linear, mipmapped). boxes = the part 7 box figures
+ * (look_b1 &impbody=0, play.html ?off=impbody); a body that fails to build falls back to them. */
+export function bakeAtlas(R, phone, boxes = false) {
   const cell = phone ? IMP_CELL_PHONE : IMP_CELL, A = atlasSize(cell), [cw, ch] = IMP_CARD;
   const cam = new THREE.OrthographicCamera(0, A.cols * cw, A.rows * ch, 0, -5, 5); cam.position.z = 2;
   const out = {}, prevTarget = R.getRenderTarget(), prevTone = R.toneMapping, clear = new THREE.Color(); R.getClearColor(clear); const prevA = R.getClearAlpha();
   R.toneMapping = THREE.NoToneMapping; R.setClearColor(0x000000, 0);
   for (const mask of [false, true]) {
     const rt = new THREE.RenderTarget(A.w, A.h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-    R.setRenderTarget(rt); R.clear(); R.render(figureScene(mask), cam); out[mask ? 'mask' : 'color'] = rt.texture;
+    let sc; try { sc = figureScene(mask, boxes); } catch (e) { if (boxes) throw e; console.warn('crowd body bake failed, boxes:', e); boxes = true; sc = figureScene(mask, true); }
+    R.setRenderTarget(rt); R.clear(); R.render(sc, cam); out[mask ? 'mask' : 'color'] = rt.texture;
   }
   R.setRenderTarget(prevTarget); R.toneMapping = prevTone; R.setClearColor(clear, prevA);
   return out;

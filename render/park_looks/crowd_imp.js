@@ -47,7 +47,7 @@ export function fanPose(v, t, ex = 0) {
 
 /* Part 7: the card and the figures baked into it. A card is IMP_CARD [w, h] m, its bottom on the fan's seat plane (crowd_seats.js y),
  * centred on the seat; the cell's pixels map onto it 1:1 (same aspect as IMP_CELL). */
-export const IMP_CARD = [1.3, 1.95];
+export const IMP_CARD = [1.4, 2.1];   /* part 9: tall enough for the players' body (1.78-1.88 m) waving; part 7 was 1.3 x 1.95 */
 const SEAT_Y = .35, SKIN_I = [0, 2, 1, 3];          /* seat surface above the row floor (the capsule crowd's torso bottom was .31) */
 /* Plain-clothes figure fig in pose p as boxes and balls in the fan's local frame (front = +z, metres, y up from the seat plane).
  * Part: { k: 'box' | 'ball', m: 'shirt' | 'pants' | 'skin' | 'hair' | 'shoe', c: [x, y, z], s: [w, h, d] (ball: s[0] = r), rx: x tilt rad }.
@@ -99,4 +99,28 @@ export const CARD_LIGHT_REF = 3.25, CARD_LIGHT_MIN = .3;
 export function cardGain(S) {
   const g = ((S && S.key) || 0) + ((S && S.fill) || 0);
   return Math.min(1, Math.max(CARD_LIGHT_MIN, g / CARD_LIGHT_REF));
+}
+
+/* Part 9: the atlas bakes the players' own body (players.js makePlayer) in plain clothes instead of boxes. bodyPose(fig, p) is how the baker
+ * builds and poses figure fig in pose p through makePlayer's old proxy interface (f.legs / f.arms: rotation.x < 0 raises forward, scale.y < 1
+ * bends the knee / elbow so the foot / hand comes closer). Body numbers below are players.js DIMS / REF_H (copied: this file stays pure).
+ * Sitting: the thigh lies forward on the seat and the shin hangs down, so the hip-to-ankle line is atan(THIGH / SHIN) from down at length
+ * hypot(THIGH, SHIN); the body drops so the soles stay on the row floor. Wave: the +x arm up and forward, kept under the card's top. */
+export const BODY = { REF_H: 1.86, HIP_Y: .86, THIGH: .40, SHIN: .38, LEG_LEN: .86, FOOT_H: .08, SH_Y: 1.52, ARM_LEN: .6, HEAD_TOP: 1.875 };
+export const IMP_BUILDS = ['normal', 'power', 'slim', 'heavy'], IMP_BUILD_H = { normal: 1.82, power: 1.88, slim: 1.78, heavy: 1.85 };
+export const IMP_HEADS = ['none', 'cap', 'none', 'none'];   /* figure 1 wears a ball cap (shirt colour), as the box figure */
+export const SIT_ARM = [-.6, .8], STAND_ARM = [0, 1], WAVE_ARM = [-2.6, .95];   /* [rotation.x, scale.y] */
+export function bodyPose(fig, p) {
+  const B = BODY, build = IMP_BUILDS[fig], k = IMP_BUILD_H[build] / B.REF_H, sit = p === 0;
+  const ankle = Math.hypot(B.THIGH, B.SHIN);
+  const leg = sit ? [-Math.atan2(B.THIGH, B.SHIN), (ankle + B.FOOT_H) / B.LEG_LEN] : [0, 1];
+  const drop = sit ? B.HIP_Y - B.SHIN - B.FOOT_H : 0;      /* body units; the baker moves the figure down by drop * k */
+  const arms = [sit ? SIT_ARM : STAND_ARM, p === 2 ? WAVE_ARM : sit ? SIT_ARM : STAND_ARM];
+  return { build, head: IMP_HEADS[fig], k, leg, arms, drop };
+}
+/* Highest point of a posed body (m above the row floor): head top, or the raised hand's tip (arm length x scale.y along the arm line). */
+export function bodyTop(fig, p) {
+  const B = BODY, q = bodyPose(fig, p), [ax, as] = q.arms[1];
+  const head = B.HEAD_TOP + (q.head === 'cap' ? .03 : 0), hand = B.SH_Y - Math.cos(ax) * B.ARM_LEN * as;
+  return (Math.max(head, hand) - q.drop) * q.k;
 }
