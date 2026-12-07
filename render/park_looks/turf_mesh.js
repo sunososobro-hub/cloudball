@@ -6,15 +6,17 @@
  * uLod = lodDist(1, fov)), layer fade, blade widening 3.5 % per lod metre, slow wind on t^2. Normals straight up (lit like the
  * ground); root = the turf's dark green, tip lighter, dry patches toward straw. */
 import * as THREE from 'three/webgpu';
-import { vec3, float, mix, sin, cos, smoothstep, attribute, positionLocal, uniform, time, distance, cameraPosition } from 'three/tsl';
-import { NEAR, FAR, placeLayer, tuftGeometry, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND } from './turf.js';
+import { vec3, float, mix, max, sin, cos, smoothstep, attribute, positionLocal, uniform, time, distance, cameraPosition } from 'three/tsl';
+import { NEAR, FAR, placeLayer, tuftGeometry, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND, TINT_FLOOR } from './turf.js';
 export { lodDist, gameTurfNear } from './turf.js';
 
 export const TUFT_TONE = [.8, 1.45];   /* root = ground colour (linear) x .8, tip x 1.45 */
 const DRY = [1.5, 1.15, .7], DRY_K = .45;   /* dry tips: warmer, at most this share */
 /* both windings instead of DoubleSide: a DoubleSide back face flips the up normal and goes black (as game.js found) */
 const both = idx => { const o = new Uint16Array(idx.length * 2); o.set(idx); for (let i = 0; i < idx.length; i += 3) o.set([idx[i], idx[i + 2], idx[i + 1]], idx.length + i); return new THREE.BufferAttribute(o, 1); };
-export function realTurf({ phone = false, grass }) {
+/* part 7: `gain` (vec3 node) and `even` (float node) = the park's turf uniforms (game.js turfU), so a park change recolours the tufts
+ * without a recompile; tint = max(TINT_FLOOR, mix(tint, 1, even)) as turf.js tuftTint. Look B1 passes neither (gain 1, even 0). */
+export function realTurf({ phone = false, grass, gain = vec3(1), even = float(0) }) {
   const C = phone ? TUFT_COUNT.phone : TUFT_COUNT.desktop, uLod = uniform(1), meshes = [];
   for (const L of [NEAR, FAR]) {
     const max = (L === NEAR ? C.near : C.far)[2], T = placeLayer(L, max), n = T.length / TUFT_FLOATS, P = new Float32Array(n * 4), A = new Float32Array(n * 2);
@@ -30,7 +32,7 @@ export function realTurf({ phone = false, grass }) {
     const rx = p.x.mul(c).sub(p.z.mul(s)).mul(wide).mul(k), rz = p.x.mul(s).add(p.z.mul(c)).mul(wide).mul(k);
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
     m.positionNode = vec3(rx.add(aP.x).add(wv.mul(WIND.dir[0])), p.y.mul(k), rz.add(aP.y).add(wv.mul(WIND.dir[1])));
-    m.colorNode = mix(vec3(...grass).mul(TUFT_TONE[0]), vec3(...grass).mul(TUFT_TONE[1]), t).mul(mix(vec3(1), vec3(...DRY), aC.y.mul(t).mul(DRY_K))).mul(aC.x);
+    m.colorNode = mix(vec3(...grass).mul(TUFT_TONE[0]), vec3(...grass).mul(TUFT_TONE[1]), t).mul(mix(vec3(1), vec3(...DRY), aC.y.mul(t).mul(DRY_K))).mul(max(float(TINT_FLOOR), mix(aC.x, float(1), even))).mul(gain);
     const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; meshes.push({ mesh, geo, n });
   }
   const set = near => { meshes[0].geo.instanceCount = Math.min(meshes[0].n, near); meshes[1].geo.instanceCount = Math.min(meshes[1].n, farFor(near, C)); };

@@ -3,7 +3,7 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
+import { tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 let zonesD = ''; const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
@@ -108,5 +108,13 @@ for (const ph of [false, true]) {
   if (t.some(n => n && (n < c[0] || n > c[2]))) b(`game tufts outside the count table: ${t}`);
 }
 if (gameTurfNear(0, true) >= gameTurfNear(0, false)) b('phone game tufts not fewer than desktop');
+/* 8. part 7: per-park `even` on the tuft tint: 0 = as placed, 1 = flat, artificial (.85) narrows the spread, sunbaked (-.6) widens it, never below the floor */
+{ const T = placeLayer(NEAR, 4000), tints = []; for (let o = 0; o < T.length; o += TUFT_FLOATS) tints.push(T[o + 4]);
+  const spread = e => { const v = tints.map(t => tuftTint(t, e)); return Math.max(...v) - Math.min(...v); }, s0 = spread(0);
+  if (tints.some(t => tuftTint(t, 0) !== Math.max(TINT_FLOOR, t))) b('tuft tint changed at even 0');
+  if (tints.some(t => Math.abs(tuftTint(t, 1) - 1) > 1e-9)) b('tuft tint not flat at even 1');
+  if (!(spread(.85) < s0 * .2)) b(`artificial tuft tint spread ${spread(.85).toFixed(3)} vs ${s0.toFixed(3)}`);
+  if (!(spread(-.6) > s0 * 1.3)) b(`sunbaked tuft tint spread ${spread(-.6).toFixed(3)} vs ${s0.toFixed(3)}`);
+  if (tints.some(t => tuftTint(t, -3) < TINT_FLOOR)) b('tuft tint under the floor'); }
 if (bad.length) { console.error('turf check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
 console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m, ground tone mean dirt/grass ${zonesD}`);
