@@ -3,7 +3,7 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { gameGroundFade, GAME_GROUND_FADE, smooth, fieldKind, fieldDirt, fieldChalk, STRIPE_M, STRIPE_Z0, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
+import { EDGE, EDGE_BAND, HERO_N, HERO_BAND, STRIP_HALF, edgeZone, placeEdge, gameTurf, GAME_TURF, edgeFor, gameGroundFade, GAME_GROUND_FADE, smooth, fieldKind, fieldDirt, fieldChalk, STRIPE_M, STRIPE_Z0, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 let zonesD = ''; const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
@@ -105,7 +105,7 @@ for (const ph of [false, true]) {
   const c = (ph ? TUFT_COUNT.phone : TUFT_COUNT.desktop).near, t = [0, 1, 2, 3].map(k => gameTurfNear(k, ph));
   if (!(t[0] >= t[1] && t[1] > 0)) b(`game tufts ${ph ? 'phone' : 'desktop'} tier 0/1 = ${t[0]}/${t[1]}`);
   if (t.slice(GAME_TURF_TIERS + 1).some(n => n !== 0)) b(`game tufts drawn below tier ${GAME_TURF_TIERS}: ${t}`);
-  if (t.some(n => n && (n < c[0] || n > c[2]))) b(`game tufts outside the count table: ${t}`);
+  if (t.some(n => n > c[2])) b(`game tufts over the placed maximum: ${t}`);
 }
 if (gameTurfNear(0, true) >= gameTurfNear(0, false)) b('phone game tufts not fewer than desktop');
 /* 8. part 7: per-park `even` on the tuft tint: 0 = as placed, 1 = flat, artificial (.85) narrows the spread, sunbaked (-.6) widens it, never below the floor */
@@ -153,5 +153,30 @@ if (gameTurfNear(0, true) >= gameTurfNear(0, false)) b('phone game tufts not few
   if (fieldKind(30, -30.05) !== 'chalk' || fieldKind(30, -30.2) === 'chalk' || fieldKind(80, -80) === 'chalk' || fieldKind(1, 0) !== 'dirt') b('crisp chalk lines');
   for (let i = 0; i < 20; i++) { const z = STRIPE_Z0 + (i + .5) * STRIPE_M; if (z > -10) break; if (-z >= 106) continue; if (fieldKind(0, z) !== 'stripe' + (i % 2) && fieldKind(0, z) !== 'diamond' && fieldKind(0, z) !== 'dirt' && fieldKind(0, z) !== 'track') b(`mowing band ${i} at z ${z}`); }
   for (const [x, z] of [[0, -18.4 + 2.7], [0, -106]]) if (!(fieldDirt(x, z - .005) * fieldDirt(x, z + .005) < 0)) b(`dirt edge not sharp at ${x},${z}`); }
+/* 12. part 11: the edge layer. Every tuft on grass inside its zone; the first HERO_N fill the hero zone (mound ring, home ring, mound-to-plate
+   strip) at >= 100 per m2, the rest lie in the EDGE_BAND along a dirt edge at >= 80 per m2 for the desktop tier 0 count; same every load.
+   Game counts: each tier's near + far + edge stays inside part 6's budget (old near + far of that tier), phone tier 1 draws the whole
+   hero zone, tiers 2-3 none. Look B1's edgeFor follows the near budget and never passes the placed maximum. */
+let edgeD = '';
+{ const n = GAME_TURF.desktop[0].edge, T = placeEdge(n), T2 = placeEdge(n), k = T.length / TUFT_FLOATS;
+  if (k !== n) b(`edge: placed ${k} of ${n}`);
+  if (T.some((v, i) => v !== T2[i])) b('edge: scatter not the same every load');
+  for (let i = 0; i < k; i++) { const x = T[i * TUFT_FLOATS], z = T[i * TUFT_FLOATS + 1], h = T[i * TUFT_FLOATS + 3], zn = edgeZone(x, z);
+    if (!(grassDist(x, z) > 0) || groundAt(x, z) !== 'grass') { b(`edge tuft ${i} off the grass at ${x.toFixed(2)},${z.toFixed(2)}`); break; }
+    if (zn !== (i < HERO_N ? 2 : 1)) { b(`edge tuft ${i} in zone ${zn}`); break; }
+    if (!(h > 0 && h <= EDGE.h[1] * 1.3 + 1e-6)) { b(`edge tuft ${i} height ${h}`); break; } }
+  let hero = 0, band = 0; const s = .1;
+  for (let x = -40; x < 40; x += s) for (let z = -52; z < 12; z += s) { const zn = edgeZone(x, z); hero += zn === 2; band += zn === 1; }
+  const dH = HERO_N / (hero * s * s), dB = (n - HERO_N) / (band * s * s); edgeD = `hero ${dH.toFixed(0)}/m2, band ${dB.toFixed(0)}/m2`;
+  if (!(dH >= 100)) b(`hero zone density ${dH.toFixed(0)} per m2`);
+  if (!(dB >= 80)) b(`edge band density ${dB.toFixed(0)} per m2`);
+  if (edgeZone(0, -10) !== 2 || edgeZone(0, -18.4 + 2.7 + .5) !== 2 || edgeZone(0, -4.5) !== 2 || edgeZone(0, -18.4) !== 0 || edgeZone(0, -60) !== 0) b('edge zone landmarks');
+  if (edgeZone(10, -60) !== 0 || edgeZone(0, -47.8) !== 1 || edgeZone(0, -35.2) !== 1) b('edge band landmarks');
+  for (const ph of [false, true]) { const old = TUFT_COUNT[ph ? 'phone' : 'desktop'];
+    for (const [tier, nOld] of [[0, 1], [1, 0]]) { const c = gameTurf(tier, ph), budget = old.near[nOld] + farFor(old.near[nOld], old);
+      if (c.near + c.far + c.edge > budget) b(`game turf ${ph ? 'phone' : 'desktop'} tier ${tier} over budget: ${JSON.stringify(c)} > ${budget}`);
+      if (c.edge < HERO_N) b(`game turf tier ${tier} does not draw the whole hero zone`); }
+    for (const tier of [2, 3]) { const c = gameTurf(tier, ph); if (c.near + c.far + c.edge) b(`game turf tier ${tier} draws`); }
+    if (edgeFor(old.near[2], old, ph) > (ph ? GAME_TURF.phone : GAME_TURF.desktop)[0].edge) b('look B1 edge count past the placed maximum'); } }
 if (bad.length) { console.error('turf check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
-console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m, ground tone mean dirt/grass ${zonesD}`);
+console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m, ground tone mean dirt/grass ${zonesD}, edge ${edgeD}`);

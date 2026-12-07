@@ -7,8 +7,8 @@
  * ground); root = the turf's dark green, tip lighter, dry patches toward straw. */
 import * as THREE from 'three/webgpu';
 import { vec2, vec3, float, mix, max, min, sin, cos, smoothstep, attribute, positionLocal, uniform, uniformArray, varying, time, distance, cameraPosition } from 'three/tsl';
-import { NEAR, FAR, placeLayer, tuftGeometry, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND, TINT_FLOOR, FIG_MAX, FIG_FLOATS, packFigs } from './turf.js';
-export { lodDist, gameTurfNear } from './turf.js';
+import { NEAR, FAR, EDGE, EDGE_MAX, placeEdge, edgeFor, placeLayer, tuftGeometry, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND, TINT_FLOOR, FIG_MAX, FIG_FLOATS, packFigs } from './turf.js';
+export { lodDist, gameTurfNear, gameTurf } from './turf.js';
 
 export const TUFT_TONE = [.8, 1.45];   /* root = ground colour (linear) x .8, tip x 1.45 */
 const DRY = [1.5, 1.15, .7], DRY_K = .45;   /* dry tips: warmer, at most this share */
@@ -23,8 +23,9 @@ export function realTurf({ phone = false, grass, gain = vec3(1), even = float(0)
   const figBuf = packFigs([]), uFigs = uniformArray(Array.from({ length: FIG_MAX }, () => new THREE.Vector4(0, 0, 1, 0)), 'vec4');
   const figShade = (x, z) => { let s = float(1); for (let i = 0; i < FIG_MAX; i++) { const f = uFigs.element(i), u = distance(vec2(x, z), f.xy).div(f.z);
     s = s.mul(float(1).sub(f.w.mul(max(float(0), min(float(1).sub(u.mul(.3 / .45)), float(1).sub(u).mul(.7 / .55)))))); } return s; };
-  for (const L of [NEAR, FAR]) {
-    const cap = (L === NEAR ? C.near : C.far)[2], T = placeLayer(L, cap), n = T.length / TUFT_FLOATS, P = new Float32Array(n * 4), A = new Float32Array(n * 2);
+  /* part 11: a third layer, EDGE (turf.js placeEdge: the hero zone first, then the dirt-edge band), same shader */
+  for (const L of [NEAR, FAR, EDGE]) {
+    const T = L === EDGE ? placeEdge(EDGE_MAX[phone ? 'phone' : 'desktop']) : placeLayer(L, (L === NEAR ? C.near : C.far)[2]), n = T.length / TUFT_FLOATS, P = new Float32Array(n * 4), A = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) { const o = i * TUFT_FLOATS; P.set([T[o], T[o + 1], T[o + 2], T[o + 3]], i * 4); A.set([T[o + 4], T[o + 5]], i * 2); }
     const g = tuftGeometry(L), geo = new THREE.InstancedBufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3)); geo.setAttribute('tt', new THREE.BufferAttribute(g.t, 1));
@@ -40,8 +41,9 @@ export function realTurf({ phone = false, grass, gain = vec3(1), even = float(0)
     m.colorNode = mix(vec3(...grass).mul(TUFT_TONE[0]), vec3(...grass).mul(TUFT_TONE[1]), t).mul(mix(vec3(1), vec3(...DRY), aC.y.mul(t).mul(DRY_K))).mul(max(float(TINT_FLOOR), mix(aC.x, float(1), even))).mul(gain).mul(varying(figShade(aP.x, aP.y)));
     const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; meshes.push({ mesh, geo, n });
   }
-  const set = near => { meshes[0].geo.instanceCount = Math.min(meshes[0].n, near); meshes[1].geo.instanceCount = Math.min(meshes[1].n, farFor(near, C)); };
+  /* look B1: set(near) (far and edge follow); the game: set(near, far, edge) from turf.js gameTurf */
+  const set = (near, far = farFor(near, C), edge = edgeFor(near, C, phone)) => [near, far, edge].forEach((v, i) => { meshes[i].geo.instanceCount = Math.max(0, Math.min(meshes[i].n, v)); });
   const figs = list => { packFigs(list, figBuf); uFigs.array.forEach((v, i) => v.fromArray(figBuf, i * FIG_FLOATS)); };
-  return { group: new THREE.Group().add(...meshes.map(o => o.mesh)), set, figs, uLod, min: C.near[0], start: C.near[1], max: C.near[2], far: () => meshes[1].geo.instanceCount };
+  return { group: new THREE.Group().add(...meshes.map(o => o.mesh)), set, figs, uLod, min: C.near[0], start: C.near[1], max: C.near[2], far: () => meshes[1].geo.instanceCount, edge: () => meshes[2].geo.instanceCount };
 }
 
