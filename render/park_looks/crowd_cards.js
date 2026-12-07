@@ -52,12 +52,13 @@ export function bakeAtlas(R, phone) {
   return out;
 }
 
-/* Cards for the seat list A (crowd_seats.js layout: x, y, z, yaw, shirt, scale). Atlas textures arrive later (setAtlas), the mesh hides till then. */
-export function cardCrowd(A, phone) {
+/* Cards for the seat list A (crowd_seats.js layout: x, y, z, yaw, shirt, scale). Atlas textures arrive later (setAtlas), the mesh hides till then.
+ * opts (part 8, play.html): hex = shirt colour per fan (sRGB hex) instead of SHIRTS[slot]; gain = a float node multiplying the colour (sky light). */
+export function cardCrowd(A, phone, opts = {}) {
   const n = A.length / 6, grid = atlasSize(phone ? IMP_CELL_PHONE : IMP_CELL), [cw, ch] = IMP_CARD;
   const ctr = new Float32Array(n * 12), crn = new Float32Array(n * 8), tint = new Float32Array(n * 12), cell = new Float32Array(n * 8), idx = new Uint32Array(n * 6), V = [], c = new THREE.Color();
   for (let i = 0; i < n; i++) {
-    const [x, y, z, , sh, sc] = A.subarray(i * 6, i * 6 + 6); c.setHex(SHIRTS[sh]); V.push(fanVariant(i));
+    const [x, y, z, , sh, sc] = A.subarray(i * 6, i * 6 + 6); c.setHex(opts.hex ? opts.hex[i] : SHIRTS[sh]); V.push(fanVariant(i));
     [[-.5, 0], [.5, 0], [.5, 1], [-.5, 1]].forEach(([u, w], k) => { ctr.set([x, y, z], i * 12 + k * 3); crn.set([u * cw * sc, w * ch * sc], i * 8 + k * 2); tint.set([c.r, c.g, c.b], i * 12 + k * 3); });
     idx.set([0, 1, 2, 0, 2, 3].map(k => i * 4 + k), i * 6);
   }
@@ -70,17 +71,19 @@ export function cardCrowd(A, phone) {
   const P = attribute('position', 'vec3'), K = attribute('crn', 'vec2'), d = normalize(vec2(cameraPosition.x.sub(P.x), cameraPosition.z.sub(P.z)));
   mat.positionNode = P.add(vec3(d.y, 0, d.x.negate()).mul(K.x)).add(vec3(0, 1, 0).mul(K.y));   /* right = up x toward-camera */
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = false; mesh.visible = false;
-  let last = -1e9;
+  let last = -1e9, count = n;
   return {
     mesh,
     setAtlas({ color, mask }) {
       const st = attribute('uvk', 'vec2'), uv = attribute('cell', 'vec2').add(st.mul(vec2(1 / grid.cols, 1 / grid.rows)));
       const col = texture(color, uv), m = texture(mask, uv).r;
-      mat.colorNode = col.rgb.mul(mix(vec3(1), attribute('tint', 'vec3'), m)); mat.opacityNode = col.a; mat.needsUpdate = true; mesh.visible = true;
+      const lit = col.rgb.mul(mix(vec3(1), attribute('tint', 'vec3'), m)); mat.colorNode = opts.gain ? lit.mul(opts.gain) : lit; mat.opacityNode = col.a; mat.needsUpdate = true; mesh.visible = true;
     },
+    /* draw only the first k fans (play.html quality tiers draw a prefix of its shuffled fan list) */
+    setCount(k) { count = Math.max(0, Math.min(n, k)); geo.setDrawRange(0, count * 6); last = -1e9; },
     update(cx, cz, t, ex = 0) {
       if (t - last < CELL_DT) return; last = t;
-      for (let i = 0; i < n; i++) { const [u0, v0] = fanCell(V[i], A[i * 6], A[i * 6 + 2], A[i * 6 + 3], cx, cz, t, ex); for (let k = 0; k < 4; k++) cell.set([u0, v0], i * 8 + k * 2); }
+      for (let i = 0; i < count; i++) { const [u0, v0] = fanCell(V[i], A[i * 6], A[i * 6 + 2], A[i * 6 + 3], cx, cz, t, ex); for (let k = 0; k < 4; k++) cell.set([u0, v0], i * 8 + k * 2); }
       cellAttr.needsUpdate = true;
     }
   };
