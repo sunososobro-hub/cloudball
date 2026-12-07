@@ -1,7 +1,9 @@
 /* render/park_looks/tour.js: the pure part of the #1056 park look preview (park.html). No three.js, no DOM (plain Node check:
  * tests/park_looks.check.mjs). The camera tour, the field layout test the grass uses, the blade scatter and the blade budget.
  * Look A (play.html under its entry card) drifts with render/intro_cam.js; look B1 uses the same shot, so they compare 1:1.
- * `cam=low` (B1 only) is an eye-height drift over the third-base grass, to see the turf and the blades up close. */
+ * `cam=low` (B1 only) is an eye-height drift over the third-base grass, to see the turf and the blades up close.
+ * `cam=cf` (B1 only, #1420 hero shot) is the game's centre-field pitch camera (render/game.js camera list: 1.6, 16, -112, fov 5.5,
+ * aimed at the plate) with a slow sideways drift of CF_SWAY m, so shimmer on the mound-to-plate grass shows. */
 import { introShot } from '../intro_cam.js';
 import { mulberry32 } from '../../engine/rng.js';
 
@@ -10,7 +12,15 @@ export const LOW_FROM = [-37.5, 1.5, -26.2]; /* eye height over the third-base f
 export const LOW_SWAY = 3.5;               /* metres in x and in z: the drift runs along the foul line */
 export const LOW_AIM = [18, 3, -75];       /* across the infield toward right-centre */
 export const LOW_FOV = 55;
+export const CF_FROM = [1.6, 16, -112], CF_AIM = [0, 1, 0], CF_FOV = 5.5;   /* render/game.js centre-field camera */
+export const CF_SWAY = .3, CF_PERIOD_S = 40;   /* metres sideways, one drift there and back */
+export const SHOTS = ['wide', 'low', 'cf'];
+export const shotParam = v => (v === 'low' || v === 'cf' ? v : 'wide');
 export function tourShot(cam, tSec) {
+  if (cam === 'cf') {
+    const s = Math.sin(2 * Math.PI * tSec / CF_PERIOD_S);
+    return { x: CF_FROM[0] + CF_SWAY * s, y: CF_FROM[1], z: CF_FROM[2], tx: CF_AIM[0], ty: CF_AIM[1], tz: CF_AIM[2], fov: CF_FOV };
+  }
   if (cam !== 'low') return introShot(tSec);
   const s = Math.sin(2 * Math.PI * tSec / LOW_PERIOD_S);
   return { x: LOW_FROM[0] + LOW_SWAY * s, y: LOW_FROM[1], z: LOW_FROM[2] + LOW_SWAY * s, tx: LOW_AIM[0], ty: LOW_AIM[1], tz: LOW_AIM[2], fov: LOW_FOV };

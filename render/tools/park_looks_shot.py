@@ -4,7 +4,8 @@
 import sys,os,asyncio,mimetypes,json
 from playwright.async_api import async_playwright
 REPO=sys.argv[1];LOOKS=(sys.argv[2] if len(sys.argv)>2 else 'a,b1').split(',');T=sys.argv[3] if len(sys.argv)>3 else '10'
-OUT=os.environ.get('OUT','/tmp');CAM=os.environ.get('CAM','')  # CAM=low: the eye-height shot (B1)
+OUT=os.environ.get('OUT','/tmp');CAM=os.environ.get('CAM','')  # CAM=low: the eye-height shot, CAM=cf: the centre-field hero (B1)
+TURF=os.environ.get('TURF','')  # TURF=0: the old blades (#1420 before/after); the file name gets _turf0
 TH=os.environ.get('THREE_DIR','node_modules/three/')
 SIZES=[('390',390,844,2),('1280',1280,720,1)]
 async def shot(b,look,name,w,h,dpr,res):
@@ -22,13 +23,13 @@ async def shot(b,look,name,w,h,dpr,res):
     return await r.abort()
   await pg.route('**/*',route)
   await pg.add_init_script("try{localStorage.setItem('zu_gl','1')}catch(e){}")
-  await pg.goto(f'http://local/park.html?look={look}&t={T}'+('&cam='+CAM if CAM else ''))
+  await pg.goto(f'http://local/park.html?look={look}&t={T}'+('&cam='+CAM if CAM else '')+('&turf='+TURF if TURF else ''))
   ok=f"()=>window.PARK_FT&&window.PARK_FT.frames>={90 if look=='a' else 60}&&(window.PARK_FT.ready!==false)"
   try: await pg.wait_for_function(ok,timeout=900000,polling=2000)
   except Exception as e: errs.append('timeout '+str(e)[:80])
-  f=f'{OUT}/{look}_{name}'+('_'+CAM if CAM else '')+'.jpg';await pg.screenshot(path=f,type='jpeg',quality=82,timeout=300000)
+  f=f'{OUT}/{look}_{name}'+('_'+CAM if CAM else '')+('_turf'+TURF if TURF else '')+'.jpg';await pg.screenshot(path=f,type='jpeg',quality=82,timeout=300000)
   ft=await pg.evaluate("()=>window.PARK_FT&&window.PARK_FT.ms");hud=await pg.evaluate("()=>document.getElementById('ft').textContent")
-  res.append({'look':look,'size':name,'ms':round(ft or 0,1),'hud':hud,'errs':errs[:4]});await pg.close()
+  res.append({'look':look,'size':name,'cam':CAM,'turf':TURF,'ms':round(ft or 0,1),'hud':hud,'errs':errs[:4]});await pg.close()
 async def main():
   async with async_playwright() as p:
     b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
