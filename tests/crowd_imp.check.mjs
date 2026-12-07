@@ -2,7 +2,7 @@
  * in front of a fan sees view 0, behind it view IMP_VIEWS/2, and views step evenly around; variants are fixed per fan; the crowd mostly
  * sits when quiet (stand share near IMP_STAND_BASE), stands far more when excited, waves are part of standing, and more excitement never
  * sits anyone down. static.mjs runs this file. Usage: node tests/crowd_imp.check.mjs */
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_BASE, IMP_STAND_HOT, atlasSize, atlasCell, viewIndex, fanVariant, fanPose, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS } from '../render/park_looks/crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_BASE, IMP_STAND_HOT, atlasSize, atlasCell, viewIndex, fanVariant, fanPose, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx } from '../render/park_looks/crowd_imp.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 const near = (a, c, e = 1e-9) => Math.abs(a - c) < e;
@@ -43,7 +43,9 @@ for (let i = 0; i < 500; i++) for (let t = 0; t < 40; t += 1.3) {
 }
 /* part 7: every figure fits its card in every view (turned about y), sits on the seat plane, has a shirt; sit < stand < wave in height */
 const top = P => Math.max(...P.map(q => q.c[1] + (q.k === 'box' ? q.s[1] / 2 : q.s[0])));
-if (Math.abs(IMP_CARD[0] / IMP_CARD[1] - IMP_CELL[0] / IMP_CELL[1]) > 1e-9) b(`card ${IMP_CARD} not the cell aspect`);
+if (Math.abs(cardSpan()[0] / cardSpan()[1] - IMP_CELL[0] / IMP_CELL[1]) > 1e-9) b(`card span ${cardSpan()} not the cell aspect`);
+/* part 11: a gutter between rows (feet of the cell above vs this cell's top) wide enough on the phone atlas for mip 3 */
+if (!(IMP_FOOT > 0) || !(bleedPx(IMP_CELL_PHONE) >= IMP_BLEED_MIN_PX) || !near(bleedPx(IMP_CELL), 2 * bleedPx(IMP_CELL_PHONE), 1e-9)) b(`row gutter ${bleedPx(IMP_CELL_PHONE).toFixed(1)} px on the phone atlas < ${IMP_BLEED_MIN_PX}`);
 for (let f = 0; f < IMP_FIGS; f++) {
   const T = IMP_POSES.map((_, p) => figureParts(f, p));
   T.forEach((P, p) => {
@@ -77,4 +79,4 @@ for (let f = 0; f < IMP_FIGS; f++) {
   if (Math.max(kx * s.k, knee, reach) > IMP_CARD[0] / 2) b(`figure ${f}: knee ${knee.toFixed(2)} / hand ${reach.toFixed(2)} m leave the half card`);
 }
 if (bad.length) { console.error('crowd_imp.check FAILED:\n' + bad.join('\n')); process.exit(1); }
-console.log(`crowd_imp.check ok: atlas ${A.w}x${A.h}, stand ${(100 * q).toFixed(1)}% quiet / ${(100 * h).toFixed(1)}% excited, ${(100 * front / N).toFixed(0)}% fronts at home`);
+console.log(`crowd_imp.check ok: atlas ${A.w}x${A.h}, phone gutter ${bleedPx(IMP_CELL_PHONE).toFixed(1)} px, stand ${(100 * q).toFixed(1)}% quiet / ${(100 * h).toFixed(1)}% excited, ${(100 * front / N).toFixed(0)}% fronts at home`);

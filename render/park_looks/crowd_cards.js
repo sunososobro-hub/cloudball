@@ -4,8 +4,8 @@
  * (cylindrical: it turns about y only) reading its cell; the shirt mask is tinted per fan. update() picks cells (view + pose) from the
  * camera a few times a second. One draw call for the whole crowd. look_b1.js: &imp=0 = the capsule crowd. */
 import * as THREE from 'three/webgpu';
-import { texture, attribute, cameraPosition, vec2, vec3, normalize, mix } from 'three/tsl';
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, atlasSize, figureParts, fanVariant, fanCell, bodyPose } from './crowd_imp.js';
+import { texture, attribute, cameraPosition, vec2, vec3, normalize, mix, max } from 'three/tsl';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, IMP_FOOT, cardSpan, atlasSize, figureParts, fanVariant, fanCell, bodyPose } from './crowd_imp.js';
 import { makePlayer } from '../players.js';
 import { SHIRTS } from './crowd_seats.js';
 
@@ -13,6 +13,7 @@ const MAT_C = { shirt: 0xe8e8e8, pants: [0x2c3a52, 0x4a4438, 0x23262b, 0x6b6450]
 const SKIN_C = [0xf1c9a5, 0xd9a27a, 0xb8825a, 0x8a5a3c];
 const BAKE_AMB = 1.1, BAKE_KEY = 2.2, BAKE_KEY_DIR = [.3, .9, .6];   /* bake light: soft sky + a high frontal key, so every view reads lit */
 const CELL_DT = .25;                                                  /* s between cell updates */
+const UNPRE_EPS = .02;   /* part 11: alpha floor when un-premultiplying (texels under alphaTest are cut anyway) */
 
 /* Part 9: figure fig in pose p as the players' own body (makePlayer: the MakeHuman pack when loaded, else the code body) in plain clothes.
  * The shirt is one white material; the mask pass swaps every material for white (shirt) or black, so the card tints only the shirt. */
@@ -30,7 +31,7 @@ function bodyFigure(fig, p, mask, mats) {
 }
 
 function figureScene(mask, boxes) {
-  const scene = new THREE.Scene(), [cw, ch] = IMP_CARD, rows = IMP_FIGS * IMP_POSES.length;
+  const scene = new THREE.Scene(), [cw, ch] = cardSpan(), rows = IMP_FIGS * IMP_POSES.length;
   const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 12, 8), mats = {};
   const mat = (m, fig, tone) => {
     const hex = m === 'pants' ? MAT_C.pants[fig] : m === 'hair' ? MAT_C.hair[fig] : m === 'skin' ? SKIN_C[tone ?? fig] : MAT_C[m], key = `${m}${hex}`;
@@ -47,7 +48,7 @@ function figureScene(mask, boxes) {
         m.position.set(...q.c); if (q.k === 'box') m.scale.set(...q.s); else m.scale.setScalar(q.s[0]); m.rotation.x = q.rx; g.add(m);
       }
       g.rotation.y = -v * Math.PI * 2 / IMP_VIEWS;                     /* camera at +z sees view v (crowd_imp.js viewIndex) */
-      g.position.set((v + .5) * cw, (rows - 1 - row) * ch, 0);          /* row 0 at the top, as atlasCell */
+      g.position.set((v + .5) * cw, (rows - 1 - row) * ch + IMP_FOOT, 0); /* row 0 at the top, as atlasCell; floor IMP_FOOT up the cell */
       scene.add(g);
     }
   }
@@ -58,7 +59,7 @@ function figureScene(mask, boxes) {
 /* Bake both atlases with the page's renderer. Returns { color, mask } textures (linear, mipmapped). boxes = the part 7 box figures
  * (look_b1 &impbody=0, play.html ?off=impbody); a body that fails to build falls back to them. */
 export function bakeAtlas(R, phone, boxes = false) {
-  const cell = phone ? IMP_CELL_PHONE : IMP_CELL, A = atlasSize(cell), [cw, ch] = IMP_CARD;
+  const cell = phone ? IMP_CELL_PHONE : IMP_CELL, A = atlasSize(cell), [cw, ch] = cardSpan();
   const cam = new THREE.OrthographicCamera(0, A.cols * cw, A.rows * ch, 0, -5, 5); cam.position.z = 2;
   const out = {}, prevTarget = R.getRenderTarget(), prevTone = R.toneMapping, clear = new THREE.Color(); R.getClearColor(clear); const prevA = R.getClearAlpha();
   R.toneMapping = THREE.NoToneMapping; R.setClearColor(0x000000, 0);
@@ -74,11 +75,11 @@ export function bakeAtlas(R, phone, boxes = false) {
 /* Cards for the seat list A (crowd_seats.js layout: x, y, z, yaw, shirt, scale). Atlas textures arrive later (setAtlas), the mesh hides till then.
  * opts (part 8, play.html): hex = shirt colour per fan (sRGB hex) instead of SHIRTS[slot]; gain = a float node multiplying the colour (sky light). */
 export function cardCrowd(A, phone, opts = {}) {
-  const n = A.length / 6, grid = atlasSize(phone ? IMP_CELL_PHONE : IMP_CELL), [cw, ch] = IMP_CARD;
+  const n = A.length / 6, grid = atlasSize(phone ? IMP_CELL_PHONE : IMP_CELL), [cw, ch] = cardSpan();
   const ctr = new Float32Array(n * 12), crn = new Float32Array(n * 8), tint = new Float32Array(n * 12), cell = new Float32Array(n * 8), idx = new Uint32Array(n * 6), V = [], c = new THREE.Color();
   for (let i = 0; i < n; i++) {
     const [x, y, z, , sh, sc] = A.subarray(i * 6, i * 6 + 6); c.setHex(opts.hex ? opts.hex[i] : SHIRTS[sh]); V.push(fanVariant(i));
-    [[-.5, 0], [.5, 0], [.5, 1], [-.5, 1]].forEach(([u, w], k) => { ctr.set([x, y, z], i * 12 + k * 3); crn.set([u * cw * sc, w * ch * sc], i * 8 + k * 2); tint.set([c.r, c.g, c.b], i * 12 + k * 3); });
+    [[-.5, 0], [.5, 0], [.5, 1], [-.5, 1]].forEach(([u, w], k) => { ctr.set([x, y, z], i * 12 + k * 3); crn.set([u * cw * sc, (w * ch - IMP_FOOT) * sc], i * 8 + k * 2); tint.set([c.r, c.g, c.b], i * 12 + k * 3); });
     idx.set([0, 1, 2, 0, 2, 3].map(k => i * 4 + k), i * 6);
   }
   const geo = new THREE.BufferGeometry(), cellAttr = new THREE.BufferAttribute(cell, 2);
@@ -95,8 +96,9 @@ export function cardCrowd(A, phone, opts = {}) {
     mesh,
     setAtlas({ color, mask }) {
       const st = attribute('uvk', 'vec2'), uv = attribute('cell', 'vec2').add(st.mul(vec2(1 / grid.cols, 1 / grid.rows)));
-      const col = texture(color, uv), m = texture(mask, uv).r;
-      const lit = col.rgb.mul(mix(vec3(1), attribute('tint', 'vec3'), m)); mat.colorNode = opts.gain ? lit.mul(opts.gain) : lit; mat.opacityNode = col.a; mat.needsUpdate = true; mesh.visible = true;
+      /* part 11: mips average the body with the clear (0,0,0,0), so edge texels come out dark (premultiplied); divide by alpha */
+      const col = texture(color, uv), mk = texture(mask, uv), m = mk.r.div(max(mk.a, UNPRE_EPS)).clamp(0, 1);
+      const lit = col.rgb.div(max(col.a, UNPRE_EPS)).mul(mix(vec3(1), attribute('tint', 'vec3'), m)); mat.colorNode = opts.gain ? lit.mul(opts.gain) : lit; mat.opacityNode = col.a; mat.needsUpdate = true; mesh.visible = true;
     },
     /* draw only the first k fans (play.html quality tiers draw a prefix of its shuffled fan list) */
     setCount(k) { count = Math.max(0, Math.min(n, k)); geo.setDrawRange(0, count * 6); last = -1e9; },
