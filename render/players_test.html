@@ -55,7 +55,7 @@ footer input{flex:1;accent-color:var(--a);height:40px}
 <script type="module">
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { makePlayer, makeBat, BUILDS, loadPlayerAssets, loadClip, footDrift, rigFootDrift, headOf, headOfPlayer, HEAD_SHAPES, gearOf, HAIR_TONES, STUBBLE_BY_HAIR, EYE } from './players.js';
+import { makePlayer, makeBat, makeKit, setKit, BUILDS, loadPlayerAssets, loadClip, footDrift, rigFootDrift, headOf, headOfPlayer, HEAD_SHAPES, gearOf, HAIR_TONES, STUBBLE_BY_HAIR, EYE } from './players.js';
 import { restPose } from './rest.js';   /* #1421 part 2: standing with weight; ?plain = the old straight rest pose, for before/after */
 {
 
@@ -119,6 +119,22 @@ const ground = new THREE.Mesh(new THREE.CircleGeometry(12, 48), new THREE.MeshSt
 const grass = new THREE.Mesh(new THREE.RingGeometry(4.2, 12, 64), new THREE.MeshStandardMaterial({ color: 0x2c5a2e, roughness: 1 })); grass.rotation.x = -Math.PI / 2; grass.position.y = .002; grass.receiveShadow = true; scene.add(grass);
 
 const KINDS = ['slim', 'normal', 'power', 'heavy'], XS = [-2.7, -.9, .9, 2.7], COLORS = [0x2f7fc4, 0x2f7fc4, 0x6b4fa8, 0x6b4fa8], NUMS = [7, 18, 25, 44];
+/* #1421 part 4: the bench wears what the game wears. Fabric: game.js matDef (fabric_n / fabric_orm, repeat 5, normal .6, roughness in G)
+   in a side kit (makeKit / setKit, road look: jersey in the team colour, grey pants, trim in color2), so weave, piping and letters show here too.
+   Contact patch: game.js #132 (CS_R, CS_R_CROUCH, CS_PATCH_A, same radial falloff), one soft dark patch under each figure's feet.
+   ?off=fabric = plain colour bodies, ?off=cs = no patch (before/after shots). */
+const OFF = new Set((Q.get('off') || '').split(',').filter(Boolean));
+const FABRIC_REPEAT = 5, FABRIC_NORMAL = .6, KIT_COLOR2 = [0xf4f3ee, 0xf4f3ee, 0xe8c547, 0xe8c547];
+const CS_R = .3, CS_R_CROUCH = .42, CS_PATCH_A = .45, CS_Y = .006, CS_TEX = 64;
+const TXL = new THREE.TextureLoader(), fabTex = n => { const t = TXL.load(`../assets/tex/${n}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(FABRIC_REPEAT, FABRIC_REPEAT); t.anisotropy = 8; return t };
+const fabN = OFF.has('fabric') ? null : fabTex('fabric_n'), fabR = OFF.has('fabric') ? null : fabTex('fabric_orm');
+const kits = COLORS.map((c, i) => { if (!fabN) return null; const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, normalMap: fabN, roughnessMap: fabR });
+  m.normalScale.set(FABRIC_NORMAL, FABRIC_NORMAL); const k = makeKit(m); setKit(k, { color: c, color2: KIT_COLOR2[i] }, false); return k });
+const csMap = (() => { const c = document.createElement('canvas'); c.width = c.height = CS_TEX; const g = c.getContext('2d'), n = CS_TEX, gr = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+  gr.addColorStop(0, `rgba(0,0,0,${CS_PATCH_A})`); gr.addColorStop(.45, `rgba(0,0,0,${CS_PATCH_A * .7})`); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, n, n); return new THREE.CanvasTexture(c) })();
+const csMat = new THREE.MeshBasicMaterial({ color: 0, map: csMap, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+const patches = XS.map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), csMat); m.renderOrder = 1; m.visible = !OFF.has('cs'); scene.add(m); return m });
+function placePatches() { players.forEach((f, i) => { const p = f.g.position, r = 2 * (mode === 'crouch' ? CS_R_CROUCH : CS_R) * f.k; patches[i].position.set(p.x, CS_Y, p.z); patches[i].scale.set(r, 1, r) }) }
 let players = [], throwsL = false, mode = Q.get('mode') || 'pitch';
 const ballMat = new THREE.MeshBasicMaterial({ color: 0xffffff }), tipMat = new THREE.MeshBasicMaterial({ color: 0xff4d4d });
 const balls = XS.map(() => { const b = new THREE.Mesh(new THREE.SphereGeometry(.042, 12, 8), ballMat); scene.add(b); return b });
@@ -129,7 +145,7 @@ function build() {
   for (const p of players) scene.remove(p.g);
   const batter = mode === 'bat';
   players = KINDS.map((k, i) => {
-    const f = makePlayer({ jersey: COLORS[i], num: NUMS[i], build: k, throws: throwsL ? 'L' : 'R', glove: !batter && mode !== 'run', head: batter ? 'helmet' : 'cap', role: batter ? 'batter' : undefined, parent: scene });
+    const f = makePlayer({ jersey: kits[i] ? kits[i].jersey : COLORS[i], kit: kits[i] || undefined, num: NUMS[i], build: k, throws: throwsL ? 'L' : 'R', glove: !batter && mode !== 'run', head: batter ? 'helmet' : 'cap', role: batter ? 'batter' : undefined, parent: scene });
     if (batter) { f.batPivot = new THREE.Object3D(); f.rig.up.add(f.batPivot); f.batPivot.add(makeBat()) }
     return f });
   KINDS.forEach((k, i) => labels[i].innerHTML = `<b>${BUILDS[k].label}</b>${BUILDS[k].h.toFixed(2)} m・#${NUMS[i]}`);
@@ -174,7 +190,7 @@ function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (playing) { u += dt * speed; if (u > DUR[mode]) u = 0 }
   $('u').value = u; $('t').textContent = u.toFixed(2) + 's';
-  pose(u); ctl.update(); renderer.render(scene, cam); placeLabels();
+  pose(u); placePatches(); ctl.update(); renderer.render(scene, cam); placeLabels();
   $('info').textContent = `${renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL'}・${throwsL ? '左投' : '右投'}・紅點 = 舊 pitchTipAt 出手點${driftTxt}`;
 }
 /* #186: planted-foot drift of the pitch clip (hip heights x 0.95 m), measured once */
@@ -198,7 +214,7 @@ window.hairCheck = STUBBLE_BY_HAIR.length === HAIR_TONES.length && STUBBLE_BY_HA
 window.eyeCheck = EYE.pupilR > EYE.ring && EYE.ring > EYE.rim && EYE.rimEnd > EYE.rim && EYE.lidTo > EYE.lidFrom && EYE.coat > 0 && EYE.coatRough < EYE.whiteRough;   /* #207 round 3: eye shading bands are ordered (pupil > iris > rim), lid ramp rises, cornea coat is glossier than the sclera */
 renderer.setAnimationLoop(frame);
 /* For headless tests */
-window.T = { setMode, pose: v => { u = v; pose(v) }, render: () => { renderer.render(scene, cam); placeLabels() }, players: () => players, cam, ctl, setHand: L => { throwsL = L; build() }, stop: () => { playing = false }, tipErr: () => maxTipErr,
+window.T = { setMode, pose: v => { u = v; pose(v); placePatches() }, patches: () => patches.map(m => [m.visible, m.position.x, m.position.z, m.scale.x]), kits: () => kits.map(k => k && k.jersey.color.getHexString()), render: () => { renderer.render(scene, cam); placeLabels() }, players: () => players, cam, ctl, setHand: L => { throwsL = L; build() }, stop: () => { playing = false }, tipErr: () => maxTipErr,
   handWorld: (i, a) => players[i].handWorld(a).toArray() };
 window.__ready = true;
 }
