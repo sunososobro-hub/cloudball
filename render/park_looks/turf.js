@@ -220,3 +220,22 @@ export function gameTurfNear(tier, phone = false) {
  * this in TSL), floored so a patchy park never draws a black tuft. The colour gain multiplies root and tip alike. */
 export const TINT_FLOOR = .3;
 export const tuftTint = (tint, even = 0) => Math.max(TINT_FLOOR, tint + (1 - tint) * even);
+
+/* ---- figure shadows on the tufts (#1420 part 8) ----
+ * game.js draws each figure's #132 contact patch flat on the ground (y .02), under the tufts (up to 24 cm): the blades hid it and the
+ * players looked pasted on top of the grass again. The tufts now take the same patch themselves: per figure (x, z, radius, alpha), a
+ * tuft at distance d is darkened by 1 - alpha * figFall(d / radius), figFall = the patch's radial gradient (1 at the feet, .7 at .45,
+ * 0 at the rim; game.js csPatch), one product over all figures. FIG_MAX covers every figure game.js has (23); a hidden figure packs
+ * alpha 0. turf_mesh.js mirrors figFall in TSL (per vertex). */
+export const FIG_MAX = 24, FIG_FLOATS = 4;
+export const figFall = u => Math.max(0, Math.min(1 - u * .3 / .45, .7 * (1 - u) / .55));
+export function figShade(x, z, figs) {
+  let s = 1;
+  for (let o = 0; o < figs.length; o += FIG_FLOATS) { const r = figs[o + 2]; if (r > 0) s *= 1 - figs[o + 3] * figFall(Math.hypot(x - figs[o], z - figs[o + 1]) / r); }
+  return s;
+}
+/* list of [x, z, radius, alpha] (alpha 0 or radius 0 = hidden) -> FIG_MAX * FIG_FLOATS floats; past FIG_MAX dropped, rest hidden (r 1, a 0) */
+export function packFigs(list, out = new Float32Array(FIG_MAX * FIG_FLOATS)) {
+  for (let i = 0; i < FIG_MAX; i++) { const f = list[i], on = f && f[2] > 0 && f[3] > 0; out.set(on ? f : [0, 0, 1, 0], i * FIG_FLOATS); }
+  return out;
+}

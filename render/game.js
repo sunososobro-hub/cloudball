@@ -2600,7 +2600,9 @@ function updateContactShadows(){csPatch.material.opacity=csSoft.a;csFan.material
   const r=2*csSoft.r*(csBig.has(f)?CS_R_CROUCH:CS_R);dummy.position.set(p.x,p.y+CS_Y,p.z);dummy.rotation.set(0,0,0);dummy.scale.set(r,1,r);dummy.updateMatrix();csPatch.setMatrixAt(i,dummy.matrix);
   LAMPS.forEach(([lx,lz],j)=>{const dx=p.x-lx,dz=p.z-lz,d=Math.hypot(dx,dz)||1;dummy.rotation.set(0,Math.atan2(-dx/d,-dz/d),0);
     dummy.scale.set(CS_FAN_W,1,clamp(CS_BODY_H*d/(LAMP_H-CS_BODY_H),CS_FAN_MIN,CS_FAN_MAX));dummy.updateMatrix();csFan.setMatrixAt(i*LAMPS.length+j,dummy.matrix)})});
-  csPatch.instanceMatrix.needsUpdate=true;csFan.instanceMatrix.needsUpdate=true}
+  csPatch.instanceMatrix.needsUpdate=true;csFan.instanceMatrix.needsUpdate=true;
+  /* #1420 part 8: the patch lies under the real-grass tufts, so the tufts take the same patch (turf.js figFall) or the blades hide it */
+  if(realGrass&&realGrass.G.group.visible)realGrass.G.figs(csFigs.filter(f=>f.g.visible).map(f=>{const p=f.g.position;return[p.x,p.z,csSoft.r*(csBig.has(f)?CS_R_CROUCH:CS_R),csSoft.a*CS_PATCH_A]}))}
 /* #258: the tier actually drawn, always on screen on dev (the owner will not open the console). A quiet line under the dev tag in the top-right corner,
    away from the score box and the bar; setTier() is the only writer, so a ?q= force, the 畫面 button and the automatic drop all show up. A click or ?hud=0 hides it
    (kept in zu_hud), ?hud=1 brings it back. Production never shows it. `var` on purpose: setTier may run before this line has been reached. */

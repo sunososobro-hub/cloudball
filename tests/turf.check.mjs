@@ -3,7 +3,7 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
+import { figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 let zonesD = ''; const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
@@ -116,5 +116,23 @@ if (gameTurfNear(0, true) >= gameTurfNear(0, false)) b('phone game tufts not few
   if (!(spread(.85) < s0 * .2)) b(`artificial tuft tint spread ${spread(.85).toFixed(3)} vs ${s0.toFixed(3)}`);
   if (!(spread(-.6) > s0 * 1.3)) b(`sunbaked tuft tint spread ${spread(-.6).toFixed(3)} vs ${s0.toFixed(3)}`);
   if (tints.some(t => tuftTint(t, -3) < TINT_FLOOR)) b('tuft tint under the floor'); }
+/* 9. part 8: figure shadows on the tufts: figFall is the contact patch's radial gradient (game.js csPatch stops 0 -> 1, .45 -> .7,
+   1 -> 0, linear between), falls monotonically; a tuft at the feet is darkened by the patch alpha, at and past the rim not at all;
+   two figures multiply; hidden figures and padding change nothing; more than FIG_MAX figures are dropped, not wrapped */
+{ const near = (a, b2) => Math.abs(a - b2) < 1e-6;   /* packFigs is Float32 */
+  if (!near(figFall(0), 1) || !near(figFall(.45), .7) || figFall(1) !== 0 || figFall(1.5) !== 0) b(`figFall stops ${figFall(0)}, ${figFall(.45)}, ${figFall(1)}`);
+  if (!near(figFall(.225), .85) || !near(figFall(.725), .35)) b('figFall not linear between the stops');
+  for (let u = 0; u < 1.2; u += .01) if (figFall(u + .01) > figFall(u)) b(`figFall rises at ${u.toFixed(2)}`);
+  const one = packFigs([[3, -20, .3, .45]]);
+  if (one.length !== FIG_MAX * FIG_FLOATS) b('packFigs length');
+  if (!near(figShade(3, -20, one), .55) || figShade(3.31, -20, one) !== 1 || figShade(0, 0, one) !== 1) b('one figure does not shade its patch only');
+  if (!(figShade(3.1, -20, one) > .55 && figShade(3.1, -20, one) < 1)) b('patch inside not between feet and rim');
+  const two = packFigs([[3, -20, .3, .45], [3.2, -20, .3, .45]]), mid = figShade(3.1, -20, two), s1 = figShade(3.1, -20, one);
+  if (!near(mid, s1 * s1)) b('two figures do not multiply');
+  if (figShade(3, -20, packFigs([[3, -20, .3, 0], [3, -20, 0, .45], null])) !== 1) b('hidden figures shade');
+  const many = packFigs(Array.from({ length: FIG_MAX + 5 }, (_, i) => [i, 0, .3, .45]));
+  if (figShade(FIG_MAX + 2, 0, many) !== 1 || !near(figShade(FIG_MAX - 1, 0, many), .55)) b('packFigs does not drop figures past FIG_MAX');
+  const reuse = packFigs([[1, 1, .3, .45]], packFigs([[9, 9, .3, .45], [5, 5, .3, .45]]));
+  if (figShade(5, 5, reuse) !== 1 || figShade(9, 9, reuse) !== 1) b('packFigs leaves stale figures in a reused buffer'); }
 if (bad.length) { console.error('turf check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
 console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m, ground tone mean dirt/grass ${zonesD}`);
