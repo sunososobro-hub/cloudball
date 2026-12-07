@@ -73,3 +73,43 @@ export function soleLift(kind, opts = {}) {
   const v = restValues(kind, opts);
   return v.legs.map(L => LEG_LEN - legReach(L.fw, L.sp, L.s) - v.drop);
 }
+
+/* #1421 part 3 (item C in the game): the seven fielders on their spots during a pitch. They stand with weight ('stand', all the time, so pitch
+ * to pitch nothing jumps), creep into the ready stance while the pitcher delivers and come out of it after the pitch. Pure timing + mixing. */
+export const FIELD_READY = {
+  lead: .45,     /* s before the release: start sinking into the ready stance */
+  inDur: .55,    /* s: stand -> ready (full a little after the release) */
+  hold: .35,     /* s after the pitch arrives: still ready (the ball may come) */
+  outDur: .6,    /* s: ready -> stand when nothing happened */
+};
+const easeIO = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+
+/* Weight of the ready stance (0..1) at u s into a pitch frame. o = {release, arrive, react, breakAt}: breakAt (s) = when this frame may
+ * move a fielder (contact or a steal: the ball or the cover run), then the stance is gone by breakAt + react so the run starts from the plain
+ * pose; null = nobody moves, the stance eases back to 'stand' after arrive + hold. */
+export function readyWeight(u, o) {
+  const R = FIELD_READY, k = easeIO((u - (o.release - R.lead)) / R.inDur);
+  if (o.breakAt != null) return u < o.breakAt ? k : k * (1 - easeIO((u - o.breakAt) / Math.max(o.react, 1e-3)));
+  return k * (1 - easeIO((u - (o.arrive + R.hold)) / R.outDur));
+}
+
+/* Stand (weight wS) mixed toward ready (weight wR): joint values like restValues; drop keeps the lowest sole on the ground. */
+export function mixValues(wS, wR, opts = {}) {
+  const S = restValues('stand', { ...opts, k: wS }), Rv = restValues('ready', { k: 1 }), r = Math.max(0, Math.min(1, wR)), L = (a, b) => a + (b - a) * r;
+  const legs = S.legs.map((l, i) => ({ fw: L(l.fw, Rv.legs[i].fw), sp: L(l.sp, Rv.legs[i].sp), s: L(l.s, Rv.legs[i].s) }));
+  const drop = LEG_LEN - Math.max(...legs.map(l => legReach(l.fw, l.sp, l.s)));
+  return { side: S.side, legs, drop, hips: L(S.hips, Rv.hips), up: [L(S.up[0], Rv.up[0]), L(S.up[1], Rv.up[1])], hg: [L(S.hg[0], Rv.hg[0]), L(S.hg[1], Rv.hg[1])],
+    arms: S.arms.map((a, i) => [L(a[0], Rv.arms[i][0]), L(a[1], Rv.arms[i][1])]) };
+}
+
+/* Write the mix into a rig (opts.keepA1: the throwing-hand arm belongs to another pose, e.g. a habit.js gesture); returns the drop */
+export function mixPose(rig, wS, wR, opts = {}) {
+  const v = mixValues(wS, wR, opts);
+  [rig.l0, rig.l1].forEach((l, i) => { const L = v.legs[i]; l.rotation.set(-L.fw, 0, L.sp); l.scale.y = L.s });
+  rig.hips.rotation.set(0, 0, v.hips);
+  rig.up.rotation.set(v.up[0], 0, v.up[1]);
+  rig.hg.rotation.set(v.hg[0], 0, v.hg[1]);
+  rig.a0.rotation.set(v.arms[0][0], 0, v.arms[0][1]);
+  if (!opts.keepA1) rig.a1.rotation.set(v.arms[1][0], 0, v.arms[1][1]);
+  return v.drop;
+}
