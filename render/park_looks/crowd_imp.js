@@ -83,3 +83,20 @@ export function fanCell(v, x, z, yaw, cx, cz, t, ex) {
   const c = atlasCell(v.fig, fanPose(v, t, ex), viewIndex(x, z, yaw, cx, cz));
   return [c[0], c[1]];
 }
+
+/* Part 8: the same cards in play.html. game.js keeps its own fan list (people: world wx, wy, wz = row floor under the seat, ry = body yaw with the
+ * front on local +z as viewIndex, k = scale, shirt = sRGB hex). gameFans turns it into crowd_seats.js's layout (x, y, z, yaw, shirt slot, scale)
+ * plus the shirt hex per fan (cardCrowd's `hex` option), in the same order, so a tier's prefix of people is a prefix of cards. */
+export function gameFans(people) {
+  const A = new Float32Array(people.length * 6), hex = new Uint32Array(people.length);
+  people.forEach((f, i) => { A.set([f.wx, f.wy, f.wz, f.ry, 0, f.k], i * 6); hex[i] = f.shirt >>> 0; });
+  return { A, hex };
+}
+/* Cards are unlit (lighting baked into the atlas under a day key), so play.html scales them with its sky: key + fill of the sky setting over
+ * CARD_LIGHT_REF = the afternoon sky's key 2.7 + fill .55 (game.js SKY.afternoon), never above 1, never below CARD_LIGHT_MIN (towers light
+ * the stands at night). */
+export const CARD_LIGHT_REF = 3.25, CARD_LIGHT_MIN = .3;
+export function cardGain(S) {
+  const g = ((S && S.key) || 0) + ((S && S.fill) || 0);
+  return Math.min(1, Math.max(CARD_LIGHT_MIN, g / CARD_LIGHT_REF));
+}
