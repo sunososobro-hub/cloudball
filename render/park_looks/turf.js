@@ -149,3 +149,57 @@ export function placePebbles(n, seed = 14203) {
   }
   return out.subarray(0, k * PEBBLE_FLOATS);
 }
+
+/* ---- ground variation under the grass and on the dirt (#1420 part 4) ----
+ * The approved demo's ground shader, as tone multipliers on look B1's ground (field map x CC0 detail), so the colours stay the
+ * field map's: dirt = big red-brown patches + a few darker damp areas + streaks along z (raked) + fine grain that only shows near
+ * the camera; grass = broad two-green patches + a little near grain. Pure JS here (the check samples it), mirrored in TSL by
+ * look_b1.js groundVary(). Noise is the demo's GLSL float hash (fract/dot), not the integer hash above, so the shader can match
+ * it. `near` runs on the zoom-aware lodDist, so the telephoto centre-field pitch camera sees the grain on the mound and plate. Each
+ * tone is divided by its own mean over the field (GROUND_MEAN, sampled once on a fixed grid) so the measured CC0 luma stays right. */
+const fract = v => v - Math.floor(v), wrap = v => v - HASH_P * Math.floor(v / HASH_P);   /* = GLSL mod */
+export const HASH_P = 1024;   /* lattice period: keeps x * 123.34 < 2^17, so fract() keeps ~7 bits on a 32-bit float GPU */
+export function h21(x, y) {
+  x = wrap(x); y = wrap(y); x = fract(x * 123.34); y = fract(y * 456.21);
+  const d = x * (x + 45.32) + y * (y + 45.32); x += d; y += d; return fract(x * y);
+}
+export function vn(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y); let u = x - xi, v = y - yi; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+  const a = h21(xi, yi), b = h21(xi + 1, yi), c = h21(xi, yi + 1), d = h21(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+export function fbm4(x, y) {
+  let s = 0, a = .5;
+  for (let i = 0; i < 4; i++) { s += a * vn(x, y); x = x * 2.03 + 17; y = y * 2.03 + 17; a *= .5; }
+  return s / .9375;
+}
+/* scale = noise frequency 1/m, off = noise offset, amp = tone swing (+-), near = [full, gone] lod metres of the fine grain */
+export const GROUND = {
+  dirt: { patch: { scale: .35, off: 21, amp: .12 }, damp: { scale: .15, off: 40, amp: .14 }, streak: { scale: [1.5, 8], amp: .06 },
+    grain: { scale: [60, 23], amp: .2 } },
+  grass: { patch: { scale: .09, off: 3, amp: .08 }, grain: { scale: 6, amp: .08 } },
+  near: [12, 55],
+};
+export const groundNear = ld => 1 - smooth(GROUND.near[0], GROUND.near[1], ld);
+/* raw tones (mean not yet 1); ld = lodDist of the point */
+export function dirtToneRaw(x, z, ld) {
+  const D = GROUND.dirt, nk = groundNear(ld);
+  const patch = 1 + D.patch.amp * (2 * smooth(.25, .75, fbm4(x * D.patch.scale + D.patch.off, z * D.patch.scale + D.patch.off)) - 1);
+  const damp = 1 - D.damp.amp * smooth(.55, .85, fbm4(x * D.damp.scale + D.damp.off, z * D.damp.scale + D.damp.off));
+  const streak = 1 + D.streak.amp * (2 * fbm4(x * D.streak.scale[0], z * D.streak.scale[1]) - 1);
+  const g = .5 * vn(x * D.grain.scale[0], z * D.grain.scale[0]) + .5 * vn(x * D.grain.scale[1], z * D.grain.scale[1]);
+  return patch * damp * streak * (1 + D.grain.amp * (2 * g - 1) * nk);
+}
+export function grassToneRaw(x, z, ld) {
+  const G = GROUND.grass, nk = groundNear(ld);
+  const patch = 1 + G.patch.amp * (2 * smooth(.3, .7, fbm4(x * G.patch.scale + G.patch.off, z * G.patch.scale + G.patch.off)) - 1);
+  return patch * (1 + G.grain.amp * (2 * vn(x * G.grain.scale, z * G.grain.scale) - 1) * nk);
+}
+/* mean of each raw tone over the park (far: no grain), on a fixed .37 m grid out to 120 m: the shader divides by it */
+export const GROUND_MEAN = (() => {
+  let d = 0, g = 0, n = 0;
+  for (let x = -120; x <= 120; x += .37) for (let z = -120; z <= 20; z += .37) { d += dirtToneRaw(x, z, 99); g += grassToneRaw(x, z, 99); n++; }
+  return { dirt: d / n, grass: g / n };
+})();
+export const dirtTone = (x, z, ld) => dirtToneRaw(x, z, ld) / GROUND_MEAN.dirt;
+export const grassTone = (x, z, ld) => grassToneRaw(x, z, ld) / GROUND_MEAN.grass;

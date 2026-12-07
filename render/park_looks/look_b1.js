@@ -6,13 +6,13 @@
  * TEXCOORD_1) instead of the shadow map; `&bake=0` or a failed load falls back to the part 1 realtime park. Players and crowd are not part of this look yet. */
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { texture, uv, positionWorld, normalWorld, cameraPosition, vec2, vec3, float, mix, dot, sin, cos, sign, abs, max, pow, normalize, smoothstep, length, attribute, positionLocal, uniform, time, distance } from 'three/tsl';
+import { texture, uv, positionWorld, normalWorld, cameraPosition, vec2, vec3, float, mix, dot, sin, cos, sign, abs, max, pow, normalize, smoothstep, length, attribute, positionLocal, uniform, time, distance, Fn, fract, floor, mod } from 'three/tsl';
 import { mulberry32 } from '../../engine/rng.js';
 import { placeTufts, nextBudget, wallU, WALL_R } from './tour.js';
 import { WALL_H, NET } from './layout.js';
 import { buildPark, paintField, startPage, PHONE } from './park.js';
 import { seatCrowd, SHIRTS } from './crowd_seats.js';
-import { NEAR, FAR, placeLayer, tuftGeometry, lodDist, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND, placePebbles, PEBBLE, PEBBLE_FLOATS } from './turf.js';
+import { NEAR, FAR, placeLayer, tuftGeometry, lodDist, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND, placePebbles, PEBBLE, PEBBLE_FLOATS, GROUND, GROUND_MEAN, HASH_P } from './turf.js';
 
 /* field map colours (sRGB): one grass colour, the stripes come from the shader */
 const PAL = { grass: '#3f7a2e', grass2: '#3f7a2e', dirt: '#a0683f', track: '#8c5c3a', chalk: '#f4f4ee' };
@@ -29,8 +29,31 @@ const TREES = PHONE ? 140 : 260, SEED = 1056, ADS = ['雲端職棒', 'CLOUD BASE
 const tex = (n, rep, srgb) => { const t = new THREE.TextureLoader().load(new URL(`../../assets/tex/${n}.jpg`, import.meta.url).href); t.wrapS = t.wrapT = THREE.RepeatWrapping;
   if (rep) t.repeat.set(rep, rep); if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };  /* detail maps stay raw (luma vs the measured sRGB mean) */
 
-/* ground: the field map x CC0 detail (grass or dirt by the map's own colour) x mowing checkerboard on the grass x track AO */
-function groundMat(map, lm) {
+/* #1420 part 4: ground variation, the TSL mirror of turf.js dirtToneRaw / grassToneRaw (same hash, noise, constants; divided by
+ * GROUND_MEAN). Off with &turf=0 (today's ground). ld = zoom-aware camera distance (uGroundLod = lodDist(1, fov), set per frame). */
+const uGroundLod = uniform(1);
+const tH21 = Fn(([q]) => { const p = fract(mod(q, HASH_P).mul(vec2(123.34, 456.21))).toVar(); p.addAssign(dot(p, p.add(45.32))); return fract(p.x.mul(p.y)); });
+const tVn = Fn(([q]) => {
+  const i = floor(q), f = fract(q), u = f.mul(f).mul(float(3).sub(f.mul(2)));
+  const a = tH21(i), b = tH21(i.add(vec2(1, 0))), c = tH21(i.add(vec2(0, 1))), d = tH21(i.add(vec2(1, 1)));
+  return a.add(b.sub(a).mul(u.x)).add(c.sub(a).mul(u.y)).add(a.sub(b).sub(c).add(d).mul(u.x).mul(u.y));
+});
+const tFbm = q0 => { let q = q0, s = float(0), a = .5; for (let i = 0; i < 4; i++) { s = s.add(tVn(q).mul(a)); q = q.mul(2.03).add(17); a *= .5; } return s.div(.9375); };
+const swing = (amp, v) => float(1).add(v.mul(2).sub(1).mul(amp));   /* 1 + amp * (2v - 1) */
+function groundVary(p) {
+  const D = GROUND.dirt, G = GROUND.grass, nk = float(1).sub(smoothstep(GROUND.near[0], GROUND.near[1], distance(cameraPosition, positionWorld).mul(uGroundLod)));
+  const fb = (o, sc) => tFbm(p.mul(sc).add(o));
+  const dirt = swing(D.patch.amp, smoothstep(.25, .75, fb(D.patch.off, D.patch.scale)))
+    .mul(float(1).sub(smoothstep(.55, .85, fb(D.damp.off, D.damp.scale)).mul(D.damp.amp)))
+    .mul(swing(D.streak.amp, tFbm(vec2(p.x.mul(D.streak.scale[0]), p.y.mul(D.streak.scale[1])))))
+    .mul(swing(nk.mul(D.grain.amp), tVn(p.mul(D.grain.scale[0])).mul(.5).add(tVn(p.mul(D.grain.scale[1])).mul(.5))));
+  const grass = swing(G.patch.amp, smoothstep(.3, .7, fb(G.patch.off, G.patch.scale))).mul(swing(nk.mul(G.grain.amp), tVn(p.mul(G.grain.scale))));
+  return { dirt: dirt.div(GROUND_MEAN.dirt), grass: grass.div(GROUND_MEAN.grass) };
+}
+
+/* ground: the field map x CC0 detail (grass or dirt by the map's own colour) x mowing checkerboard on the grass x track AO
+ * (x the part 4 ground variation when `vary`) */
+function groundMat(map, lm, vary) {
   const f = texture(map, uv()), p = positionWorld.xz, isG = smoothstep(.0, .05, f.g.sub(f.r));
   const LUMA = vec3(.2126, .7152, .0722), dG = dot(texture(tex('grass_c'), p.mul(DETAIL.grass[0])).rgb, LUMA).div(DETAIL.grass[1]);
   const dD = dot(texture(tex('dirt_c'), p.mul(DETAIL.dirt[0])).rgb, LUMA).div(DETAIL.dirt[1]);
@@ -39,7 +62,8 @@ function groundMat(map, lm) {
   const mow = float(1).add(cell.mul(MOW_K).mul(float(1 - MOW_VIEW).add(view.mul(MOW_VIEW))));
   const ao = lm || float(1).sub(smoothstep(TRACK_AO[0], TRACK_AO[1], length(p)).mul(TRACK_AO[2]));   /* baked: the lightmap carries the track AO */
   const m = lm ? new THREE.MeshBasicNodeMaterial() : new THREE.MeshStandardNodeMaterial({ roughness: 1 });
-  m.colorNode = f.rgb.mul(mix(dD, dG.mul(mow), isG)).mul(ao); return m;
+  const v = vary ? groundVary(p) : { dirt: float(1), grass: float(1) };
+  m.colorNode = f.rgb.mul(mix(dD.mul(v.dirt), dG.mul(mow).mul(v.grass), isG)).mul(ao); return m;
 }
 
 /* padded wall with ad boards (code-drawn; mirrored because the arc is seen from inside) */
@@ -58,13 +82,13 @@ function wallMat(lm) {
 
 /* baked static park: the GLB's materials are named by role; each is swapped for the look's own, lit by the lightmap (TEXCOORD_1 = uv1).
  * The bake holds irradiance / ref as sRGB grey (park_b1.json): radiance = lightmap x ref, albedo x radiance = the lit colour (diffuse, no sun light on top). */
-async function bakedPark(map) {
+async function bakedPark(map, vary) {
   const side = await (await fetch(BAKE + 'park_b1.json')).json(), lmTex = await new THREE.TextureLoader().loadAsync(BAKE + 'park_b1_lm.webp');
   lmTex.colorSpace = THREE.SRGBColorSpace; lmTex.flipY = false; lmTex.generateMipmaps = true; lmTex.anisotropy = 4;   /* glTF UVs run from the top-left */
   const lm = max(texture(lmTex, uv(1)).rgb.mul(side.ref), LM_FLOOR), glb = await new GLTFLoader().loadAsync(BAKE + 'park_b1.glb');
   const conc = tex('concrete_c', 0, 1), n = normalWorld.abs(), p = positionWorld, sum = n.x.add(n.y).add(n.z);   /* concrete: world-space triplanar, .5 tile/m */
   const tri = texture(conc, p.xz.mul(.5)).rgb.mul(n.y).add(texture(conc, p.xy.mul(.5)).rgb.mul(n.z)).add(texture(conc, p.zy.mul(.5)).rgb.mul(n.x)).div(sum);
-  const MAT = { ground: groundMat(map, lm), wall: wallMat(lm), stand: Object.assign(new THREE.MeshBasicNodeMaterial(), { colorNode: tri.mul(vec3(...new THREE.Color(COL.seats).toArray())).mul(lm) }) };
+  const MAT = { ground: groundMat(map, lm, vary), wall: wallMat(lm), stand: Object.assign(new THREE.MeshBasicNodeMaterial(), { colorNode: tri.mul(vec3(...new THREE.Color(COL.seats).toArray())).mul(lm) }) };
   for (const [r, c] of Object.entries(ROLE_C)) MAT[r] = Object.assign(new THREE.MeshBasicNodeMaterial(), { colorNode: vec3(...new THREE.Color(c).toArray()).mul(lm) });
   const root = new THREE.Group(); root.add(glb.scene);
   glb.scene.traverse(o => {
@@ -191,14 +215,15 @@ function ridge(r, h0, h1, seed, cLow, cTop) {   /* closed strip: foot at r, cres
 
 export async function start(hud) {
   const scene = new THREE.Scene(), map = paintField(PAL), M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .85, ...o });
-  let baked = null; if (new URLSearchParams(location.search).get('bake') !== '0') try { baked = await bakedPark(map); } catch (e) { console.warn('baked park failed, realtime park:', e); }
+  const real = new URLSearchParams(location.search).get('turf') !== '0';
+  let baked = null; if (new URLSearchParams(location.search).get('bake') !== '0') try { baked = await bakedPark(map, real); } catch (e) { console.warn('baked park failed, realtime park:', e); }
   const out = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), M(COL.surround, { roughness: 1, map: tex('grass_c', 400, 1) }));   /* the surround beyond the field map */
   out.rotation.x = -Math.PI / 2; out.position.y = -.05; out.receiveShadow = true;
   const net = new THREE.Mesh(new THREE.PlaneGeometry(NET[0], NET[1]), new THREE.MeshBasicMaterial({ color: 0xdde2ea, transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide })); net.position.set(0, NET[1] / 2, NET[2]);
-  if (baked) scene.add(baked, out, net); else scene.add(buildPark({ ground: groundMat(map), surround: M(COL.surround, { roughness: 1, map: tex('grass_c', 400, 1) }), wall: wallMat(), trim: M(COL.trim, { roughness: .5 }),
+  if (baked) scene.add(baked, out, net); else scene.add(buildPark({ ground: groundMat(map, null, real), surround: M(COL.surround, { roughness: 1, map: tex('grass_c', 400, 1) }), wall: wallMat(), trim: M(COL.trim, { roughness: .5 }),
     stand: M(COL.seats, { map: tex('concrete_c', .5, 1) }), roof: M(COL.roof, { metalness: .5, roughness: .55 }), steel: M(COL.steel, { metalness: .6, roughness: .5 }), board: M(COL.board),
     net: new THREE.MeshBasicMaterial({ color: 0xdde2ea, transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide }) }));
-  const real = new URLSearchParams(location.search).get('turf') !== '0', G = real ? realTurf() : turf();
+  const G = real ? realTurf() : turf();
   const [bMin, bMax] = real ? [G.min, G.max] : [TUFTS[0], TUFTS[2]]; let budget = real ? G.start : TUFTS[1], cam = null; G.set(budget);
   if (new URLSearchParams(location.search).get('crowd') !== '0') scene.add(crowd());
   if (real) scene.add(pebbles());
@@ -212,7 +237,7 @@ export async function start(hud) {
   const sc = sun.shadow.camera; sc.left = sc.bottom = -170; sc.right = sc.top = 170; sc.near = 20; sc.far = 600;
   sun.shadow.mapSize.setScalar(baked ? 1024 : PHONE ? 1024 : 2048);   /* baked: the map only shades blades and trees */ sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 3; scene.add(sun, sun.target);
   const page = await startPage(scene, { exposure: EXPOSURE, shadowType: THREE.PCFSoftShadowMap,
-    tick: () => { if (real && cam) G.uLod.value = lodDist(1, cam.fov); },
+    tick: () => { if (real && cam) G.uLod.value = uGroundLod.value = lodDist(1, cam.fov); },
     adapt: ms => { budget = nextBudget(budget, ms, bMin, bMax); G.set(budget); },
     hud: m => hud(real ? `每格 ${m.ms.toFixed(1)} ms・草叢 近 ${(budget / 1000).toFixed(0)}k 遠 ${(G.far() / 1000).toFixed(0)}k` : `每格 ${m.ms.toFixed(1)} ms・草 ${(budget * BLADES / 1000).toFixed(0)}k 片`) });
   cam = page.cam; return page;
