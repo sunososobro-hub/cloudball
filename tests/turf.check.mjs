@@ -3,9 +3,9 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
+import { dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
-const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
+let zonesD = ''; const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
 let agree = 0;
 for (let x = -120; x <= 120; x += .73) for (let z = -120; z <= 25; z += .61) {
@@ -81,5 +81,24 @@ if (placeLayer(NEAR, TUFT_COUNT.desktop.near[2]).length !== TUFT_COUNT.desktop.n
   }
   if (!(zones.home > 20 && zones.mound > 5 && zones.skin > n / 2)) b(`pebbles not spread: ${JSON.stringify(zones)}`);
 }
+/* 7. (part 4) ground variation: each tone averages 1 over the infield dirt / outfield grass far away (the CC0 luma stays
+   measured), stays inside its swing, really varies in patches (not a flat 1), the fine grain is there near the camera and gone
+   far away (no shimmer from the broadcast shot), the hash is periodic as the shader's mod() and the tone is the same every load */
+{ const st = a => { const m = a.reduce((s, v) => s + v, 0) / a.length; return { m, sd: Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length), lo: Math.min(...a), hi: Math.max(...a) }; };
+  const D = GROUND.dirt, maxD = (1 + D.patch.amp) * (1 + D.streak.amp) * (1 + D.grain.amp), minD = (1 - D.patch.amp) * (1 - D.damp.amp) * (1 - D.streak.amp) * (1 - D.grain.amp);
+  const dirtPts = [], grassPts = [];
+  for (let x = -30; x <= 30; x += .29) for (let z = -45; z <= 5; z += .31) if (groundAt(x, z) === 'dirt') dirtPts.push([x, z]);
+  for (let x = -90; x <= 90; x += .83) for (let z = -110; z <= -45; z += .79) if (groundAt(x, z) === 'grass') grassPts.push([x, z]);
+  const dFar = st(dirtPts.map(([x, z]) => dirtTone(x, z, 99))), gFar = st(grassPts.map(([x, z]) => grassTone(x, z, 99)));
+  if (Math.abs(dFar.m - 1) > .04 || Math.abs(gFar.m - 1) > .04) b(`ground tone means ${dFar.m.toFixed(3)} dirt, ${gFar.m.toFixed(3)} grass (want 1 +- .04)`);
+  if (dFar.sd < .04 || gFar.sd < .02) b(`ground tone too flat: sd ${dFar.sd.toFixed(3)} dirt, ${gFar.sd.toFixed(3)} grass`);
+  if (dFar.lo * .99 < minD || dFar.hi > maxD * 1.02) b(`dirt tone out of its swing: ${dFar.lo.toFixed(3)}..${dFar.hi.toFixed(3)}`);
+  /* grain: tone at a 1 cm step differs a lot near (lod 5 m), not at all far (lod 80 m) */
+  const step = ld => st(dirtPts.slice(0, 3000).map(([x, z]) => Math.abs(dirtTone(x + .01, z, ld) - dirtTone(x, z, ld)))).m;
+  if (!(step(5) > 4 * step(80) && step(5) > .01)) b(`dirt grain near ${step(5).toFixed(4)} vs far ${step(80).toFixed(4)}`);
+  if (h21(3, 5) !== h21(3 + HASH_P, 5 - HASH_P) || h21(-7, 2) !== h21(-7 + HASH_P, 2)) b('hash is not periodic in HASH_P');
+  if (dirtTone(1.3, -18, 10) !== dirtTone(1.3, -18, 10)) b('dirt tone not the same every call');
+  zonesD = `${dFar.m.toFixed(3)}/${gFar.m.toFixed(3)} sd ${dFar.sd.toFixed(3)}/${gFar.sd.toFixed(3)}`;
+}
 if (bad.length) { console.error('turf check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
-console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m`);
+console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m, ground tone mean dirt/grass ${zonesD}`);
