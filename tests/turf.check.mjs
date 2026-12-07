@@ -1,0 +1,55 @@
+/* #1420 part 1: the pure placement of the real-grass ground (render/park_looks/turf.js, plain Node). The signed grass distance
+ * agrees with the field layout of tour.js (the field_tex.js shapes) away from the edges; no tuft of either layer stands on dirt,
+ * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
+ * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
+ * Usage: node tests/turf.check.mjs */
+import { grassDist, placeLayer, edgeWobble, lodDist, layerFade, bladeWiden, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
+import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
+const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
+/* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
+let agree = 0;
+for (let x = -120; x <= 120; x += .73) for (let z = -120; z <= 25; z += .61) {
+  const d = grassDist(x, z), g = groundAt(x, z) === 'grass', onLine = Math.abs((-z - Math.abs(x)) * Math.SQRT1_2) < CHALK_HALF && Math.abs(x) - z > 0;
+  if (Math.abs(d) < .05) continue;
+  if ((d > 0) !== (g && !onLine)) b(`grassDist(${x.toFixed(2)}, ${z.toFixed(2)}) = ${d.toFixed(3)} but layout says ${groundAt(x, z)}${onLine ? ' (chalk)' : ''}`);
+  else agree++;
+}
+for (const [x, z, s] of [[0, 0, -1], [0, -18.4, -1], [19.4, -19.4, -1], [0, -38.8, -1], [-19.4, -19.4, -1], [0, -25, 1], [0, -70, 1], [0, -108, -1], [40, -40.02, -1], [40, -42, 1], [-14, -32, -1]])
+  if (Math.sign(grassDist(x, z)) !== s) b(`grassDist(${x}, ${z}) sign ${Math.sign(grassDist(x, z))}, want ${s}`);
+/* distance is metric near the edges that matter for the hero shot: exact around the mound, never past the home circle (the
+   infield square's tip is nearer there) */
+for (const r of [MOUND_R + .3, HOME_R + .3]) { const c = r > HOME_R ? [0, 0] : INF_C;
+  for (let a = 0; a < 6.28; a += .5) { const x = c[0] + Math.cos(a) * r, z = c[1] + Math.sin(a) * r, d = grassDist(x, z);
+    if (groundAt(x, z) === 'grass' && (r > HOME_R ? d > .32 : Math.abs(d - .3) > .02)) b(`edge distance off at (${x.toFixed(2)}, ${z.toFixed(2)}): ${d.toFixed(3)}`); } }
+/* 2. tufts: on grass only, inside their reach, deterministic, heights bounded */
+for (const L of [NEAR, FAR]) {
+  const n = L === NEAR ? 40000 : 20000, T = placeLayer(L, n), T2 = placeLayer(L, n), k = T.length / TUFT_FLOATS;
+  if (k !== n) b(`${L.name}: placed ${k} of ${n}`);
+  if (T.some((v, i) => v !== T2[i])) b(`${L.name}: scatter not the same every load`);
+  let fr = 0, inner = 0, nearHalf = 0;
+  for (let i = 0; i < k; i++) {
+    const [x, z, , h, tint, dry] = T.subarray(i * TUFT_FLOATS, (i + 1) * TUFT_FLOATS), d = grassDist(x, z);
+    if (!(d > 0) || groundAt(x, z) !== 'grass') b(`${L.name} tuft ${i} off the grass at (${x.toFixed(2)}, ${z.toFixed(2)}), d ${d.toFixed(3)}`);
+    if (Math.hypot(x, z) < HOME_R || Math.hypot(x - INF_C[0], z - INF_C[1]) < MOUND_R || BAGS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < BAG_R)) b(`${L.name} tuft ${i} on plate / mound / base dirt`);
+    if (Math.hypot(x - L.centre[0], z - L.centre[1]) > L.reach + 1e-3) b(`${L.name} tuft ${i} outside its reach`);
+    if (!(h > 0 && h <= L.h[1] * 1.45 + 1e-6) || !(tint >= .72 && tint <= 1.22) || !(dry >= 0 && dry <= 1)) b(`${L.name} tuft ${i} attrs h ${h} tint ${tint} dry ${dry}`);
+    if (d < FRINGE) fr++; else if (d < 4 * FRINGE) inner++;
+    if (i < k / 2) nearHalf += Math.hypot(x - L.centre[0], z - L.centre[1]) < L.reach / 2;
+  }
+  /* the fringe band (0..FRINGE) holds clearly fewer tufts than the next three bands together / 3 */
+  if (!(fr < inner / 3 * .75)) b(`${L.name}: edge does not thin (fringe ${fr}, inner/3 ${(inner / 3).toFixed(0)})`);
+  /* any prefix is an even thinning: the first half has the same inner-disk share as the whole */
+  let all = 0; for (let i = 0; i < k; i++) all += Math.hypot(T[i * TUFT_FLOATS] - L.centre[0], T[i * TUFT_FLOATS + 1] - L.centre[1]) < L.reach / 2;
+  if (Math.abs(nearHalf / (k / 2) - all / k) > .03) b(`${L.name}: first half is not an even thinning`);
+}
+/* 3. edge wobble stays within EDGE_WOBBLE and inward only */
+for (let i = 0; i < 2000; i++) { const w = edgeWobble(i * .37 - 300, i * .91 - 500); if (!(w >= 0 && w <= EDGE_WOBBLE)) b(`wobble ${w}`); }
+/* 4. lod distance and fades: the centre-field pitch camera (render/game.js seat: (1.6, 16, -112), fov 5.5) sees the plate grass as
+   near grass; the high home shot (0, 20, 20, fov 55) sees the far layer at the wall; the near layer is gone at 60 lod m */
+const cf = lodDist(Math.hypot(1.6, 16, 112), 5.5), cfMound = lodDist(Math.hypot(1.6, 16, 112 - 18.4), 5.5);
+if (!(layerFade(NEAR, cf) > .99 && layerFade(NEAR, cfMound) > .99)) b(`CF camera: plate lod ${cf.toFixed(1)} m, mound ${cfMound.toFixed(1)} m are not near grass`);
+if (!(layerFade(FAR, lodDist(Math.hypot(20, 130), 55)) > .99)) b('high home shot: far layer not on at the wall');
+if (layerFade(NEAR, 60) !== 0 || layerFade(FAR, 10) !== 0) b('layers do not fade out where they should');
+for (let d = 0; d < 120; d += 1) if (!(bladeWiden(d + 1) > bladeWiden(d))) b('blade width does not grow with distance');
+if (bad.length) { console.error('turf check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
+console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m`);
