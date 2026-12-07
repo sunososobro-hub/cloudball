@@ -3,7 +3,7 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
+import { gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 let zonesD = ''; const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
@@ -100,5 +100,13 @@ if (placeLayer(NEAR, TUFT_COUNT.desktop.near[2]).length !== TUFT_COUNT.desktop.n
   if (dirtTone(1.3, -18, 10) !== dirtTone(1.3, -18, 10)) b('dirt tone not the same every call');
   zonesD = `${dFar.m.toFixed(3)}/${gFar.m.toFixed(3)} sd ${dFar.sd.toFixed(3)}/${gFar.sd.toFixed(3)}`;
 }
+/* 7. part 6: the game ground draws tufts by tier: tier 0 >= tier 1 > 0, none below GAME_TURF_TIERS; phones fewer; within the table */
+for (const ph of [false, true]) {
+  const c = (ph ? TUFT_COUNT.phone : TUFT_COUNT.desktop).near, t = [0, 1, 2, 3].map(k => gameTurfNear(k, ph));
+  if (!(t[0] >= t[1] && t[1] > 0)) b(`game tufts ${ph ? 'phone' : 'desktop'} tier 0/1 = ${t[0]}/${t[1]}`);
+  if (t.slice(GAME_TURF_TIERS + 1).some(n => n !== 0)) b(`game tufts drawn below tier ${GAME_TURF_TIERS}: ${t}`);
+  if (t.some(n => n && (n < c[0] || n > c[2]))) b(`game tufts outside the count table: ${t}`);
+}
+if (gameTurfNear(0, true) >= gameTurfNear(0, false)) b('phone game tufts not fewer than desktop');
 if (bad.length) { console.error('turf check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
 console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m, ground tone mean dirt/grass ${zonesD}`);

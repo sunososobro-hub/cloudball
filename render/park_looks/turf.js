@@ -203,3 +203,13 @@ export const GROUND_MEAN = (() => {
 })();
 export const dirtTone = (x, z, ld) => dirtToneRaw(x, z, ld) / GROUND_MEAN.dirt;
 export const grassTone = (x, z, ld) => grassToneRaw(x, z, ld) / GROUND_MEAN.grass;
+
+/* ---- the game ground (#1420 part 6) ----
+ * play.html draws the same tufts (turf_mesh.js) on its own ground, by quality tier (render/game.js gfxTier: 0 = desktop .. 3 =
+ * lowest; max sits on tier 0): tier 0 the start count, tier 1 the minimum, tier 2 and lower none (today's short blades stay).
+ * Phones use the phone table. No frame-time meter of its own: game.js's tier drop already cuts when frames run long. */
+export const GAME_TURF_TIERS = 1;   /* the highest tier (lowest quality) that still draws real tufts */
+export function gameTurfNear(tier, phone = false) {
+  const c = (phone ? TUFT_COUNT.phone : TUFT_COUNT.desktop).near;
+  return tier <= 0 ? c[1] : tier <= GAME_TURF_TIERS ? c[0] : 0;
+}
