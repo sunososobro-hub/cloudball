@@ -6,7 +6,7 @@
 export const IMP_VIEWS = 8;                         /* views around the fan; view 0 = seen from straight in front */
 export const IMP_FIGS = 4;                          /* figure variants (build, clothes cut) */
 export const IMP_POSES = ['sit', 'stand', 'wave'];
-export const IMP_CELL = [64, 96], IMP_CELL_PHONE = [32, 48];   /* cell size in px (w, h); the phone step halves it */
+export const IMP_CELL = [64, 112], IMP_CELL_PHONE = [32, 56];  /* cell size in px (w, h); the phone step halves it; aspect = cardSpan() */
 /* Pose timing: every fan gets one slot per IMP_CYCLE s at its own phase; at excitement 0 it stands IMP_STAND_BASE of the time,
  * at excitement 1 IMP_STAND_HOT; a share IMP_WAVE_SHARE of the standing time is a wave. Durations in s. */
 export const IMP_CYCLE = 40, IMP_STAND_BASE = .03, IMP_STAND_HOT = .35, IMP_WAVE_SHARE = .4;
@@ -48,6 +48,17 @@ export function fanPose(v, t, ex = 0) {
 /* Part 7: the card and the figures baked into it. A card is IMP_CARD [w, h] m, its bottom on the fan's seat plane (crowd_seats.js y),
  * centred on the seat; the cell's pixels map onto it 1:1 (same aspect as IMP_CELL). */
 export const IMP_CARD = [1.4, 2.1];   /* part 9: tall enough for the players' body (1.78-1.88 m) waving; part 7 was 1.3 x 1.95 */
+/* Part 11 (owner phone report 12-08: stands read as flat squares with dark bars above): the atlas has no gutter, so once a phone
+ * card is a few px tall the mip filter pulls the shoes of the cell above into the top of every cell (the dark bar). Each cell now
+ * also covers IMP_FOOT m below the floor (empty, and hidden by the step under the card), so feet and the next row's top are at
+ * least bleedPx() apart; a card spans cardSpan() and its bottom is IMP_FOOT below the fan's floor. */
+export const IMP_FOOT = .35, IMP_BLEED_MIN_PX = 8;   /* 8 px: still apart at mip 3 (a phone cell 4 x 7 px) */
+export function cardSpan() { return [IMP_CARD[0], IMP_CARD[1] + IMP_FOOT]; }
+/* Empty px between any body (every figure and pose) and the cell below / above in an atlas of cell size cell. */
+export function bleedPx(cell = IMP_CELL) {
+  let top = 0; for (let f = 0; f < IMP_FIGS; f++) for (let p = 0; p < IMP_POSES.length; p++) top = Math.max(top, bodyTop(f, p));
+  return (IMP_FOOT + IMP_CARD[1] - top) * cell[1] / cardSpan()[1];
+}
 const SEAT_Y = .35, SKIN_I = [0, 2, 1, 3];          /* seat surface above the row floor (the capsule crowd's torso bottom was .31) */
 /* Plain-clothes figure fig in pose p as boxes and balls in the fan's local frame (front = +z, metres, y up from the seat plane).
  * Part: { k: 'box' | 'ball', m: 'shirt' | 'pants' | 'skin' | 'hair' | 'shoe', c: [x, y, z], s: [w, h, d] (ball: s[0] = r), rx: x tilt rad }.
