@@ -267,3 +267,14 @@ export function fieldKind(x, z) {
   if ((-z - Math.abs(x)) >= 0 && Math.hypot(x, z) < TRACK_R) return 'stripe' + (Math.floor((z - STRIPE_Z0) / STRIPE_M) % 2);
   return 'foul';
 }
+
+/* ---- zoom-aware tile scale on the game ground (#1420 part 12 (a)) ----
+ * Pure mirror of game.js `zs` (GROUND_ZOOM_*): the grass/dirt tile (TILE_PX texels over tileM metres) is sampled at the power-of-two scale
+ * that makes one texel cover `texel` screen pixels for a pixel footprint fp (metres per pixel), two neighbouring levels blended by the
+ * fraction. Returns { L, lf, t, texelPx: [px per texel at lf, at lf + 1], periodPx: on-screen tile repeat at lf }. */
+export const GROUND_ZOOM = { texel: 2, lmax: 8, tilePx: 1024 };
+export function groundZoom(fp, tileM, Z = GROUND_ZOOM) {
+  const L = Math.min(Math.max(Math.log2(fp * Z.texel * Z.tilePx / tileM), 0), Z.lmax), lf = Math.floor(L), t = L - lf;
+  const texM = n => 2 ** n * tileM / Z.tilePx;
+  return { L, lf, t, texelPx: [texM(lf) / fp, texM(lf + 1) / fp], periodPx: 2 ** lf * tileM / fp };
+}

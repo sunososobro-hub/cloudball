@@ -123,6 +123,14 @@ const skyU={horizon:TSL.uniform(new THREE.Vector3(...SKY_HORIZON)),zenith:TSL.un
 /* field texture */
 const GROUND_REF_FOV=42;/* #1420 part 9: = turf.js REF_FOV (lodDist) */
 const GROUND_FADE_NEAR=25,GROUND_FADE_FAR=70,GROUND_FADE_MAX=.85,GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
+/* #1420 part 12 (a): zoom-aware ground detail. The grass/dirt tiles (1024 px over 2.6 / 3.2 m) were sampled at a fixed scale, so under the
+   broadcast lens (2-5 cm of ground per pixel) the GPU averaged 10-20 texels per pixel and the grain went to mush. Now the tile scale follows
+   the pixel footprint (fwidth of the ground position): level L = log2(footprint x GROUND_ZOOM_TEXEL x 1024 / tile m), clamped to
+   0..GROUND_ZOOM_LMAX, the two neighbouring power-of-two scales blended by fract(L) (no pop), each level offset so they do not line up.
+   A texel then always covers ~GROUND_ZOOM_TEXEL pixels: grain at every zoom and tier, and the finer level repeats only every 1000-2000 px (the coarser 2000-4000, offset), so no tile repeat lines up across
+   a phone screen and the #132 anti-carpet fade can be lighter (GROUND_ZOOM_FADE_MAX). Close up (level 0) it is the real-size tile as before.
+   `?off=zoomtex` = the fixed-scale ground of part 10. */
+const GROUND_ZOOM_TEXEL=2,GROUND_ZOOM_LMAX=8,GROUND_ZOOM_FADE_MAX=.4,ZOOMTEX=!OFF.has('zoomtex');
 const {DIRT_RGB}=window.FIELDTEX;/* #563 part 7: the field map is drawn by render/field_tex.js (shared with the 九宮格 3D field) */
 function fieldTex(){
   const {c,g,X,Y,S}=window.FIELDTEX.drawFieldTex(document);
@@ -143,12 +151,18 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const LUM=vec3(.2126,.7152,.0722),GR_MEAN=.118,DR_MEAN=.147;/* Mean texture luminance (linear) */
   /* Sample at two scales to reduce visible tiling */
   const gUV=w.div(2.6),gUV2=w.div(9.1).add(vec2(.37,.71)),dUV=w.div(3.2),dUV2=w.div(11.3).add(vec2(.13,.52));
-  const gC=mix(texture(tex('grass_c',1),gUV),texture(tex('grass_c',1),gUV2),.35),dC=mix(texture(tex('dirt_c',1),dUV),texture(tex('dirt_c',1),dUV2),.35);
+  /* #1420 part 12: zs(T0) -> sample(name, srgb) at the footprint level for a tile of T0 m (see GROUND_ZOOM_TEXEL) */
+  const fp=TSL.max(TSL.max(TSL.fwidth(w.x),TSL.fwidth(w.y)),float(1e-5));
+  const zs=T0=>{const L=tc(TSL.log2(fp.mul(GROUND_ZOOM_TEXEL*1024/T0)),0,GROUND_ZOOM_LMAX),lf=TSL.floor(L),t=TSL.fract(L),
+      lvl=n=>w.div(TSL.exp2(n).mul(T0)).add(TSL.fract(vec2(n.mul(.37),n.mul(.71)))),u0=lvl(lf),u1=lvl(lf.add(1));
+    return (name,srgb)=>mix(texture(tex(name,srgb),u0),texture(tex(name,srgb),u1),t)};
+  const zG=ZOOMTEX&&zs(2.6),zD=ZOOMTEX&&zs(3.2);
+  const gC=zG?zG('grass_c',1):mix(texture(tex('grass_c',1),gUV),texture(tex('grass_c',1),gUV2),.35),dC=zD?zD('dirt_c',1):mix(texture(tex('dirt_c',1),dUV),texture(tex('dirt_c',1),dUV2),.35);
   const gK=dot(gC.rgb,LUM).div(GR_MEAN),dK=dot(dC.rgb,LUM).div(DR_MEAN);
   const big=fn(vec3(w.mul(.045),0),3,2,.5).mul(.12);
   /* #132 item 3: the fine albedo and normal detail fades with distance from the eye (GROUND_FADE_NEAR..FAR m), so the 8 deg look-down
      from centre field is not carpet; the mowing check (diagonal squares, GROUND_CHECK_K) is seen from any side and survives that shot. */
-  const eyeD=positionWorld.sub(TSL.cameraPosition).length().mul(TSL.min(groundLodU,1)),fade=smoothstep(GROUND_FADE_NEAR,GROUND_FADE_FAR,eyeD).mul(GROUND_FADE_MAX);/* #1420 part 9: zoom-aware (turf.js gameGroundFade), telephoto only sharpens */
+  const eyeD=positionWorld.sub(TSL.cameraPosition).length().mul(TSL.min(groundLodU,1)),fade=smoothstep(GROUND_FADE_NEAR,GROUND_FADE_FAR,eyeD).mul(ZOOMTEX?GROUND_ZOOM_FADE_MAX:GROUND_FADE_MAX);/* #1420 part 9: zoom-aware (turf.js gameGroundFade), telephoto only sharpens */
   const cu=w.x.add(w.y).div(GROUND_CHECK_M),cv=w.x.sub(w.y).div(GROUND_CHECK_M),chk=TSL.sin(cu.mul(Math.PI)).mul(TSL.sin(cv.mul(Math.PI))).sign().mul(GROUND_CHECK_K);
   /* #1420 part 10: build(colour, isGrass, tone) sets the ground's nodes; at load the field map's own colour and mask, then (ground_vary.js loaded)
      the crisp analytic layout and the part 4 variation */
@@ -156,9 +170,9 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
     const kRaw=mix(dK.add(big),mix(gK.add(big),float(1),turfU.even),isGrass);
     const k=tc(mix(kRaw,float(1).add(big),fade).add(chk.mul(isGrass)),.45,1.7);
     m.colorNode=rgb.mul(k).mul(mix(dC.rgb.div(vec3(.20,.14,.08)).mul(.25).add(.75),vec3(1),isGrass)).mul(mix(turfU.dirt,turfU.grass,isGrass)).mul(tone);
-    const nG=texture(tex('grass_n'),gUV),nD=texture(tex('dirt_n'),dUV);
+    const nG=zG?zG('grass_n'):texture(tex('grass_n'),gUV),nD=zD?zD('dirt_n'):texture(tex('dirt_n'),dUV);
     m.normalNode=normalMap(mix(nD,nG,isGrass),vec2(mix(float(1.2),float(.8),isGrass)).mul(float(1).sub(fade)));
-    const oG=texture(tex('grass_orm'),gUV),oD=texture(tex('dirt_orm'),dUV);const orm=mix(oD,oG,isGrass);
+    const oG=zG?zG('grass_orm'):texture(tex('grass_orm'),gUV),oD=zD?zD('dirt_orm'):texture(tex('dirt_orm'),dUV);const orm=mix(oD,oG,isGrass);
     m.roughnessNode=tc(orm.g.mul(.3).add(.75),.82,1);/* Grass and dirt must be very matte: too glossy and backlight turns them into a white sheet */m.aoNode=mix(float(1),orm.r,.6)};
   build(base.rgb,isGrassMap,float(1));groundN={m,w,base,build};return m})());ground.name='old:field';ground.rotation.x=-Math.PI/2;ground.position.z=-55;ground.receiveShadow=true;scene.add(ground);
 /* #150: code-generated surface detail (no download). genTex(size, w, h, fn) fills a canvas pixel by pixel: fn(u, v) -> [r, g, b] in 0..1.
