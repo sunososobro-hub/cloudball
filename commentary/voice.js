@@ -3,12 +3,14 @@
  * line without a file stays silent, and a file that fails to load is skipped, never read by the
  * browser. The browser's own speechSynthesis is only for games with no recorded audio at all.
  * Nothing here calls a paid service. */
+import { BANK_DIR, playClipSeq } from './bankplay.js';
 /* fan / fan_f: the fan guest in the third seat (a man / a woman), see personas/ */
 const CAST = { pbp: { rate: 1.15, pitch: 1.15 }, color: { rate: 0.95, pitch: 0.55 }, fan: { rate: 1.1, pitch: 0.85 }, fan_f: { rate: 1.1, pitch: 1.35 } };
 const MAX_QUEUE = 4;
 const LANG = 'zh-TW';
 const BOOTH_GAIN = 0.9;     /* volume of the recorded booth (clips are normalised to -16 LUFS by tools/synth.mjs) */
-export const CROWD_DUCK = 0.4;   /* the crowd bed is multiplied by this while somebody in the booth talks */
+export const CROWD_DUCK = 0.4;
+export const PREFETCH_KEEP = 24;   /* bank clips held loaded ahead of play (#605 part 4); the oldest unplayed one is dropped past this */   /* the crowd bed is multiplied by this while somebody in the booth talks */
 
 /* make on-screen copy speakable (game content rules for the zh-TW voices) */
 const speakable = t => t.replace(/(\d+)\s*km\/h/gi, '時速$1公里').replace(/AVG/gi, '打擊率').replace(/\bNP\b/g, '球數').replace(/\b1B\b/g, '一壘安打').replace(/\b2B\b/g, '二壘安打')
@@ -18,6 +20,7 @@ const speakable = t => t.replace(/(\d+)\s*km\/h/gi, '時速$1公里').replace(/A
 export function createVoice({ audioBase = 'commentary/', onTalk = null } = {}) {
   const SS = typeof window !== 'undefined' ? window.speechSynthesis : null, HAS_AUDIO = typeof Audio !== 'undefined';
   let voices = { pbp: null, color: null, fan: null, fan_f: null }, queue = [], busy = false, current = null, generation = 0, recorded = false, talking = false;
+  const ahead = new Map();   /* bank file -> Audio already loading (prefetch), taken by playClips */
   const setTalking = on => { if (on === talking) return; talking = on; if (onTalk) onTalk(on); };
 
   /* prefer Taiwan Mandarin, avoid Cantonese; give the speakers different voices when possible */
@@ -46,13 +49,26 @@ export function createVoice({ audioBase = 'commentary/', onTalk = null } = {}) {
     current = { stop: () => { settled = true; a.pause(); } };
     a.play().catch(finish);
   }
+  /* a bank line (#605 part 2): its clips back to back, BANK_CLIP_GAP apart; one failed clip ends the line, never the browser voice */
+  function playClips(job, done) {
+    const one = (file, cb) => {
+      const a = ahead.get(file) || new Audio(audioBase + BANK_DIR + file); let settled = false;
+      ahead.delete(file);
+      const end = ok => { if (!settled) { settled = true; cb(ok); } };
+      a.volume = BOOTH_GAIN; a.onended = () => end(true); a.onerror = () => end(false);
+      a.play().catch(() => end(false));
+      return { stop() { settled = true; a.pause(); } };
+    };
+    const seq = playClipSeq(job.clipFiles, { start: one, delay: (fn, s) => { const t = setTimeout(fn, s * 1000); return () => clearTimeout(t); }, done });
+    current = seq;
+  }
   function next() {
     if (busy || !queue.length) return;
     busy = true; const job = queue.shift(), gen = generation;
     const done = () => { if (gen !== generation) return; busy = false; current = null; if (!queue.length) setTalking(false); next(); };
     if (job.audio ? !HAS_AUDIO : recorded || !speakable(job.text).trim()) return done();
     setTalking(true);
-    job.audio ? playAudio(job, done) : speakText(job, done);
+    job.clipFiles ? playClips(job, done) : job.audio ? playAudio(job, done) : speakText(job, done);
   }
   return {
     get available() { return !!SS || HAS_AUDIO; },
@@ -63,12 +79,22 @@ export function createVoice({ audioBase = 'commentary/', onTalk = null } = {}) {
     /* speaker: 'pbp' | 'color' | 'fan'. urgent: drop whatever is queued and say this now.
      * cast: voice for the fan guest ('fan' or 'fan_f'). aside: part of a fan moment; a new
      * play-by-play call drops queued asides, so the guest never holds up a live call. */
-    say(speaker, text, { urgent = false, audio = null, cast = null, aside = speaker === 'fan' } = {}) {
+    say(speaker, text, { urgent = false, audio = null, clipFiles = null, cast = null, aside = speaker === 'fan' } = {}) {
       if (urgent) this.stop();
       else if (speaker === 'pbp' && !aside) queue = queue.filter(j => !j.aside);
       if (queue.length >= MAX_QUEUE) return;
-      queue.push({ speaker, text, audio, cast, aside }); next();
+      queue.push({ speaker, text, audio, clipFiles, cast, aside }); next();
     },
+    /* #605 part 4: start loading the bank clips of the next lines (bankplay.js prefetchFiles), so a clip is there when its line is due */
+    prefetch(files) {
+      if (!HAS_AUDIO) return;
+      for (const f of files) {
+        if (ahead.has(f)) continue;
+        const a = new Audio(audioBase + BANK_DIR + f); a.preload = 'auto'; ahead.set(f, a);
+        if (ahead.size > PREFETCH_KEEP) ahead.delete(ahead.keys().next().value);
+      }
+    },
+    get prefetched() { return [...ahead.keys()]; },
     stop() { generation++; queue = []; busy = false; if (current) current.stop(); current = null; if (SS) SS.cancel(); setTalking(false); },
   };
 }

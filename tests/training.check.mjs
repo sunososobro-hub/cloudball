@@ -1,3 +1,5 @@
+/* #1092: the potential draw shape checked below (potDraw / POT_BODY / POT_GOD) is NPC / factory / 系統 only now; a created player starts at
+ * POT_START and rolls (tests/roll.check.mjs, league/tools/train_sim.mjs prints the three profiles). */
 /* Training model of created players (league/training.js, #369) and its simulation (league/tools/train_sim.mjs). Fails when
  *   - a legal split is refused, or a split off the rules (sum, keys, whole numbers, range) is accepted,
  *   - a created player does not carry his split (or the default one when none was chosen: even for a batter, ROLE_SPLIT
@@ -11,7 +13,7 @@
  *     disagrees with makePlayer's draws,
  *   - a pitch list (#378 part 2) off the rules is accepted (pitch not in the engine's PITCH_TYPES, repeat, no fastball,
  *     more than CREATE.starterPitches, on a batter), a legal one refused, the created pitcher does not carry each pitch at
- *     his stuff points with a split holding every pitch (default: PITCH_SHARE each, the rest in his role's ratio), a pitch
+ *     his stuff points (#1154: 直球 only, each extra CREATE.extraPitchDrop under it) with a split holding every pitch (default: PITCH_SHARE each, the rest in his role's ratio), a pitch
  *     does not grow with its share, a pitch moves the overall, or train_sim's 5-pitch pitchers reach the 一軍 sooner than 1-pitch ones,
  *   - the same seed does not give the same days (determinism), or a bonus makes a player slower,
  *   - the sim targets are not the nearest-rank median and bottom quartile of the 一軍 in league/site/players.json,
@@ -27,15 +29,16 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { CREATE, validateCreate, makePlayer, potShareAtLeast } from '../league/freeagents.js';
+import { CREATE, validateCreate, makePlayer, potShareAtLeast, POT_BAND } from '../league/freeagents.js';
 import { RATING_TOP } from '../league/ratings.js';
 import { PITCH_TYPES } from '../engine/constants.js';
-import { declineFactor, declineDay, DECLINE_CURVE, DECLINE_FLOOR, ageOn } from '../league/training.js';
+import { declineFactor, declineDay, DECLINE_CURVE, DECLINE_FLOOR, ageOn, capOf, liftOf, liftRaw, LIFT_MAX, LIFT_DAYS, LIFT_KNEE } from '../league/training.js';
 import { validateSplit, evenSplit, defaultSplit, ROLE_SPLIT, PITCH_SHARE, trainKeys, learnPitch, learnSplit, knownPitches, LEARN_AT, LEARN_SHARE, trainDay, ageFactor, overallOf, roomFactor, DAILY_CAP, ABIL_MAX, POT_SLOW_BAND, AGE_CURVE, DAYS_PER_SEASON, ACTIVE_BONUS, SPLIT_TOTAL } from '../league/training.js';
-import { targets, daysTo, choiceOf, withPitches, pitchRun, learnDays, LEARN_WIDE } from '../league/tools/train_sim.mjs';
+import { targets, daysTo, choiceOf, withPitches, pitchRun, learnDays, LEARN_WIDE, EFFORT_PROFILES, effortRun, effortTable, snapshotBatters } from '../league/tools/train_sim.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DAYS = 400, EPS = 1e-9;
+const SIXTH = Math.ceil(DAYS_PER_SEASON / 6);   /* a sixth of a season */
+const DAYS = Math.round(DAYS_PER_SEASON * 2.2), EPS = 1e-9;   /* about two seasons: ages 20-24 stay before the decline */
 const problems = [], bad = m => problems.push(m);
 const rng = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
@@ -72,7 +75,7 @@ for (const role of ['RP', 'CL']) if (!(ROLE_SPLIT.SP.stuff < ROLE_SPLIT[role].st
     const c = { ...PIT, role: 'RP', pitches: list }, w = validateCreate(c);
     if (w.length) { bad(`legal pitch list ${list} refused: ${w.join('; ')}`); continue; }
     const p = makePlayer(9, c).player, want = defaultSplit('pit', 'RP', Object.keys(p.pitches));
-    if (Object.keys(p.pitches).length !== list.length || Object.values(p.pitches).some(v => v !== PIT.points.stuff)) bad(`pitches ${JSON.stringify(p.pitches)} not each at stuff ${PIT.points.stuff}`);
+    if (Object.keys(p.pitches).length !== list.length || Object.entries(p.pitches).some(([n, v]) => v !== (n === FB ? PIT.points.stuff : Math.max(CREATE.floor, PIT.points.stuff - CREATE.extraPitchDrop)))) bad(`pitches ${JSON.stringify(p.pitches)}: 直球 not at stuff ${PIT.points.stuff} or an extra not CREATE.extraPitchDrop under it (#1154)`);
     if (JSON.stringify(p.train) !== JSON.stringify(want) || validateSplit(trainKeys('pit', list), p.train).length) bad(`pitch-list split ${JSON.stringify(p.train)} is not the legal default ${JSON.stringify(want)}`);
     if (list.some(n => p.train[n] !== PITCH_SHARE)) bad(`default split does not give each pitch ${PITCH_SHARE} %`);
     const rest = kp.map(k => p.train[k]);
@@ -86,7 +89,7 @@ for (const role of ['RP', 'CL']) if (!(ROLE_SPLIT.SP.stuff < ROLE_SPLIT[role].st
   if (makePlayer(9, PIT).player.pitches) bad('a pitcher created without a list got pitches');
   /* a pitch grows with its share and never moves the overall */
   const s = { pit: true, age0: 20, day: 0, pot: 99, split: { stuff: 0, ctrl: 0, arm: 0, [FB]: 100 }, abil: { stuff: 60, ctrl: 60, arm: 60, [FB]: 60 } }, o0 = overallOf(s);
-  for (let d = 0; d < 30; d++) trainDay(s, rng(d), 0);
+  for (let d = 0; d < SIXTH; d++) trainDay(s, rng(d), 0);
   if (!(s.abil[FB] > 60) || s.abil.stuff !== 60 || overallOf(s) !== o0) bad(`100 % on ${FB}: pitch ${s.abil[FB]}, stuff ${s.abil.stuff}, overall ${o0} -> ${overallOf(s)}`);
   /* more pitches, slower to the 一軍 (train_sim) */
   const sr2 = rng(5); let slower = 0, faster = 0;
@@ -118,7 +121,7 @@ for (const role of ['RP', 'CL']) if (!(ROLE_SPLIT.SP.stuff < ROLE_SPLIT[role].st
     if (learnPitch(s, CU).length || knownPitches(s).includes(CU)) bad(`${CU} refused or thrown at once after ${SL}`);
   }
   { const s = mk(99), o0 = overallOf(s); learnPitch(s, SL, { stuff: 0, ctrl: 0, arm: 0, [FB]: 0, [SL]: 100 });
-    for (let d = 0; d < 30; d++) trainDay(s, rng(d), 0);
+    for (let d = 0; d < SIXTH; d++) trainDay(s, rng(d), 0);
     if (overallOf(s) !== o0 || s.abil.stuff !== 60) bad('learning a pitch moved the overall'); }
   const lr = rng(11); let slower = 0;
   for (let i = 1; i < 40; i += 2) { const made = withPitches(makePlayer(3000 + i, choiceOf(i, lr)), 1); if (!(learnDays(made, SL, LEARN_WIDE, 0, i) < learnDays(made, SL, LEARN_SHARE, 0, i))) slower++; }
@@ -141,7 +144,7 @@ for (let i = 0; i < 40; i++) {
       if (s.abil[k] > Math.max(before[k], ABIL_MAX) + EPS) bad(`${k} passed ABIL_MAX (${s.abil[k]})`);
     }
     const ovr = overallOf(s);
-    if (ovr > Math.max(pot, overallOf({ ...s, abil: before }))) bad(`overall ${ovr} passed the potential ${pot}`);
+    if (ovr > Math.max(capOf(pot, s.effort), overallOf({ ...s, abil: before }))) bad(`overall ${ovr} passed the potential ${pot}`);
   }
   if (pot <= 70 && overallOf(s) < pot - 1) bad(`pot ${pot}: overall stuck at ${overallOf(s)} after ${DAYS} days`);
   if (s.abil.spd !== before.spd || s.abil.arm !== before.arm) bad('an ability with 0 % grew');
@@ -207,12 +210,36 @@ const p75 = o[Math.ceil(o.length * 3 / 4) - 1];
 const potMedian = (() => { let lo = 1; while (potShareAtLeast(lo + 1) >= 0.5) lo++; return lo; })();
 if (potMedian < t.median) bad(`potential median ${potMedian} under the 一軍 median ${t.median}`);
 if (Math.abs(potShareAtLeast(p75 + 1) - POT_FIFTH) > POT_FIFTH_TOL) bad(`share of potential above the 一軍 p75 ${p75} is ${potShareAtLeast(p75 + 1).toFixed(3)}, not about ${POT_FIFTH}`);
+const potQ = q => { let v = 1; while (potShareAtLeast(v + 1) >= 1 - q) v++; return v; };
+if (potQ(0.9) - potQ(0.1) > POT_BAND) bad(`potential p90 - p10 ${potQ(0.9)} - ${potQ(0.1)} wider than POT_BAND ${POT_BAND}`);
+if (potQ(0.1) < t.bottom) bad(`potential p10 ${potQ(0.1)} under the 一軍 bottom quartile ${t.bottom}`);
 const tail = potShareAtLeast(RATING_TOP);
 if (tail < STAR_TAIL[0] || tail > STAR_TAIL[1]) bad(`star tail (potential >= ${RATING_TOP}) is ${tail.toFixed(3)}, outside ${STAR_TAIL.join(' to ')}`);
 { const c = { ...BAT, points: { con: 61, pow: 61, eye: 61, spd: 61, arm: 61 } }; let hi = 0, star = 0;
   for (let i = 0; i < DRAWS; i++) { const pp = makePlayer(i, c).ratings.pot; if (pp > p75) hi++; if (pp >= RATING_TOP) star++; }
   for (const [what, got, want] of [['above p75', hi / DRAWS, potShareAtLeast(p75 + 1)], ['star tail', star / DRAWS, tail]])
     if (Math.abs(got - want) > 4 * Math.sqrt(want * (1 - want) / DRAWS)) bad(`drawn ${what} ${got.toFixed(3)} disagrees with potShareAtLeast ${want.toFixed(3)}`); }
+
+/* #1072: effort lifts the cap (option B of #1070): pot 60 -> 70 / 66 -> 76 / 84 -> 89 at full effort, nothing at 0, hands-off stays */
+if (capOf(66, 0) !== 66 || capOf(60, LIFT_DAYS) !== 70 || capOf(66, LIFT_DAYS * 3) !== 76) bad(`capOf: ${capOf(66, 0)} ${capOf(60, LIFT_DAYS)} ${capOf(66, LIFT_DAYS * 3)}`);
+if (capOf(84, LIFT_DAYS) !== 84 + 1 + 4.5 || capOf(95, LIFT_DAYS) !== 99 || capOf(99, LIFT_DAYS) !== 99) bad(`capOf above the knee: ${capOf(84, LIFT_DAYS)} ${capOf(95, LIFT_DAYS)}`);
+if (liftOf(0) !== 0 || liftOf(LIFT_DAYS) !== LIFT_MAX || liftOf(LIFT_DAYS * 2) !== LIFT_MAX || liftOf(LIFT_DAYS * 0.6) !== 6) bad('liftOf is not whole points 0..LIFT_MAX');
+{ const day = (bonus, n) => { const s = { pit: false, age0: 20, day: 0, pot: 66, split: { con: 50, pow: 30, eye: 20, spd: 0, arm: 0 }, abil: { con: 60, pow: 45, eye: 70, spd: 50, arm: 50 } }, rr = rng(3); for (let i = 0; i < n; i++) trainDay(s, rr, bonus); return s; };
+  if (day(0, 40).effort !== 0) bad('hands-off earns effort');
+  if (Math.abs(day(ACTIVE_BONUS, 40).effort - 40) > EPS || Math.abs(day(ACTIVE_BONUS * 5, 40).effort - 40) > EPS) bad('a full day is not 1 effort, capped at 1');
+  if (Math.abs(day(ACTIVE_BONUS / 2, 40).effort - 20) > EPS) bad('half a bonus is not half an effort');
+  const hands = overallOf(day(0, 60 * DAYS_PER_SEASON)), daily = overallOf(day(ACTIVE_BONUS, 60 * DAYS_PER_SEASON));
+  if (hands > 66 || daily <= 66 || daily > 76) bad(`pot 66 grown long: hands-off ${hands} (<= 66), daily ${daily} (66 < x <= 76)`); }
+
+/* #1072: train_sim's effort profiles: more effort, higher overall; hands-off earns no 汗水, daily earns all of it; daily
+ * median at or above the day-1 snapshot's batter 一軍 p25 (#1070: the league fans see, not the factory one) */
+{ const runs = Object.fromEntries(Object.keys(EFFORT_PROFILES).map(k => [k, []])), rr = rng(1072);
+  for (let i = 0; runs.daily.length < 60; i++) { const made = makePlayer((1072 * 100003 + i) >>> 0, choiceOf(i, rr)); if (made.player.role) continue;
+    for (const [k, f] of Object.entries(EFFORT_PROFILES)) runs[k].push(effortRun(made, f, i + 1)); }
+  const sb = snapshotBatters(), e = effortTable(runs, sb), [off, casual, daily] = Object.keys(EFFORT_PROFILES).map(k => e[k]);
+  if (!(off.q[1] <= casual.q[1] && casual.q[1] <= daily.q[1] && off.q[1] < daily.q[1])) bad(`effort medians not rising: ${off.q[1]} / ${casual.q[1]} / ${daily.q[1]}`);
+  if (off.lift !== 0 || daily.lift !== LIFT_MAX || !(casual.lift > 0 && casual.lift < LIFT_MAX)) bad(`汗水 lift off/casual/daily ${off.lift}/${casual.lift}/${daily.lift}`);
+  if (daily.q[1] < sb.bottom) bad(`daily median ${daily.q[1]} under the snapshot batter 一軍 p25 ${sb.bottom}`); }
 
 const src = readFileSync(path.join(ROOT, 'league/training.js'), 'utf8');
 if (/Math\.random|\bDate\b/.test(src)) bad('league/training.js uses Math.random or Date');

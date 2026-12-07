@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>九宮格棒球練習・雲端職棒</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="ui/site.js"></script>
+<link rel="stylesheet" href="ui/guide.css">
 <link rel="stylesheet" href="ui/baseball9/screen.css">
 <!-- the 3D field (#543) uses the same three.js build as agent.html and the match page; the import map must come before any module script -->
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.webgpu.min.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.webgpu.min.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.tsl.min.js"}}</script>
@@ -11,9 +14,9 @@
 <body>
 <main>
   <p><a href="guide.html">← 球隊與球員介紹</a></p>
-  <p><a id="me-link" href="index.html#me" hidden>← 回我的球員</a></p>
+  <p><a id="me-link" href="index.html#me" hidden>← 回我的</a></p>
   <h1>九宮格棒球練習</h1>
-  <p class="lead">各 10 球，成績只留在這個頁面，不會改任何球員的能力或聯盟紀錄。</p>
+  <p class="lead">每種 10 球，純練手感，不影響任何球員。</p>
   <section id="menu">
     <button class="big" id="bat" type="button">打擊練習：猜投手投哪一格</button>
     <button class="big" id="pitch" type="button">投球練習：選球種、瞄一格</button>

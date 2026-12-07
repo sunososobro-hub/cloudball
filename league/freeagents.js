@@ -33,7 +33,7 @@ import { ROSTERS } from './players.js';
 import { STAFF, UMPIRES } from './staff.js';
 import { SURNAMES, GIVEN } from './namepool.js';
 import { ratingsOf, BAT_WEIGHTS, PIT_WEIGHTS, RATING_MID } from './ratings.js';
-import { validateSplit, defaultSplit, trainKeys } from './training.js';
+import { validateSplit, defaultSplit, trainKeys, POT_START } from './training.js';
 import { PITCH_TYPES } from '../engine/constants.js';
 import { TEMPERS, isTemper } from './temper.js';
 
@@ -53,6 +53,9 @@ export const CREATE = {
   /* the engine's pitches; the first (直球) is in every list. starterPitches: the most a created pitcher starts with */
   pitches: PITCH_TYPES.map(t => t[0]),
   starterPitches: 3,
+  /* #1154: every pitch past 直球 starts this many display points under his stuff (not under floor): more pitches, weaker
+   * at first and trained up; one pitch, a little stronger. league/tools/pitch_mix_sim.mjs measures it (PR of #1154) */
+  extraPitchDrop: 20,
   hands: ['L', 'R'],
   /* build -> body blend weights (render) and height range in metres */
   builds: {
@@ -107,8 +110,13 @@ export const NUM = [1, 99];
  * else the body POT_BODY[0] + span * u^POT_SKEW (more draws low, a tail toward the top of the body). potDraw() gives the
  * value, potShareAtLeast() its exact share, so tests/training.check.mjs checks the shape against the 一軍 of
  * league/site/players.json (median >= the 一軍 median, about a fifth above the 一軍 p75, a rare tail of stars). */
-export const POT_BODY = [52, 89];
-export const POT_SKEW = 1.75;
+/* #794 part 6 (owner 2026-11-28: no character doomed from day 1, stars rare but reachable): body raised from [52, 89] skew
+ * 1.75 (p10/median/p90 53/64/84) to the narrowest band in a grid search over floor / skew with the top kept at 89 (no hole
+ * under the god roll), median 63..66 and the training.check targets (a fifth above the 一軍 p75, 2-5 % stars):
+ * p10/median/p90 60/66/84. POT_BAND is the p90 - p10 gap the draw may not exceed (training.check, pot_spread.check). */
+export const POT_BODY = [60, 89];
+export const POT_SKEW = 2.5;
+export const POT_BAND = 24;
 export const POT_GOD = [90, 99];
 export const POT_GOD_SHARE = 0.03;
 export const potDraw = (u, v) => Math.round(v < POT_GOD_SHARE ? POT_GOD[0] - 0.5 + (POT_GOD[1] - POT_GOD[0] + 1) * u
@@ -130,6 +138,19 @@ const POOL = Object.entries(GIVEN[NAME_DECADE]).flatMap(([w, s]) => s.split(' ')
 /* names already in league data: factory players, coaches, umpires */
 const TAKEN = new Set([...ROSTERS.flatMap(t => [...t.bat, ...(t.bench || []), ...t.pit]), ...STAFF, ...UMPIRES].map(p => p.name));
 const NOT_FREE = new Set([...BLOCKED, ...TAKEN]);
+
+/* #1063: a typed name follows the guild-name rule (1..NAME_MAX characters, no control characters, no < > & " '), and may not be a factory / staff / blocked name.
+ * It is a label only (rule 10): the engine never reads it. */
+export const NAME_MAX = 12;
+export const nameProblem = raw => {
+  if (typeof raw !== 'string') return 'name must be text';
+  const n = raw.trim(), len = [...n].length;
+  if (!len) return 'name is empty';
+  if (len > NAME_MAX) return `name must be at most ${NAME_MAX} characters`;
+  if (/[\u0000-\u001f\u007f<>&"']/.test(n)) return 'name has characters that are not allowed';
+  if (NOT_FREE.has(n)) return 'name is already used by a league player';
+  return '';
+};
 
 export function drawName(seed, n) {
   const r = rng(((seed >>> 0) ^ Math.imul((n >>> 0) + 1, NAME_SALT)) >>> 0);
@@ -153,7 +174,7 @@ export function validateCreate(c) {
   const out = [], C = CREATE;
   if (!c || typeof c !== 'object') return ['no choice given'];
   if (!C.kinds.includes(c.kind)) return [`kind must be one of ${C.kinds.join(', ')}`];
-  const bat = c.kind === 'bat', allowed = ['kind', bat ? 'pos' : 'role', bat ? 'bats' : 'throws', 'build', 'body', 'ht', 'look', 'points', 'nameDraw', 'train', 'temper', ...(bat ? [] : ['pitches'])];
+  const bat = c.kind === 'bat', allowed = ['kind', bat ? 'pos' : 'role', bat ? 'bats' : 'throws', 'build', 'body', 'ht', 'look', 'points', 'nameDraw', 'name', 'train', 'temper', ...(bat ? [] : ['pitches'])];
   for (const k of Object.keys(c)) if (!allowed.includes(k)) out.push(`unknown field ${k}`);
   if (bat && !C.positions.includes(c.pos)) out.push(`position must be one of ${C.positions.join(', ')}`);
   if (!bat && !C.roles.includes(c.role)) out.push(`role must be one of ${C.roles.join(', ')}`);
@@ -171,6 +192,7 @@ export function validateCreate(c) {
   if (!sameKeys(c.look, lk)) out.push(`look must hold exactly ${lk.join(', ')}`);
   else for (const k of lk) if (!inRange(c.look[k], C.look[k])) out.push(`look.${k} must be a whole number from ${C.look[k][0]} to ${C.look[k][1]}`);
   if (c.temper !== undefined && !isTemper(c.temper)) out.push(`temper must be one of ${TEMPERS.join(', ')}`);
+  if (c.name !== undefined) { const why = nameProblem(c.name); if (why) out.push(why); }
   if (c.nameDraw !== undefined && !inRange(c.nameDraw, [0, C.maxNameDraw])) out.push(`nameDraw must be a whole number from 0 to ${C.maxNameDraw}`);
   if (!bat && c.pitches !== undefined) {
     const ok = Array.isArray(c.pitches) && c.pitches.length >= 1 && c.pitches.length <= C.starterPitches;
@@ -194,14 +216,16 @@ export function validateCreate(c) {
 
 const r3 = x => Math.round(x * 1000) / 1000;
 /* the display avg placeholder follows contact, least squares over the factory batters (as league/tools/abilities.mjs) */
-const AVG_FIT = (() => {
+export const AVG_FIT = (() => {
   const b = ROSTERS.flatMap(t => t.bat), mean = a => a.reduce((s, x) => s + x, 0) / a.length;
   const mc = mean(b.map(p => p.con)), ma = mean(b.map(p => p.avg));
   let xy = 0, xx = 0; for (const p of b) { xy += (p.con - mc) * (p.avg - ma); xx += (p.con - mc) ** 2; }
   return con => r3(ma + (xx ? xy / xx : 0) * (con - mc));
 })();
 
-export function makePlayer(seed, c) {
+/* #1092: `rollSeed` (a uint32 secret kept on the row, never shown) makes a CREATED player: he starts at POT_START and rolls for more
+ * (league/training.js); left out = the old NPC / 系統 draw. The potential draw itself is kept, so every other draw is unchanged. */
+export function makePlayer(seed, c, rollSeed) {
   const why = validateCreate(c);
   if (why.length) throw new Error(`invalid choice: ${why.join('; ')}`);
   seed >>>= 0;
@@ -209,17 +233,18 @@ export function makePlayer(seed, c) {
   const age = between(r, AGE), num = between(r, NUM);
   const drawn = between(r, B.ht.map(h => Math.round(h * HT_STEP))) / HT_STEP;   /* always drawn, so a chosen height leaves the other draws (potential) as they were */
   const custom = !c.build, ht = custom ? Math.round(c.ht * HT_STEP) / HT_STEP : drawn;
-  const pot = potDraw(r(), r());
+  const created = rollSeed !== undefined && rollSeed !== null, pot = created ? POT_START : potDraw(r(), r());
   const raw = (k, d) => ratingsOf.raw(pit, k, d);
-  const p = { id: `fa-${seed.toString(36)}`, name: drawName(seed, c.nameDraw || 0), num };
+  const p = { id: `fa-${seed.toString(36)}`, name: c.name !== undefined ? c.name.trim() : drawName(seed, c.nameDraw || 0), num };
   if (pit) Object.assign(p, { role: c.role, stuff: raw('stuff', c.points.stuff), ctrl: raw('ctrl', c.points.ctrl), age, pot: raw('pot', pot), throws: c.throws, arm: r3(raw('arm', c.points.arm)) });
   else {
     const con = raw('con', c.points.con);
     Object.assign(p, { pos: c.pos, con, pow: raw('pow', c.points.pow), eye: raw('eye', c.points.eye), age, pot: raw('pot', pot), arm: r3(raw('arm', c.points.arm)), avg: AVG_FIT(con), spd: r3(raw('spd', c.points.spd)), hand: c.bats });
     if (CREATE.defKey in c.points) p.def = r3(raw('def', c.points.def));
   }
+  if (created) p.rollSeed = rollSeed >>> 0;
   if (c.temper !== undefined) p.temper = c.temper;   /* #379: no draw, other fields unchanged */
-  if (pit && c.pitches) p.pitches = Object.fromEntries(CREATE.pitches.filter(n => c.pitches.includes(n)).map(n => [n, c.points.stuff]));
+  if (pit && c.pitches) p.pitches = Object.fromEntries(CREATE.pitches.filter(n => c.pitches.includes(n)).map((n, i) => [n, i ? Math.max(CREATE.floor, c.points.stuff - CREATE.extraPitchDrop) : c.points.stuff]));   /* #1154: extras start lower */
   const tk = trainKeys(c.kind, pit && c.pitches ? Object.keys(p.pitches) : null), split = c.train || defaultSplit(c.kind, c.role, pit && c.pitches ? Object.keys(p.pitches) : null);
   Object.assign(p, { body: custom ? Object.fromEntries(CREATE.bodyKeys.map(k => [k, c.body[k] / 100])) : { ...B.body }, ht, look: { ...c.look }, train: Object.fromEntries(tk.map(k => [k, split[k]])) });
   return { player: p, ratings: ratingsOf(p) };

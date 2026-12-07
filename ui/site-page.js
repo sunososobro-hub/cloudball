@@ -1,10 +1,21 @@
 /* Text-first data site (#335): tabs in the URL hash, data fetched from league/site/*.json, drawn by ui/site-data.js.
  * A missing or broken file is an empty list (the views have empty states), never an error screen. */
-import { DATA_FILES, MY_PLAYER_KEY, TABS, combine, mergeCreated, render, seasonLabel } from './site-data.js';
+import { DATA_FILES, MY_PLAYER_KEY, TABS, combine, mergeCreated, mergeLeavers, render, seasonLabel } from './site-data.js';
+import { lockPaths } from '../league/practice_lock.js';
+import { movesFrom, freeLeavers } from '../league/npc_leave.js';
+import { growRoster } from '../league/roster_growth.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
+import { SEEN_KEY, lastRoll } from './site/me.js';
+import { CLIPS_KEY, readBook } from './roll_clip.js';
+import { NEWEST_FILE, newestRows } from './site/newest.js';
+import { sampleOr, mirrorMyId, PREVIEW_NOTE } from './sample-api.js';
 const $ = id => document.getElementById(id);
-const get = async url => { try { const r = await fetch(url, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
+/* #1141 part 2: on the GitHub Pages mirror /api answers from ui/sample-api.js (never the network); static files load as everywhere */
+const get = async url => { const s = url.startsWith('/api/') ? sampleOr(globalThis.SITE, url, {}) : null; if (s) return s.status === 200 ? s.body : null; try { const r = await fetch(url, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch (e) { return null; } };
 let myId = ''; try { myId = localStorage.getItem(MY_PLAYER_KEY) || ''; } catch (e) { /* storage blocked: no player yet */ }
+myId = mirrorMyId(globalThis.SITE, myId);   /* mirror: the sample player when none is remembered */
+/* mirror: a write is refused before the key or the network (sample-api.js), the page says why */
+const mirrorRefused = (path, say) => { const s = sampleOr(globalThis.SITE, path, { method: 'POST' }); if (!s) return false; say(PREVIEW_NOTE); return true; };
 const parts = () => location.hash.slice(1).split('/').map(decodeURIComponent);
 const tabOf = () => { const h = parts()[0]; return TABS.some(t => t[0] === h) ? h : TABS[0][0]; };
 let data = combine({}), trainTable = null;
@@ -12,10 +23,45 @@ const store = { load: k => { try { return localStorage.getItem(k); } catch (e) {
 function draw() {
   const tab = tabOf();
   $('tabs').innerHTML = TABS.map(([k, label]) => `<a role="tab" href="#${k}" aria-selected="${k === tab}">${label}</a>`).join('');
+  if (tab === 'me') { loadGuild(); loadMine(); }
+  const mine = data.players[myId], onMe = tab === 'me' && mine && !parts()[1], seenK = Number(store.load(SEEN_KEY + myId));   /* #1093 part 4: 覺醒 wins show once per browser: draw them, then remember the newest roll */
+  if (onMe) data.rollSeen = Number.isFinite(seenK) ? seenK : 0;
+  if (onMe) data.rollClips = readBook(store.load(CLIPS_KEY + myId));   /* #1299 part d2: this browser's kept 友誼賽 clips, for 看覺醒 */
   $('view').innerHTML = render(tab, data, myId, ...parts().slice(1));
+  if (onMe && lastRoll(mine) > (data.rollSeen || 0)) { data.rollSeen = lastRoll(mine); store.save(SEEN_KEY + myId, String(data.rollSeen)); }
   $('season').innerHTML = seasonLabel(data);
   const root = $('train-root'); /* #me/train (#429) */
   if (root && data.players[myId]) mountTrain(root, { doc: document, player: data.players[myId], players: data.players, id: myId, table: trainTable, ...store, go: url => { location.href = url; } });
+}
+/* #1303 part 1: the account's guild for the 我的球員 doors (one role per account): GET /api/guild once, only when the 我的球員 tab is first drawn and the
+ * browser holds a key. `data.myGuild` = { id, name, lead }; no key, no guild or no answer = absent (the doors stay as for a new account). */
+let guildAsked = false;
+async function loadGuild() {
+  if (guildAsked) return; guildAsked = true;
+  let key = null; try { key = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage blocked */ }
+  const s = sampleOr(globalThis.SITE, '/api/guild', {});
+  let b = s ? (s.status === 200 ? s.body : null) : null;
+  if (!s) { if (!key) return; try { const res = await fetch('/api/guild', { headers: { authorization: `Bearer ${key}` }, cache: 'no-store' }); b = res.ok ? await res.json() : null; } catch (e) { b = null; } }
+  const g = b && b.ok && b.guild;
+  if (!g || !g.name) return;
+  data.myGuild = { id: g.id, name: g.name, lead: Array.isArray(g.members) && g.members.some(m => m && m.me && m.leader) };
+  if (tabOf() === 'me') draw();
+}
+/* #1398 E2: the site data holds only the newest page of created players, so an older player's remembered id is missing. Once per load, on the
+ * 我的 tab after the data came in, a missing id asks GET /api/player with the key (one keyed D1 row): his row is merged in (a different id = the
+ * account's real player, remembered instead); no player on the account = a stale id, forgotten, the create menu shows. No key or no answer = unchanged. */
+let mineAsked = false, loaded = false;
+async function loadMine() {
+  if (mineAsked || !loaded || !myId || data.players[myId] || sampleOr(globalThis.SITE, '/api/player', {})) return;
+  let key = null; try { key = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage blocked */ }
+  if (!key) return; mineAsked = true;
+  let b = null; try { const res = await fetch('/api/player', { headers: { authorization: `Bearer ${key}` }, cache: 'no-store' }); b = res.ok ? await res.json() : null; } catch (e) { b = null; }
+  if (!b || b.ok !== true) return;
+  const row = b.player, id = row && (row.id ?? (row.player && row.player.id));
+  if (row && id != null && id !== '') { data = mergeCreated(data, [row]); if (!data.players[id]) return; myId = String(id); store.save(MY_PLAYER_KEY, myId); }
+  else if (!row) { myId = ''; try { localStorage.removeItem(MY_PLAYER_KEY); } catch (e) { /* storage blocked */ } }
+  else return;
+  if (tabOf() === 'me') draw();
 }
 /* 換球員 / 解約 (#435): one POST with the browser's agent key; the player id is kept so the former agent can 取回 him on agent.html */
 const AGENT_KEY = 'cloudball.agentKey', RELEASED_KEY = 'cloudball.releasedIds';
@@ -23,6 +69,7 @@ const WHY = { none: '你目前沒有球員。', key: '帳號資料不對。', un
 async function releaseMine(act, msg) {
   let key = null; try { key = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage blocked */ }
   const say = t => { msg.textContent = t; msg.hidden = !t; };
+  if (mirrorRefused('/api/player/release', say)) return;
   if (!key) return say('這個瀏覽器沒有你的帳號鑰匙。');
   let r; try { const res = await fetch('/api/player/release', { method: 'POST', headers: { authorization: `Bearer ${key}` }, cache: 'no-store' }); r = { s: res.status, b: await res.json().catch(() => null) }; } catch (e) { r = { s: 0, b: null }; }
   if (!r.b || !r.b.ok) return say(r.b && WHY[r.b.why] || '還沒開放，或現在連不上。');
@@ -33,13 +80,28 @@ async function releaseMine(act, msg) {
   myId = '';
   if (act === 'switch') location.href = 'agent.html'; else draw();
 }
-$('view').addEventListener('click', e => { const b = e.target.closest && e.target.closest('button[data-act]'); return b ? releaseMine(b.dataset.act, $('view').querySelector('.switch-msg')) : undefined; });
+/* #438: move the created player between 二軍 and 自由市場 (one POST; only the place changes, then the tab is drawn again) */
+async function movePlace(to, msg) {
+  let key = null; try { key = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage blocked */ }
+  const say = t => { msg.textContent = t; msg.hidden = !t; };
+  if (mirrorRefused('/api/player/place', say)) return;
+  if (!key) return say('這個瀏覽器沒有你的帳號鑰匙。');
+  let b = null; try { const res = await fetch('/api/player/place', { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ place: to }), cache: 'no-store' }); b = await res.json().catch(() => null); } catch (e) { /* offline */ }
+  if (!b || !b.ok) return say('還沒開放，或現在連不上。');
+  const p = data.players[myId]; if (p) { p.place = b.place; p.tier = b.place === 'second' ? 2 : 3; } draw();
+}
+$('view').addEventListener('click', e => { const m = e.target.closest && e.target.closest('button[data-place]'); if (m && m.dataset.place) return movePlace(m.dataset.place, $('view').querySelector('.place-msg'));
+  const b = e.target.closest && e.target.closest('button[data-act]'); return b ? releaseMine(b.dataset.act, $('view').querySelector('.switch-msg')) : undefined; });
 addEventListener('hashchange', draw);
 draw();
-/* created players (#399): the D1 list, a few pages at most; no answer (closed, offline, no API on this host) = no rows, no error screen */
-const FA_PAGES = 5;
-async function created() { const rows = []; for (let pg = 0; pg < FA_PAGES; pg++) { const r = await get(`/api/freeagents?sort=new&page=${pg}`); if (!r || !r.ok || !Array.isArray(r.players)) break; rows.push(...r.players); if (!r.more) break; } return rows; }
+/* created players (#399): the D1 list, ONE call per load (#806: D1 bills the rows read; the newest PAGE_SIZE players show); no answer (closed, offline, no API on this host) = no rows, no error screen */
+const FA_PAGES = 1;
+async function created() { const st = newestRows(await get(NEWEST_FILE)); if (st && st.length) return st; /* #1226: static list first, API only as fallback */ const rows = []; let after = ''; for (let pg = 0; pg < FA_PAGES; pg++) { const r = await get(`/api/freeagents?sort=new${after}`); if (!r || !r.ok || !Array.isArray(r.players)) break; rows.push(...r.players); if (!r.more || !r.next) break; after = `&after=${encodeURIComponent(r.next)}`; } return rows; }
 const KEYS = Object.keys(DATA_FILES); /* teams, players, games, farm (#600 part 3: 二軍 replays), trial (#743: 試跑 season) */
 /* today's date in Taipei (the league's night), for the 試跑 season panel */
+/* #1295 part 3: the published league-roster NPCs have grown since the snapshot day (display only, rule 10) */
+const grownRoster = d => ({ ...d, players: growRoster(d.players, taipeiDay()) });
 const taipeiDay = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE)]).then(r => { data = mergeCreated(combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]]))), r[KEYS.length]); data.today = taipeiDay(); data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; draw(); });
+/* #978 part 6: NPC leavers sent to the 自由市場, from the public night files of the last LOCK_LOOKBACK nights (static files, no D1 read); none = no rows */
+const leavers = () => Promise.all(lockPaths(taipeiDay()).map(p => get(p.replace('/lock-', '/night-')))).then(fs => freeLeavers(movesFrom(fs.filter(Boolean), Infinity))).catch(() => []);
+Promise.all([...KEYS.map(k => get(DATA_FILES[k])), created(), get(TRAIN_FILE), leavers()]).then(r => { const prevGuild = data.myGuild; data = mergeLeavers(mergeCreated(grownRoster(combine(Object.fromEntries(KEYS.map((k, i) => [k, r[i]])))), r[KEYS.length]), r[KEYS.length + 2]); data.today = taipeiDay(); if (prevGuild) data.myGuild = prevGuild; data.hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); trainTable = r[KEYS.length + 1]; loaded = true; draw(); });

@@ -1,0 +1,241 @@
+/* render/park_looks/turf.js (#1420 part 1): the pure placement half of the real-grass ground. No three.js, no DOM (Node check:
+ * tests/turf.check.mjs). Look B1 (then play.html) draws these tufts in TSL in a later part; this file owns where they stand and
+ * the numbers the shader mirrors (fades, widening, the zoom-aware distance).
+ * - `grassDist(x, z)`: signed metres to the nearest grass edge of the field map (render/field_tex.js shapes, via tour.js), > 0 on
+ *   grass; dirt, chalk foul lines, plate, bases and the area beyond the park are < 0.
+ * - `placeLayer(layer, n, seed)`: n tufts of one layer (NEAR = fine 3-blade tufts, FAR = wide 1-triangle tufts), clumped by noise,
+ *   thinning over the last FRINGE m before a dirt edge, the edge pulled in by up to EDGE_WOBBLE (never out onto the dirt).
+ *   Every sample is an independent draw, so any prefix is an even thinning (the frame-time budget only shortens the draw range).
+ * - `lodDist(d, fovDeg)`: camera distance scaled by the zoom, so the telephoto centre-field pitch camera (fov 5.5 at 113 m) sees
+ *   the mound-to-plate grass as near grass. Fades and widening run on this distance. */
+import { WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R, FOUL_GRASS, BACK_Z } from './tour.js';
+import { mulberry32 } from '../../engine/rng.js';
+
+const S2 = Math.SQRT1_2;
+export const BAGS = [[19.4, -19.4], [0, -38.8], [-19.4, -19.4]];
+export const DIAMOND_Z = -19.4, DIAMOND_R = 16.2;   /* infield grass square |x| + |z - DIAMOND_Z| < DIAMOND_R (field_tex.js) */
+export const CHALK_HALF = .06;                      /* foul lines are .12 m wide in field_tex.js */
+export const FRINGE = .25;                          /* tufts thin out over this many metres before a dirt edge */
+export const EDGE_WOBBLE = .1;                      /* the tuft edge wanders inward by up to this much (approved demo: +-10 cm) */
+export const WOBBLE_SCALE = 1.7;                    /* wobble noise frequency, 1/m */
+export const CLUMP_SCALE = 1.4;                     /* clump noise frequency, 1/m (demo) */
+export const DRY_SCALE = .6;                        /* dry-tip patch noise frequency, 1/m (demo) */
+export const REF_FOV = 42;                          /* lodDist = metres as seen through a 42 deg lens (the demo's camera) */
+export const WIDEN = .035;                          /* blade width grows 3.5 % per lod metre, so far grass keeps a silhouette */
+
+/* Layers. fade: [outStart, outEnd, inStart, inEnd] lod metres (visible = (1 - smooth(out)) * smooth(in)); centre / reach: where
+ * the layer is scattered (metres, field frame); h: tuft height range, m; blades / segs: the tuft mesh. */
+export const NEAR = { name: 'near', blades: 3, segs: 2, width: .13, h: [.035, .13], fade: [34, 48, -2, -1], centre: [0, -16], reach: 42 };
+export const FAR = { name: 'far', blades: 3, segs: 1, width: .28, h: [.08, .24], fade: [400, 500, 24, 40], centre: [0, -40], reach: 120 };
+export const LAYERS = [NEAR, FAR];
+
+/* ---- signed distance to the grass edge ---- */
+const circleIn = (x, z, cx, cz, r) => r - Math.hypot(x - cx, z - cz);   /* > 0 inside */
+/* inside the park's grass area (fair: inside the warning track; foul: the band along the lines, in front of the backstop and stands) */
+function areaIn(x, z) {
+  const off = (-z - Math.abs(x)) * S2, along = (Math.abs(x) - z) * S2;
+  if (off >= 0) return TRACK_R - Math.hypot(x, z);
+  return Math.min(FOUL_GRASS + off, BACK_Z - z, WALL_R - along);
+}
+/* inside any dirt shape: the infield skin (circle minus the grass square), home, mound, the three bag circles */
+function dirtIn(x, z) {
+  const sq = (DIAMOND_R - (Math.abs(x) + Math.abs(z - DIAMOND_Z))) * S2;
+  let d = Math.min(circleIn(x, z, INF_C[0], INF_C[1], INF_R), -sq);
+  d = Math.max(d, circleIn(x, z, 0, 0, HOME_R), circleIn(x, z, INF_C[0], INF_C[1], MOUND_R));
+  for (const [bx, bz] of BAGS) d = Math.max(d, circleIn(x, z, bx, bz, BAG_R));
+  return d;
+}
+/* on a chalk foul line (they run from home out to the wall at 45 deg) */
+function chalkIn(x, z) {
+  const off = (-z - Math.abs(x)) * S2, along = (Math.abs(x) - z) * S2;
+  return along < 0 ? -1 : CHALK_HALF - Math.abs(off);
+}
+export function grassDist(x, z) { return Math.min(areaIn(x, z), -dirtIn(x, z), -chalkIn(x, z)); }
+
+/* ---- noise (fixed hash, same park every load; no Math.random) ---- */
+function hash(x, y) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+export function vnoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+export function fbm(x, y, oct = 3) {
+  let s = 0, a = .5, n = 0;
+  for (let i = 0; i < oct; i++) { s += a * vnoise(x, y); n += a; x = x * 2.03 + 17; y = y * 2.03 + 17; a *= .5; }
+  return s / n;
+}
+export const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/* inward edge wobble, 0..EDGE_WOBBLE m */
+export const edgeWobble = (x, z) => EDGE_WOBBLE * vnoise(x * WOBBLE_SCALE + 31, z * WOBBLE_SCALE + 7);
+/* chance a tuft survives at (x, z) before clumping: 0 off the grass, rising over FRINGE past the wobbled edge */
+export const edgeKeep = (x, z) => smooth(0, FRINGE, grassDist(x, z) - edgeWobble(x, z));
+
+/* ---- scatter ---- */
+export const TUFT_FLOATS = 6;   /* x, z, yaw, height, tint, dry */
+export function placeLayer(layer, n, seed = 1420) {
+  const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [cx, cz] = layer.centre, R = layer.reach, [h0, h1] = layer.h;
+  let k = 0;
+  for (let guard = 0; k < n && guard < n * 40; guard++) {
+    const r = R * Math.sqrt(rnd()), a = rnd() * 2 * Math.PI, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    if (rnd() >= edgeKeep(x, z)) continue;
+    const clump = fbm(x * CLUMP_SCALE, z * CLUMP_SCALE, 2);
+    if (rnd() > .2 + clump * 1.2) continue;
+    const q = rnd(), fringe = smooth(0, FRINGE, grassDist(x, z));
+    out.set([x, z, rnd() * 2 * Math.PI, (h0 + (h1 - h0) * q * q) * (.55 + .9 * clump) * (.5 + .5 * fringe),
+      .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd())], k * TUFT_FLOATS);
+    k++;
+  }
+  return out.subarray(0, k * TUFT_FLOATS);
+}
+
+/* ---- per-frame numbers the shader mirrors ---- */
+export const lodDist = (d, fovDeg) => d * Math.tan(fovDeg * Math.PI / 360) / Math.tan(REF_FOV * Math.PI / 360);
+export const layerFade = (layer, ld) => { const [o0, o1, i0, i1] = layer.fade; return (1 - smooth(o0, o1, ld)) * smooth(i0, i1, ld); };
+export const bladeWiden = ld => 1 + WIDEN * ld;
+
+/* ---- the tuft mesh (#1420 part 2): one tuft in its own frame, y = 0..1 (the shader scales it by the tuft height) ----
+ * `blades` blades fanned 2.1 rad apart, each bent forward (lean grows with t^2), shorter for later blades; segs 2 = 5-vertex
+ * tapered blade (near), segs 1 = one triangle (far). Out: { pos: Float32Array xyz, t: Float32Array height share 0..1 (root ->
+ * tip, colour and wind), idx: Uint16Array }. Normals are all straight up (the blades are lit like the ground). */
+export const BLADE_H = [1, .78, .6], BLADE_LEAN = [.22, .16], BLADE_SPREAD = .09;
+export function tuftGeometry(layer) {
+  const pos = [], t = [], idx = [], w = layer.width;
+  for (let b = 0; b < layer.blades; b++) {
+    const yaw = b * 2.1 + .4, hh = BLADE_H[b % BLADE_H.length], lean = BLADE_LEAN[0] + BLADE_LEAN[1] * b, c = Math.cos(yaw), s = Math.sin(yaw);
+    const ox = Math.cos(yaw * 1.7) * BLADE_SPREAD, oz = Math.sin(yaw * 1.7) * BLADE_SPREAD, base = pos.length / 3;
+    const push = (x, v) => { const z = lean * v * v; pos.push(x * c - z * s + ox, v * hh, x * s + z * c + oz); t.push(v); };
+    if (layer.segs === 1) { push(-w / 2, 0); push(w / 2, 0); push(0, 1); idx.push(base, base + 1, base + 2); }
+    else { push(-w / 2, 0); push(w / 2, 0); push(-w * .36, .5); push(w * .36, .5); push(0, 1); idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4); }
+  }
+  return { pos: new Float32Array(pos), t: new Float32Array(t), idx: new Uint16Array(idx) };
+}
+
+/* ---- how many tufts (#1420 part 2) ---- [min, start, max] per layer; the frame-time budget (tour.js nextBudget) moves the near
+ * count inside [min, max] and the far count follows in proportion. The demo's 260k + 190k were never run on a real GPU: these are
+ * a quarter of that on desktop, a tenth on phones, and the meter cuts them further when frames run long. */
+export const TUFT_COUNT = { desktop: { near: [16000, 40000, 65000], far: [11000, 28000, 48000] }, phone: { near: [6000, 14000, 26000], far: [4000, 10000, 19000] } };
+export const farFor = (near, c) => Math.round(c.far[0] + (c.far[2] - c.far[0]) * (near - c.near[0]) / (c.near[2] - c.near[0]));
+/* wind (shader mirror): sway in m at the tip per m of tuft height */
+export const WIND = { amp: .22, dir: [.8, .45], f: [1.3, 2.7] };
+
+/* ---- pebbles on the infield dirt (#1420 part 3) ----
+ * `placePebbles(n, seed)`: n small stones on the infield skin, home and mound circles and bag cut-outs (the approved demo's
+ * "few thousand instanced pebbles"), never on grass, chalk, the plate / batter's boxes, the rubber or a base. Out per pebble:
+ * x, z, yaw, size (m), stretch (x/z scale share), shade (grey 0..1, tinted red-brown by the look). Same stones every load; any
+ * prefix is an even thinning (phones draw fewer). */
+export const PEBBLE_FLOATS = 6;
+export const PEBBLE = { count: { desktop: 3200, phone: 1200 }, size: [.006, .028], shade: [.25, .6], edge: .08,
+  plate: [2, 1.8], rubber: .6, bag: .45, chalk: .05 };   /* clear zones: |x| < 2 and -1.8 < z < 1.8 around home (plate + boxes), m */
+export function pebbleKeep(x, z) {
+  if (dirtIn(x, z) < PEBBLE.edge || areaIn(x, z) < PEBBLE.edge || chalkIn(x, z) > -PEBBLE.chalk) return false;   /* skin in foul ground past the stands is not field */
+  if (Math.abs(x) < PEBBLE.plate[0] && Math.abs(z) < PEBBLE.plate[1]) return false;
+  if (Math.hypot(x - INF_C[0], z - INF_C[1]) < PEBBLE.rubber) return false;
+  return !BAGS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < PEBBLE.bag);
+}
+export function placePebbles(n, seed = 14203) {
+  const rnd = mulberry32(seed), out = new Float32Array(n * PEBBLE_FLOATS), [s0, s1] = PEBBLE.size, [g0, g1] = PEBBLE.shade;
+  let k = 0;
+  for (let guard = 0; k < n && guard < n * 40; guard++) {
+    const r = INF_R * Math.sqrt(rnd()), a = rnd() * 2 * Math.PI, x = INF_C[0] + Math.cos(a) * r, z = INF_C[1] + Math.sin(a) * r;
+    if (!pebbleKeep(x, z)) continue;
+    const q = rnd() * rnd();   /* mostly grit, a few bigger stones */
+    out.set([x, z, rnd() * 2 * Math.PI, s0 + (s1 - s0) * q, 1 + rnd(), g0 + (g1 - g0) * rnd()], k * PEBBLE_FLOATS);
+    k++;
+  }
+  return out.subarray(0, k * PEBBLE_FLOATS);
+}
+
+/* ---- ground variation under the grass and on the dirt (#1420 part 4) ----
+ * The approved demo's ground shader, as tone multipliers on look B1's ground (field map x CC0 detail), so the colours stay the
+ * field map's: dirt = big red-brown patches + a few darker damp areas + streaks along z (raked) + fine grain that only shows near
+ * the camera; grass = broad two-green patches + a little near grain. Pure JS here (the check samples it), mirrored in TSL by
+ * look_b1.js groundVary(). Noise is the demo's GLSL float hash (fract/dot), not the integer hash above, so the shader can match
+ * it. `near` runs on the zoom-aware lodDist, so the telephoto centre-field pitch camera sees the grain on the mound and plate. Each
+ * tone is divided by its own mean over the field (GROUND_MEAN, sampled once on a fixed grid) so the measured CC0 luma stays right. */
+const fract = v => v - Math.floor(v), wrap = v => v - HASH_P * Math.floor(v / HASH_P);   /* = GLSL mod */
+export const HASH_P = 1024;   /* lattice period: keeps x * 123.34 < 2^17, so fract() keeps ~7 bits on a 32-bit float GPU */
+export function h21(x, y) {
+  x = wrap(x); y = wrap(y); x = fract(x * 123.34); y = fract(y * 456.21);
+  const d = x * (x + 45.32) + y * (y + 45.32); x += d; y += d; return fract(x * y);
+}
+export function vn(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y); let u = x - xi, v = y - yi; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+  const a = h21(xi, yi), b = h21(xi + 1, yi), c = h21(xi, yi + 1), d = h21(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+export function fbm4(x, y) {
+  let s = 0, a = .5;
+  for (let i = 0; i < 4; i++) { s += a * vn(x, y); x = x * 2.03 + 17; y = y * 2.03 + 17; a *= .5; }
+  return s / .9375;
+}
+/* scale = noise frequency 1/m, off = noise offset, amp = tone swing (+-), near = [full, gone] lod metres of the fine grain */
+export const GROUND = {
+  dirt: { patch: { scale: .35, off: 21, amp: .12 }, damp: { scale: .15, off: 40, amp: .14 }, streak: { scale: [1.5, 8], amp: .06 },
+    grain: { scale: [60, 23], amp: .2 } },
+  grass: { patch: { scale: .09, off: 3, amp: .08 }, grain: { scale: 6, amp: .08 } },
+  near: [12, 55],
+};
+export const groundNear = ld => 1 - smooth(GROUND.near[0], GROUND.near[1], ld);
+/* raw tones (mean not yet 1); ld = lodDist of the point */
+export function dirtToneRaw(x, z, ld) {
+  const D = GROUND.dirt, nk = groundNear(ld);
+  const patch = 1 + D.patch.amp * (2 * smooth(.25, .75, fbm4(x * D.patch.scale + D.patch.off, z * D.patch.scale + D.patch.off)) - 1);
+  const damp = 1 - D.damp.amp * smooth(.55, .85, fbm4(x * D.damp.scale + D.damp.off, z * D.damp.scale + D.damp.off));
+  const streak = 1 + D.streak.amp * (2 * fbm4(x * D.streak.scale[0], z * D.streak.scale[1]) - 1);
+  const g = .5 * vn(x * D.grain.scale[0], z * D.grain.scale[0]) + .5 * vn(x * D.grain.scale[1], z * D.grain.scale[1]);
+  return patch * damp * streak * (1 + D.grain.amp * (2 * g - 1) * nk);
+}
+export function grassToneRaw(x, z, ld) {
+  const G = GROUND.grass, nk = groundNear(ld);
+  const patch = 1 + G.patch.amp * (2 * smooth(.3, .7, fbm4(x * G.patch.scale + G.patch.off, z * G.patch.scale + G.patch.off)) - 1);
+  return patch * (1 + G.grain.amp * (2 * vn(x * G.grain.scale, z * G.grain.scale) - 1) * nk);
+}
+/* mean of each raw tone over the park (far: no grain), on a fixed .37 m grid out to 120 m: the shader divides by it */
+export const GROUND_MEAN = (() => {
+  let d = 0, g = 0, n = 0;
+  for (let x = -120; x <= 120; x += .37) for (let z = -120; z <= 20; z += .37) { d += dirtToneRaw(x, z, 99); g += grassToneRaw(x, z, 99); n++; }
+  return { dirt: d / n, grass: g / n };
+})();
+export const dirtTone = (x, z, ld) => dirtToneRaw(x, z, ld) / GROUND_MEAN.dirt;
+export const grassTone = (x, z, ld) => grassToneRaw(x, z, ld) / GROUND_MEAN.grass;
+
+/* ---- the game ground (#1420 part 6) ----
+ * play.html draws the same tufts (turf_mesh.js) on its own ground, by quality tier (render/game.js gfxTier: 0 = desktop .. 3 =
+ * lowest; max sits on tier 0): tier 0 the start count, tier 1 the minimum, tier 2 and lower none (today's short blades stay).
+ * Phones use the phone table. No frame-time meter of its own: game.js's tier drop already cuts when frames run long. */
+export const GAME_TURF_TIERS = 1;   /* the highest tier (lowest quality) that still draws real tufts */
+export function gameTurfNear(tier, phone = false) {
+  const c = (phone ? TUFT_COUNT.phone : TUFT_COUNT.desktop).near;
+  return tier <= 0 ? c[1] : tier <= GAME_TURF_TIERS ? c[0] : 0;
+}
+
+/* ---- per-park turf on the tufts (#1420 part 7) ----
+ * game.js TURF gives each park a grass colour gain and `even` (how much of the grass's light/dark variation is flattened; < 0 =
+ * patchier). The ground mixes its variation toward 1 by `even`; the tufts do the same with their per-tuft tint (turf_mesh.js mirrors
+ * this in TSL), floored so a patchy park never draws a black tuft. The colour gain multiplies root and tip alike. */
+export const TINT_FLOOR = .3;
+export const tuftTint = (tint, even = 0) => Math.max(TINT_FLOOR, tint + (1 - tint) * even);
+
+/* ---- figure shadows on the tufts (#1420 part 8) ----
+ * game.js draws each figure's #132 contact patch flat on the ground (y .02), under the tufts (up to 24 cm): the blades hid it and the
+ * players looked pasted on top of the grass again. The tufts now take the same patch themselves: per figure (x, z, radius, alpha), a
+ * tuft at distance d is darkened by 1 - alpha * figFall(d / radius), figFall = the patch's radial gradient (1 at the feet, .7 at .45,
+ * 0 at the rim; game.js csPatch), one product over all figures. FIG_MAX covers every figure game.js has (23); a hidden figure packs
+ * alpha 0. turf_mesh.js mirrors figFall in TSL (per vertex). */
+export const FIG_MAX = 24, FIG_FLOATS = 4;
+export const figFall = u => Math.max(0, Math.min(1 - u * .3 / .45, .7 * (1 - u) / .55));
+export function figShade(x, z, figs) {
+  let s = 1;
+  for (let o = 0; o < figs.length; o += FIG_FLOATS) { const r = figs[o + 2]; if (r > 0) s *= 1 - figs[o + 3] * figFall(Math.hypot(x - figs[o], z - figs[o + 1]) / r); }
+  return s;
+}
+/* list of [x, z, radius, alpha] (alpha 0 or radius 0 = hidden) -> FIG_MAX * FIG_FLOATS floats; past FIG_MAX dropped, rest hidden (r 1, a 0) */
+export function packFigs(list, out = new Float32Array(FIG_MAX * FIG_FLOATS)) {
+  for (let i = 0; i < FIG_MAX; i++) { const f = list[i], on = f && f[2] > 0 && f[3] > 0; out.set(on ? f : [0, 0, 1, 0], i * FIG_FLOATS); }
+  return out;
+}

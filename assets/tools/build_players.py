@@ -27,6 +27,17 @@ CROTCH_Y0, CROTCH_Y1, CROTCH_X = .84, 1.06, .13
 CROTCH_ZMAX, CROTCH_KEEP = .095, .25   # Max forward bulge in z; fraction of the excess kept
 CROSS_Y0, CROSS_Y1, CROSS_X, CROSS_BACK, CROSS_UP = .74, .95, .085, .05, .04   # Pull the crotch between the legs back and up
 CLOTH_SMOOTH_ITERS, CLOTH_SMOOTH_K = 30, .6   # Smooth out muscle lines in clothed areas (Laplacian smoothing)   # Cloth offset from the skin (m, unscaled)
+# #1421 drape: cloth hangs from the widest point instead of following the body. Per angle bin around the torso / leg axis, the
+# radius below the widest point may shrink by at most SLOPE m per m of drop, so chest and belly shapes stop showing through.
+DRAPE_BINS = 48                    # Angle bins around the axis
+DRAPE_SLOPE = .12                  # Jersey: max inward run per metre of drop below the widest point (a straight fall = 0)
+DRAPE_TOP = .1                     # Torso: widest point is searched up to this far below the shoulder joints (armpit level)
+DRAPE_TUCK = .06                   # Jersey: drape fades to 0 over this height above the belt (tucked in)
+DRAPE_SMOOTH = 2                   # Bin profile smoothing passes (1-2-1)
+LEG_SLOPE = .05                    # Pants: max inward run per metre below the widest thigh point (loose at the knee)
+LEG_TOP = .08                      # Pants: widest point searched from this far below the hip joint
+LEG_HEM_FADE = .1                  # Pants: drape fades to 0 over this height above the hem (gathered into the sock)
+LEG_INNER = .35                    # Pants: share of the drape kept on the inner half of the leg (legs must not meet)
 
 # The old 16-bone rig. Materials and the old weight split are still computed on it, so the mesh and every old pose stay the same
 BONES16 = ['root', 'pelvis', 'spine', 'neck', 'shL', 'elL', 'handL', 'shR', 'elR', 'handR', 'thL', 'knL', 'ftL', 'thR', 'knR', 'ftR']
@@ -168,6 +179,28 @@ def curl_fingers(V):
         grips[sd] = palm * (1 - GRIP_HOLE) + np.mean(pip, 0) * GRIP_HOLE
     return V, grips
 
+def drape(Ps, idx, axis, y_top, y_lo, y_fade, slope, inner=None):
+    """#1421: let cloth hang. idx = vertices of one garment piece; axis(y) -> (x, z) centre of the piece at height y.
+    Per angle bin, the widest radius over y in [y_lo, y_top] sets a floor that falls by `slope` per metre below it;
+    vertices under the floor are pushed out to it (never in). Weight fades to 0 at y_fade (belt / hem).
+    inner(x, z) -> 0..1 share kept (pants: less on the inner thigh)."""
+    if len(idx) == 0: return
+    Q = Ps[idx]; c = np.array([axis(y) for y in Q[:, 1]])
+    dx, dz = Q[:, 0] - c[:, 0], Q[:, 2] - c[:, 1]; r = np.hypot(dx, dz)
+    b = ((np.arctan2(dx, dz) + np.pi) / (2 * np.pi) * DRAPE_BINS).astype(int) % DRAPE_BINS
+    pr, py = np.zeros(DRAPE_BINS), np.full(DRAPE_BINS, y_top)
+    band = (Q[:, 1] <= y_top) & (Q[:, 1] >= y_lo)
+    for k in range(DRAPE_BINS):
+        m = band & (b == k)
+        if m.any(): j = np.argmax(np.where(m, r, -1)); pr[k], py[k] = r[j], Q[j, 1]
+    for _ in range(DRAPE_SMOOTH): pr = np.maximum(pr, (np.roll(pr, 1) + 2 * pr + np.roll(pr, -1)) / 4)
+    floor = pr[b] - slope * np.maximum(py[b] - Q[:, 1], 0)
+    w = np.clip((Q[:, 1] - y_fade) / max(abs(y_lo - y_fade), 1e-6), 0, 1) if y_fade < y_lo else np.ones(len(idx))
+    w = w * w * (3 - 2 * w) * (Q[:, 1] < py[b])
+    if inner is not None: w = w * inner(Q[:, 0], Q[:, 2])
+    nr = r + w * np.maximum(floor - r, 0); s = nr / np.maximum(r, 1e-9)
+    Ps[idx, 0] = c[:, 0] + dx * s; Ps[idx, 2] = c[:, 1] + dz * s
+
 def build(kind):
     V = V0.copy()
     for name, w in list(RACE.items()) + list(BUILDS[kind].items()):
@@ -283,6 +316,18 @@ def build(kind):
             wx = 1 - abs(x) / CROSS_X; wx = wx * wx * (3 - 2 * wx)
             wy = np.sin(np.pi * (y - CROSS_Y0) / (CROSS_Y1 - CROSS_Y0)); w = wx * wy * min(1, (z + .02) / .04)
             Ps[i, 2] -= w * CROSS_BACK; Ps[i, 1] += w * CROSS_UP
+    # #1421 drape: jersey falls from the chest / shoulder blades, pants stay loose past the knee
+    only = lambda ms: np.array([i in vm and vm[i] <= ms for i in range(n)])
+    tors = np.where(only({0}) & np.isin(dom, [BI['spine'], BI['pelvis']]))[0]
+    shY = (J['shL'][1] + J['shR'][1]) / 2; spZ = J['spine'][2]
+    drape(Ps, tors, lambda y: (0., spZ), shY - DRAPE_TOP, beltY + BELT_H + DRAPE_TUCK, beltY + BELT_H, DRAPE_SLOPE)
+    for sd, sg in (('L', -1), ('R', 1)):
+        th, kn = J['th' + sd], J['kn' + sd]
+        leg = np.where(only({1}) & (np.sign(Ps[:, 0]) == sg) & np.isin(dom, [BI['th' + sd], BI['kn' + sd]]))[0]
+        def lax(y, th=th, kn=kn):
+            t = (th[1] - y) / (th[1] - kn[1]); return (th[0] + t * (kn[0] - th[0]), th[2] + t * (kn[2] - th[2]))
+        drape(Ps, leg, lax, th[1] - LEG_TOP, kn[1] + .05, hemY(sd), LEG_SLOPE,
+              inner=lambda x, z, th=th, sg=sg: np.where(sg * (x - th[0]) < 0, LEG_INNER, 1.))
     P2 = Ps + N * puff[:, None]
     # Eyes: small generated spheres (white + dark pupil), attached to the neck bone
     extraP, extraW, extraF = [], [], {6: [], 7: []}

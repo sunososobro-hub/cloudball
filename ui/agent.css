@@ -7,15 +7,17 @@ main section{margin-top:26px}
 main h2{margin:0 0 10px;font-size:20px}
 .status{margin:14px 0 0;color:var(--muted)}
 .status.err{color:#ff8a80}
-.btn{min-height:48px;padding:0 20px;border:0;border-radius:10px;background:var(--gold);color:#1a1400;font:600 16px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
+.btn{min-height:48px;padding:0 20px;border:0;border-radius:10px;background:var(--accent);color:#fff;font:600 16px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
 .btn:disabled{opacity:.4;cursor:not-allowed}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
 .field{margin:0 0 16px;padding:0;border:0}
 .field>legend,.field>label.t{display:block;margin:0 0 6px;padding:0;color:var(--muted);font-size:13px;letter-spacing:.15em}
 .chips,.seg{display:flex;flex-wrap:wrap;gap:8px}
 .chip,.seg button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--glass);color:var(--ink);font:600 15px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
-.chip[aria-pressed="true"],.seg button[aria-pressed="true"]{border-color:var(--gold);background:rgba(242,194,48,.16);color:var(--gold)}
+.chip[aria-pressed="true"],.seg button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:#fff}
 .chips.nums .chip{min-width:44px;padding:0 8px}
+.chips.place{flex-direction:column}.chips.place .chip{text-align:left;padding:10px 14px}
+.place-now{margin:12px 0}
 .namebox{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
 .namebox b{font-size:30px;letter-spacing:.08em}
 .pts{display:grid;gap:2px}
@@ -28,7 +30,7 @@ main h2{margin:0 0 10px;font-size:20px}
 .need:empty{display:none}
 .me{margin-bottom:8px}
 /* the live preview (#189): sticky at the top, about 40 % of the screen height, so it stays in view while the sliders are used */
-.stage{position:sticky;top:8px;z-index:5;margin:10px 0 0;height:52vh;height:52svh;min-height:300px;max-height:480px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:radial-gradient(ellipse at 50% 85%,#232b3a,#0c0f16 75%)}
+.stage{position:relative;margin:0;height:52vh;height:52svh;min-height:300px;max-height:480px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:radial-gradient(ellipse at 50% 85%,#232b3a,#0c0f16 75%)}
 .stage[hidden]{display:none}
 .stage-sil{position:absolute;inset:0;margin:auto;height:78%;fill:#2a3242;opacity:.9}
 .stage.live .stage-sil,.stage.dead .stage-sil{display:none}
@@ -47,6 +49,134 @@ main h2{margin:0 0 10px;font-size:20px}
 .roster li.p[aria-current="true"]{outline:1px solid var(--gold)}
 /* wide screens (#197): the page may use up to 1600 px, but the forms stay one readable column; the free-agent list takes three columns */
 @media(min-width:1000px){
-  #status,#stage,#maker,#mine{width:min(100%,980px);margin-inline:auto}
+  #status,#mine{width:min(100%,980px);margin-inline:auto}
 }
-@media(min-width:1400px){#faList{grid-template-columns:repeat(3,1fr)}}
+/* #795 part 5: the 經紀人 grid (ui/agentset-box.js): 4 situations x 3 frequencies, − level + per cell; grey = follows 一般 */
+.agentset{margin:14px 0 0}
+.agentset h3{margin:0 0 4px;font-size:17px}
+.as-grid{display:grid;grid-template-columns:minmax(64px,auto) repeat(3,1fr);gap:6px;align-items:center;margin:8px 0 4px}
+.as-head{font-size:13px;color:var(--muted);text-align:center}
+.as-sit{font-size:14px;font-weight:600}
+.as-cell{display:flex;align-items:center;justify-content:space-between;gap:2px;border:1px solid var(--line);border-radius:10px;padding:2px}
+.as-cell.follow{opacity:.6}
+.as-step{min-width:36px;min-height:44px;border:0;border-radius:8px;background:var(--glass);color:var(--ink);font:600 18px system-ui,sans-serif;cursor:pointer}
+.as-step:disabled{opacity:.3;cursor:default}
+.as-lv{flex:1;text-align:center;font-size:13px;white-space:nowrap}
+.as-lv.off{color:var(--gold);font-weight:600}
+.as-bar{display:flex;gap:8px;margin:8px 0 0}
+@media(min-width:1000px){.agentset{width:min(100%,980px);margin-inline:auto}}
+/* #627 part 3b: the 認領 box (ui/claimbox.js): one column, 44 px taps */
+.claimbox{margin-top:12px}
+.mode-bar{width:min(100%,1100px);margin:10px auto 0}.mode-bar[hidden]{display:none}.mode-bar button{flex:1 1 0}
+.claimbox h2{margin:0 0 6px}
+.claim-row .who{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.claim-row .tag{font-size:12px;padding:1px 8px;border-radius:10px;border:1px solid currentColor;opacity:.8}
+.claim-take{min-height:44px;min-width:64px;margin-left:auto;padding:0 16px;font-size:15px}
+@media(min-width:1000px){.claimbox{width:min(100%,980px);margin-inline:auto}}
+.team-pick[hidden],.team-pick .chips[hidden]{display:none}
+/* #1121 guild page: 團名 field in the style card, and the 打序 select (full width, button height, phone first) */
+.style{display:grid;gap:12px}
+.style label.nm,.lineup label{display:block;color:var(--muted);font-size:13px;letter-spacing:.15em}
+.style label.nm input{display:block;box-sizing:border-box;width:100%;min-height:48px;margin-top:6px;padding:0 14px;border:1px solid var(--line);border-radius:10px;font:600 16px 'Noto Sans TC',system-ui,sans-serif;color:var(--ink);letter-spacing:normal}
+.lineup select{box-sizing:border-box;width:100%;min-height:48px;margin:6px 0 12px;padding:0 12px;border:1px solid var(--line);border-radius:10px;font:600 16px 'Noto Sans TC',system-ui,sans-serif;color:var(--ink)}
+/* #1134 the 球員類型 card: one box, chip rows wrap with small gaps, the team-need line sits last */
+.card{padding:12px;border:1px solid var(--line);border-radius:12px}
+.card>legend{padding:0 6px}
+.card-rows,.card{display:flex;flex-direction:column;gap:6px}
+.card .chips{gap:6px}
+.card .need{margin:2px 0 0}
+
+/* #1137 part 1 (A2): player card on the left, one step at a time on the right. Mock colours: navy #0d2a5c, crimson #b8123e, page #e9edf4, card inner #1b3d7a / #163569 */
+.wiz{display:block;width:min(100%,1100px);margin:10px auto 0}
+.wiz[hidden]{display:none}
+.pcard{position:relative;z-index:5;padding:8px;border-radius:14px;background:#0d2a5c;color:#fff}
+.pcard .stage{height:40vh;height:40svh;min-height:200px;max-height:480px;border:0;border-radius:10px;background:#1b3d7a}
+.pcard .stage-ctl button,.pcard .stage-kit button{border:1px solid #8aa2d4;background:#0d2a5c;color:#fff}
+.pcard .stage-kit button[aria-pressed=true]{background:#b8123e;border-color:#fff}
+.pcard .stage-cap{color:#fff}
+.pc-info{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:8px 4px 2px}
+.pc-top{position:relative}
+.pc-badge{position:absolute;top:8px;right:8px;z-index:3;min-width:52px;padding:3px 10px 4px;border-radius:8px;background:#b8123e;color:#fff;text-align:center;line-height:1}
+.pc-badge[hidden]{display:none}
+.pc-badge span{display:block;font-size:11px;letter-spacing:.15em;margin-bottom:2px}
+.pc-badge b{font-size:30px;font-weight:700}
+.pc-stats{display:none;margin:12px 0 0;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pc-stat{padding:6px 8px;border-radius:6px;background:#163569}
+.pc-stat dt{font-size:12px;color:#d6e0f5}.pc-stat dd{margin:0;font-size:22px;font-weight:700;line-height:1.1}
+.pcard .stage-cap{text-shadow:0 1px 3px #000a}
+.pc-name{font-size:18px;font-weight:800;letter-spacing:.08em}
+.pc-meta{font-size:13px;color:#c9d6f0}
+.wiz-main{margin-top:12px;padding:16px;border-radius:18px;background:#fff;color:#0f1c33;--ink:#0f1c33;--muted:#3d4a63;--line:#b9c4d6;--glass:#fff;--gold:#0d2a5c;display:flex;flex-direction:column;gap:14px}
+.wiz-main[hidden]{display:none}
+.wiz-main .btn{background:#0d2a5c;color:#fff}.wiz-main .btn.ghost{background:#fff;color:#0f1c33}
+.wiz-main .chip[aria-pressed="true"],.wiz-main .seg button[aria-pressed="true"]{border-color:#0d2a5c;background:#0d2a5c;color:#fff}
+.wiz-main input[type=text]{box-sizing:border-box;width:100%;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:10px;font:600 16px 'Noto Sans TC',system-ui,sans-serif;color:var(--ink);background:#fff}
+.wiz-kick{font-size:13px;font-weight:700;color:#b8123e;letter-spacing:.12em}
+.wiz-main h2{margin:0;font-size:24px;letter-spacing:.08em}
+.wiz-pills{display:none;list-style:none;margin:0;padding:0;gap:8px}
+.wiz-pills li{flex:1 1 0}
+.wiz-pills button{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;font:700 14px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
+.wiz-pills .done{background:#0d2a5c;border-color:#0d2a5c;color:#fff}
+.wiz-pills .cur{background:#b8123e;border-color:#b8123e;color:#fff}
+.wiz-pills .later{background:#fff;color:#3d4a63}
+.wiz-step[hidden]{display:none}
+.wiz-nav{display:flex;gap:12px;flex-wrap:wrap;margin-top:auto;padding-top:14px}
+.wiz-nav .btn:not(.ghost){flex:1 1 200px}
+.infos{display:grid;gap:10px;margin-top:10px}
+.infos .need{margin:0;padding:12px 14px;border-radius:10px;background:#f3f5fa}
+.infos .need:empty{display:none}
+.fine{margin:8px 0}.fine summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}
+.need .chip{margin-left:8px}
+.wiz.solo .wiz-main{display:none}
+@media(min-width:900px){
+  .wiz{display:grid;grid-template-columns:420px minmax(0,1fr);gap:28px;align-items:start}
+  .wiz.solo{grid-template-columns:420px}
+  .pcard{position:sticky;top:8px;padding:14px}  /* sticky only beside the steps; on a phone it scrolls with the page (#1294) */
+  .pcard .stage{padding-top:520px}
+  .pc-stats{display:grid}
+  .pc-info{display:block;padding:12px 2px 0}.pc-name{font-size:30px;letter-spacing:.15em}
+  .wiz-main{margin-top:0;padding:26px 30px}
+  .wiz-pills{display:flex;grid-column:1/-1}
+  .wiz-main{display:flex}
+}
+@media(max-width:899px){.wiz-main>.wiz-pills{display:none}}
+
+/* #1137 part 2: 位置 step. A small field: each button stands where the fielder stands (percent of the width, so it fits 390 px); 打擊方向 and the two info boxes sit beside it from 900 px */
+.pos-wrap{display:flex;flex-wrap:wrap;gap:18px 28px;align-items:flex-start}
+.pos-wrap>.card{flex:0 1 440px;min-width:0;width:100%;padding:0;border:0}
+.pos-wrap>.card>legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.pos-side{flex:1 1 220px;min-width:0}
+.hand-t{margin:0 0 6px;color:var(--muted);font-size:13px;letter-spacing:.15em}
+.field-pos{position:relative;height:300px;border-radius:14px;background:#dcebdd;overflow:hidden}
+.field-dia{position:absolute;left:50%;top:136px;width:130px;height:130px;margin-left:-65px;border-radius:6px;background:#dcc9a2;transform:rotate(45deg)}
+.field-pos .fp{position:absolute;transform:translateX(-50%);min-width:64px;padding:0 8px;border-radius:22px;background:#fff;color:#0f1c33;font-size:14px;white-space:nowrap}
+.field-pos .fp[aria-pressed="true"]{background:#0d2a5c;color:#fff}
+.fp-cf{left:50%;top:8px}.fp-lf{left:17%;top:54px}.fp-rf{left:83%;top:54px}
+.fp-ss{left:33%;top:112px}.fp-2b{left:67%;top:112px}
+.fp-3b{left:16%;top:178px}.fp-1b{left:84%;top:178px}
+.fp-c{left:50%;top:246px}.fp-p{left:50%;top:180px}.fp-dh{left:84%;top:246px}
+@media(min-width:900px){.field-pos{height:330px}.field-dia{top:150px;width:150px;height:150px;margin-left:-75px}.field-pos .fp{min-width:76px;padding:0 14px;font-size:15px}
+  .fp-cf{top:14px}.fp-lf{left:12%;top:58px}.fp-rf{left:88%;top:58px}.fp-ss{top:124px}.fp-2b{top:124px}.fp-3b{left:13%;top:200px}.fp-1b{left:87%;top:200px}.fp-c{top:270px}.fp-p{top:203px}.fp-dh{left:87%;top:270px}}
+
+/* #1152: the card grows (420 px from 900 px); the preview gets the freed height (390 px: 48svh, desktop: 520 px) and the buttons sit in ONE wrapping row under it, inside the card, never on the figure.
+   The stage is the preview (padding-top) plus the bar in normal flow; ui/agent-preview.js sizes the canvas to stage height - bar height. */
+.pcard .stage{height:auto;min-height:0;max-height:none;padding-top:clamp(240px,48vh,480px);padding-top:clamp(240px,48svh,480px)}
+.pcard .stage-bar{position:relative;left:auto;right:auto;bottom:auto;flex-direction:row;flex-wrap:wrap;justify-content:center;gap:6px;padding:8px 6px 6px;background:#1b3d7a}
+.pcard .stage-kit,.pcard .stage-ctl{display:contents}
+.pcard .stage-sil{height:78%}
+/* the 創團 link: a small outlined button, no dark block of the old palette */
+.agent-entry{margin:6px 0 0}
+.agent-entry .agent-guild{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #0d2a5c;border-radius:10px;background:#fff;color:#0d2a5c;font-weight:700;text-decoration:none}
+/* #1153: pitcher's 球種 */
+.pc-pitches{margin:8px 0 0;font-size:14px;font-weight:600}
+.chip:disabled{opacity:.75;cursor:default}
+.pitch-line{font-weight:600}
+.place-lacks{margin:6px 0 0;font-size:.9em;opacity:.75}
+.place-lacks s{white-space:nowrap;margin-right:6px}
+/* #1409: 身形 pad (x weight, y height) */
+.pad { position: relative; width: 100%; max-width: 320px; aspect-ratio: 1; margin: 6px 0; border: 1px solid currentColor; border-radius: 8px; touch-action: none; background: linear-gradient(to right, transparent 49.7%, rgba(128,128,128,.4) 50%, transparent 50.3%), linear-gradient(to bottom, transparent 49.7%, rgba(128,128,128,.4) 50%, transparent 50.3%); }
+.pad:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.pad-dot { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: currentColor; pointer-events: none; }
+.pad-x, .pad-y { position: absolute; font-size: 12px; opacity: .7; pointer-events: none; }
+.pad-x { left: 6px; bottom: 4px; } .pad-y { right: 6px; top: 4px; }
+.pad-hint { min-height: 1.4em; }

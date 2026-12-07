@@ -8,6 +8,7 @@ import { BASES } from './play.js';
 import { fenceR, POS_N } from './ball.js';
 import { buildBeats, ballAt, runnerAt, createField, SPEEDS, BEAT_S, PITCH_S } from './field.js';
 import { specOfRow } from '../preview-spec.js';
+import { drawFieldTex, FIELD_W, FIELD_H, FIELD_Z0 } from '../../render/field_tex.js';
 import { BUNT_CLIP_URL, BUNT_CLIP_T0, buntClipTime, buntClipW } from '../../render/bunt_clip.js';
 
 export const CAM = { fov: 42, pos: [0, 9, -24], look: [0, 3, 30] };      // #563 part 3: broadcast angle, low behind home plate, pitcher and plate framed
@@ -75,18 +76,33 @@ function figure(THREE, K, color) {
   return g;
 }
 
-/** Builds the static park into `scene`: grass, dirt, infield, mound, plate, bases, foul lines, fence. */
-export function buildPark(THREE, scene, K = kit(THREE)) {
+/** #563 part 7: the broadcast ground. The field map render/game.js paints (render/field_tex.js: stripes, dirt, base paths, chalk, wear)
+ *  on one plane in the broadcast frame (home at 0,0, centre field at -z), turned half a turn about y into this frame (centre field at +z,
+ *  first base at world -x). `doc` = a document with canvas 2D; none (Node tests) or a failing canvas -> null and the flat colours stay. */
+export function fieldGround(THREE, doc = globalThis.document) {
+  if (!doc || typeof doc.createElement !== 'function') return null;
+  let T; try { T = drawFieldTex(doc); } catch (e) { return null; }
+  if (!T || !T.c || typeof T.c.getContext !== 'function') return null;
+  const map = new THREE.CanvasTexture(T.c); map.colorSpace = THREE.SRGBColorSpace;
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_W, FIELD_H), new THREE.MeshStandardMaterial({ map, roughness: .95, metalness: 0 }));
+  plane.rotation.x = -Math.PI / 2; plane.position.z = FIELD_Z0 + FIELD_H / 2;
+  const g = new THREE.Group(); g.name = 'field-ground'; g.rotation.y = Math.PI; g.add(plane); g.userData.fieldTex = T; return g;
+}
+
+/** Builds the static park into `scene`: the broadcast ground (fieldGround) or, without canvas 2D, flat grass / dirt / infield; then mound, plate, bases, foul lines, fence. */
+export function buildPark(THREE, scene, K = kit(THREE), doc = globalThis.document) {
   const flat = (geo, c, x, y, z) => { const m = K.mesh(geo, K.mat(c), x, y, z); m.rotation.x = -Math.PI / 2; scene.add(m); return m; };
-  flat(new THREE.CircleGeometry(160, 48), COL.grass, 0, 0, 40);
-  flat(new THREE.CircleGeometry(29, 40, Math.PI / 4, Math.PI / 2), COL.dirt, 0, .02, 0);
-  flat(new THREE.PlaneGeometry(23.5, 23.5), COL.grass2, 0, .03, 19.4).rotation.z = Math.PI / 4;
-  flat(new THREE.CircleGeometry(4, 24), COL.dirt, 0, .035, 0);
+  const ground = fieldGround(THREE, doc);
+  flat(new THREE.CircleGeometry(160, 48), COL.grass, 0, ground ? -.02 : 0, 40);   // beyond the painted map (fence and out)
+  if (ground) scene.add(ground);
+  else { flat(new THREE.CircleGeometry(29, 40, Math.PI / 4, Math.PI / 2), COL.dirt, 0, .02, 0);
+    flat(new THREE.PlaneGeometry(23.5, 23.5), COL.grass2, 0, .03, 19.4).rotation.z = Math.PI / 4;
+    flat(new THREE.CircleGeometry(4, 24), COL.dirt, 0, .035, 0); }
   scene.add(K.mesh(new THREE.CylinderGeometry(2.6, 3, .25, 20), K.mat(COL.dirt), -POS_N[0][0], .12, POS_N[0][1]));
   scene.add(K.mesh(new THREE.BoxGeometry(.6, .05, .15), K.mat(COL.white), -POS_N[0][0], .26, POS_N[0][1]));
   for (const b of BASES.slice(1, 4)) scene.add(K.mesh(new THREE.BoxGeometry(.6, .1, .6), K.mat(COL.white), -b[0], .07, b[1]));
   scene.add(K.mesh(new THREE.CylinderGeometry(.33, .33, .04, 5), K.mat(COL.white), 0, .05, .15));
-  for (const s of [-1, 1]) { const l = K.mesh(new THREE.BoxGeometry(.12, .02, 120), K.mat(COL.white), -s * Math.sin(FENCE_ARC) * 60, .04, Math.cos(FENCE_ARC) * 60); l.rotation.y = -s * FENCE_ARC; scene.add(l); }
+  if (!ground) for (const s of [-1, 1]) { const l = K.mesh(new THREE.BoxGeometry(.12, .02, 120), K.mat(COL.white), -s * Math.sin(FENCE_ARC) * 60, .04, Math.cos(FENCE_ARC) * 60); l.rotation.y = -s * FENCE_ARC; scene.add(l); }
   let prev = null;
   for (let i = 0; i <= FENCE_SEGS; i++) {
     const a = -FENCE_ARC + (2 * FENCE_ARC) * i / FENCE_SEGS, r = fenceR(a), p = [r * Math.sin(a), r * Math.cos(a)];
@@ -141,6 +157,7 @@ export async function createField3D(canvas, THREE, opts = {}) {
   const fp = pitcher && figs.get(pitcher), fb = figs.get(batter), setAct = (f, c, ct, w, t0, mir) => { if (f && f.setMocap && c) f.setMocap(c, ct, w, mir, t0, 0); };
   const clearActs = () => { for (const f of [fp, fb]) if (f && f.setMocap) f.setMocap(null, 0, 0); };
   const init = new Map([fp, fb].filter(f => f && f.setBuild).map(f => [f, (f.buildArgs || ['normal', undefined, 0]).slice()]));   // #563 part 4: the stock look, back when the fan switches side
+  let meArgs = null, meSide = null;   // #563 part 6: the fan's look as setBuild args, and which side he is on; the batter-runner he becomes wears it too
   const acts = t => {
     if (!S) return;
     if (fp && clips.pitch) { const a = pitchAct(t); setAct(fp, clips.pitch, a.ct, a.w, PM.start, !!fp.mirrored); }
@@ -163,11 +180,12 @@ export async function createField3D(canvas, THREE, opts = {}) {
   }
   const api = {
     play(out) { api.skip(); S = buildBeats(out); S.swing = swings(out); S.bunt = bunts(out); S.hit = !!(out && out.play); trailN = 0; loadAct('pitch', PITCH_CLIP_URL); loadAct('swing', SWING_CLIP_URL); loadAct('bunt', BUNT_CLIP_URL);
-      for (const R of S.runners) { const fig = body(R.bat ? COL.bat : COL.run, { head: 'helmet', role: 'batter' }); fig.position.set(wx(R.pts[0].x), 0, R.pts[0].z); scene.add(fig); runners.push({ R, fig, px: wx(R.pts[0].x), pz: R.pts[0].z }); }
+      for (const R of S.runners) { const fig = body(R.bat ? COL.bat : COL.run, { head: 'helmet', role: 'batter' }); fig.position.set(wx(R.pts[0].x), 0, R.pts[0].z); scene.add(fig); runners.push({ R, fig, px: wx(R.pts[0].x), pz: R.pts[0].z });
+        const rf = R.bat && meSide === 'bat' && meArgs && figs.get(fig); if (rf && rf.setBuild) { try { rf.setBuild(...meArgs); } catch (e) { /* stock runner */ } } }
       t0 = performance.now(); raf = requestAnimationFrame(frame); },
     skip() { if (raf) cancelAnimationFrame(raf); raf = 0; S = null; trailN = 0; clearRunners(); clearActs(); ball.visible = shadow.visible = false; batter.visible = true; showBeat(''); cam.fov = CAM.fov; cam.position.set(...CAM.pos); cam.lookAt(...CAM.look); cam.updateProjectionMatrix(); draw(); },
     /** #563 part 4: `side` 'bat' -> the fan's player is the batter, 'pitch' -> the pitcher; the other body goes back to its stock look. Picture only (rule 10). */
-    setMe(spec, side) { const a = PL ? meBuild(spec, PL.headOfPlayer) : null, me = side === 'pitch' ? fp : side === 'bat' ? fb : null;
+    setMe(spec, side) { const a = PL ? meBuild(spec, PL.headOfPlayer) : null, me = side === 'pitch' ? fp : side === 'bat' ? fb : null; meArgs = a; meSide = side;
       for (const [f, args] of init) { try { f.setBuild(...(f === me && a ? a : args)); } catch (e) { /* keep the body as it is */ } }
       if (!raf) draw(); },
     setSpeed(n) { if (SPEEDS.includes(n)) { const now = performance.now(); if (S) t0 = now - (now - t0) * speed / n; speed = n; } },

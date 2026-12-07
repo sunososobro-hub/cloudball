@@ -171,7 +171,9 @@ spot, deterministically for a given seed.
   reused within `rules.fanNoRepeatWindow` and at most `rules.fanMaxUses` times a game (default
   2); his own lines get `rules.fanOwnShare` of his moments; after him routine calls wait
   `rules.fanGapSec` longer. He draws from his own random stream, so his picks never shift the
-  other two's picks.
+  other two's picks. Which moment he takes is a golden-ratio (Weyl) step per pool, not a fresh
+  draw, and consecutive seeds take consecutive blocks of `FAN_BLOCK` steps (#607): a season
+  hears his lines evenly; a moment that is not free moves on to the next one in the pool.
 - **Colour volume (#607).** `rules.colorChance` (or a trigger's own `colorChance`, default 1) is the chance the
   colour voice answers a call; a gag exchange always keeps its response. Own random stream, so no other pick shifts.
   `commentary/repeat.check.mjs` measures lines per game and repeats over 15 seeds.

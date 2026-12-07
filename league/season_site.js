@@ -3,7 +3,8 @@
  *
  * File league/site/season.json (written by `node league/tools/season_run.mjs --site --start YYYY-MM-DD [--seed N] --write`):
  *   { trial: true, seed, start: 'YYYY-MM-DD', engine: { commit, version },
- *     seasons: [ { n, seed, firstDay, nights, champion, turnover? } ],
+ *     seasons: [ { n, seed, firstDay, nights, champion, turnover?, rivals? } ],   (rivals: league/rivals.js siteRivals, only for a run
+ *                                                  played with feud on, #379 part 14; off = no key, the file as before)
  *     nights: [ { season, day, phase: 'season'|'final', games: [ { home, away, starters: [away SP, home SP], score: [away, home] } ] } ],
  *     champion }                                  (champion = the last season's)
  * A night is one calendar day (Asia/Taipei) from `start`; `day` counts on across seasons, season k+1 opens the night after
@@ -18,6 +19,8 @@
  *       standings [{ id, w, l, rf, ra }] best first, of today's season only (zero on its first night), champion|null }
  *     Only nights before today count: tonight's scores stay hidden even though the file holds them. */
 import * as S from './season.js';
+import { TEAMS } from './teams.js';
+import { siteRivals } from './rivals.js';
 
 const DAY_MS = 86400000, DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -32,7 +35,7 @@ export function siteFile(runs, { start, commit = '', version = '' } = {}) {
       n.games.push({ home: g.home, away: g.away, starters: g.starters.slice(), score: [g.awayRuns, g.homeRuns] });
     }
     mine.sort((a, b) => a.day - b.day);
-    seasons.push({ n: i + 1, seed: run.seed, firstDay: offset, nights: mine.length, champion: run.champion, ...(run.turnover ? { turnover: run.turnover } : {}) });
+    seasons.push({ n: i + 1, seed: run.seed, firstDay: offset, nights: mine.length, champion: run.champion, ...(run.turnover ? { turnover: run.turnover } : {}), ...(run.rivals ? { rivals: siteRivals(run.rivals, TEAMS.map(t => t.id)) } : {}) });
     nights.push(...mine); offset += mine.length;
   });
   return { trial: true, seed: list[0].seed, start, engine: { commit, version }, seasons, nights, champion: list[list.length - 1].champion };
@@ -65,6 +68,9 @@ export function health(file, today, hour = 0) {
   const eng = file.engine || {};
   return { date, games: shown.reduce((a, n) => a + n.games.length, 0), commit: String(eng.commit || '').slice(0, 7), version: String(eng.version || ''), ageHours, stale: ageHours != null && ageHours > STALE_HOURS };
 }
+
+/* #804 part 3: 'MM-DD' of night `day` (0-based) of a file that starts on `start` */
+export const nightDate = (start, day) => (DATE_RE.test(String(start)) && Number.isInteger(day) ? new Date(Date.parse(start + 'T00:00:00Z') + day * DAY_MS).toISOString().slice(5, 10) : '');
 
 export function seasonAt(file, today) {
   if (!okFile(file)) return null;

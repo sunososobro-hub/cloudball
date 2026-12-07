@@ -67,3 +67,8 @@ export function minorsLine(id, p, day) {
   return { id: String(id), day: day | 0, kind, stat, text: lineText(kind, stat) };
 }
 export const minorsDays = (id, p, day, n = REPORT_DAYS) => Array.from({ length: n }, (_, i) => day - i).filter(d => d >= 1).map(d => minorsLine(id, p, d));
+/* 7-day batting average line (#1290): sum of H / sum of AB over the report lines, batters only (a pitcher or a 0-AB window gives null) */
+export function avgText(lines) {
+  const b = lines.filter(l => l.kind === 'bat'), ab = b.reduce((t, l) => t + l.stat.ab, 0), h = b.reduce((t, l) => t + l.stat.h, 0);
+  return ab > 0 ? `近 ${lines.length} 天打擊率 ${(h / ab).toFixed(3).replace(/^0/, '')}（${ab} 打數 ${h} 安打）` : null;
+}
