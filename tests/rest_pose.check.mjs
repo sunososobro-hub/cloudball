@@ -58,6 +58,26 @@ if(!(z.drop===0&&z.hips===0&&z.legs.every(L=>L.fw===0&&L.s===1&&L.sp===0)))bad.p
     if(!(near(Math.min(...lift),0)&&lift.every(v=>v>=-1e-9)))bad.push(`mix ${r}: no sole on the ground / one below it ${lift}`)}
   const r=rig();r.a1.rotation.set(.5,.1,.2);mixPose(r,1,.5,{side:1,keepA1:true});if(r.a1.rot.join()!=='0.5,0.1,0.2')bad.push('mixPose keepA1 moved the throwing arm');
   mixPose(r,1,.5,{side:1});if(r.a1.rot.join()==='0.5,0.1,0.2')bad.push('mixPose did not pose the throwing arm')}
+/* part 5: staff and rail stand (blendStand / stillWeight / easeToward) on a rig with readable x / y / z */
+{const {blendStand,stillWeight,easeToward,STAFF_REST}=M;
+  const E=()=>{const o={x:0,y:0,z:0,set(x,y,z){o.x=x;o.y=y;o.z=z}};return{rotation:o,scale:{y:1}}};
+  const er=()=>{const r={};for(const n of['up','hips','hg','l0','l1','a0','a1'])r[n]=E();return r};
+  const vals=r=>[r.l0,r.l1].map(l=>[l.rotation.x,l.rotation.z,l.scale.y]).concat([[r.hips.rotation.z,r.up.rotation.z,r.hg.rotation.z]]);
+  const a=er(),da=blendStand(a,1,{side:1}),b=rig(),db=restPose(b,'stand',{side:1});
+  if(!near(da,db)||!near(a.l1.rotation.z,b.l1.rot[2])||!near(a.l0.rotation.x,b.l0.rot[0])||!near(a.l0.scale.y,b.l0.scale.y)||!near(a.hips.rotation.z,b.hips.rot[2])||!near(a.a0.rotation.z,b.a0.rot[2]))bad.push('blendStand 1 on a plain rig is not the stand pose');
+  const z0=er(),d0=blendStand(z0,0,{side:1});if(d0!==0||JSON.stringify(vals(z0))!==JSON.stringify(vals(er())))bad.push('blendStand 0 changed the rig');
+  const h=er();h.a1.rotation.set(-1.2,.3,.4);h.up.rotation.set(.15,0,0);blendStand(h,1,{side:0,keepArms:true});
+  if(h.a1.rotation.x!==-1.2||h.a1.rotation.z!==.4)bad.push('blendStand keepArms moved a held arm');
+  if(h.up.rotation.x!==.15)bad.push('blendStand changed the trunk lean (gait)');
+  const m=er();m.l0.rotation.set(.6,0,0);m.l1.rotation.set(-.6,0,0);const dm=blendStand(m,.5,{side:1});
+  if(!(near(m.l0.rotation.x,(.6+b.l0.rot[0])/2)&&near(dm,db/2)))bad.push('blendStand .5 is not halfway from the walking legs');
+  if(stillWeight(0)!==1||stillWeight(STAFF_REST.full)!==1||stillWeight(STAFF_REST.still)!==0||stillWeight(4)!==0)bad.push('stillWeight ends');
+  for(let s=0;s<1;s+=.01)if(stillWeight(s+.01)>stillWeight(s)+1e-12)bad.push('stillWeight rises with speed');
+  let w=1,maxStep=0;for(let i=0;i<120;i++){const n=easeToward(w,0,1/120);maxStep=Math.max(maxStep,w-n);if(n<0||n>w)bad.push('easeToward overshoots');w=n}
+  if(maxStep>.05)bad.push(`staff stand weight jumps ${maxStep.toFixed(3)} in one 120 Hz frame`);
+  if(!(w<.05))bad.push(`staff stand weight still ${w.toFixed(3)} 1 s after a walk starts`)}
+const G=readFileSync(path.join(ROOT,'render/game.js'),'utf8');
+if(!/staffStand\(f,sp,dt\)/.test(G)||!/REST\.blendStand\(f\.rig,1,/.test(G))bad.push('game.js does not stand the staff / rail (blendStand)');
 const v=readFileSync(path.join(ROOT,'render/players_test.html'),'utf8');
 if(!/import \{ restPose \} from '\.\/rest\.js'/.test(v)||!/restPose\(f\.rig, mode/.test(v))bad.push('players_test.html does not use restPose');
 if(bad.length){console.error('rest_pose.check FAIL\n - '+bad.join('\n - '));process.exit(1)}
