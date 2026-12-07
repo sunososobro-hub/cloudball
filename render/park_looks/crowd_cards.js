@@ -1,0 +1,87 @@
+/* render/park_looks/crowd_cards.js: the impostor crowd (#1421 D part 7). bakeAtlas() renders every figure (crowd_imp.js figureParts) in every
+ * pose and view into one colour atlas and one shirt-mask atlas in a single orthographic pass each: figure k sits in its own cell, turned
+ * by -view angle, so a parallel camera sees each view at once. cardCrowd() draws every fan of crowd_seats.js as one camera-facing card
+ * (cylindrical: it turns about y only) reading its cell; the shirt mask is tinted per fan. update() picks cells (view + pose) from the
+ * camera a few times a second. One draw call for the whole crowd. look_b1.js: &imp=0 = the capsule crowd. */
+import * as THREE from 'three/webgpu';
+import { texture, attribute, cameraPosition, vec2, vec3, normalize, mix } from 'three/tsl';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, atlasSize, figureParts, fanVariant, fanCell } from './crowd_imp.js';
+import { SHIRTS } from './crowd_seats.js';
+
+const MAT_C = { shirt: 0xe8e8e8, pants: [0x2c3a52, 0x4a4438, 0x23262b, 0x6b6450], hair: [0x1c1612, 0x3a2a1c, 0x2a1d14, 0x8a8a86], shoe: 0x2a2a2a };
+const SKIN_C = [0xf1c9a5, 0xd9a27a, 0xb8825a, 0x8a5a3c];
+const BAKE_AMB = 1.1, BAKE_KEY = 2.2, BAKE_KEY_DIR = [.3, .9, .6];   /* bake light: soft sky + a high frontal key, so every view reads lit */
+const CELL_DT = .25;                                                  /* s between cell updates */
+
+function figureScene(mask) {
+  const scene = new THREE.Scene(), [cw, ch] = IMP_CARD, rows = IMP_FIGS * IMP_POSES.length;
+  const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 12, 8), mats = {};
+  const mat = (m, fig, tone) => {
+    const hex = m === 'pants' ? MAT_C.pants[fig] : m === 'hair' ? MAT_C.hair[fig] : m === 'skin' ? SKIN_C[tone ?? fig] : MAT_C[m], key = `${m}${hex}`;
+    if (mask) return mats[m === 'shirt' ? 'w' : 'k'] ??= new THREE.MeshBasicMaterial({ color: m === 'shirt' ? 0xffffff : 0x000000 });
+    return mats[key] ??= new THREE.MeshStandardMaterial({ color: hex, roughness: .9 });
+  };
+  for (let fig = 0; fig < IMP_FIGS; fig++) for (let p = 0; p < IMP_POSES.length; p++) {
+    const parts = figureParts(fig, p), row = fig * IMP_POSES.length + p;
+    for (let v = 0; v < IMP_VIEWS; v++) {
+      const g = new THREE.Group();
+      for (const q of parts) {
+        const m = new THREE.Mesh(q.k === 'box' ? box : ball, mat(q.m, fig, q.tone));
+        m.position.set(...q.c); if (q.k === 'box') m.scale.set(...q.s); else m.scale.setScalar(q.s[0]); m.rotation.x = q.rx; g.add(m);
+      }
+      g.rotation.y = -v * Math.PI * 2 / IMP_VIEWS;                     /* camera at +z sees view v (crowd_imp.js viewIndex) */
+      g.position.set((v + .5) * cw, (rows - 1 - row) * ch, 0);          /* row 0 at the top, as atlasCell */
+      scene.add(g);
+    }
+  }
+  if (!mask) { scene.add(new THREE.AmbientLight(0xffffff, BAKE_AMB)); const k = new THREE.DirectionalLight(0xffffff, BAKE_KEY); k.position.set(...BAKE_KEY_DIR); scene.add(k); }
+  return scene;
+}
+
+/* Bake both atlases with the page's renderer. Returns { color, mask } textures (linear, mipmapped). */
+export function bakeAtlas(R, phone) {
+  const cell = phone ? IMP_CELL_PHONE : IMP_CELL, A = atlasSize(cell), [cw, ch] = IMP_CARD;
+  const cam = new THREE.OrthographicCamera(0, A.cols * cw, A.rows * ch, 0, -5, 5); cam.position.z = 2;
+  const out = {}, prevTarget = R.getRenderTarget(), prevTone = R.toneMapping, clear = new THREE.Color(); R.getClearColor(clear); const prevA = R.getClearAlpha();
+  R.toneMapping = THREE.NoToneMapping; R.setClearColor(0x000000, 0);
+  for (const mask of [false, true]) {
+    const rt = new THREE.RenderTarget(A.w, A.h, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+    R.setRenderTarget(rt); R.clear(); R.render(figureScene(mask), cam); out[mask ? 'mask' : 'color'] = rt.texture;
+  }
+  R.setRenderTarget(prevTarget); R.toneMapping = prevTone; R.setClearColor(clear, prevA);
+  return out;
+}
+
+/* Cards for the seat list A (crowd_seats.js layout: x, y, z, yaw, shirt, scale). Atlas textures arrive later (setAtlas), the mesh hides till then. */
+export function cardCrowd(A, phone) {
+  const n = A.length / 6, grid = atlasSize(phone ? IMP_CELL_PHONE : IMP_CELL), [cw, ch] = IMP_CARD;
+  const ctr = new Float32Array(n * 12), crn = new Float32Array(n * 8), tint = new Float32Array(n * 12), cell = new Float32Array(n * 8), idx = new Uint32Array(n * 6), V = [], c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const [x, y, z, , sh, sc] = A.subarray(i * 6, i * 6 + 6); c.setHex(SHIRTS[sh]); V.push(fanVariant(i));
+    [[-.5, 0], [.5, 0], [.5, 1], [-.5, 1]].forEach(([u, w], k) => { ctr.set([x, y, z], i * 12 + k * 3); crn.set([u * cw * sc, w * ch * sc], i * 8 + k * 2); tint.set([c.r, c.g, c.b], i * 12 + k * 3); });
+    idx.set([0, 1, 2, 0, 2, 3].map(k => i * 4 + k), i * 6);
+  }
+  const geo = new THREE.BufferGeometry(), cellAttr = new THREE.BufferAttribute(cell, 2);
+  geo.setAttribute('position', new THREE.BufferAttribute(ctr, 3)); geo.setAttribute('crn', new THREE.BufferAttribute(crn, 2));
+  geo.setAttribute('tint', new THREE.BufferAttribute(tint, 3)); geo.setAttribute('cell', cellAttr); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  const uk = new Float32Array(n * 8); for (let i = 0; i < n; i++) uk.set([0, 0, 1, 0, 1, 1, 0, 1], i * 8); geo.setAttribute('uvk', new THREE.BufferAttribute(uk, 2));   /* corner in the cell */
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
+  const mat = new THREE.MeshBasicNodeMaterial({ alphaTest: .5, side: THREE.DoubleSide });
+  const P = attribute('position', 'vec3'), K = attribute('crn', 'vec2'), d = normalize(vec2(cameraPosition.x.sub(P.x), cameraPosition.z.sub(P.z)));
+  mat.positionNode = P.add(vec3(d.y, 0, d.x.negate()).mul(K.x)).add(vec3(0, 1, 0).mul(K.y));   /* right = up x toward-camera */
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = false; mesh.visible = false;
+  let last = -1e9;
+  return {
+    mesh,
+    setAtlas({ color, mask }) {
+      const st = attribute('uvk', 'vec2'), uv = attribute('cell', 'vec2').add(st.mul(vec2(1 / grid.cols, 1 / grid.rows)));
+      const col = texture(color, uv), m = texture(mask, uv).r;
+      mat.colorNode = col.rgb.mul(mix(vec3(1), attribute('tint', 'vec3'), m)); mat.opacityNode = col.a; mat.needsUpdate = true; mesh.visible = true;
+    },
+    update(cx, cz, t, ex = 0) {
+      if (t - last < CELL_DT) return; last = t;
+      for (let i = 0; i < n; i++) { const [u0, v0] = fanCell(V[i], A[i * 6], A[i * 6 + 2], A[i * 6 + 3], cx, cz, t, ex); for (let k = 0; k < 4; k++) cell.set([u0, v0], i * 8 + k * 2); }
+      cellAttr.needsUpdate = true;
+    }
+  };
+}

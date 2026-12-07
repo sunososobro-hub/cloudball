@@ -2,7 +2,7 @@
  * in front of a fan sees view 0, behind it view IMP_VIEWS/2, and views step evenly around; variants are fixed per fan; the crowd mostly
  * sits when quiet (stand share near IMP_STAND_BASE), stands far more when excited, waves are part of standing, and more excitement never
  * sits anyone down. static.mjs runs this file. Usage: node tests/crowd_imp.check.mjs */
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_BASE, IMP_STAND_HOT, atlasSize, atlasCell, viewIndex, fanVariant, fanPose } from '../render/park_looks/crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_BASE, IMP_STAND_HOT, atlasSize, atlasCell, viewIndex, fanVariant, fanPose, IMP_CARD, figureParts, fanCell } from '../render/park_looks/crowd_imp.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 const near = (a, c, e = 1e-9) => Math.abs(a - c) < e;
@@ -41,5 +41,20 @@ for (let i = 0; i < 500; i++) for (let t = 0; t < 40; t += 1.3) {
   const v = V[i]; let prev = 0;
   for (const ex of [0, .25, .5, .75, 1]) { const s = fanPose(v, t, ex) > 0 ? 1 : 0; if (s < prev) { b(`fan ${i} sits down at t ${t} when ex rises to ${ex}`); break; } prev = s; }
 }
+/* part 7: every figure fits its card in every view (turned about y), sits on the seat plane, has a shirt; sit < stand < wave in height */
+const top = P => Math.max(...P.map(q => q.c[1] + (q.k === 'box' ? q.s[1] / 2 : q.s[0])));
+if (Math.abs(IMP_CARD[0] / IMP_CARD[1] - IMP_CELL[0] / IMP_CELL[1]) > 1e-9) b(`card ${IMP_CARD} not the cell aspect`);
+for (let f = 0; f < IMP_FIGS; f++) {
+  const T = IMP_POSES.map((_, p) => figureParts(f, p));
+  T.forEach((P, p) => {
+    if (!P.some(q => q.m === 'shirt')) b(`figure ${f} pose ${p} has no shirt`);
+    for (const q of P) {
+      const h = q.k === 'box' ? q.s.map(v => v / 2) : [q.s[0], q.s[0], q.s[0]], r = Math.hypot(Math.abs(q.c[0]) + h[0], Math.abs(q.c[2]) + h[2]);
+      if (r > IMP_CARD[0] / 2 || q.c[1] - h[1] < -1e-9 || q.c[1] + h[1] > IMP_CARD[1]) b(`figure ${f} pose ${p}: a ${q.m} part leaves the card`);
+    }
+  });
+  if (!(top(T[0]) < top(T[1]) && top(T[1]) < top(T[2]))) b(`figure ${f} heights sit ${top(T[0])} stand ${top(T[1])} wave ${top(T[2])}`);
+}
+{ const v = fanVariant(7), c = fanCell(v, 3, -40, 0, 3, 0, 5, .3), e = atlasCell(v.fig, fanPose(v, 5, .3), viewIndex(3, -40, 0, 3, 0)); if (c[0] !== e[0] || c[1] !== e[1]) b('fanCell disagrees with atlasCell'); }
 if (bad.length) { console.error('crowd_imp.check FAILED:\n' + bad.join('\n')); process.exit(1); }
 console.log(`crowd_imp.check ok: atlas ${A.w}x${A.h}, stand ${(100 * q).toFixed(1)}% quiet / ${(100 * h).toFixed(1)}% excited, ${(100 * front / N).toFixed(0)}% fronts at home`);
