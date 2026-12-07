@@ -121,6 +121,7 @@ const skyU={horizon:TSL.uniform(new THREE.Vector3(...SKY_HORIZON)),zenith:TSL.un
   const m=new THREE.MeshBasicNodeMaterial({side:THREE.BackSide,depthWrite:false,fog:false});m.colorNode=c;scene.add(new THREE.Mesh(new THREE.SphereGeometry(520,32,16),m))}
 
 /* field texture */
+const GROUND_REF_FOV=42;/* #1420 part 9: = turf.js REF_FOV (lodDist) */
 const GROUND_FADE_NEAR=25,GROUND_FADE_FAR=70,GROUND_FADE_MAX=.85,GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
 const {DIRT_RGB}=window.FIELDTEX;/* #563 part 7: the field map is drawn by render/field_tex.js (shared with the 九宮格 3D field) */
 function fieldTex(){
@@ -134,6 +135,8 @@ const isGrassAt=(x,z)=>{const F=FIELD_PIX;if(!F)return false;const px=Math.round
    not recompile: grass and dirt colour gains, and `even` = how much of the grass's light/dark variation is flattened (artificial turf
    reads flatter; below 0 = patchier natural grass). Tier 0-3 ground only: on max props/field.js draws the field and ignores this. */
 const turfU={grass:TSL.uniform(new THREE.Vector3(1,1,1)),dirt:TSL.uniform(new THREE.Vector3(1,1,1)),even:TSL.uniform(0)};
+/* #1420 part 9: groundLodU = lodDist(1, camera.fov) per frame (placeCamera); groundN keeps the nodes the ground variation (park_looks/ground_vary.js) multiplies in */
+const groundLodU=TSL.uniform(1);let groundN=null;
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {texture,positionWorld,mx_fractal_noise_float:fn,vec2,vec3,float,clamp:tc,mix,smoothstep,uv,dot,normalMap}=TSL;
   const map=fieldTex(),m=new THREE.MeshStandardNodeMaterial({roughness:.95,metalness:0});const base=texture(map,uv()),w=positionWorld.xz;
   const isGrass=smoothstep(.02,.12,base.g.sub(base.r));/* Field map: more green than red = grass */
@@ -145,11 +148,11 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const big=fn(vec3(w.mul(.045),0),3,2,.5).mul(.12);
   /* #132 item 3: the fine albedo and normal detail fades with distance from the eye (GROUND_FADE_NEAR..FAR m), so the 8 deg look-down
      from centre field is not carpet; the mowing check (diagonal squares, GROUND_CHECK_K) is seen from any side and survives that shot. */
-  const eyeD=positionWorld.sub(TSL.cameraPosition).length(),fade=smoothstep(GROUND_FADE_NEAR,GROUND_FADE_FAR,eyeD).mul(GROUND_FADE_MAX);
+  const eyeD=positionWorld.sub(TSL.cameraPosition).length().mul(TSL.min(groundLodU,1)),fade=smoothstep(GROUND_FADE_NEAR,GROUND_FADE_FAR,eyeD).mul(GROUND_FADE_MAX);/* #1420 part 9: zoom-aware (turf.js gameGroundFade), telephoto only sharpens */
   const cu=w.x.add(w.y).div(GROUND_CHECK_M),cv=w.x.sub(w.y).div(GROUND_CHECK_M),chk=TSL.sin(cu.mul(Math.PI)).mul(TSL.sin(cv.mul(Math.PI))).sign().mul(GROUND_CHECK_K);
   const kRaw=mix(dK.add(big),mix(gK.add(big),float(1),turfU.even),isGrass);
   const k=tc(mix(kRaw,float(1).add(big),fade).add(chk.mul(isGrass)),.45,1.7);
-  m.colorNode=base.rgb.mul(k).mul(mix(dC.rgb.div(vec3(.20,.14,.08)).mul(.25).add(.75),vec3(1),isGrass)).mul(mix(turfU.dirt,turfU.grass,isGrass));
+  groundN={m,isGrass,w};m.colorNode=base.rgb.mul(k).mul(mix(dC.rgb.div(vec3(.20,.14,.08)).mul(.25).add(.75),vec3(1),isGrass)).mul(mix(turfU.dirt,turfU.grass,isGrass));
   const nG=texture(tex('grass_n'),gUV),nD=texture(tex('dirt_n'),dUV);
   m.normalNode=normalMap(mix(nD,nG,isGrass),vec2(mix(float(1.2),float(.8),isGrass)).mul(float(1).sub(fade)));
   const oG=texture(tex('grass_orm'),gUV),oD=texture(tex('dirt_orm'),dUV);const orm=mix(oD,oG,isGrass);
@@ -417,6 +420,10 @@ const REAL_GRASS_SRGB=0x317a36,IS_MOBILE_TURF=/Mobi|Android|iPhone|iPad/i.test(n
 const REAL_GRASS_WAIT_MS=3000;/* part 7: warmUp waits at most this long for the tuft module before it compiles without them */
 const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_looks/turf_mesh.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
   const g=new THREE.Color(REAL_GRASS_SRGB).toArray(),G=M.realTurf({phone:IS_MOBILE_TURF,grass:g,gain:turfU.grass,even:turfU.even});G.group.visible=false;scene.add(G.group);realGrass={M,G,n:-1}}).catch(err=>console.warn('real grass off',err));
+/* #1420 part 9: the part 4 ground variation (look B1's dirt patches, damp areas, raked streaks, near grain; grass patches and grain) on the
+   game ground, every tier, phones included (shader cost only). `?off=groundvary` = the ground before part 9. warmUp waits for it with the tufts. */
+const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
+  if(!groundN)return;const {m,isGrass,w}=groundN,v=M.groundVary(w,groundLodU);m.colorNode=m.colorNode.mul(TSL.mix(v.dirt,v.grass,isGrass));m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
 function updateRealGrass(){if(!realGrass)return false;const {M,G}=realGrass,n=M.gameTurfNear(gfxTier,IS_MOBILE_TURF);
   if(n!==realGrass.n){realGrass.n=n;G.set(n);G.group.visible=n>0}if(n<=0)return false;G.uLod.value=M.lodDist(1,camera.fov);return true}
 
@@ -2687,7 +2694,7 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
   const prog=ev=>{if(run!==warmRun)return;nObj=ev.total;serF=ev.total?ev.loaded/ev.total:1;setF()};
   if(run===1)BOOT_MARK('w0');
   /* #1420 part 7: the real-grass tufts are compiled with the rest (shown for the compile when this tier draws them; updateRealGrass re-sets them after) */
-  await Promise.race([realGrassReady,new Promise(r=>setTimeout(r,REAL_GRASS_WAIT_MS))]);if(run!==warmRun)return;
+  await Promise.race([Promise.all([realGrassReady,groundVaryReady]),new Promise(r=>setTimeout(r,REAL_GRASS_WAIT_MS))]);if(run!==warmRun)return;
   if(realGrass&&realGrass.M.gameTurfNear(gfxTier,IS_MOBILE_TURF)>0){realGrass.G.group.visible=true;realGrass.n=-1}
   const wq=WQ.enter();if(await wq.ready==='timeout')entryNote('wq');if(run!==warmRun){wq.leave();return}/* #236 part 16: one warm-up compiles at a time; a newer one took over while this waited */
   /* #162: time each compiled object of the first warm-up: from getForRenderAsync to its new pipelines done (or to the pipeline lookup when nothing
@@ -2792,7 +2799,7 @@ renderer.setAnimationLoop(()=>{
   const st=statusText(),sk=st.txt+st.sub;if(sk!==stKey){stKey=sk;$('status').textContent=st.txt;$('status').className=st.cls;$('sched').textContent=st.sub;
     $('introStatus').textContent=!LIVE_ENABLED?'按進場，馬上開一場新的比賽':st.cls==='live'?`現在 ${inningLabel(s)}，${TEAMS[0].short} ${s.sc[0]}：${s.sc[1]} ${TEAMS[1].short}，直播中`:st.txt}
   const playing=e.k==='P'||e.k==='BRK';drumOn=false;excite=Math.max(0,excite-dt*.12);
-  if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden);updateAudio(playing&&$('intro').hidden);placeCamera(dt);introScene(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
+  if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden);updateAudio(playing&&$('intro').hidden);placeCamera(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
   warmBarTick(now);if(warming)return;/* the last drawn picture stays up while the materials compile */
   WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});entryFrame(performance.now());if(warmFramesLeft>0)warmFramesLeft--;
   if(readyN<READY_FRAMES){++readyN;BOOT_MARK(`f${readyN}`);if(readyN===READY_FRAMES)readyNow()}
