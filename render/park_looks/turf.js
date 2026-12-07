@@ -1,0 +1,99 @@
+/* render/park_looks/turf.js (#1420 part 1): the pure placement half of the real-grass ground. No three.js, no DOM (Node check:
+ * tests/turf.check.mjs). Look B1 (then play.html) draws these tufts in TSL in a later part; this file owns where they stand and
+ * the numbers the shader mirrors (fades, widening, the zoom-aware distance).
+ * - `grassDist(x, z)`: signed metres to the nearest grass edge of the field map (render/field_tex.js shapes, via tour.js), > 0 on
+ *   grass; dirt, chalk foul lines, plate, bases and the area beyond the park are < 0.
+ * - `placeLayer(layer, n, seed)`: n tufts of one layer (NEAR = fine 3-blade tufts, FAR = wide 1-triangle tufts), clumped by noise,
+ *   thinning over the last FRINGE m before a dirt edge, the edge pulled in by up to EDGE_WOBBLE (never out onto the dirt).
+ *   Every sample is an independent draw, so any prefix is an even thinning (the frame-time budget only shortens the draw range).
+ * - `lodDist(d, fovDeg)`: camera distance scaled by the zoom, so the telephoto centre-field pitch camera (fov 5.5 at 113 m) sees
+ *   the mound-to-plate grass as near grass. Fades and widening run on this distance. */
+import { WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R, FOUL_GRASS, BACK_Z } from './tour.js';
+import { mulberry32 } from '../../engine/rng.js';
+
+const S2 = Math.SQRT1_2;
+export const BAGS = [[19.4, -19.4], [0, -38.8], [-19.4, -19.4]];
+export const DIAMOND_Z = -19.4, DIAMOND_R = 16.2;   /* infield grass square |x| + |z - DIAMOND_Z| < DIAMOND_R (field_tex.js) */
+export const CHALK_HALF = .06;                      /* foul lines are .12 m wide in field_tex.js */
+export const FRINGE = .25;                          /* tufts thin out over this many metres before a dirt edge */
+export const EDGE_WOBBLE = .1;                      /* the tuft edge wanders inward by up to this much (approved demo: +-10 cm) */
+export const WOBBLE_SCALE = 1.7;                    /* wobble noise frequency, 1/m */
+export const CLUMP_SCALE = 1.4;                     /* clump noise frequency, 1/m (demo) */
+export const DRY_SCALE = .6;                        /* dry-tip patch noise frequency, 1/m (demo) */
+export const REF_FOV = 42;                          /* lodDist = metres as seen through a 42 deg lens (the demo's camera) */
+export const WIDEN = .035;                          /* blade width grows 3.5 % per lod metre, so far grass keeps a silhouette */
+
+/* Layers. fade: [outStart, outEnd, inStart, inEnd] lod metres (visible = (1 - smooth(out)) * smooth(in)); centre / reach: where
+ * the layer is scattered (metres, field frame); h: tuft height range, m; blades / segs: the tuft mesh. */
+export const NEAR = { name: 'near', blades: 3, segs: 2, width: .13, h: [.035, .13], fade: [34, 48, -2, -1], centre: [0, -16], reach: 42 };
+export const FAR = { name: 'far', blades: 3, segs: 1, width: .28, h: [.08, .24], fade: [400, 500, 24, 40], centre: [0, -40], reach: 120 };
+export const LAYERS = [NEAR, FAR];
+
+/* ---- signed distance to the grass edge ---- */
+const circleIn = (x, z, cx, cz, r) => r - Math.hypot(x - cx, z - cz);   /* > 0 inside */
+/* inside the park's grass area (fair: inside the warning track; foul: the band along the lines, in front of the backstop and stands) */
+function areaIn(x, z) {
+  const off = (-z - Math.abs(x)) * S2, along = (Math.abs(x) - z) * S2;
+  if (off >= 0) return TRACK_R - Math.hypot(x, z);
+  return Math.min(FOUL_GRASS + off, BACK_Z - z, WALL_R - along);
+}
+/* inside any dirt shape: the infield skin (circle minus the grass square), home, mound, the three bag circles */
+function dirtIn(x, z) {
+  const sq = (DIAMOND_R - (Math.abs(x) + Math.abs(z - DIAMOND_Z))) * S2;
+  let d = Math.min(circleIn(x, z, INF_C[0], INF_C[1], INF_R), -sq);
+  d = Math.max(d, circleIn(x, z, 0, 0, HOME_R), circleIn(x, z, INF_C[0], INF_C[1], MOUND_R));
+  for (const [bx, bz] of BAGS) d = Math.max(d, circleIn(x, z, bx, bz, BAG_R));
+  return d;
+}
+/* on a chalk foul line (they run from home out to the wall at 45 deg) */
+function chalkIn(x, z) {
+  const off = (-z - Math.abs(x)) * S2, along = (Math.abs(x) - z) * S2;
+  return along < 0 ? -1 : CHALK_HALF - Math.abs(off);
+}
+export function grassDist(x, z) { return Math.min(areaIn(x, z), -dirtIn(x, z), -chalkIn(x, z)); }
+
+/* ---- noise (fixed hash, same park every load; no Math.random) ---- */
+function hash(x, y) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+export function vnoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+export function fbm(x, y, oct = 3) {
+  let s = 0, a = .5, n = 0;
+  for (let i = 0; i < oct; i++) { s += a * vnoise(x, y); n += a; x = x * 2.03 + 17; y = y * 2.03 + 17; a *= .5; }
+  return s / n;
+}
+export const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/* inward edge wobble, 0..EDGE_WOBBLE m */
+export const edgeWobble = (x, z) => EDGE_WOBBLE * vnoise(x * WOBBLE_SCALE + 31, z * WOBBLE_SCALE + 7);
+/* chance a tuft survives at (x, z) before clumping: 0 off the grass, rising over FRINGE past the wobbled edge */
+export const edgeKeep = (x, z) => smooth(0, FRINGE, grassDist(x, z) - edgeWobble(x, z));
+
+/* ---- scatter ---- */
+export const TUFT_FLOATS = 6;   /* x, z, yaw, height, tint, dry */
+export function placeLayer(layer, n, seed = 1420) {
+  const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [cx, cz] = layer.centre, R = layer.reach, [h0, h1] = layer.h;
+  let k = 0;
+  for (let guard = 0; k < n && guard < n * 40; guard++) {
+    const r = R * Math.sqrt(rnd()), a = rnd() * 2 * Math.PI, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    if (rnd() >= edgeKeep(x, z)) continue;
+    const clump = fbm(x * CLUMP_SCALE, z * CLUMP_SCALE, 2);
+    if (rnd() > .2 + clump * 1.2) continue;
+    const q = rnd(), fringe = smooth(0, FRINGE, grassDist(x, z));
+    out.set([x, z, rnd() * 2 * Math.PI, (h0 + (h1 - h0) * q * q) * (.55 + .9 * clump) * (.5 + .5 * fringe),
+      .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd())], k * TUFT_FLOATS);
+    k++;
+  }
+  return out.subarray(0, k * TUFT_FLOATS);
+}
+
+/* ---- per-frame numbers the shader mirrors ---- */
+export const lodDist = (d, fovDeg) => d * Math.tan(fovDeg * Math.PI / 360) / Math.tan(REF_FOV * Math.PI / 360);
+export const layerFade = (layer, ld) => { const [o0, o1, i0, i1] = layer.fade; return (1 - smooth(o0, o1, ld)) * smooth(i0, i1, ld); };
+export const bladeWiden = ld => 1 + WIDEN * ld;
