@@ -29,6 +29,9 @@ export const READY = {
   armFwd: -.75,  /* arms forward (rad, negative x = forward like runPose) */
   armOut: .22,   /* arms out (rad) */
 };
+/* Contact patch under a figure's feet (the same numbers as render/game.js #132 CS_R / CS_R_CROUCH / CS_PATCH_A / CS_TEX and the radial falloff; game.js
+ * is a classic script and cannot import this, so its copy stays; agent.html's preview and any new page read these). r = radius (m at REF_H scale). */
+export const CONTACT = { r: .3, rCrouch: .42, alpha: .45, midStop: .45, midAlpha: .7, tex: 64 };
 export const HEEL_MAX = .06;           /* largest lift (m) of the free foot in 'stand': a relaxed heel, never a raised leg */
 
 /* Vertical reach of a leg proxy (hip to sole, m at REF_H scale) for forward angle fw, side angle sp and length factor s */

@@ -64,6 +64,10 @@ export const POSE_CLIPS = { bat: { url: 'assets/mocap/swing_124_07.json', t: 1.6
 export const DEFAULT_DRESS = { kit: 'free', cap: true, pose: 'stand' };
 const poseOf = (spec, d) => (spec && spec.kind === 'bat' && POSES.some(p => p.id === (d && d.pose)) ? d.pose : DEFAULT_DRESS.pose);
 export const withDress = (spec, d) => ({ ...spec, kit: KITS.some(k => k.id === (d && d.kit)) ? d.kit : DEFAULT_DRESS.kit, cap: !d || d.cap !== false, pose: poseOf(spec, d) });
+/* #1444: the team the game's setKit paints. A team entry is the game's own object (color, color2, id); the free-agent kit is a team with the grey as colour and no
+   id (no logo). The preview paints it with makeKit / setKit, so fabric, piping, belt, letters and cap come out as in the game. */
+export const FREE_TEAM = { color: FREE_KIT.jersey, color2: 0xf4f3ee };
+export const teamOfKit = id => TEAMS.find(x => x.id === id) || FREE_TEAM;
 /* PL = render/players.js (kitInk, KIT_ROAD_PANTS); returns hex colours for jersey, pants, sock, cap */
 export function kitPaint(id, PL) {
   const t = TEAMS.find(x => x.id === id); if (!t) return { ...FREE_KIT };
