@@ -3,7 +3,7 @@
  * look owns its materials. game.js, play.html and every production file stay untouched. `buildPark(M)` takes the look's materials
  * {ground, surround, wall, trim, stand, roof, steel, net, board}; `paintField(pal, brush)` draws the field map. Also the shared loop. */
 import * as THREE from 'three/webgpu';
-import { tourShot, fitFov, WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R } from './tour.js';
+import { tourShot, shotParam, fitFov, WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R } from './tour.js';
 import { STANDS, TOWERS, ROW_D, ROW_RISE, FRONT_H, BACK_WALL, WALL_H, POLE_H, NET, GROUND } from './layout.js';
 export { STANDS, TOWERS, GROUND };
 
@@ -71,7 +71,7 @@ export async function startPage(scene, opts = {}) {
   R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = opts.exposure || 1; R.shadowMap.enabled = true;
   if (opts.shadowType !== undefined) R.shadowMap.type = opts.shadowType;
   document.body.appendChild(R.domElement);
-  const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, .1, 3000), shot = q.get('cam') === 'low' ? 'low' : 'wide';
+  const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, .1, 3000), shot = shotParam(q.get('cam'));
   addEventListener('resize', () => { R.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
   const draw = opts.make ? opts.make(R, scene, cam) : () => R.render(scene, cam);
   const ft = [], hold = q.get('t') !== null ? +q.get('t') : null; let last = performance.now();  /* ?t=<s>: hold the tour there (shots) */

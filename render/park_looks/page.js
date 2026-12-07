@@ -1,14 +1,15 @@
-/* render/park_looks/page.js: park.html (#1056), the park looks side by side for the owner. ?look=a|b1 (&cam=low for B1).
+/* render/park_looks/page.js: park.html (#1056), the park looks side by side for the owner. ?look=a|b1 (&cam=low|cf for B1).
  * A 原本 = play.html itself in a frame, under its entry card: the game hides every figure and drifts the camera over the empty park
  * (render/intro_cam.js) while the card is up; the card and the page chrome are only made invisible (the card stays "up"), so this is
  * the production park exactly, nothing copied. B1 混合 draws its own park with the same camera (render/park_looks/tour.js).
  * Owner 2026-11-30 09:02: the hybrid route; the stylized looks (low-poly, hand-painted) were dropped. */
-const q = new URLSearchParams(location.search), look = q.get('look') === 'b1' ? 'b1' : 'a', cam = q.get('cam') === 'low' ? 'low' : '';
+const q = new URLSearchParams(location.search), look = q.get('look') === 'b1' ? 'b1' : 'a', cam = ['low', 'cf'].includes(q.get('cam')) ? q.get('cam') : '';
 const ft = document.getElementById('ft'), hud = t => { ft.textContent = t; };
 for (const a of document.querySelectorAll('#looks a[data-look]')) {
-  a.href = `?look=${a.dataset.look}${cam && a.dataset.look !== 'a' ? '&cam=low' : ''}`; a.classList.toggle('on', a.dataset.look === look);
+  a.href = `?look=${a.dataset.look}${cam && a.dataset.look !== 'a' ? '&cam=' + cam : ''}`; a.classList.toggle('on', a.dataset.look === look);
 }
-const camA = document.getElementById('cam'); camA.href = `?look=b1${cam ? '' : '&cam=low'}`; camA.textContent = cam ? '高空鏡頭' : 'B1 貼地鏡頭';
+const camA = document.getElementById('cam'); camA.href = `?look=b1${cam === 'low' ? '' : '&cam=low'}`; camA.textContent = cam === 'low' ? '高空鏡頭' : 'B1 貼地鏡頭';
+const camC = document.getElementById('camcf'); camC.href = `?look=b1${cam === 'cf' ? '' : '&cam=cf'}`; camC.textContent = cam === 'cf' ? '高空鏡頭' : 'B1 中外野鏡頭';
 const HIDE_A = 'body *{visibility:hidden!important}#stage,#stage canvas{visibility:visible!important}';
 if (look === 'a') {
   hud('載入原本的球場…');
