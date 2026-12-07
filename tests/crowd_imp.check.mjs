@@ -2,7 +2,7 @@
  * in front of a fan sees view 0, behind it view IMP_VIEWS/2, and views step evenly around; variants are fixed per fan; the crowd mostly
  * sits when quiet (stand share near IMP_STAND_BASE), stands far more when excited, waves are part of standing, and more excitement never
  * sits anyone down. static.mjs runs this file. Usage: node tests/crowd_imp.check.mjs */
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_BASE, IMP_STAND_HOT, atlasSize, atlasCell, viewIndex, fanVariant, fanPose, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN } from '../render/park_looks/crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_BASE, IMP_STAND_HOT, atlasSize, atlasCell, viewIndex, fanVariant, fanPose, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS } from '../render/park_looks/crowd_imp.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 const near = (a, c, e = 1e-9) => Math.abs(a - c) < e;
@@ -63,5 +63,18 @@ for (let f = 0; f < IMP_FIGS; f++) {
   if (viewIndex(GA[0], GA[2], GA[3], GA[0] + Math.sin(.5) * 20, GA[2] + Math.cos(.5) * 20) !== 0) b('gameFans yaw: a camera in front of the fan does not see view 0'); }
 { const day = cardGain({ key: 2.7, fill: .55 }), night = cardGain({ key: 1.1, fill: .25 }), dusk = cardGain({ key: 1.5, fill: .3 });
   if (!near(day, 1, 1e-9) || !(night < dusk && dusk < day) || night < CARD_LIGHT_MIN || cardGain({ key: 9, fill: 9 }) !== 1 || cardGain(null) !== CARD_LIGHT_MIN) b(`cardGain day ${day} dusk ${dusk} night ${night}`); }
+/* part 9: the players' body in the atlas. Every figure/pose stays inside its card (top, and a seated knee or raised hand turned to any view),
+ * sitting puts the hip at chair height with the soles on the floor, and sit < stand < wave in height (the wave hand clears the head). */
+for (let f = 0; f < IMP_FIGS; f++) {
+  const T = IMP_POSES.map((_, p) => bodyTop(f, p)), s = bodyPose(f, 0), w = bodyPose(f, 2);
+  if (!IMP_BUILDS.includes(s.build)) b(`figure ${f} build ${s.build}`);
+  T.forEach((t, p) => { if (!(t > 1 && t <= IMP_CARD[1])) b(`body figure ${f} pose ${p} top ${t.toFixed(3)} m outside the ${IMP_CARD[1]} m card`); });
+  if (!(T[0] < T[1] && T[1] < T[2])) b(`body figure ${f} heights sit ${T[0]} stand ${T[1]} wave ${T[2]}`);
+  const dist = BODY.LEG_LEN * s.leg[1] - BODY.FOOT_H, kx = Math.sin(-s.leg[0]) * dist, ky = BODY.HIP_Y - Math.cos(-s.leg[0]) * dist - s.drop;
+  if (Math.abs(ky - BODY.FOOT_H) > 1e-9) b(`figure ${f} seated ankle at ${ky.toFixed(3)}, soles off the floor`);
+  const hip = (BODY.HIP_Y - s.drop) * s.k; if (hip < .4 || hip > .5) b(`figure ${f} seated hip ${hip.toFixed(3)} m not chair height`);
+  const knee = (BODY.THIGH + .1) * s.k, reach = Math.sin(-w.arms[1][0]) * BODY.ARM_LEN * w.arms[1][1] * w.k;
+  if (Math.max(kx * s.k, knee, reach) > IMP_CARD[0] / 2) b(`figure ${f}: knee ${knee.toFixed(2)} / hand ${reach.toFixed(2)} m leave the half card`);
+}
 if (bad.length) { console.error('crowd_imp.check FAILED:\n' + bad.join('\n')); process.exit(1); }
 console.log(`crowd_imp.check ok: atlas ${A.w}x${A.h}, stand ${(100 * q).toFixed(1)}% quiet / ${(100 * h).toFixed(1)}% excited, ${(100 * front / N).toFixed(0)}% fronts at home`);
