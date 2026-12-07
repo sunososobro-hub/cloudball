@@ -1,6 +1,7 @@
 /* 「我的」 tab (was 我的球員; #1392: renamed, the empty state is the create menu 創球員 / 創領隊; MVP: the 創教練 door is hidden (owner 2026-12-06), DOOR_COACH + guild.html#coach stay for later; 創團 = the 創領隊 door -> guild.html) (#335, split in #344): the visitor's own player, looked up by the id the browser remembers. Pure: `view(data, myId)`. */
 import { esc, empty, teamName, pos, abilityText, TIER_LABEL, ABILITY_LABEL, leagueOveralls, badgeOf } from './shared.js';
 import { trainShell, callupText } from './train.js';
+import { ctaHtml } from '../friendly_cta.js';
 import { PLACE_TEXT, lacksHtml } from '../place_text.js';
 import { perksOf } from '../../league/team_perks.js';
 import { LIFT_MAX, ROLL_EVERY, ROLL_LAST_AGE, rollsLeft } from '../../league/training.js';
@@ -112,6 +113,6 @@ export function view(d, id, sub) {
   if (!p) return empty('找不到球員') + doors() + agentEntry('管理球員') + guildCard(d.myGuild);
   if (sub === 'train') return trainShell;
   const where = p.team == null ? TIER_LABEL[p.tier === 2 ? 2 : 3] : p.tier === 3 ? TIER_LABEL[3] : `${esc(teamName(d, p.team))}　${esc(TIER_LABEL[p.tier] || '')}`;
-  const trainEntry = '<p class="agent-entry"><a href="#me/train">訓練</a></p>';
-  return `<section class="me"><h2>${esc(p.name)}${titleBadge(d, p)}</h2>${revealBox(p, d.rollSeen, d.rollClips)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd>${lightsRow(p)}<dt aria-label="狀態">🚩</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p, d.rollClips)}${placeBox(p)}${trainEntry}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('管理球員')}${guildCard(d.myGuild)}</section>`;
+  /* #1449 F1 / F2: the first thing under the name is 「打友誼賽」 (the growth path, owner 12-02); the old 訓練 (九宮格) link is gone, #me/train still draws */
+  return `<section class="me"><h2>${esc(p.name)}${titleBadge(d, p)}</h2>${ctaHtml()}${revealBox(p, d.rollSeen, d.rollClips)}<dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd>${lightsRow(p)}<dt aria-label="狀態">🚩</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p, d.rollClips)}${placeBox(p)}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}${agentEntry('管理球員')}${guildCard(d.myGuild)}</section>`;
 }
