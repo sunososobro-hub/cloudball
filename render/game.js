@@ -918,6 +918,19 @@ function poseFieldHabits(e,u,ei){if(!HABIT||HABIT_OFF||!HABIT.fieldHand||e.k!=='
     if(Math.hypot(f.g.position.x-f.pos[0],f.g.position.z-f.pos[1])>FIELD_HAB_STILL)continue;
     const key=HABIT.playerKey(f.who);if(!HABIT.fieldOn(key,ei))continue;let h=habitCache.get(key);if(!h){h=HABIT.habitFor(key);habitCache.set(key,h)}
     const r=HABIT.fieldHand(h,u-HABIT.HAB_AT,HABIT.fieldLag(key));if(!(r.w>0))continue;f.auto=false;f.noAnim=true;/* he stands: no stride swing over the held arm */pbArm(f.rig.a1,T_SX,r.p,r.w)}}
+/* #1421 part 3 (render/rest.js, display only): the seven fielders on their spots in a pitch frame stand with weight and sink into the ready
+   stance with the delivery (readyWeight / mixPose); it is gone by the time anyone breaks (contact, a steal's cover). Runs last in the frame,
+   so only a man still on his spot gets it; a habit.js gesture keeps its arm. ?off=rest = the plain pose. */
+let REST=null;import(new URL('rest.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{REST=M}).catch(err=>console.warn('rest off',err));
+const REST_STILL=.05;/* m: a fielder further than this off his spot is moving, plain pose (animate owns him) */
+function poseFieldStance(e,u){if(!REST||OFF.has('rest')||e.k!=='P')return;
+  const brk=e.sbGo?RELEASE:e.r==='inplay'||e.r==='foul'||e.r==='hbp'||e.wp||(e.k3&&e.plan&&e.plan.k3)?ARRIVE:null,
+    wR=e.bk||e.po?0:REST.readyWeight(u,{release:RELEASE,arrive:ARRIVE,react:FIELD_REACT,breakAt:brk}),habEnd=HABIT&&HABIT.FIELD_END||0;
+  for(const k of FIELDER_KEYS){if(k==='P'||k==='C')continue;const f=fielders[k];if(!f.who||!f.pos||!f.g.visible||f.armsHeld)continue;
+    const hab=!f.auto&&f.noAnim&&u<habEnd;if(!hab&&(!f.auto||f.noAnim))continue;
+    if(Math.hypot(f.g.position.x-f.pos[0],f.g.position.z-f.pos[1])>REST_STILL)continue;
+    const key=STANCE?STANCE.playerKey(f.who):String(f.who.name||k);
+    f.g.position.y=-REST.mixPose(f.rig,1,wR,{key,keepA1:hab})*(f.k||1);f.noAnim=true}}
 function poseBatter(e,u){
   const bn=buntE(e)?ease(sat01((u-(ARRIVE-BUNT_SQUARE_LEAD))/BUNT_SQUARE_DUR))*bfbRel(e,u):0;
   const hs=chkHalf(e,u),ld=ease(sat01((u-(ARRIVE-BAT_LOAD_LEAD))/BAT_LOAD_DUR)),sw=hs&&!bn?Math.min(ease(sat01((u-(ARRIVE-BAT_SWING_LEAD))/BAT_SWING_DUR)),hs.cap)*(1-hs.back):e.swing&&!bn?ease(sat01((u-(ARRIVE-BAT_SWING_LEAD))/BAT_SWING_DUR)):0,ft=e.swing&&!bn&&!hs?ease(sat01((u-(ARRIVE+BAT_FT_DELAY))/BAT_FT_DUR)):0;
@@ -2100,6 +2113,7 @@ function poseScene(e,u,dt,ei){
   ballSh.visible=ball.visible;
   if(obsLM&&e.r==='inplay'&&e.play&&e.play.obstruction){const k=obsLM.obsStand(e,u,OBS_T),f1=fielders['1B'];/* #841 part 2: no ball, not fielding: he steps off his spot onto the home-first line just short of the bag and faces the batter coming up it */
     if(k>0&&f1&&!f1.armsHeld){const [lx,lz]=pathPos(0,1,27.43-obsLM.OBS_LANE_BEFORE);f1.g.position.set(lerp(f1.ret[0],lx,k),0,lerp(f1.ret[1],lz,k));if(k>=1)face(f1,-lx,-lz)}}
+  poseFieldStance(e,u);
   /* sound cues */
   const cue=(name,at,fn)=>{const key=e.t+name;if(u>=at&&u<at+.6&&!cues.has(key)){cues.add(key);fn()}};
   if(contact)cue('crack',ARRIVE,()=>crack(bunt?BUNT_CRACK:e.r==='inplay'?1:.5));
