@@ -113,3 +113,31 @@ export function mixPose(rig, wS, wR, opts = {}) {
   if (!opts.keepA1) rig.a1.rotation.set(v.arms[1][0], 0, v.arms[1][1]);
   return v.drop;
 }
+
+/* #1421 part 5 (item C: "stand pose for umps / coaches / bench"): the base umpires, the base coaches and the manager on a visit stand with
+ * weight whenever they stand still (animate() gives their legs while they walk), and the bench players at the rail stand on one leg too.
+ * The stand is laid over whatever the frame already posed (a signal's arms, the gait), weighted by w; the weight follows the step speed and
+ * eases (fade s) so starting or ending a jog never snaps the legs. */
+export const STAFF_REST = {
+  full: .05,     /* m/s: at or below this a man is standing (the stand is full) */
+  still: .4,     /* m/s: at or above this he walks (no stand) */
+  fade: .25,     /* s: time constant of the weight following the target */
+};
+/* target weight of the stand for a step speed (m/s) */
+export const stillWeight = sp => 1 - easeIO((sp - STAFF_REST.full) / (STAFF_REST.still - STAFF_REST.full));
+/* one frame (dt s) of the weight w easing toward target t: exponential, never overshoots */
+export const easeToward = (w, t, dt) => w + (t - w) * (1 - Math.exp(-Math.max(0, dt) / STAFF_REST.fade));
+
+/* Lay the 'stand' pose over the rig's current joint values with weight w (0..1); opts as restValues plus keepArms (the arms belong to another
+ * pose: a signal, a lean on the rail). Leaves rotation.y and the trunk's forward lean (up.x, the gait) alone. Returns the drop (m at REF_H scale). */
+export function blendStand(rig, w, opts = {}) {
+  const k = Math.max(0, Math.min(1, w));
+  if (!(k > 0)) return 0;
+  const v = restValues('stand', { ...opts, k: 1 }), L = (a, b) => a + (b - a) * k;
+  [rig.l0, rig.l1].forEach((l, i) => { const T = v.legs[i], r = l.rotation; r.set(L(r.x, -T.fw), r.y, L(r.z, T.sp)); l.scale.y = L(l.scale.y, T.s) });
+  { const r = rig.hips.rotation; r.set(r.x, r.y, L(r.z, v.hips)) }
+  { const r = rig.up.rotation; r.set(r.x, r.y, L(r.z, v.up[1])) }
+  { const r = rig.hg.rotation; r.set(r.x, r.y, L(r.z, v.hg[1])) }
+  if (!opts.keepArms) [rig.a0, rig.a1].forEach((a, i) => { const r = a.rotation; r.set(L(r.x, v.arms[i][0]), r.y, L(r.z, v.arms[i][1])) });
+  return v.drop * k;
+}
