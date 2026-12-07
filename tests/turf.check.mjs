@@ -3,7 +3,7 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { gameGroundFade, GAME_GROUND_FADE, smooth, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
+import { gameGroundFade, GAME_GROUND_FADE, smooth, fieldKind, fieldDirt, fieldChalk, STRIPE_M, STRIPE_Z0, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 let zonesD = ''; const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
@@ -141,5 +141,17 @@ if (gameTurfNear(0, true) >= gameTurfNear(0, false)) b('phone game tufts not few
   if (!(raw(plate) > .8 && gameGroundFade(plate, 5.5) < .05 && gameGroundFade(mound, 5.5) < .05)) b(`CF camera ground fade plate/mound ${gameGroundFade(plate, 5.5).toFixed(3)}/${gameGroundFade(mound, 5.5).toFixed(3)} (raw ${raw(plate).toFixed(3)})`);
   for (const d of [10, 30, 50, 80, 140]) for (const f of [42, 55, 62]) if (Math.abs(gameGroundFade(d, f) - raw(d)) > 1e-12) b(`wide shot ground fade changed at ${d} m, ${f} deg`);
   for (const d of [10, 30, 50, 80, 140]) for (const f of [5.5, 16, 30]) if (gameGroundFade(d, f) > raw(d) + 1e-12) b(`telephoto fades more than raw at ${d} m, ${f} deg`); }
+/* 11. part 10: the crisp layout the game ground draws (fieldKind, mirrored in ground_vary.js fieldCrisp) is the field map's: dirt / grass
+   agree with tour.js groundAt everywhere inside the park off the chalk, the track ring is 106-110 m in fair ground only, the foul lines
+   are CHALK_HALF wide out to the wall, mowing bands follow field_tex.js's 6 m parity, and the sign flips within 1 cm of each edge */
+{ let n = 0;
+  for (let x = -109; x <= 109; x += .53) for (let z = -109; z <= 18; z += .47) {
+    const g = groundAt(x, z), k = fieldKind(x, z); if (g === 'out' || k === 'chalk') continue; n++;
+    if ((g === 'dirt') !== (k === 'dirt' || k === 'track')) { b(`crisp layout ${k} vs groundAt ${g} at ${x.toFixed(2)},${z.toFixed(2)}`); break; } }
+  if (n < 50000) b(`crisp layout sampled only ${n} points`);
+  if (fieldKind(0, -108) !== 'track' || fieldKind(80, 5) === 'track' || fieldKind(0, -18.4) !== 'dirt' || fieldKind(0, -10) !== 'diamond') b('crisp layout landmarks');
+  if (fieldKind(30, -30.05) !== 'chalk' || fieldKind(30, -30.2) === 'chalk' || fieldKind(80, -80) === 'chalk' || fieldKind(1, 0) !== 'dirt') b('crisp chalk lines');
+  for (let i = 0; i < 20; i++) { const z = STRIPE_Z0 + (i + .5) * STRIPE_M; if (z > -10) break; if (-z >= 106) continue; if (fieldKind(0, z) !== 'stripe' + (i % 2) && fieldKind(0, z) !== 'diamond' && fieldKind(0, z) !== 'dirt' && fieldKind(0, z) !== 'track') b(`mowing band ${i} at z ${z}`); }
+  for (const [x, z] of [[0, -18.4 + 2.7], [0, -106]]) if (!(fieldDirt(x, z - .005) * fieldDirt(x, z + .005) < 0)) b(`dirt edge not sharp at ${x},${z}`); }
 if (bad.length) { console.error('turf check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
 console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m, ground tone mean dirt/grass ${zonesD}`);
