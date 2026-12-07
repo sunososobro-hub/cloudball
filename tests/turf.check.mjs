@@ -3,7 +3,7 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { grassDist, placeLayer, edgeWobble, lodDist, layerFade, bladeWiden, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
+import { grassDist, placeLayer, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
@@ -51,5 +51,19 @@ if (!(layerFade(NEAR, cf) > .99 && layerFade(NEAR, cfMound) > .99)) b(`CF camera
 if (!(layerFade(FAR, lodDist(Math.hypot(20, 130), 55)) > .99)) b('high home shot: far layer not on at the wall');
 if (layerFade(NEAR, 60) !== 0 || layerFade(FAR, 10) !== 0) b('layers do not fade out where they should');
 for (let d = 0; d < 120; d += 1) if (!(bladeWiden(d + 1) > bladeWiden(d))) b('blade width does not grow with distance');
+/* 5. (part 2) the tuft mesh: near = 3 tapered blades (5 vertices, 3 triangles each), far = 3 triangles; roots at y 0, tips at t 1,
+   every index in range; the instanced draw count: far follows near between the layer bounds, and every max is placeable */
+for (const [L, nv, ni] of [[NEAR, 15, 27], [FAR, 9, 9]]) {
+  const g = tuftGeometry(L), nV = g.pos.length / 3;
+  if (nV !== nv || g.idx.length !== ni || g.t.length !== nV) b(`${L.name} tuft mesh ${nV} vertices / ${g.idx.length} indices`);
+  if (g.idx.some(i => i >= nV)) b(`${L.name} tuft index out of range`);
+  for (let i = 0; i < nV; i++) { const y = g.pos[i * 3 + 1], t = g.t[i]; if (!(t >= 0 && t <= 1) || !(y >= 0 && y <= t + 1e-6) || (t === 0) !== (y === 0)) b(`${L.name} vertex ${i}: y ${y} t ${t}`); }
+  if (Math.max(...g.t) !== 1) b(`${L.name}: no blade tip`);
+}
+for (const C of Object.values(TUFT_COUNT)) {
+  if (farFor(C.near[0], C) !== C.far[0] || farFor(C.near[2], C) !== C.far[2]) b('far count does not follow the near bounds');
+  if (!(C.near[0] < C.near[1] && C.near[1] < C.near[2])) b('near count bounds out of order');
+}
+if (placeLayer(NEAR, TUFT_COUNT.desktop.near[2]).length !== TUFT_COUNT.desktop.near[2] * TUFT_FLOATS || placeLayer(FAR, TUFT_COUNT.desktop.far[2]).length !== TUFT_COUNT.desktop.far[2] * TUFT_FLOATS) b('desktop max tuft counts are not all placeable');
 if (bad.length) { console.error('turf check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
 console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m`);
