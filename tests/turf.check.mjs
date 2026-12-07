@@ -3,7 +3,7 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { grassDist, placeLayer, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
+import { grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
@@ -65,5 +65,21 @@ for (const C of Object.values(TUFT_COUNT)) {
   if (!(C.near[0] < C.near[1] && C.near[1] < C.near[2])) b('near count bounds out of order');
 }
 if (placeLayer(NEAR, TUFT_COUNT.desktop.near[2]).length !== TUFT_COUNT.desktop.near[2] * TUFT_FLOATS || placeLayer(FAR, TUFT_COUNT.desktop.far[2]).length !== TUFT_COUNT.desktop.far[2] * TUFT_FLOATS) b('desktop max tuft counts are not all placeable');
+/* 6. (part 3) pebbles: only on dirt of the field map, inside the infield; never on grass, chalk, the plate / boxes, the rubber
+   or a base; sizes bounded; same every load; the phone count is a prefix of the desktop one; spread over skin, home and mound */
+{ const n = PEBBLE.count.desktop, P = placePebbles(n), P2 = placePebbles(n), k = P.length / PEBBLE_FLOATS, zones = { home: 0, mound: 0, skin: 0 };
+  if (k !== n) b(`pebbles: placed ${k} of ${n}`);
+  if (P.some((v, i) => v !== P2[i])) b('pebbles: not the same every load');
+  const ph = placePebbles(PEBBLE.count.phone); if (ph.some((v, i) => v !== P[i])) b('pebbles: phone set is not a prefix of the desktop set');
+  for (let i = 0; i < k; i++) {
+    const [x, z, , s, st, v] = P.subarray(i * PEBBLE_FLOATS, (i + 1) * PEBBLE_FLOATS), r = s * Math.max(st, 3 - st);
+    if (groundAt(x, z) !== 'dirt' || grassDist(x, z) > -.05) b(`pebble ${i} off the dirt at (${x.toFixed(2)}, ${z.toFixed(2)})`);
+    if (Math.abs((-z - Math.abs(x)) * Math.SQRT1_2) < CHALK_HALF + r && Math.abs(x) - z > 0) b(`pebble ${i} on a foul line`);
+    if ((Math.abs(x) < 1.5 && Math.abs(z) < 1.5) || Math.hypot(x - INF_C[0], z - INF_C[1]) < .5 || BAGS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < .4)) b(`pebble ${i} on the plate, rubber or a base`);
+    if (!(s >= PEBBLE.size[0] && s <= PEBBLE.size[1] && st >= 1 && st <= 2 && v >= PEBBLE.shade[0] && v <= PEBBLE.shade[1])) b(`pebble ${i} attrs s ${s} st ${st} v ${v}`);
+    if (Math.hypot(x, z) < HOME_R) zones.home++; else if (Math.hypot(x - INF_C[0], z - INF_C[1]) < MOUND_R) zones.mound++; else zones.skin++;
+  }
+  if (!(zones.home > 20 && zones.mound > 5 && zones.skin > n / 2)) b(`pebbles not spread: ${JSON.stringify(zones)}`);
+}
 if (bad.length) { console.error('turf check FAILED:\n  ' + bad.join('\n  ')); process.exit(1); }
 console.log(`turf check OK: ${agree} layout points agree, near/far tufts on grass, edge thins, lod for the CF camera ${cf.toFixed(1)} m`);

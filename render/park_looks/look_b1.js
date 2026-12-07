@@ -12,7 +12,7 @@ import { placeTufts, nextBudget, wallU, WALL_R } from './tour.js';
 import { WALL_H, NET } from './layout.js';
 import { buildPark, paintField, startPage, PHONE } from './park.js';
 import { seatCrowd, SHIRTS } from './crowd_seats.js';
-import { NEAR, FAR, placeLayer, tuftGeometry, lodDist, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND } from './turf.js';
+import { NEAR, FAR, placeLayer, tuftGeometry, lodDist, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND, placePebbles, PEBBLE, PEBBLE_FLOATS } from './turf.js';
 
 /* field map colours (sRGB): one grass colour, the stripes come from the shader */
 const PAL = { grass: '#3f7a2e', grass2: '#3f7a2e', dirt: '#a0683f', track: '#8c5c3a', chalk: '#f4f4ee' };
@@ -148,6 +148,20 @@ function realTurf() {
   return { group: new THREE.Group().add(...meshes.map(o => o.mesh)), set, uLod, min: C.near[0], start: C.near[1], max: C.near[2], far: () => meshes[1].geo.instanceCount };
 }
 
+/* #1420 part 3: a few thousand instanced pebbles on the infield dirt (turf.js placePebbles), squashed low-poly stones in red-brown
+ * greys, receiving the sun shadow. On with the real turf (&turf=0 drops them too). */
+const PEBBLE_TINT = [1.15, .85, .75], PEBBLE_FLAT = .7;
+function pebbles() {
+  const T = placePebbles(PHONE ? PEBBLE.count.phone : PEBBLE.count.desktop), n = T.length / PEBBLE_FLOATS, o = new THREE.Object3D(), c = new THREE.Color();
+  const m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: .95 }), n);
+  for (let i = 0; i < n; i++) {
+    const [x, z, yaw, s, st, v] = T.subarray(i * PEBBLE_FLOATS, (i + 1) * PEBBLE_FLOATS);
+    o.position.set(x, s * PEBBLE_FLAT * .4, z); o.rotation.set(0, yaw, 0); o.scale.set(s * st, s * PEBBLE_FLAT, s * (3 - st)); o.updateMatrix();
+    m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.setRGB(v * PEBBLE_TINT[0], v * PEBBLE_TINT[1], v * PEBBLE_TINT[2]));
+  }
+  m.receiveShadow = true; m.castShadow = false; m.frustumCulled = false; return m;
+}
+
 /* trees beyond the outfield (trunk + three leaf blobs, merged, instanced with a tint) and a far ridge in the haze */
 function trees() {
   const parts = [new THREE.CylinderGeometry(.3, .5, 4, 6).translate(0, 2, 0)], o = new THREE.Object3D(), rnd = mulberry32(SEED + 1), c = new THREE.Color(), pos = [], nrm = [], cols = [];
@@ -187,6 +201,7 @@ export async function start(hud) {
   const real = new URLSearchParams(location.search).get('turf') !== '0', G = real ? realTurf() : turf();
   const [bMin, bMax] = real ? [G.min, G.max] : [TUFTS[0], TUFTS[2]]; let budget = real ? G.start : TUFTS[1], cam = null; G.set(budget);
   if (new URLSearchParams(location.search).get('crowd') !== '0') scene.add(crowd());
+  if (real) scene.add(pebbles());
   scene.add(real ? G.group : G.mesh, trees(), ridge(320, 25, 60, SEED + 2, 0x4c6a50, 0x6f8aa0), ridge(480, 60, 130, SEED + 3, 0x7e93ab, 0x9fb1c6));
   const sd = normalize(vec3(...SUN_DIR)), dir = normalize(positionWorld), skyM = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false });
   skyM.colorNode = mix(vec3(...COL.skyLow), vec3(...COL.skyTop), pow(max(dir.y, 0), .5)).add(vec3(1, .95, .85).mul(pow(max(dot(dir, sd), 0), 64)));
