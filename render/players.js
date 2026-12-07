@@ -446,24 +446,32 @@ const BRIM_LEN = .07, BRIM_SPAN = 1.02, BRIM_DROP = .26, BRIM_CURVE = .045, BRIM
 const HELMET_GAP = .02, HELMET_BRIM = .04, HELMET_EAR_DROP = .075;
 const REAL_SH_REACH = .14;               /* Maximum shoulder push toward the target when the hand cannot reach (the far hand on a two-handed bat grip) */
 const CAP_SEG = 40;                      /* Cap shell segments around (segment 0 = straight ahead) */
-const R_SLOTS = ['jersey', 'pants', 'skin', 'dark', 'sock', 'hair', 'eyeWhite', 'iris', 'trim', 'belt'];
+const R_SLOTS = ['jersey', 'pants', 'skin', 'dark', 'sock', 'hair', 'eyeWhite', 'iris', 'trim', 'belt', 'sole'];
+/* #1421 part 10 (B, cleats): the shoe's bottom band (dark triangles whose centre is below CLEAT.soleY, about the outsole and spike plate) is its own
+ * slot in a light rubber colour, so from the broadcast shot the shoe reads as a cleat with a pale sole, not a black lump. One shared material;
+ * setCleats(false) paints it like the shoe upper again (dev switch ?off=cleat in play.html and players_test.html). */
+export const CLEAT = { soleY: .022, color: 0xe6e4de, rough: .55, offColor: 0x1a1a1e, offRough: .5 };
+let soleMat = null;
+const soleMaterial = () => soleMat || (soleMat = stdMat(CLEAT.color, CLEAT.rough));
+export function setCleats(on) { const m = soleMaterial(); m.color.setHex(on ? CLEAT.color : CLEAT.offColor); m.roughness = on ? CLEAT.rough : CLEAT.offRough; return m }
 /* Trim and belt are cut out of the pack's jersey and dark groups at load (no new asset): jersey triangles touching skin
  * (sleeve hems, collar) or on the front centre line (placket piping); dark triangles above the knees (the belt, not the shoes) */
 const TRIM_SKIN_GAP = .018, TRIM_PIPE_W = .016, BELT_MIN_Y = .5;
-function cutKitGroups(H, P0, IX) {
+export function cutKitGroups(H, P0, IX) {
   const g = Object.fromEntries(H.groups.map(([s, c, n]) => [n, [s, c]])), cell = TRIM_SKIN_GAP, hash = new Map();
   const key = (x, y, z) => x + ',' + y + ',' + z, at = (i, k) => P0[i * 3 + k];
   const [ss, sc] = g.skin; for (let k = ss; k < ss + sc; k++) { const i = IX[k], q = [0, 1, 2].map(d => Math.floor(at(i, d) / cell)), h = key(...q); if (!hash.has(h)) hash.set(h, []); hash.get(h).push(i) }
   const nearSkin = i => { const q = [0, 1, 2].map(d => Math.floor(at(i, d) / cell));
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) for (const j of hash.get(key(q[0] + a, q[1] + b, q[2] + c)) || [])
       if (Math.hypot(at(i, 0) - at(j, 0), at(i, 1) - at(j, 1), at(i, 2) - at(j, 2)) < TRIM_SKIN_GAP) return true; return false };
-  const split = (name, pick) => { const [s, c] = g[name], keep = [], cut = [];
+  const split = (name, pick, range = g[name]) => { const [s, c] = range, keep = [], cut = [];
     for (let k = s; k < s + c; k += 3) { const t = [IX[k], IX[k + 1], IX[k + 2]]; (pick(t) ? cut : keep).push(...t) }
     IX.set(keep, s); IX.set(cut, s + keep.length); return [[s, keep.length, name], [s + keep.length, cut.length]] };
   const cen = (t, d) => (at(t[0], d) + at(t[1], d) + at(t[2], d)) / 3;
   const [jk, jc] = split('jersey', t => t.some(nearSkin) || (Math.abs(cen(t, 0)) < TRIM_PIPE_W && cen(t, 2) > 0 && cen(t, 1) < 1.5));
   const [dk, dc] = split('dark', t => cen(t, 1) > BELT_MIN_Y);
-  return H.groups.flatMap(gr => gr[2] === 'jersey' ? [jk, [...jc, 'trim']] : gr[2] === 'dark' ? [dk, [...dc, 'belt']] : [gr]).filter(gr => gr[1] > 0);
+  const [uk, uc] = split('dark', t => cen(t, 1) < CLEAT.soleY, dk);   /* the shoes left after the belt cut: outsole band -> 'sole' */
+  return H.groups.flatMap(gr => gr[2] === 'jersey' ? [jk, [...jc, 'trim']] : gr[2] === 'dark' ? [uk, [...uc, 'sole'], [...dc, 'belt']] : [gr]).filter(gr => gr[1] > 0);
 }
 /* ---------- Skin (#207): the real CC0 skin maps (MakeHuman community Skins 02, assets/SOURCES.md), roughness that varies over the face,
  * pores that fade with distance, wrapped diffuse and a warm glow through thin parts (ears, nostrils, fingers).
@@ -1146,8 +1154,8 @@ function makeRealPlayer(opts, A) {
   const plainSkin = skin, tone = opts.skin && opts.skin.isMaterial ? opts.skin.color.getHex(THREE.SRGBColorSpace) : opts.skin ?? 0xc99572;
   const sk = skinMat(tone, 'light');   /* #207: full skin when on (the map follows the head index in setBuild) */
   if (sk) skin = sk;
-  const mesh = new THREE.SkinnedMesh(A.geo, kit ? [kit.jersey, kit.pants, skin, dark, kit.sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), kit.trim, kit.belt]
-    : [jersey, pants, skin, dark, sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), jersey, dark]);
+  const mesh = new THREE.SkinnedMesh(A.geo, kit ? [kit.jersey, kit.pants, skin, dark, kit.sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), kit.trim, kit.belt, soleMaterial()]
+    : [jersey, pants, skin, dark, sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), jersey, dark, soleMaterial()]);
   bodyVertexColors(mesh.material);
   mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh);
   g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
