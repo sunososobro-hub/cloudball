@@ -129,10 +129,32 @@ function card(id, p, base, f, open, grudge = '', overalls = null, stat = null) {
   /* the open card links back to the list without it (tap again closes); the others link to themselves */
   return `<div class="pc${open ? ' open' : ''}" data-id="${esc(id)}"><a class="pt" href="${esc(base)}/${f}${open ? '' : '/' + encodeURIComponent(id)}" aria-expanded="${open}"><span class="tile" style="--tc:${teamCss(p.team)}">${p.num != null ? `<span class="no">#${esc(p.num)}</span>` : ''}<b class="ov num">${esc(p.overall)}</b><small>綜合</small></span><span class="info"><b class="nm">${esc(p.name)}${overalls ? badgeOf(p, overalls) : ''}${p.system === true ? '<i class="sys">系統</i>' : ''}</b><span class="meta">${meta}</span></span></a>${stat ? stat(id, p) : ''}${panel}${temper}${open ? grudge : ''}</div>`;
 }
+/* Two layers (#1455): one row per player (rank, name, a bar on ONE 40-80 scale, 綜合), his ball card opens in place on a tap (one at a time). Used by 二軍 and 球團.
+ * o = { href(id, open), openId, myId, overalls, stat, grudge, lineOf(p) -> the 一軍 line or null (no mark), farm (the 一軍 gap fact is shown) } */
+export const BAR_LO = 40, BAR_HI = 80;
+const barPct = v => Math.max(0, Math.min(100, ((Number(v) || 0) - BAR_LO) / (BAR_HI - BAR_LO) * 100));
+const KEYS = { P: ['stuff', 'ctrl', 'arm'], B: ['con', 'pow', 'eye', 'spd', 'arm'] };
+const labelOf = (p, k) => (p.role === 'P' && k === 'arm' ? '體力' : ABILITY_LABEL[k] || k);
+export const isPit = p => p.role === 'P' || (!p.role && !!PITCH_TAG[p.pos]);
+export function listRow(id, p, i, o) {
+  const line = o.lineOf ? o.lineOf(p) : null, open = id === o.openId;
+  const tags = (p.system !== true && 'place' in p ? '<em>真人</em>' : '') + (id === o.myId ? '<em>你的</em>' : '');
+  const style = `--w:${barPct(p.overall).toFixed(1)}%${line == null ? '' : `;--line:${barPct(line).toFixed(1)}%`}`;
+  return `<li class="mr${open ? ' open' : ''}" data-id="${esc(id)}"><a class="r" href="${esc(o.href(id, open))}" aria-expanded="${open}"><span class="k num">${i + 1}</span><span class="n"><b class="nm">${esc(p.name)}</b>${badgeOf(p, o.overalls)}${tags}</span><span class="bar${line == null ? ' nl' : ''}" style="${style}"><u></u></span><span class="v num">${esc(p.overall)}</span></a>${open ? listMore(id, p, line, o) : ''}</li>`;
+}
+function listMore(id, p, line, o) {
+  const abil = KEYS[isPit(p) ? 'P' : 'B'].filter(k => p.abilities && p.abilities[k] != null);
+  const gap = !o.farm ? '' : line == null ? '該位置一軍沒有人' : p.overall >= line ? '已過一軍線' : `離一軍線還差 ${line - p.overall}`;
+  const facts = [pos(p), SIDE[p.hand] ? SIDE[p.hand] + (isPit(p) ? '投' : '打') : '', p.age != null ? `${esc(p.age)} 歲` : '', gap].filter(Boolean);
+  return `<div class="more"><div class="bc"><div class="pic" style="--tc:${teamCss(p.team)}">${p.num != null ? `<b class="no num">#${esc(p.num)}</b>` : ''}<span class="ov num">${esc(p.overall)}</span><small>綜合</small></div>`
+    + `<dl class="ab2">${abil.map(k => `<dt>${esc(labelOf(p, k))}</dt><dd class="b" style="--w:${Math.max(0, Math.min(100, Number(p.abilities[k]) || 0))}%"></dd><dd class="n num">${esc(p.abilities[k])}</dd>`).join('') || '<dt>能力</dt><dd class="n">—</dd>'}</dl></div>`
+    + `<p class="facts">${facts.map(x => `<span>${x}</span>`).join('')}</p>${o.stat ? o.stat(id, p) : ''}<p class="tmp">脾氣 <b>${esc(temperOf({ id, temper: p.temper }))}</b></p>${o.grudge || ''}</div>`;
+}
 /* rows: [id, player] pairs; `filter` and `openId` come from the hash. Returns the groups (or the one filtered list); '' when nobody shows. */
 /* `grudge` (#379): the open card's grudgeLine, built by the tab (it has the data) */
-export function rosterCards(rows, { base, filter, openId, grudge = '', overalls = null, stat = null, statVal = null } = {}) {
-  const f = filterOf(filter), s = sortOf(filter), fs = seg(f, s), grid = list => !list.length ? '' : `<div class="pgrid">${list.map(([id, p]) => card(id, p, base, fs, id === openId, grudge, overalls, stat)).join('')}</div>`;
+export function rosterCards(rows, { base, filter, openId, grudge = '', overalls = null, stat = null, statVal = null, asRows = false, myId = null } = {}) {
+  const f = filterOf(filter), s = sortOf(filter), fs = seg(f, s), ro = { href: (id, open) => `${base}/${fs}${open ? '' : '/' + encodeURIComponent(id)}`, openId, myId, overalls, stat, grudge };
+  const grid = list => !list.length ? '' : asRows ? `<ul class="mn-list">${list.map(([id, p], i) => listRow(id, p, i, ro)).join('')}</ul>` : `<div class="pgrid">${list.map(([id, p]) => card(id, p, base, fs, id === openId, grudge, overalls, stat)).join('')}</div>`;
   /* #1380 part 2: a stat sort puts those with a number first (best first), the rest after, each tie by 綜合 */
   const order = list => { if (!s || !statVal) return byOverall(list); const v = ([id, p]) => statVal(id, p, s);
     return list.slice().sort((a, b) => { const x = v(a), y = v(b); return (x == null) - (y == null) || (x == null ? 0 : (s === 'ra9' ? x - y : y - x)) || byOverallCmp(a, b); }); };

@@ -1,7 +1,7 @@
 /* 球團 tab (#335, split in #344, cards in #343): four team cards at a glance (logo, record, 王牌, 主砲, strength); tap a card to open its 一軍 roster below, tap again to close.
  * Pure: data in, HTML string out. The open team comes from the URL hash (#teams/<id>), so a card is a plain link and no state lives here.
  * Ace, top bat and strength are display summaries of the published ratings (best `overall`, mean `overall`); nothing here decides a game (rule 10). */
-import { esc, safeUrl, empty, byOverall, rosterCards, filterRow, filterOf, teamName, rivalsNow, grudgeLine, nemesisLine, leagueOveralls, statOf, statValOf } from './shared.js';
+import { esc, safeUrl, empty, byOverall, rosterCards, filterRow, filterOf, sortOf, teamName, rivalsNow, grudgeLine, nemesisLine, leagueOveralls, statOf, statValOf } from './shared.js';
 const rosterOf = (d, t) => byOverall((t.roster || []).filter(id => d.players[id]).map(id => [id, d.players[id]]));
 const star = (rows, role, label) => {
   const top = rows.find(([, p]) => p.role === role);
@@ -22,7 +22,10 @@ export function view(d, myId, openId, filter, cardId) {
   let roster = '';
   if (open) {
     const rows = rosterOf(d, open), f = filter, base = '#teams/' + encodeURIComponent(open.id);
-    roster = `<section class="team" aria-label="${esc(teamName(d, open.id))}一軍"><h2>${esc(open.name)} 一軍<small>${rows.length} 人</small></h2>${rows.length ? filterRow(base, f, true) + (rosterCards(rows, { base, filter: f, openId: cardId, grudge: grudgeLine(d, rv, cardId), stat: statOf(d), statVal: statValOf(d) }) || empty('這個位置沒有人。')) : empty('一軍名單是空的。')}</section>`;
+    /* #1455 part 3: rows in two layers (the 二軍 pattern); the chips sit inside a closed 篩選; no 一軍 line here, so the bar has no mark */
+    const act = (filterOf(f) !== 'all' ? 1 : 0) + (sortOf(f) ? 1 : 0);
+    const panel = `<details class="fl2"${act ? ' open' : ''}><summary>篩選${act ? `<i class="num">${act}</i>` : ''}</summary>${filterRow(base, f, true)}</details>`;
+    roster = `<section class="team mn" aria-label="${esc(teamName(d, open.id))}一軍"><h2>${esc(open.name)} 一軍<small>${rows.length} 人</small></h2>${rows.length ? `<div class="mn-ctl">${panel}</div><div class="mn-scale"><span>綜合</span></div>` + (rosterCards(rows, { base, filter: f, openId: cardId, myId, asRows: true, overalls: leagueOveralls(d), grudge: grudgeLine(d, rv, cardId), stat: statOf(d), statVal: statValOf(d) }) || empty('這個位置沒有人。')) + '<p class="mn-foot">點一列看球卡</p>' : empty('一軍名單是空的。')}</section>`;
   }
   return `<div class="cards">${d.teams.map(t => card(d, t, t === open, rv)).join('')}</div>${roster}`;
 }
