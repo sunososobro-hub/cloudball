@@ -64,9 +64,10 @@ if (/Object\.entries\(LOOK\)|外觀：/.test(ag)) bad('agent.js: the look chips 
 if (seasonLabel(full) !== '熱身賽' || seasonLabel(plain) !== '' || seasonLabel(combine({ teams: { season: '1', teams: [] } })) !== '第 1 季') bad('season label comes from teams.json season only: 0 reads 熱身賽 (#343), later seasons 第 N 季');
 /* 球團 tab (#343): one card per team on first load, no roster open; a card opens its roster, the open card links back to close it */
 const t0 = render('teams', full), cards = h => (h.match(/class="tc"/g) || []).length;
-if (cards(t0) !== 2 || /class="pc/.test(t0) || /class="team"/.test(t0)) bad('teams tab: first load is the cards only, no team open');
+if (cards(t0) !== 2 || /class="mr/.test(t0) || /class="team"/.test(t0)) bad('teams tab: first load is the cards only, no team open');
 if (!t0.includes('href="#teams/pheasants"') || !t0.includes('href="#teams/owls"') || !t0.includes('aria-expanded="false"')) bad('teams tab: each card links to its own roster');
-if (cards(t) !== 2 || !/class="pc/.test(t) || !t.includes('href="#teams"') || !t.includes('aria-expanded="true"') || t.includes('href="#teams/pheasants"')) bad('teams tab: the open card shows the roster and links back to #teams');
+const tb = render('teams', full, '', 'pheasants', 'b');
+if (cards(t) !== 2 || !/class="mr/.test(tb) || !t.includes('href="#teams"') || !t.includes('aria-expanded="true"') || t.includes('href="#teams/pheasants"')) bad('teams tab: the open card shows the roster and links back to #teams');
 if (/class="pc/.test(render('teams', full, '', 'nope'))) bad('teams tab: an unknown team id opens nothing');
 { const cd = combine({ teams: { season: '0', teams: [{ id: 'x', name: '甲隊', record: { w: 2, l: 1 }, roster: ['p', 'q', 'r', 'z'] }] },
     players: { p: { name: '投一', num: 18, role: 'P', overall: 80, team: 'x', tier: 1 }, q: { name: '投二', role: 'P', overall: 70, team: 'x', tier: 1 }, r: { name: '打一', num: 7, role: 'B', overall: 60, team: 'x', tier: 1 } }, games: [] });
@@ -78,35 +79,30 @@ if (/class="pc/.test(render('teams', full, '', 'nope'))) bad('teams tab: an unkn
   const list = [mk('rp高', 'P', 'RP', 90, 1), mk('sp低', 'P', 'SP', 50, 2), mk('sp高', 'P', 'SP', 70, 3), mk('cc', 'B', 'C', 60, 4), mk('ss', 'B', 'SS', 80, 5), mk('1b', 'B', '1B', 85, 6), mk('cf', 'B', 'CF', 65, 7), mk('lf', 'B', 'LF', 75, 8), mk('dh', 'B', 'DH', 99, 9)];
   const build = filterIds => combine({ teams: { season: '0', teams: [{ id: 'x', name: '甲隊', roster: filterIds }] }, players: Object.fromEntries(list.filter(([n]) => filterIds.includes(n))) });
   const all = list.map(([n]) => n), d = build(all);
-  const at = (h, s) => h.indexOf(s, h.indexOf('<section class="team"')), heads = h => [...h.matchAll(/<section class="grp" aria-label="([^"]+)"/g)].map(m => m[1]);
-  const hAll = render('teams', d, '', 'x'), row = hAll.match(/<nav class="flt"[^>]*>(.*?)<\/nav>/)?.[1] || '';
-  if ((row.match(/<a /g) || []).length !== 5 || FILTERS.map(f => f[1]).join() !== '全部,投手,捕手,內野手,外野手' || ['全部', '投手', '捕手', '內野手', '外野手'].some(x => !row.includes('>' + x + '<')) || row.includes('教練')) bad('roster: the filter row is exactly 全部, 投手, 捕手, 內野手, 外野手');
-  if (!row.includes('href="#teams/x/p"') || !row.includes('href="#teams/x/of"')) bad('roster: a filter is a link that keeps the open team in the hash');
-  if (heads(hAll).join() !== '投手,捕手,內野手,外野手,其他') bad(`roster: 全部 groups 投手, 捕手, 內野手, 外野手, then the rest (got ${heads(hAll)})`);
-  if (!(at(hAll, 'sp高') < at(hAll, 'sp低') && at(hAll, 'sp低') < at(hAll, 'rp高'))) bad('roster: in 全部 the pitchers are SP first (by overall), then RP');
-  if (!(at(hAll, '>1b<') < at(hAll, '>ss<') && at(hAll, '>lf<') < at(hAll, '>cf<'))) bad('roster: inside a group, overall high to low');
+  /* #1455 part 3: 球團 (一軍) is the same two-layer rows as 二軍: rows by default (投手 first), 篩選 closed, the card opens in place on a tap */
+  const at = (h, s) => h.indexOf(s, h.indexOf('<section class="team'));
+  const hAll = render('teams', d, '', 'x'), nm = h => [...h.matchAll(/<b class="nm">([^<]+)/g)].map(m => m[1].trim()).join()   /* a 稱號 badge (#1297) may follow the name inside the same <b> */;
+  const seg = hAll.match(/<nav class="seg"[^>]*>(.*?)<\/nav>/)?.[1] || '';
+  if (!seg.includes('href="#teams/x/p"') || !seg.includes('href="#teams/x/b"') || !/投手<i class="num">3<\/i>/.test(seg) || !/野手<i class="num">6<\/i>/.test(seg)) bad('roster: a two-way 投手 N / 野手 N switch that keeps the open team in the hash');
+  if (/<details class="fl2" open/.test(hAll) || !/<details class="fl2"><summary>篩選/.test(hAll) || /class="grp"/.test(hAll)) bad('roster: 篩選 starts closed and there are no old groups');
+  if (FILTERS.map(f => f[1]).join() !== '全部,投手,捕手,內野手,外野手') bad('roster: the filter set is unchanged');
+  if (nm(hAll) !== 'sp高,sp低,rp高' || !(at(hAll, 'sp高') < at(hAll, 'sp低') && at(hAll, 'sp低') < at(hAll, 'rp高'))) bad(`roster: pitchers first, SP first then by 綜合 (got ${nm(hAll)})`);
   const only = f => render('teams', d, '', 'x', f);
-  const pl = only('p'), nm = h => [...h.matchAll(/<b class="nm">([^<]+)<\/b>/g)].map(m => m[1]).join();
-  if (nm(pl) !== 'rp高,sp高,sp低' || /class="grp"/.test(pl)) bad(`roster: a filter shows only its group, overall high to low (got ${nm(pl)})`);
-  if (nm(only('c')) !== 'cc' || nm(only('if')) !== '1b,ss' || nm(only('of')) !== 'lf,cf') bad('roster: 捕手, 內野手 and 外野手 filters show only their positions');
-  if (nm(only('nope')) !== nm(hAll)) bad('roster: an unknown filter reads as 全部');
-  const c1 = hAll.match(/data-id="ss"[\s\S]*?<\/a>/)[0];
-  if (!/<b class="ov num">80<\/b>/.test(c1) || !/<span class="no">#5<\/span>/.test(c1) || /class="ov num">5</.test(c1)) bad('roster: the big number is 綜合 (overall), the jersey number is the small one in the corner');
-  if (!c1.includes('SS') || !c1.includes('右打') || !c1.includes('25 歲') || /<img/.test(hAll)) bad('roster: card shows position, bats/throws and age, and no photo');
-  if (!/data-id="sp高"[\s\S]*?右投/.test(hAll)) bad('roster: a pitcher card says 投, a batter card 打');
-  if (/class="ab"/.test(hAll) || !hAll.includes('href="#teams/x/all/ss"')) bad('roster: nothing is open by default; a card is a link that opens it');
-  const op = render('teams', d, '', 'x', 'all', 'ss');
-  if ((op.match(/class="ab"/g) || []).length !== 1 || !/data-id="ss"[\s\S]*?class="ab"[\s\S]*?打擊[\s\S]*?長打/.test(op) || /球威/.test(op.slice(op.indexOf('data-id="ss"'), op.indexOf('data-id="1b"') > op.indexOf('data-id="ss"') ? op.indexOf('data-id="1b"') : undefined).split('class="ab"')[1] || '')) bad('roster: the open card shows its own ability keys (batter keys for a batter)');
-  /* #379: the open card (only it) shows the temperament: the stored one, else the id default from league/temper.js */
+  if (nm(only('b')) !== 'dh,1b,ss,lf,cf,cc' || nm(only('c')) !== 'cc' || nm(only('if')) !== '1b,ss' || nm(only('of')) !== 'lf,cf') bad(`roster: 野手 (all, by 綜合), 捕手, 內野手 and 外野手 filters show only their positions (got ${nm(only('b'))})`);
+  if (nm(only('nope')) !== nm(hAll) || nm(only('all')) !== nm(hAll)) bad('roster: an unknown filter or the old `all` reads as 投手');
+  const c1 = only('if').match(/<li class="mr"[^>]*data-id="ss"[\s\S]*?<\/a>/)[0];
+  if (!/<span class="v num">80<\/span>/.test(c1) || !/class="bar/.test(c1) || /<img/.test(hAll) || /<table/.test(hAll)) bad('roster: a row = rank, name, a bar, the 綜合 number; no photo, no table');
+  if (/class="bc"/.test(hAll) || !hAll.includes('href="#teams/x/p/sp%E9%AB%98"')) bad('roster: nothing is open by default; a row is a link that opens it');
+  const op = render('teams', d, '', 'x', 'b', 'ss');
+  if ((op.match(/class="bc"/g) || []).length !== 1 || !/data-id="ss"[\s\S]*?aria-expanded="true"[\s\S]*?class="bc"[\s\S]*?打擊[\s\S]*?長打/.test(op) || /球威/.test(op)) bad('roster: the open row shows his own ball card (batter: his keys), only one open');
   { const tm = h => [...h.matchAll(/<p class="tmp">脾氣 <b>([^<]+)<\/b><\/p>/g)].map(m => m[1]);
-    if (tm(hAll).length || tm(op).length !== 1 || tm(op)[0] !== temperOf({ id: 'ss' })) bad(`roster: only the open card shows 脾氣, the id default (got ${tm(op)})`);
+    if (tm(hAll).length || tm(op).length !== 1 || tm(op)[0] !== temperOf({ id: 'ss' })) bad(`roster: only the open row shows 脾氣, the id default (got ${tm(op)})`);
     const dT = { ...d, players: { ...d.players, ss: { ...d.players.ss, temper: '火爆' } } }, dB = { ...d, players: { ...d.players, ss: { ...d.players.ss, temper: 'angry' } } };
-    if (tm(render('teams', dT, '', 'x', 'all', 'ss'))[0] !== '火爆' || tm(render('teams', dB, '', 'x', 'all', 'ss'))[0] !== temperOf({ id: 'ss' })) bad('roster: a stored temperament is shown, an invalid one falls back to the id default'); }
-  if (!op.includes('href="#teams/x/all"') || op.includes('href="#teams/x/all/ss"')) bad('roster: the open card links back to the list (tap again closes)');
-  if (!/球威[\s\S]*?控球/.test(render('teams', d, '', 'x', 'p', 'sp高')) || (render('teams', d, '', 'x', 'p', 'cc').match(/class="ab"/g) || []).length) bad('roster: a pitcher opens pitcher keys; a card hidden by the filter stays closed');
+    if (tm(render('teams', dT, '', 'x', 'b', 'ss'))[0] !== '火爆' || tm(render('teams', dB, '', 'x', 'b', 'ss'))[0] !== temperOf({ id: 'ss' })) bad('roster: a stored temperament is shown, an invalid one falls back to the id default'); }
+  if (!op.includes('href="#teams/x/b"') || op.includes('href="#teams/x/b/ss"')) bad('roster: the open row links back to the list (tap again closes)');
+  if (!/球威[\s\S]*?控球/.test(render('teams', d, '', 'x', 'p', 'sp高')) || (render('teams', d, '', 'x', 'p', 'cc').match(/class="bc"/g) || []).length !== 1 || /球威/.test(render('teams', d, '', 'x', 'p', 'cc'))) bad('roster: a pitcher opens pitcher keys; a link to a player the filter would hide opens him under his own kind (batter keys)');
   const dCatch = build(all.filter(n => n !== 'cc'));
-  if (heads(render('teams', dCatch, '', 'x')).includes('捕手') || nm(render('teams', dCatch, '', 'x', 'c')) !== '') bad('roster: a roster with no catcher shows no 捕手 heading');
-  if (!/class="empty"/.test(render('teams', dCatch, '', 'x', 'c'))) bad('roster: an empty filter says so');
+  if (nm(render('teams', dCatch, '', 'x', 'c')) !== '' || !/class="empty"/.test(render('teams', dCatch, '', 'x', 'c'))) bad('roster: an empty filter says so');
   const fa = render('fa', combine({ teams: [], players: Object.fromEntries(list.slice(0, 5).map(([n, p]) => [n, { ...p, tier: 3, team: null }])) }), '', 'p');
   if (!fa.includes('class="flt"') || !fa.includes('href="#fa/p"') || nm(fa) !== 'rp高,sp高,sp低' || !/data-id="sp高"[\s\S]*href="#fa\/p\/sp%E9%AB%98"/.test(fa) || /<table/.test(fa)) bad('自由市場 uses the same cards, filter and hash (#fa/<filter>/<id>)');
   const mi = render('minors', combine({ teams: [{ id: 'x', name: '甲隊', roster: [] }], players: Object.fromEntries(list.map(([n, p]) => [n, { ...p, tier: 2 }])) }), '', 'if');
@@ -122,7 +118,7 @@ if (safeUrl('data:text/html,x') || safeUrl('JavaScript:x') || !safeUrl('https://
 {
   const h = render('home', full), tie = combine({ teams: { teams: [{ id: 'a', name: 'A隊', record: { w: 2, l: 0 } }, { id: 'b', name: 'B隊', record: { w: 1, l: 1 } }, { id: 'c', name: 'C隊', record: { w: 1, l: 1 } }, { id: 'd', name: 'D隊', record: { w: 0, l: 2 } }] } });
   const ranks = x => [...render('home', x).matchAll(/class="num rk">(\d+)</g)].map(m => m[1]).join();
-  if (!h.includes('class="hero"') || !/class="eyebrow">2026-11-22</.test(h) || !render('home', combine({ teams: { teams: teamList }, games: [games[0]] })).includes('href="play.html">進球場<') || !h.includes('href="play.html">進球場<') || h.includes('看重點影片') || !h.includes('href="agent.html"') || !h.includes('>我的球員<')) bad('home: hero shows the newest game, 進球場 (the game page when the replay link is unsafe) and the join card; no highlight link without a highlight');
+  if (!h.includes('class="hero"') || !/class="eyebrow">2026-11-22</.test(h) || !render('home', combine({ teams: { teams: teamList }, games: [games[0]] })).includes('href="play.html">進球場<') || !h.includes('href="play.html">進球場<') || h.includes('看重點影片') || !h.includes('href="agent.html">建立我的球員<')) bad('home: hero shows the newest game, 進球場 (the game page when the replay link is unsafe) and 建立我的球員; no highlight link without a highlight');
   /* #1025: one primary button on the front page, 進球場, first in the page; every other link comes after it */
   for (const [x, nm] of [[h, 'full'], [render('home', none), 'no data'], [render('home', noTier), 'no games']]) {
     const prim = [...x.matchAll(/<a class="btn( go)?"[^>]*>([^<]*)</g)];
@@ -135,7 +131,16 @@ if (safeUrl('data:text/html,x') || safeUrl('JavaScript:x') || !safeUrl('https://
   const noGames = render('home', noTier), noTeams = render('home', combine({ games })), nothing = render('home', none);
   if (/class="hero"|class="vids"/.test(noGames) || !/aria-label="戰績"/.test(noGames)) bad('home: no games hides the hero and the videos');
   if (/aria-label="戰績"|class="hcards"/.test(noTeams) || !/class="hero"/.test(noTeams)) bad('home: no teams hides 戰績 and the team cards');
-  if (!/class="empty"/.test(nothing) || !/class="join"/.test(nothing)) bad('home: no data at all says so and still shows the join card');
+  if (!/class="empty"/.test(nothing) || !nothing.includes('href="agent.html">建立我的球員<')) bad('home: no data at all says so and still offers 建立我的球員');
+  /* #1450 part 2: first screen = one headline, 進球場 + one outline button; with a remembered player his ball card, 我的球員 instead of 建立我的球員, and his strip */
+  const pid = Object.keys(full.players || {})[0];
+  if ((h.match(/<h1 /g) || []).length !== 1 || /class="mine"/.test(h) || !/class="bcard make"/.test(h)) bad('home without a player: one headline, the 建立我的球員 card, no 我的球員 strip');
+  if (pid) {
+    const hm = render('home', full, pid), p = full.players[pid];
+    if (!hm.includes('<a class="btn alt" href="#me">我的球員<') || hm.includes('建立我的球員') || !hm.includes(`<div class="bcard" role="img" aria-label="${p.name.replace(/</g, '&lt;').replace(/>/g, '&gt;')}">`) || !/<section class="mine"[^]*class="do-now" href="guild.html#friendly"/.test(hm)) bad('home with a player: his ball card (name escaped), 我的球員 button, his strip with 打友誼賽');
+    if (hm.includes('<b>王大明</b>')) bad('home with a player: the name must be escaped');
+    if (!hm.includes(`<span class="num">${p.overall}</span>`)) bad('home with a player: the ball card shows his 綜合');
+  }
   if (render('home', combine({ teams: { teams: teamList }, games: [{ ...games[0], replay: 'javascript:alert(1)' }] })).includes('javascript:')) bad('home: unsafe replay link is dropped');
 }
 const real = {}; let any = false;

@@ -106,9 +106,10 @@ button:focus-visible{outline:2px solid #f2c230;outline-offset:2px}
 #note{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);padding:8px 14px;display:none;max-width:90vw;text-align:center}
 /* #1207 part 5: the 預測 end line of a guild 友誼賽 (ui/pick_end.js), shown once the scorebug says 終 */
 #pickEnd{position:fixed;left:50%;bottom:max(72px,calc(env(safe-area-inset-bottom) + 56px));transform:translateX(-50%);padding:8px 14px;max-width:min(90vw,520px);text-align:center;z-index:20}
-/* #1299 part c: 「看他的精華」 on a 友誼賽 once the scorebug says 終, only when the link names the visitor's own player and he has a play (render/pa_start.js clipSearch) */
-#hlEnd{position:fixed;left:50%;bottom:max(124px,calc(env(safe-area-inset-bottom) + 108px));transform:translateX(-50%);padding:8px 16px;min-height:44px;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink);font-weight:700;z-index:20;white-space:nowrap}
-#hlEnd[hidden]{display:none}
+/* #1299 part c: 「看他的精華」 on a 友誼賽 once the scorebug says 終, only when the link names the visitor's own player and he has a play (render/pa_start.js clipSearch).
+   #1449 part 4: id hlMine (it shared id hlEnd with the highlights end card's buttons, so game.js showed this link instead of 再看一次 / 看整場) */
+#hlMine{position:fixed;left:50%;bottom:max(124px,calc(env(safe-area-inset-bottom) + 108px));transform:translateX(-50%);padding:8px 16px;min-height:44px;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink);font-weight:700;z-index:20;white-space:nowrap}
+#hlMine[hidden]{display:none}
 #big{position:fixed;top:30%;left:50%;transform:translate(-50%,-50%);font:700 clamp(40px,8vw,84px)/1 'Barlow Condensed','Noto Sans TC',sans-serif;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.6);pointer-events:none;opacity:0;transition:opacity .4s;white-space:nowrap}
 .over{position:fixed;inset:0;z-index:50;display:grid;place-items:center;overflow:auto;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:radial-gradient(circle at 50% 45%,rgba(7,11,22,.74),rgba(7,11,22,.95));-webkit-backdrop-filter:blur(14px) saturate(.7);backdrop-filter:blur(14px) saturate(.7)}
 /* Intro = a broadcast matchup card: two big team marks with VS between them. Layout idea only, nothing borrowed from any channel. */
@@ -144,14 +145,14 @@ body.studio #bug,body.studio #feed{display:none}#studio.fold .srow.x{display:non
 [hidden]{display:none!important}
 /* Development tools: shown on the dev site and localhost only (ui/site.js sets data-site; tests/site.check.mjs guards the list). */
 html[data-site="production"] .dev-only{display:none!important}
-body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,#pickEnd,#hlEnd){visibility:hidden!important}
+body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,#pickEnd,#hlMine){visibility:hidden!important}
 @media(max-width:700px){#vote{bottom:146px}#sb{flex-direction:column;gap:6px;right:max(12px,env(safe-area-inset-right))}.sit{border-left:0;padding-left:0;grid-template-columns:auto auto auto auto;grid-auto-flow:column}.sit .inn{grid-column:auto;grid-row:auto}.bases{grid-row:auto;grid-column:auto;width:38px;height:38px;transform:scale(.85)}
 #who{top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:auto;max-width:56vw;padding:6px 10px}#matchup{display:none}#pinfo{top:calc(max(12px,env(safe-area-inset-top)) + 214px);max-width:64vw}#feed{bottom:208px;max-width:calc(100vw - 24px);font-size:13px}#vr:disabled{display:none}#feed li:nth-child(n+3){display:none}#tag{display:none}button{font-size:14px;padding:0 10px}}
 #land{position:fixed;top:max(12px,env(safe-area-inset-top));right:calc(max(12px,env(safe-area-inset-right)) + 196px);z-index:6;display:none}
 @media(pointer:coarse){#land{display:inline-block}}
 #landLine{margin:2px 0 0;font-size:14px;opacity:.85;display:flex;gap:8px;align-items:center;justify-content:center}#landLine[hidden],#landChip[hidden]{display:none}
 #landLine button,#landChip button{min-height:32px;padding:2px 10px;font-size:14px;border-radius:10px}
-#landChip{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:6px;align-items:center;padding:4px 8px;font-size:13px;background:rgba(0,0,0,.65);color:#fff;border-radius:12px;white-space:nowrap}
+#landChip{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 52px);left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:6px;align-items:center;padding:4px 8px;font-size:13px;background:rgba(0,0,0,.65);color:#fff;border-radius:12px;white-space:nowrap}
 /* 手機橫放：高度很矮，介面縮小讓球場多露一點 */
 @media(orientation:landscape) and (max-height:520px){#bug{zoom:.72}#tag,#pinfo,#matchup{display:none}#feed{bottom:auto;top:calc(max(8px,env(safe-area-inset-top)) + 44px);max-width:38vw;font-size:12px}#feed li:nth-child(n+3){display:none}
  #who{padding:4px 8px;font-size:12px}button{min-height:36px;font-size:13px;padding:0 9px}.bar{top:calc(max(8px,env(safe-area-inset-top)) + 44px);max-height:calc(100vh - 56px)}#vote{max-width:46vw}}
@@ -159,6 +160,15 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
 @media(orientation:landscape) and (max-height:520px){#bug{zoom:.8;width:min(400px,calc(100vw - 24px));display:grid;grid-template-columns:auto 1fr;align-items:stretch}#bug .r1{grid-template-columns:1fr;min-width:112px}#bug .tm{padding:1px 6px}#bug .tm .lg{width:22px;height:22px}#bug .tm .sc{font-size:24px}
  #bug .r2{padding:2px 8px;gap:6px;justify-content:start}#bug .bin{font-size:26px;min-width:34px}#bug .bs .dia{width:46px;height:32px}#bug .bso{font-size:12px;line-height:1.2}#bug .bso b{width:12px}
  #bug .bb,#bug .bp{grid-row:2;padding:2px 6px;font-size:12px;min-height:20px;text-overflow:ellipsis}#bug .bb{grid-column:1}#bug .bp{grid-column:2}#bug .bb .av,#bug .bb small,#bug .bp .st{display:none}#bug .ft{display:none}}
+/* #1457 part b: phone held upright: the scorebug is one strip on the bottom edge (teams, score, inning, bases, count), nothing over a figure in play;
+   a tap opens the fuller box (#bug.full, ui/layout.js), another tap closes it. The landscape chip sits under the top buttons (above). */
+@media(orientation:portrait) and (max-width:700px){#bug{left:0;right:0;width:auto;border-radius:0;border-width:1px 0 0;box-shadow:none;cursor:pointer}
+ #bug:not(.full){display:flex;align-items:center;background:rgba(11,13,18,.9);padding-bottom:env(safe-area-inset-bottom)}
+ #bug:not(.full) .r1{display:flex;flex:1;min-width:0}#bug:not(.full) .tm{flex:1;min-width:0;padding:3px 6px;gap:4px}#bug:not(.full) .tm .lg{width:20px;height:20px}
+ #bug:not(.full) .tm .tn{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#bug:not(.full) .tm .sc{font-size:22px}
+ #bug:not(.full) .r2{padding:2px 8px 2px 4px;gap:6px}#bug:not(.full) .bin{font-size:22px;min-width:28px}#bug:not(.full) .bs .dia{width:40px;height:28px}
+ #bug:not(.full) .bso{font-size:11px;line-height:1.15}#bug:not(.full) .bso b{width:11px}
+ #bug:not(.full) .bb,#bug:not(.full) .bp,#bug:not(.full) .ft{display:none!important}}
 @media(prefers-reduced-motion:reduce){#feed li{animation:none}#status.live::before{animation:none}}
 </style>
 </head>
@@ -187,7 +197,7 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
 <div id="big"></div>
 <div id="note" class="panel"></div>
 <div id="pickEnd" class="panel" hidden></div>
-<a id="hlEnd" class="panel" hidden><span aria-hidden="true">▶</span>看他的精華</a>
+<a id="hlMine" class="panel" hidden><span aria-hidden="true">▶</span>看他的精華</a>
 <div id="vote" class="panel" hidden></div>
 <button id="bugTag" aria-label="顯示記分板" hidden></button>
 <button id="gear" aria-label="設定">⚙ 設定</button>
@@ -272,11 +282,13 @@ const q=new URLSearchParams(location.search);
 if(q.get('x')&&q.get('pk')){const M=await import('./ui/pick_end.js'),pick=M.parsePick(q.get('pk')),side=M.sideOf(q.get('m'));
   if(pick&&side!==null&&window.READY){await window.READY;const O=window.FRIENDLY&&window.OPENING,score=O&&M.finalOf(O.game&&O.game.ev,side),line=score?M.endLine(pick,score):'';
     const bin=document.getElementById('bin'),box=document.getElementById('pickEnd');
-    if(line&&bin&&box){box.textContent=line;let kept=false;const look=()=>{box.hidden=bin.textContent!=='終';if(!kept&&!box.hidden){kept=true;try{localStorage.setItem(M.LAST_PICK_KEY,JSON.stringify(M.lastRecord(pick,score)))}catch(e){}}};new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});look()}}}
+    if(line&&bin&&box){box.textContent=line;let kept=false,hlDone=false;const look=()=>{box.hidden=!M.resultShown(bin.textContent,hlDone);if(!kept&&!box.hidden){kept=true;try{localStorage.setItem(M.LAST_PICK_KEY,JSON.stringify(M.lastRecord(pick,score)))}catch(e){}}};new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});
+      /* #1449 part 4 (F4): the highlights' end card also shows the result; any jump (再看一次, 看整場, the bar) hides it again until 終 */
+      addEventListener('cloudball:hlend',()=>{hlDone=true;look()});addEventListener('cloudball:seek',()=>{hlDone=false;look()});look()}}}
 /* #1299 part c: the result card's 「看他的精華」. A 友誼賽 (`x=`) not already in a clip whose link names the visitor's own player (`o=` his own
    player, id `own`; a guild game: `me=` his member place, league/practice_guild.js memberSeatId): at 終 a link to the same page + `hl=<id>`
    (his plate appearances / batters faced, skip button). Hidden when he has no play in the game. Display only (rule 10). */
-if(q.get('x')&&!q.get('hl')&&(q.get('o')||q.get('me'))&&window.READY){await window.READY;const O=window.FRIENDLY&&window.OPENING,F=window.FRIENDLY,a=document.getElementById('hlEnd'),bin=document.getElementById('bin');
+if(q.get('x')&&!q.get('hl')&&(q.get('o')||q.get('me'))&&window.READY){await window.READY;const O=window.FRIENDLY&&window.OPENING,F=window.FRIENDLY,a=document.getElementById('hlMine'),bin=document.getElementById('bin');
   if(O&&a&&bin){try{const [M,PG]=await Promise.all([import('./render/pa_start.js'),import('./league/practice_guild.js')]),id=q.get('o')?'own':PG.memberSeatId(q.get('x'),q.get('m'),q.get('me')),
       segs=id?M.paClipSegments(O.game,window.ENGINE.ROSTERS,id,[F.away,F.home]):[],s=segs.length?M.clipSearch(location.search,id):'';
     if(s){a.href=location.pathname+s;const look=()=>{a.hidden=bin.textContent!=='終'};new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});look()}}catch(e){console.warn('看他的精華 off',e)}}}
@@ -284,7 +296,8 @@ if(q.get('x')&&!q.get('hl')&&(q.get('o')||q.get('me'))&&window.READY){await wind
 <script type="module">
 /* The intro line comes straight from league/ and does not wait for three.js. */
 import {TEAMS as LEAGUE_TEAMS} from './league/teams.js';
-const [teamA,teamB]=LEAGUE_TEAMS;
+/* #1449 F6: a 友誼賽 link (x=<away>-<home>-…) plays teams other than the first two: the poster names them */
+const xm=/^(\d+)-(\d+)-/.exec(new URLSearchParams(location.search).get('x')||''),[teamA,teamB]=xm&&LEAGUE_TEAMS[+xm[1]]&&LEAGUE_TEAMS[+xm[2]]?[LEAGUE_TEAMS[+xm[1]],LEAGUE_TEAMS[+xm[2]]]:LEAGUE_TEAMS;
 const pick=document.getElementById('introTeam').children;pick[0].textContent=`我挺${teamA.short}`;pick[1].textContent=`我挺${teamB.short}`;
 /* Poster: away team left, home team right (same order as render/game.js). A logo that fails to load leaves a team-colour tile with the short name. */
 for(const [id,T] of [['sideA',teamA],['sideB',teamB]]){
@@ -336,6 +349,8 @@ window.COMMENTARY=await pComm.catch(halt);window.COMMENTARY_BANK=await pBank;win
 await load('render/game.js').catch(halt);B.mark('game');
 /* #125: the park is compiled and drawn behind the poster before the buttons wake up, so pressing enter never lands on a frozen tab */
 await window.READY;document.getElementById('enter').textContent='進場（開聲音）';
+/* #1449 part 4 (F4): a 預測 game opens on the highlights (result at their end); the full game is the second choice */
+{const hb=document.getElementById('enterHl');if(!hb.hidden){const pe=(await import('./ui/pick_end.js')).pickEntry(location.search);if(pe){const eb=document.getElementById('enter');hb.textContent=pe.hl;eb.textContent=pe.full;hb.classList.add('go');eb.classList.remove('go');eb.before(hb)}}}
 for(const id of ['enter','enterHl','enterMute'])document.getElementById(id).disabled=false;B.mark('button');if(window.BOOTWAIT)BOOTWAIT.hide(document);
 </script>
 </body>

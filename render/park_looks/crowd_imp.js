@@ -2,14 +2,19 @@
  * A few seated figures in plain clothes are baked (at load, from the same body as the players) into one atlas: a column per view
  * angle around the fan, a row per figure and pose. Each fan in crowd_seats.js becomes one camera-facing card that reads its cell.
  * Far away a crowd is coloured, moving noise (owner bar): sitting most of the time, an occasional stand or wave, more when excited.
- * This file: atlas layout, which view a camera sees, a fan's fixed variant and its pose at a time. Wiring into look_b1.js is the next part. */
+ * This file: atlas layout, which view a camera sees, a fan's fixed variant and its pose for an excitement. Wiring into look_b1.js is the next part. */
 export const IMP_VIEWS = 8;                         /* views around the fan; view 0 = seen from straight in front */
 export const IMP_FIGS = 4;                          /* figure variants (build, clothes cut) */
 export const IMP_POSES = ['sit', 'stand', 'wave'];
 export const IMP_CELL = [64, 112], IMP_CELL_PHONE = [32, 56];  /* cell size in px (w, h); the phone step halves it; aspect = cardSpan() */
-/* Pose timing: every fan gets one slot per IMP_CYCLE s at its own phase; at excitement 0 it stands IMP_STAND_BASE of the time,
- * at excitement 1 IMP_STAND_HOT; a share IMP_WAVE_SHARE of the standing time is a wave. Durations in s. */
-export const IMP_CYCLE = 40, IMP_STAND_BASE = .03, IMP_STAND_HOT = .35, IMP_WAVE_SHARE = .4;
+/* Part 14 (owner 12-08 08:48: 「他們可以晃動但不要跳來跳去」): at rest nobody changes pose; fans only sway (crowd_cards.js shader,
+ * IMP_SWAY m at the head, period IMP_SWAY_T s, own phase). Standing / waving follows excitement only: a fan stands while the eased
+ * excitement is above its own threshold, so after a hit the standers rise over ~IMP_EASE s and sit back one by one as it decays.
+ * IMP_STAND_EX = excitement below which nobody stands (look_b1's ambient .0-.3 and the decay tail stay seated); at 1, IMP_STAND_HOT stand;
+ * IMP_WAVE_SHARE of the standers wave (fixed per fan, never toggled). IMP_VIEW_HOLD: a view only changes once the camera is that share of a
+ * view step past the boundary (a drifting or shaking camera no longer flips cards back and forth). */
+export const IMP_STAND_EX = .3, IMP_STAND_HOT = .35, IMP_WAVE_SHARE = .4, IMP_EASE = 1, IMP_VIEW_HOLD = .2;
+export const IMP_SWAY = .04, IMP_SWAY_T = [3, 6];
 const TAU = Math.PI * 2;
 const hash = (i, s) => { let h = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(s, 0xc2b2ae35); h = Math.imul(h ^ h >>> 13, 0x27d4eb2f); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
 const wrap = a => a - TAU * Math.floor((a + Math.PI) / TAU);
@@ -31,19 +36,34 @@ export function viewIndex(x, z, yaw, cx, cz) {
   const rel = wrap(camYaw - yaw);
   return ((Math.round(rel / (TAU / IMP_VIEWS)) % IMP_VIEWS) + IMP_VIEWS) % IMP_VIEWS;
 }
+/* Part 14: viewIndex with hysteresis. prev = the view shown now (-1 = none yet); it stays until the camera is IMP_VIEW_HOLD of a step past
+ * the boundary to a neighbour. */
+export function viewHold(prev, x, z, yaw, cx, cz) {
+  const vi = viewIndex(x, z, yaw, cx, cz);
+  if (prev < 0 || vi === prev) return vi;
+  const step = TAU / IMP_VIEWS, rel = wrap(Math.atan2(cx - x, cz - z) - yaw - prev * step);
+  return Math.abs(rel) > step * (.5 + IMP_VIEW_HOLD) ? vi : prev;
+}
 /* A fan's fixed variant from its index in the seat list: figure, phase in the cycle, and a rank deciding who stands first. */
 export function fanVariant(i, seed = 1421) {
-  return { fig: Math.floor(hash(i, seed) * IMP_FIGS), phase: hash(i, seed + 1) * IMP_CYCLE, rank: hash(i, seed + 2) };
+  return { fig: Math.floor(hash(i, seed) * IMP_FIGS), phase: hash(i, seed + 1) * TAU, rank: hash(i, seed + 2), wave: hash(i, seed + 3) < IMP_WAVE_SHARE };
 }
-/* Pose index at time t (s) and excitement ex (0..1). A fan stands during a window at the start of its cycle whose length grows with ex,
- * so at the same t a louder moment only adds standers: nobody standing sits down because the crowd got louder. */
-export function fanPose(v, t, ex = 0) {
-  const e = Math.min(1, Math.max(0, ex)), share = IMP_STAND_BASE + (IMP_STAND_HOT - IMP_STAND_BASE) * e;
-  const u = ((t + v.phase) % IMP_CYCLE + IMP_CYCLE) % IMP_CYCLE / IMP_CYCLE;
-  const len = share * (.5 + v.rank);                 /* 0.5x..1.5x the share: some fans stand longer than others */
-  if (u >= len) return 0;
-  return u < len * IMP_WAVE_SHARE ? 2 : 1;
+/* Pose index from the eased excitement ex (0..1) only, never from the clock: the share standing grows from 0 at IMP_STAND_EX to
+ * IMP_STAND_HOT at 1, by rank, so more excitement only adds standers and a steady ex never changes anyone's pose. */
+export function fanPose(v, ex = 0) {
+  const e = (Math.min(1, Math.max(0, ex)) - IMP_STAND_EX) / (1 - IMP_STAND_EX);
+  if (!(v.rank < IMP_STAND_HOT * e)) return 0;
+  return v.wave ? 2 : 1;
 }
+/* The excitement the cards follow: moves toward ex at most dt / IMP_EASE per update, so a roar (ex jumps to .6 or 1) brings the
+ * standers up over about IMP_EASE s instead of in one frame. */
+export function easeExcite(prev, ex, dt) {
+  const k = Math.max(0, dt) / IMP_EASE;
+  return prev + Math.max(-k, Math.min(k, ex - prev));
+}
+/* Sway of a fan at time t (s): lateral offset of the head in m (the card leans, the feet stay). Same formula as crowd_cards.js's shader. */
+export function swayPeriod(v) { return IMP_SWAY_T[0] + (IMP_SWAY_T[1] - IMP_SWAY_T[0]) * v.rank; }
+export function fanSway(v, t) { return IMP_SWAY * Math.sin(t * TAU / swayPeriod(v) + v.phase); }
 
 /* Part 7: the card and the figures baked into it. A card is IMP_CARD [w, h] m, its bottom on the fan's seat plane (crowd_seats.js y),
  * centred on the seat; the cell's pixels map onto it 1:1 (same aspect as IMP_CELL). */
@@ -89,11 +109,16 @@ export function figureParts(fig, p) {
   for (const q of out) if (q.m === 'skin' && q.k === 'ball') q.tone = SKIN_I[fig];
   return out;
 }
-/* The atlas cell a fan shows: view from the camera, row from its variant and pose. Returns [u0, v0] (cell size = 1 / atlasSize cols, rows). */
-export function fanCell(v, x, z, yaw, cx, cz, t, ex) {
-  const c = atlasCell(v.fig, fanPose(v, t, ex), viewIndex(x, z, yaw, cx, cz));
-  return [c[0], c[1]];
+/* The atlas cell a fan shows: view from the camera (held, viewHold), row from its variant and pose. Returns [u0, v0, view]
+ * (cell size = 1 / atlasSize cols, rows); pass the view back as prev next time. */
+export function fanCell(v, x, z, yaw, cx, cz, ex, prev = -1) {
+  const view = viewHold(prev, x, z, yaw, cx, cz), c = atlasCell(v.fig, fanPose(v, ex), view);
+  return [c[0], c[1], view];
 }
+/* Part 14 (owner 12-08: the crowd was upside down): three r186 samples a render-target texture with v = 0 at the top of the rendered
+ * image on both backends (TextureNode flips v on WebGL to match WebGPU), while atlasCell's v runs up. rtV maps atlasCell v to the
+ * render target's v. Seen on swiftshader WebGL and WebGPU: render/tools/crowd_flip_probe.py. */
+export function rtV(v) { return 1 - v; }
 
 /* Part 8: the same cards in play.html. game.js keeps its own fan list (people: world wx, wy, wz = row floor under the seat, ry = body yaw with the
  * front on local +z as viewIndex, k = scale, shirt = sRGB hex). gameFans turns it into crowd_seats.js's layout (x, y, z, yaw, shirt slot, scale)

@@ -230,11 +230,28 @@ export function makeKit(jersey) {
 /* Team marks (#204 item 2): logo decal material per team (assets/logos/<id>_128.webp), family name above the back number */
 let LOGO_BASE = './assets/';
 const logoMats = new Map(), nameMats = new Map();
-const decalMat = map => new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: .4, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+/* #1457 d: the logo files keep near-black RGB under their transparent pixels, so the mip chain darkened the mark and a hard alphaTest .4 on the
+ * smeared low-mip alpha drew it as a solid dark rectangle with noisy edges at phone size. Fix: bleed the logo's own mean colour into the clear
+ * pixels (low mips then average toward the mark's colour) and blend the soft alpha instead of cutting it; DECAL_ALPHA_CUT only drops empty texels. */
+export const DECAL_ALPHA_CUT = .04;
+export function bleedLogo(px) {   /* px: RGBA bytes (straight alpha), changed in place: every texel with alpha 0 takes the alpha-weighted mean RGB */
+  let r = 0, g = 0, b = 0, w = 0;
+  for (let i = 0; i < px.length; i += 4) { const a = px[i + 3]; r += px[i] * a; g += px[i + 1] * a; b += px[i + 2] * a; w += a }
+  if (!w) return px; r = Math.round(r / w); g = Math.round(g / w); b = Math.round(b / w);
+  for (let i = 0; i < px.length; i += 4) if (!px[i + 3]) { px[i] = r; px[i + 1] = g; px[i + 2] = b }
+  return px;
+}
+function bledImage(im) {
+  try {
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height); bleedLogo(d.data); g.putImageData(d, 0, 0); return c;
+  } catch { return im }   /* no 2D canvas or a tainted image: keep the file as it is */
+}
+const decalMat = map => new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: DECAL_ALPHA_CUT, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 function logoMat(id) {
   let m = logoMats.get(id); if (m) return m;
-  const t = new THREE.TextureLoader().load(LOGO_BASE + 'logos/' + id + '_128.webp', () => { m.visible = true }); t.colorSpace = THREE.SRGBColorSpace;
-  m = decalMat(t); m.visible = false; logoMats.set(id, m); return m;   /* Hidden until the image is in (no black square) */
+  const t = new THREE.TextureLoader().load(LOGO_BASE + 'logos/' + id + '_128.webp', tx => { tx.image = bledImage(tx.image); tx.needsUpdate = true; m.visible = true });
+  t.colorSpace = THREE.SRGBColorSpace; m = decalMat(t); m.visible = false; logoMats.set(id, m); return m;   /* Hidden until the image is in (no black square) */
 }
 export const NAME_PX = [256, 64], NAME_FONT_PX = 56, NAME_STROKE_PX = 8;
 function nameMat(nm, ink) {

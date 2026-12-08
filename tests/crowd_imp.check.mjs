@@ -1,8 +1,8 @@
 /* #1421 D: the impostor crowd plan (render/park_looks/crowd_imp.js, plain Node). Atlas cells tile [0,1] without overlap; a camera straight
  * in front of a fan sees view 0, behind it view IMP_VIEWS/2, and views step evenly around; variants are fixed per fan; the crowd mostly
- * sits when quiet (stand share near IMP_STAND_BASE), stands far more when excited, waves are part of standing, and more excitement never
- * sits anyone down. static.mjs runs this file. Usage: node tests/crowd_imp.check.mjs */
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_BASE, IMP_STAND_HOT, atlasSize, atlasCell, viewIndex, fanVariant, fanPose, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx } from '../render/park_looks/crowd_imp.js';
+ * never changes pose at rest (part 14, owner 12-08: sway, no jumping), stands ~IMP_STAND_HOT when excited, eased over ~IMP_EASE s, waves
+ * are part of standing, more excitement never sits anyone down, the view is held near a boundary, and the render-target v runs down. static.mjs runs this file. Usage: node tests/crowd_imp.check.mjs */
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_EX, IMP_STAND_HOT, IMP_EASE, IMP_SWAY, IMP_VIEW_HOLD, atlasSize, atlasCell, viewIndex, viewHold, fanVariant, fanPose, easeExcite, fanSway, rtV, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx } from '../render/park_looks/crowd_imp.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 const near = (a, c, e = 1e-9) => Math.abs(a - c) < e;
@@ -31,16 +31,36 @@ if (front / N < .98) b(`only ${(100 * front / N).toFixed(0)}% of fans show their
 const V = Array.from({ length: 4000 }, (_, i) => fanVariant(i));
 if (V.some((v, i) => JSON.stringify(v) !== JSON.stringify(fanVariant(i)))) b('variants not fixed');
 for (let f = 0; f < IMP_FIGS; f++) { const n = V.filter(v => v.fig === f).length; if (n < 4000 / IMP_FIGS * .8) b(`figure ${f} used ${n} times`); }
-/* poses */
-const share = ex => { let st = 0, wv = 0, n = 0; for (let t = 0; t < 40; t += .5) for (const v of V) { const p = fanPose(v, t, ex); n++; if (p) st++; if (p === 2) wv++; } return [st / n, wv / n]; };
-const [q, qw] = share(0), [h, hw] = share(1);
-if (Math.abs(q - IMP_STAND_BASE) > .01) b(`quiet stand share ${q.toFixed(3)} not ~${IMP_STAND_BASE}`);
+/* poses (part 14): from excitement only */
+const share = ex => { let st = 0, wv = 0; for (const v of V) { const p = fanPose(v, ex); if (p) st++; if (p === 2) wv++; } return [st / V.length, wv / V.length]; };
+const [q, qw] = share(0), [h, hw] = share(1), [lo] = share(IMP_STAND_EX);
+if (q !== 0 || lo !== 0) b(`quiet stand share ${q} / at IMP_STAND_EX ${lo}, want 0`);
 if (Math.abs(h - IMP_STAND_HOT) > .03) b(`excited stand share ${h.toFixed(3)} not ~${IMP_STAND_HOT}`);
-if (!(qw > 0 && qw < q && hw > 0 && hw < h)) b(`waves ${qw.toFixed(3)} / ${hw.toFixed(3)} not a part of standing`);
-for (let i = 0; i < 500; i++) for (let t = 0; t < 40; t += 1.3) {
-  const v = V[i]; let prev = 0;
-  for (const ex of [0, .25, .5, .75, 1]) { const s = fanPose(v, t, ex) > 0 ? 1 : 0; if (s < prev) { b(`fan ${i} sits down at t ${t} when ex rises to ${ex}`); break; } prev = s; }
-}
+if (!(hw > 0 && hw < h)) b(`waves ${hw.toFixed(3)} not a part of standing ${h.toFixed(3)}`);
+for (let i = 0; i < 500; i++) { const v = V[i]; let prev = 0;
+  for (let ex = 0; ex <= 1; ex += .05) { const p = fanPose(v, ex); if (p && prev && p !== prev) { b(`fan ${i} switches stand/wave at ex ${ex.toFixed(2)}`); break; } if ((p > 0) < (prev > 0)) { b(`fan ${i} sits down when ex rises to ${ex.toFixed(2)}`); break; } prev = p; } }
+/* a game at rest: cards updated 4x a second for 60 s with look_b1's ambient excitement and play.html's quiet 0: no cell ever changes */
+{ let flips = 0; const cam = t => [Math.sin(t / 7) * .4, 3 + Math.cos(t / 5) * .3];   /* a drifting, slightly shaking camera */
+  for (const exf of [() => 0, t => .15 + .15 * Math.sin(t / 23)]) for (let i = 0; i < 300; i++) {
+    const x = (i % 30) * 1.1 - 16, z = -38 - Math.floor(i / 30) * .9, yaw = Math.PI + (i % 7 - 3) * .05;
+    let e = 0, prev = -1, pc = null;
+    for (let t = 0; t < 60; t += .25) { e = easeExcite(e, exf(t), .25); const [cx, cz] = cam(t), c = fanCell(V[i], x, z, yaw, cx, cz, e, prev); prev = c[2]; const k = c[0] + ',' + c[1]; if (pc && k !== pc) flips++; pc = k; } }
+  if (flips) b(`${flips} card changes at rest (fans must not jump)`); }
+/* a roar (ex 1, decaying .12/s as game.js): standers rise over ~IMP_EASE s, not in one update, and are all seated again once it fades */
+{ let e = 0; const up = []; for (let t = 0; t <= 12; t += .25) { const ex = Math.max(0, 1 - .12 * t); e = easeExcite(e, ex, .25); up.push(V.filter(v => fanPose(v, e)).length / V.length); }
+  const first = up.findIndex(x => x > 0), peak = up.indexOf(Math.max(...up));
+  if (!(first >= 0 && (peak - first + 1) * .25 >= IMP_EASE * .5)) b(`standing jumps up in ${(peak - first + 1) * .25} s, want ~${IMP_EASE} s`);
+  if (up[up.length - 1] !== 0) b(`still ${up[up.length - 1]} standing 12 s after a roar`); }
+/* view hold: near a boundary the view does not flip back and forth; far past it, it changes */
+{ const step = 2 * Math.PI / 8, at = a => [Math.sin(a) * 30, Math.cos(a) * 30];
+  const v0 = viewHold(-1, 0, 0, 0, ...at(step * .45)), v1 = viewHold(v0, 0, 0, 0, ...at(step * .55)), v2 = viewHold(v0, 0, 0, 0, ...at(step * (.5 + IMP_VIEW_HOLD + .05)));
+  if (v0 !== 0 || v1 !== 0 || v2 !== 1) b(`viewHold ${v0} ${v1} ${v2}, want 0 0 1`); }
+/* sway: small, fan-specific, continuous */
+{ let mx = 0, jump = 0; for (const v of V.slice(0, 50)) for (let t = 0; t < 10; t += 1 / 60) { mx = Math.max(mx, Math.abs(fanSway(v, t))); jump = Math.max(jump, Math.abs(fanSway(v, t + 1 / 60) - fanSway(v, t))); }
+  if (!(mx > IMP_SWAY * .9 && mx <= IMP_SWAY + 1e-12 && IMP_SWAY <= .06 && jump < .005)) b(`sway max ${mx} m, step ${jump} m per frame`);
+  if (fanSway(V[0], 3) === fanSway(V[1], 3)) b('fans sway in phase'); }
+/* render-target v (owner 12-08: upside down): the top row's cell maps to the top of the rendered image (rt v near 0) */
+{ const [, v0, , v1] = atlasCell(0, 0, 0); if (!(rtV(v1) < 1e-9 && near(rtV(v0), 1 / atlasSize().rows, 1e-9))) b(`rtV top row ${rtV(v1)}..${rtV(v0)}`); }
 /* part 7: every figure fits its card in every view (turned about y), sits on the seat plane, has a shirt; sit < stand < wave in height */
 const top = P => Math.max(...P.map(q => q.c[1] + (q.k === 'box' ? q.s[1] / 2 : q.s[0])));
 if (Math.abs(cardSpan()[0] / cardSpan()[1] - IMP_CELL[0] / IMP_CELL[1]) > 1e-9) b(`card span ${cardSpan()} not the cell aspect`);
@@ -57,7 +77,7 @@ for (let f = 0; f < IMP_FIGS; f++) {
   });
   if (!(top(T[0]) < top(T[1]) && top(T[1]) < top(T[2]))) b(`figure ${f} heights sit ${top(T[0])} stand ${top(T[1])} wave ${top(T[2])}`);
 }
-{ const v = fanVariant(7), c = fanCell(v, 3, -40, 0, 3, 0, 5, .3), e = atlasCell(v.fig, fanPose(v, 5, .3), viewIndex(3, -40, 0, 3, 0)); if (c[0] !== e[0] || c[1] !== e[1]) b('fanCell disagrees with atlasCell'); }
+{ const v = fanVariant(7), c = fanCell(v, 3, -40, 0, 3, 0, .7), e = atlasCell(v.fig, fanPose(v, .7), viewIndex(3, -40, 0, 3, 0)); if (c[0] !== e[0] || c[1] !== e[1]) b('fanCell disagrees with atlasCell'); }
 /* part 8: play.html's fan list -> card layout in the same order (a tier prefix of people = a prefix of cards); sky gain */
 { const ppl = [{ wx: 1, wy: 2, wz: -30, ry: .5, k: 1.04, shirt: 0xc8102e }, { wx: -4, wy: 6.5, wz: -41, ry: -2, k: .97, shirt: 0xffffff }], { A: GA, hex } = gameFans(ppl);
   if (GA.length !== 12 || hex.length !== 2) b(`gameFans sizes ${GA.length} / ${hex.length}`);
@@ -79,4 +99,4 @@ for (let f = 0; f < IMP_FIGS; f++) {
   if (Math.max(kx * s.k, knee, reach) > IMP_CARD[0] / 2) b(`figure ${f}: knee ${knee.toFixed(2)} / hand ${reach.toFixed(2)} m leave the half card`);
 }
 if (bad.length) { console.error('crowd_imp.check FAILED:\n' + bad.join('\n')); process.exit(1); }
-console.log(`crowd_imp.check ok: atlas ${A.w}x${A.h}, phone gutter ${bleedPx(IMP_CELL_PHONE).toFixed(1)} px, stand ${(100 * q).toFixed(1)}% quiet / ${(100 * h).toFixed(1)}% excited, ${(100 * front / N).toFixed(0)}% fronts at home`);
+console.log(`crowd_imp.check ok: atlas ${A.w}x${A.h}, phone gutter ${bleedPx(IMP_CELL_PHONE).toFixed(1)} px, stand ${(100 * q).toFixed(1)}% quiet / ${(100 * h).toFixed(1)}% excited, no change at rest, ${(100 * front / N).toFixed(0)}% fronts at home`);

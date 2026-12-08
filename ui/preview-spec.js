@@ -59,11 +59,13 @@ export const FREE_KIT = { jersey: 0x7d8794, pants: 0xe6e6e6, sock: 0x7d8794, cap
 export const KITS = [{ id: 'free', label: '自由球員' }, ...TEAMS.map(t => ({ id: t.id, label: t.short }))];
 /* #595 part 2: pose buttons. 'stand' is the preview's own standing pose (#439 bat up); 'bat' is the game's batting stance: the mocap swing clip
    render/game.js plays (SWING_CLIP_URL) held at its stance frame (game.js SW_START, the clip time swTime() holds before the load). A batter-only pose.
-   A fielding ready stance is not here: render/ has no such pose yet (fielders stand until they move), so it is skipped, never invented. */
-export const POSES = [{ id: 'stand', label: '站姿' }, { id: 'bat', label: '打擊預備' }];
+   #1444 part 5: 'ready' = the game's fielder's ready stance (render/rest.js restPose 'ready': feet wide, knees bent, trunk forward), for batter and pitcher alike. */
+export const POSES = [{ id: 'stand', label: '站姿' }, { id: 'bat', label: '打擊預備' }, { id: 'ready', label: '守備預備' }];
+export const BAT_ONLY_POSES = ['bat'];
 export const POSE_CLIPS = { bat: { url: 'assets/mocap/swing_124_07.json', t: 1.6 } };
 export const DEFAULT_DRESS = { kit: 'free', cap: true, pose: 'stand' };
-const poseOf = (spec, d) => (spec && spec.kind === 'bat' && POSES.some(p => p.id === (d && d.pose)) ? d.pose : DEFAULT_DRESS.pose);
+export const poseAllowed = (kind, id) => POSES.some(p => p.id === id) && (kind === 'bat' || !BAT_ONLY_POSES.includes(id));
+const poseOf = (spec, d) => (spec && poseAllowed(spec.kind, d && d.pose) ? d.pose : DEFAULT_DRESS.pose);
 export const withDress = (spec, d) => ({ ...spec, kit: KITS.some(k => k.id === (d && d.kit)) ? d.kit : DEFAULT_DRESS.kit, cap: !d || d.cap !== false, pose: poseOf(spec, d) });
 /* #1444: the team the game's setKit paints. A team entry is the game's own object (color, color2, id); the free-agent kit is a team with the grey as colour and no
    id (no logo). The preview paints it with makeKit / setKit, so fabric, piping, belt, letters and cap come out as in the game. */

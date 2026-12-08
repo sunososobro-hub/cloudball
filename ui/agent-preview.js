@@ -6,7 +6,7 @@
  * Kit buttons and a cap toggle (#595 part 1); pose buttons 站姿 / 打擊預備 (#595 part 2: the game's mocap batting stance, clip loaded on first use). #441 part 3: it opens from the front with a close-up of the head; 轉身 shows the back, 全身 / 特寫 switches the frame;
  * drag sideways to turn it by hand (touch-action: pan-y keeps the page scrollable). Nothing moves by itself, so it draws on demand only. */
 import { restPose, CONTACT } from '../render/rest.js';
-import { sameSpec, PREVIEW_OPEN, yawOfSide, flipSide, flipZoom, frameOf, KITS, POSES, POSE_CLIPS, DEFAULT_DRESS, withDress, teamOfKit } from './preview-spec.js';
+import { sameSpec, PREVIEW_OPEN, yawOfSide, flipSide, flipZoom, frameOf, KITS, POSES, POSE_CLIPS, DEFAULT_DRESS, withDress, teamOfKit, poseAllowed } from './preview-spec.js';
 
 const SKIN = 0xc99572;   /* skin is the game's default until #151 decides the look numbers; the kit colours come from ui/preview-spec.js kitPaint (#595) */
 const FOV = 28, MAX_DPR = 2, CAM_RISE = 0.09;
@@ -94,13 +94,15 @@ export function makePreview(host) {
         clips[s.pose] = null;
         PL.loadClip('./' + P.url).then(c => { clips[s.pose] = c; if (cur) { pose(cur); draw(); } }).catch(e => { console.warn('pose clip', e); delete clips[s.pose]; });
       }
+      if (bat) bat.visible = s.pose !== 'ready';
       f.setMocap(clip || null, P ? P.t : 0, clip ? 1 : 0, false, P ? P.t : 0, 0);
       if (clip) f.g.position.y = 0;
       else {   /* #1444: 站姿 = the game's standing with weight (render/rest.js), the weight leg from his key so a row of men does not all lean the same way; the batter keeps his bat arm */
-        f.g.position.y = -restPose(f.rig, 'stand', { key: s.id ?? 'draw:' + (s.seed ?? '') }) * f.k;
-        if (bat) f.arms[1].rotation.x = BAT_ARM_X;
+        const rdy = s.pose === 'ready';   /* #1444 part 5: 守備預備 = the game's fielder ready stance; a batter puts the bat down for it */
+        f.g.position.y = -restPose(f.rig, rdy ? 'ready' : 'stand', { key: s.id ?? 'draw:' + (s.seed ?? '') }) * f.k;
+        if (bat && !rdy) f.arms[1].rotation.x = BAT_ARM_X;
       }
-      const r = 2 * CONTACT.r * f.k; patch.scale.set(r, 1, r);
+      const r = 2 * (s.pose === 'ready' ? CONTACT.rCrouch : CONTACT.r) * f.k; patch.scale.set(r, 1, r);
       if (!bat) return;
       if (clip) {
         f.g.updateMatrixWorld(true); const a = f.handWorld(1, V()), b = f.handWorld(0, V());
@@ -126,7 +128,7 @@ export function makePreview(host) {
     if (!kitBar) return;
     const batter = !spec || spec.kind === 'bat';
     kitBar.querySelectorAll('button').forEach(b => {
-      if (b.dataset.pose) { b.hidden = !batter; b.setAttribute('aria-pressed', String(b.dataset.pose === dressing.pose)); return; }   /* poses are batter-only */
+      if (b.dataset.pose) { b.hidden = !poseAllowed(batter ? 'bat' : 'pit', b.dataset.pose); b.setAttribute('aria-pressed', String(b.dataset.pose === dressing.pose)); return; }   /* 打擊預備 is batter-only */
       b.setAttribute('aria-pressed', String(b.dataset.kit ? b.dataset.kit === dressing.kit : dressing.cap));
     });
   };

@@ -32,6 +32,7 @@ import { callupOf } from './site/train.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
 import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE, SAMPLE_FREE_Q } from './sample-api.js';
 import { freeMine, isFreeGuildId } from '../league/friendly_free.js';
+import { isMemberView, memberTitle, foldMember } from './guild_member.js';   /* #1449 F5: a member's page = team name, 友誼賽, the rest folded */
 import { FRIENDLY_ANCHOR } from './friendly_cta.js';   /* #1449 F1: 打友誼賽 lands on guild.html#friendly; the block is first on the page */   /* #1307 part 3b: a guildless player's 友誼賽 */
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
@@ -167,8 +168,11 @@ async function recordBox(parent, g) {
 let palette = [];   /* the colour choices the server sent with the last GET */
 function showGuild(g, seats = g.seats || GUILD_SEATS) {
   const iAmLeader = g.members.some(m => m.leader && m.me), iAmCoach = g.members.some(m => m.coach && m.me);
+  const member = isMemberView(g), h1 = document.querySelector('header.top h1');
   const s = $('mine'); s.replaceChildren(el('h2', null, g.name));
-  if (g.color && /^#[0-9a-f]{6}$/.test(g.color)) s.firstChild.style.borderLeft = `8px solid ${g.color}`;
+  if (member && h1) { h1.textContent = g.name; document.title = memberTitle(g); s.firstChild.remove(); }   /* #1449 F5: the heading is the team name */
+  const head = member && h1 ? h1 : s.firstChild;
+  if (head && g.color && /^#[0-9a-f]{6}$/.test(g.color)) { head.style.borderLeft = `8px solid ${g.color}`; head.style.paddingLeft = '10px'; }
   const fr = friendlySlot(); s.appendChild(fr);   /* #1449 F1: the 友誼賽 block sits first under the name; it is still built in its old turn below */
   s.appendChild(el('p', 'left', g.base ? `基地球隊：${g.base.name}（球團用這支球隊的名單，隊員加入後取代他的位置）`
     : '隊員到自由市場找；人不夠時，比賽由替補球員補上。'));
@@ -228,6 +232,7 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
     };
     s.appendChild(out);
   }
+  if (member) foldMember(document, s, fr);   /* #1449 F5: management and long notes folded below the 友誼賽 block */
   s.hidden = false; $('maker').hidden = true;
 }
 
