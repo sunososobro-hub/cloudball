@@ -2615,11 +2615,15 @@ addEventListener('keydown',e=>{if(!studio||e.target.tagName==='SELECT')return;if
    0 everything on (desktop) -> 1 phone start: 1.25x resolution, 1024 shadow map -> 2 1x resolution, no post/grass blades/bugs -> 3 no realtime shadows (the contact shadows of #132 stay on every tier).
    Drop one tier whenever the average over FPS_WIN frames exceeds FPS_BUDGET_MS (down only, never up, to avoid flip-flopping); a chosen tier is saved in zu_tier and used as the start next time.
    #236: saved as "tier@ms" and used for TIER_KEEP_MS only, so one bad session (a GPU fault, a busy machine) no longer parks a browser on a low tier for good;
-   an old plain number from before is ignored. */
+   an old plain number from before is ignored.
+   #1465 part 1: render/frameguard.js judges the p75 frame time over 3 s (hitches do not count), sheds render scale (.85, .7) before a tier,
+   steps back up after 20 s of headroom (a tier only if the guard dropped it), and a stored tier lasts 6 h and only on the build that stored it.
+   The old mean-of-90 drop below is only the fallback while frameguard.js has not loaded. ?off=frameguard keeps the old guard. */
+function tierBuild(){const b=window.BOOT&&BOOT.t&&BOOT.t.build;return b&&b!=='?'?String(b):''}/* #1465: a stored tier never survives a new build */
 const IS_MOBILE=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches,FPS_WIN=90,FPS_BUDGET_MS=19,FPS_WARMUP_MS=4000,TIER_MAX=3;
-const TIER_KEEP_MS=2*864e5;/* two days */
-let tierSig=null,envOn=true;/* #1114: declared before setTier can run (a TDZ throw left a half-built stage) */
-let gfxTier=IS_MOBILE?1:0,fpsAcc=0,fpsN=0,fpsAvg=0,tierT0=performance.now();try{const [a,b]=(localStorage.getItem('zu_tier')||'').split('@'),t=+a,at=+b;if(at&&Date.now()-at<TIER_KEEP_MS&&t>gfxTier&&t<=TIER_MAX)gfxTier=t}catch(e){}
+const TIER_KEEP_MS=6*36e5;/* #1465: six hours (was two days) */
+let tierSig=null,envOn=true;var gScale=1,fGuard=null,tierAutoFloor=IS_MOBILE?1:0,fgShown='';/* #1465: render scale of the tier's pixel ratio; tiers above tierAutoFloor were dropped by the guard *//* #1114: declared before setTier can run (a TDZ throw left a half-built stage) */
+let gfxTier=IS_MOBILE?1:0,fpsAcc=0,fpsN=0,fpsAvg=0,tierT0=performance.now();try{const [a,b,bd]=(localStorage.getItem('zu_tier')||'').split('@'),t=+a,at=+b,b0=tierBuild();if(at&&Date.now()-at<TIER_KEEP_MS&&t>gfxTier&&t<=TIER_MAX&&!(bd&&b0&&bd!==b0))gfxTier=t}catch(e){}
 /* ---------- contact shadows (#132) ----------
    Every figure, on every tier (Low included), gets a soft dark patch at the feet plus a fan of six faint long shadows pointing away from the six
    towers, as a night game shows: what keeps players from looking pasted on the grass. Two instanced meshes, no depth write, matrices set each
@@ -2660,10 +2664,12 @@ function tierHudInit(){if(!IS_DEV||tierHud!==null)return;tierHud=false;let on=tr
   el.onclick=ev=>{ev.stopPropagation();el.remove();tierHud=false;try{localStorage.setItem('zu_hud','0')}catch(e){}note('畫質標籤收起來了（網址加 ?hud=1 叫回來）')};
   ($('tag')||document.body).appendChild(el);tierHud=el}
 function tierHudText(){if(tierHud===null)tierHudInit();if(!tierHud)return;
-  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}`;tierHud.textContent=t;
+  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}${gScale<1?`・解析度 ${Math.round(gScale*100)}%`:''}${fGuard&&fGuard.last>0?`・${fGuard.last} ms`:''}`;tierHud.textContent=t;
   tierHud.title=`${gfxMax?`max: ${PP?PP.fx||'-':'no post'} (t TRAA, g SSGI, r SSR, d DoF, m motion blur; - = off)`:`${maxFail?`max failed: ${maxFail}・`:''}0 = 最好、${TIER_MAX} = 最省`}・點一下收起來`}
-function setTier(n){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}`)}catch(e){}
-  renderer.setPixelRatio(gfxMax?devicePixelRatio:Math.min(devicePixelRatio,[2,1.25,1,1][gfxTier]));renderer.setSize(innerWidth,innerHeight);
+function tierRatio(){renderer.setPixelRatio(gfxMax?devicePixelRatio:Math.min(devicePixelRatio,[2,1.25,1,1][gfxTier])*gScale);renderer.setSize(innerWidth,innerHeight)}
+function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}@${tierBuild()}`)}catch(e){}
+  if(!auto){tierAutoFloor=gfxTier;gScale=1;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
+  tierRatio();
   {const sm=gfxMax?MAX_SHADOW_MAP:gfxTier?1024:2048;key.shadow.mapSize.set(sm,sm);key.shadow.radius=gfxMax?MAX_SHADOW_RADIUS:TIER_SHADOW_RADIUS}/* radius is a uniform: no rebuild *//* the shadow node resizes its map from mapSize every frame: a size change needs no rebuild */
   PP=gfxTier>=2||gfxLow||OFF.has('post')?null:(PP&&PP.max===gfxMax&&PP.fx===fxKey()?PP:setupPost());if(!!scene.environment!==gfxMax)skyEnv();
   const sh=gfxTier<3&&!OFF.has('shadowmap');renderer.shadowMap.enabled=sh;key.castShadow=sh;
@@ -2773,10 +2779,20 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
   if(run!==warmRun)return;warming=false;if(!bootReady){BOOT_MARK(`w1/${nObj}`+(run>1?`r${run}`:''));bootCompiled()}/* #236: the newest warm-up wakes the buttons: on max, maxLoad's setTier(0) starts run 2 during the boot and run 1 returns above */entryNote(`w${Math.round(performance.now()-w0)}`);fpsAcc=fpsN=0;tierT0=performance.now()/* the compile is not a slow frame */}
 let ftWin=null;/* #211 item 5: max-tier frame window (avg, worst, p95 ms), render/frametime.js */
 import(new URL('frametime.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{ftWin=M.frameWindow(FPS_WIN)}).catch(err=>console.warn('frame time off',err));
-function fpsTick(dtMs){const ftR=gfxMax&&ftWin?ftWin.push(dtMs):null;fpsAcc+=dtMs;fpsN++;if(fpsN<FPS_WIN)return;fpsAvg=1000/(fpsAcc/fpsN);const avg=fpsAcc/fpsN;fpsAcc=fpsN=0;
+import(new URL('frameguard.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('frameguard'))fGuard=M.frameGuard()}).catch(err=>console.warn('frame guard off',err));
+/* #1465 part 1: one guard step. Scale: new pixel ratio, no shader rebuild. Tier: the old path (setTier), marked auto so the guard may climb back. */
+function guardAct(a){const now=performance.now();
+  if(a.act==='scale'){gScale=a.scale;tierRatio();tierHudText();if(a.scale<1&&!guardAct.said){guardAct.said=1;note(`有點卡，先把解析度降到 ${Math.round(a.scale*100)}%，草地和陰影都留著`)}return}
+  gScale=fGuard.scale;setTier(gfxTier+a.dir,true);tierT0=now;note(a.dir>0?`還是卡，降一級畫質（${gfxTier}/${TIER_MAX}）`:`順了，畫質回到 ${gfxTier}/${TIER_MAX}`)}
+function guardTick(dtMs){if(!fGuard||gfxMax)return;const now=performance.now();
+  if(now-tierT0<=FPS_WARMUP_MS||!$('intro').hidden||document.hidden){fGuard.hold(now);return}/* warm-up, a tier change, the entry card, a hidden tab */
+  const a=fGuard.push(dtMs,now,gfxTier>tierAutoFloor);if(a&&!(a.act==='tier'&&a.dir>0&&gfxTier>=TIER_MAX))guardAct(a);
+  const k=`${fGuard.last}|${gScale}`;if(k!==fgShown){fgShown=k;tierHudText()}}
+function fpsTick(dtMs){guardTick(dtMs);const ftR=gfxMax&&ftWin?ftWin.push(dtMs):null;fpsAcc+=dtMs;fpsN++;if(fpsN<FPS_WIN)return;fpsAvg=1000/(fpsAcc/fpsN);const avg=fpsAcc/fpsN;fpsAcc=fpsN=0;
   if(gfxMax){const B=window.BOOT;if(B&&B.t&&!warming){B.t.ftmax=Math.round(avg*10)/10;if(ftR)B.t.ftw=ftR.worst+'/'+ftR.p95}return}/* #211: max never drops; its frame time (ms, last FPS_WIN frames) goes to boot= */
+  if(fGuard)return;/* #1465: the guard decides (guardTick); this mean-of-90 drop is the fallback until frameguard.js loads */
   if(performance.now()-tierT0>FPS_WARMUP_MS&&$('intro').hidden&&!document.hidden&&avg>FPS_BUDGET_MS&&gfxTier<TIER_MAX){setTier(gfxTier+1);tierT0=performance.now();note(`有點卡，自動降畫質（${gfxTier}/${TIER_MAX}）`)}}
-setTier(gfxMax?0:gfxTier);
+setTier(gfxMax?0:gfxTier,true);/* #1465: a stored drop stays the guard's to undo */
 
 /* ---------- loop ---------- */
 applyLayout();let lastNow=performance.now(),stKey='',outFixed=null,introVis=null;prewarmBodies();
