@@ -10,7 +10,7 @@
   --sans:'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif;--serif:'Noto Serif TC','Songti TC','PMingLiU',serif;--cond:'Barlow Condensed','Noto Sans TC',sans-serif;
   --nf:var(--cond);--hf:var(--serif);
   --t1:33px;--t2:22px;--t3:17px;--t4:16px;--t5:13px;
-  --hero-bg:var(--panel);--sb-bg:var(--ink);--sb-line:rgba(242,238,227,.2);--sb-ink:var(--paper);--win:var(--stub)}
+  --err:#a62b1f;--hero-bg:var(--panel);--sb-bg:var(--ink);--sb-line:rgba(242,238,227,.2);--sb-ink:var(--paper);--win:var(--stub)}
 html{font:400 var(--t4)/1.65 var(--sans)}
 body{background:var(--paper)}
 h1,h2,h3{font-family:var(--serif);font-weight:900}
