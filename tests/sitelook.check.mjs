@@ -44,6 +44,8 @@ for (const page of pages) {
 { const a = readFileSync(path.join(ROOT, 'ui/agent.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); const hex = [...a.matchAll(/#[0-9a-f]{3,8}\b/gi)].map(m => m[0].toLowerCase()).filter(h => !['#fff', '#000a'].includes(h)); if (hex.length) problems.push('ui/agent.css has its own colours: ' + [...new Set(hex)].join(' ')); }
 /* #1450 part 8: ui/site/teams.css (球團 team cards) has no colour literal: tokens only, flat cards (no shadow), type from the scale vars */
 { const t = readFileSync(path.join(ROOT, 'ui/site/teams.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); const lit = [...t.matchAll(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi)].map(m => m[0]); if (lit.length) problems.push('ui/site/teams.css has its own colours: ' + [...new Set(lit)].join(' ')); if (/box-shadow/.test(t)) problems.push('ui/site/teams.css draws a shadow'); if (/font-size:\s*\d/.test(t)) problems.push('ui/site/teams.css sets a px font-size off the token scale'); }
+/* #1450 part 10: ui/guide.css (the shared base) has no colour literal: tokens from ui/site-look.css only */
+{ const t = readFileSync(path.join(ROOT, 'ui/guide.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); const lit = [...t.matchAll(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi)].map(m => m[0]); if (lit.length) problems.push('ui/guide.css has its own colours: ' + [...new Set(lit)].join(' ')); }
 /* the guard itself: it must see a planted dark palette and a missing link */
 if (!paletteOf(':root{color-scheme:dark;--bg:#000}').includes('color-scheme') || !paletteOf(':root{--bg:#000}').includes('--bg')) problems.push('self-test: palette scan missed a planted palette');
 if (problems.length) { console.error('sitelook: FAIL\n' + problems.map(p => '  ' + p).join('\n')); process.exit(1); }
