@@ -128,6 +128,21 @@ export function gameFans(people) {
   people.forEach((f, i) => { A.set([f.wx, f.wy, f.wz, f.ry, 0, f.k], i * 6); hex[i] = f.shirt >>> 0; });
   return { A, hex };
 }
+/* #1465 B item 4 (crowd overdraw): play.html draws a prefix of its fan list per quality tier and when the frame guard sheds crowd cards
+ * (60 % / 35 %). The prefix was a uniform random subset; crowdOrder makes it a weighted one, so the far stands (tiny on screen, every card
+ * an alphaTest quad over the stand) thin out first and the near stands keep their fans. Weight 1 within FAN_NEAR m of the plate, falling
+ * linearly to FAN_FAR_W at FAN_FAR m (outfield stands start at about 111 m, game.js OF_R). Order: exponential race, key = -ln(u) / w
+ * ascending (a prefix is a weighted sample without replacement). Every fan is still drawn at density 1; only who goes first changes. */
+export const FAN_NEAR = 60, FAN_FAR = 115, FAN_FAR_W = .3;
+export function fanWeight(x, z) {
+  const t = Math.min(1, Math.max(0, (Math.hypot(x, z) - FAN_NEAR) / (FAN_FAR - FAN_NEAR)));
+  return 1 + (FAN_FAR_W - 1) * t;
+}
+export function crowdOrder(xz, rnd = Math.random) {
+  const n = xz.length / 2, key = new Float64Array(n), ix = Array.from({ length: n }, (_, i) => i);
+  for (let i = 0; i < n; i++) key[i] = -Math.log(1 - rnd()) / fanWeight(xz[i * 2], xz[i * 2 + 1]);
+  return ix.sort((a, b) => key[a] - key[b]);
+}
 /* Cards are unlit (lighting baked into the atlas under a day key), so play.html scales them with its sky: key + fill of the sky setting over
  * CARD_LIGHT_REF = the afternoon sky's key 2.7 + fill .55 (game.js SKY.afternoon), never above 1, never below CARD_LIGHT_MIN (towers light
  * the stands at night). */
