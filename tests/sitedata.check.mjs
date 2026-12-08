@@ -91,7 +91,7 @@ if (/class="pc/.test(render('teams', full, '', 'nope'))) bad('teams tab: an unkn
   if (nm(only('c')) !== 'cc' || nm(only('if')) !== '1b,ss' || nm(only('of')) !== 'lf,cf') bad('roster: 捕手, 內野手 and 外野手 filters show only their positions');
   if (nm(only('nope')) !== nm(hAll)) bad('roster: an unknown filter reads as 全部');
   const c1 = hAll.match(/data-id="ss"[\s\S]*?<\/a>/)[0];
-  if (!/<b class="ov num">80<\/b>/.test(c1) || !/<span class="no">#5<\/span>/.test(c1) || /class="ov num">5</.test(c1)) bad('roster: the big number is 評價 (overall), the jersey number is the small one in the corner');
+  if (!/<b class="ov num">80<\/b>/.test(c1) || !/<span class="no">#5<\/span>/.test(c1) || /class="ov num">5</.test(c1)) bad('roster: the big number is 綜合 (overall), the jersey number is the small one in the corner');
   if (!c1.includes('SS') || !c1.includes('右打') || !c1.includes('25 歲') || /<img/.test(hAll)) bad('roster: card shows position, bats/throws and age, and no photo');
   if (!/data-id="sp高"[\s\S]*?右投/.test(hAll)) bad('roster: a pitcher card says 投, a batter card 打');
   if (/class="ab"/.test(hAll) || !hAll.includes('href="#teams/x/all/ss"')) bad('roster: nothing is open by default; a card is a link that opens it');
