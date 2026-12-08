@@ -33,7 +33,13 @@ function playerRow(p,pitcher,team){
   r.appendChild(ratingRow('綜合',R.ovr,'ovr'));
   for(const [k,label] of pitcher?PIT_RATINGS:BAT_RATINGS)r.appendChild(ratingRow(label,R[k]));
   r.appendChild(ratingRow('潛力',R.pot,'pot'));
-  const st=stLine(p,pitcher);li.append(who,r);if(st)li.appendChild(st);attachCompare(li,{id:`${team}:${p.num}:${p.name}`,name:p.name,num:p.num,meta:`${team}・${meta}`,kind:pitcher?'pit':'bat',R});return li}
+  /* #1455 part 6: layer one is one row (rank, name, bar, 綜合); the card (abilities, facts, 比較) opens in place on a tap, one at a time per list. */
+  const card=el('div','pcard'),st=stLine(p,pitcher),row=el('button','prow'),bar=el('span','pbar'),fill=el('i'),rk=el('span','rk num'),nm=el('b',null,p.name);
+  card.hidden=true;card.append(who,r);if(st)card.appendChild(st);
+  row.type='button';row.setAttribute('aria-expanded','false');fill.style.width=`${R.ovr/RATING_MAX*100}%`;fill.style.background=barColor(R.ovr);bar.appendChild(fill);
+  row.append(rk,nm,bar,el('b','num ov',R.ovr));
+  row.onclick=()=>{const open=card.hidden,ul=li.parentNode;if(open&&ul)for(const o of ul.querySelectorAll('.pcard:not([hidden])')){o.hidden=true;o.previousSibling.setAttribute('aria-expanded','false')}card.hidden=!open;row.setAttribute('aria-expanded',String(open))};
+  li.append(row,card);attachCompare(li,{id:`${team}:${p.num}:${p.name}`,name:p.name,num:p.num,meta:`${team}・${meta}`,kind:pitcher?'pit':'bat',R});return li}
 /* Dense table (#197): one row per player. cell() = short bar + the number beside it (never colour alone). */
 const cell=(v,cls)=>{const td=el('td',cls),m=el('span','mini'),i=el('i');i.style.width=`${v/RATING_MAX*100}%`;i.style.background=barColor(v);m.appendChild(i);td.append(m,el('b','num',v));return td};
 function tableRow(p,pitcher,team,R,cols,meta){
@@ -59,7 +65,7 @@ function section(title,list,pitcher,team){const blk=el('div','blk'),h=el('h3',nu
   const thead=el('thead');thead.appendChild(hr);tbl.append(thead,tb);tw.appendChild(tbl);
   const rows=list.map((p,i)=>{const R=ratingsOf(p),meta=pitcher?`${ROLE[p.role]||p.role}・${SIDE[p.throws]||''}投`:`${POS[p.pos]||p.pos}・${SIDE[p.hand]||''}打`;
     const [tr,more]=tableRow(p,pitcher,team,R,cols,meta);return {li:playerRow(p,pitcher,team),tr,more,R,i,p}});
-  const sortBy=k=>{rows.sort(isSt.has(k)?(a,b)=>statOrder(GS.val(a.p,pitcher,k),GS.val(b.p,pitcher,k),k)||b.R.ovr-a.R.ovr||a.i-b.i:(a,b)=>b.R[k]-a.R[k]||b.R.ovr-a.R.ovr||a.i-b.i);ul.replaceChildren(...rows.map(x=>x.li));tb.replaceChildren(...rows.flatMap(x=>[x.tr,x.more]));
+  const sortBy=k=>{rows.sort(isSt.has(k)?(a,b)=>statOrder(GS.val(a.p,pitcher,k),GS.val(b.p,pitcher,k),k)||b.R.ovr-a.R.ovr||a.i-b.i:(a,b)=>b.R[k]-a.R[k]||b.R.ovr-a.R.ovr||a.i-b.i);ul.replaceChildren(...rows.map(x=>x.li));rows.forEach((x,n)=>{x.li.firstChild.firstChild.textContent=n+1;});tb.replaceChildren(...rows.flatMap(x=>[x.tr,x.more]));
     for(const b of bar.children)b.setAttribute('aria-pressed',String(b.dataset.k===k));
     for(const th of heads)th.setAttribute('aria-sort',th.firstChild.dataset.k===k?'descending':'none')};
   for(const [k,label] of keys){const b=el('button',null,label);b.type='button';b.dataset.k=k;b.onclick=()=>sortBy(k);bar.appendChild(b)}

@@ -40,7 +40,7 @@ const makeDb = () => {
   return { sql, prepare: t => stmt(t), batch: async list => { const out = []; for (const s of list) out.push(await s.run()); return out; } };
 };
 const HOST = 'https://dev.cloudball-3uy.pages.dev';
-const key = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+const key = (() => { let n = 0; return () => { let h = 0x811c9dc5, out = ''; for (let i = 0; i < 64; i++) { h = Math.imul(h ^ (n * 131 + i * 17 + 1), 0x01000193) >>> 0; out += (h >>> 8 & 255).toString(16).padStart(2, '0').slice(0, 1) + (h >>> 16 & 255).toString(16).padStart(2, '0').slice(1); } n++; return out.slice(0, 64); }; })();   /* fixed key sequence (#1495): the key is the name seed, random keys collided with league names by chance */
 let ipN = 0;
 const call = async (handler, env, { method = 'GET', k, body, host = HOST, q = '' } = {}) => {
   const headers = { 'CF-Connecting-IP': `10.0.0.${++ipN}` }; if (k) headers.authorization = `Bearer ${k}`;

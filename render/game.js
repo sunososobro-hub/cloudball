@@ -5,7 +5,7 @@
 const {simGame,ROSTERS:ROSTERS_ALL,TEAMS,ENGINE_VERSION,mulberry32,FIELD_VAVG,FIELD_REACT,VOTE_WINDOW,FIELD_SPOTS,FIELDER_KEYS,spotXZ,BASES,RELEASE,ARRIVE,CATCH_SNAP,CATCHER_POP,BK_CALL_AT,CHECK_APPEAL_AT,
   runDist,runTime,leadAt,tagLeadAt,LEAD_PRIMARY,fielderStart,SLIDE_D,THROW_MIN,RUN_ACCEL,COVER_REACT,COVER_SPEED,PIVOT_SPEED,runnerTimeline,RUN_SPEED,LD_RETURN_TURN,LEAD_PITCH,BAT_RUN_DELAY,XFER_RUSH}=window.ENGINE;
 const $=id=>document.getElementById(id);
-/* #162: dev-site switches, one per boot suspect, so each can be timed on a real GPU without a PR: ?off=shadows,faces,warm,prog,post,shadowmap,park,par
+/* #162: dev-site switches, one per boot suspect, so each can be timed on a real GPU without a PR: ?off=shadows,shadowdiet,faces,warm,prog,post,shadowmap,park,par
    par = the serial compile (no WARM_PARALLEL phase),
    shadows = #152 contact shadows, faces = #157 head shapes (every player on head 0), warm = no compileAsync (the frames compile it), prog = the old
    PassNode.compileAsync path without the #149 progress callback, post = no post pass, shadowmap = no key-light shadow map, park = #150 shaders off.
@@ -448,7 +448,7 @@ const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_loo
 const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
   if(!groundN)return;const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb),isG=F?F.isGrass:TSL.smoothstep(.02,.12,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
   build(F?F.rgb:base.rgb,isG,TSL.mix(v.dirt,v.grass,isG));m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
-function updateRealGrass(){if(!realGrass)return false;const {M,G}=realGrass,c=M.gameTurf(gfxTier,IS_MOBILE_TURF),n=c.near+c.far+c.edge;/* part 11: edge band + hero zone (turf.js GAME_TURF) */
+function updateRealGrass(){if(!realGrass)return false;const {M,G}=realGrass,c=M.gameTurf(gfxTier,IS_MOBILE_TURF),k=typeof gCounts==='number'?gCounts:1;/* #1465 part 2: the frame guard's count dial */for(const j in c)c[j]=Math.round(c[j]*k);const n=c.near+c.far+c.edge;/* part 11: edge band + hero zone (turf.js GAME_TURF) */
   if(n!==realGrass.n){realGrass.n=n;G.set(c.near,c.far,c.edge);G.group.visible=n>0}if(n<=0)return false;G.uLod.value=M.lodDist(1,camera.fov);return true}
 
 /* ---------- Post-processing: AO (contact shadows) + bloom + vignette + FXAA; lightweight version for the WebGL fallback or phones ---------- */
@@ -509,6 +509,7 @@ const MAX_SHADOW_MAP=4096,MAX_SHADOW_RADIUS=2.5,TIER_SHADOW_RADIUS=1,MAX_AO_RES=
 let maxWish=false;try{if(IS_DEV){const q=new URLSearchParams(location.search).get('q');localStorage.removeItem('zu_max');maxWish=window.MAXGUARD?MAXGUARD.wish(q):q==='max'}}catch(e){}
 let gfxMax=maxWish&&IS_GPU&&HQ&&!gfxLow&&!OFF.has('post');
 if(window.PL&&PL.setCleats&&OFF.has('cleat'))PL.setCleats(false);/* #1421 part 10: ?off=cleat = shoes all dark (before) */
+if(window.PL&&PL.setBeltLoops&&OFF.has('beltloops'))PL.setBeltLoops(false);/* #1421 part 17: ?off=beltloops = belt without loops (before) */
 if(window.PL&&PL.SKIN)PL.SKIN.on=()=>gfxMax;/* #207: the real skin maps follow max (players.js polls it; nothing extra loads while max is off) */
 const maxSave=v=>{maxWish=v};/* #236: no longer remembered (see maxWish) */
 /* the max modules are fetched only when max is on; each one may fail alone (max then keeps FXAA / GTAO / no reflections). ?off=traa,ssgi,ssr skips one on dev; a skipped one is not fetched */
@@ -826,7 +827,26 @@ function figure(m,pm=pants,glove=false,o={}){
   if(!window.PL)return figureBlocky(m,pm,glove);
   const f=PL.makePlayer({jersey:m,pants:pm,sock:m,kit:kitOf(m),skin,glove,head:o.head||'cap',role:o.role,throws:'R',parent:scene});
   if(f.glove)f.glove.traverse(x=>{if(x.isMesh)x.material=leather});
-  return f}
+  if(!OFF.has('shadowdiet'))SHADOW_FIGS.push(f);return f}
+/* #1465 D1(a): shadow-pass draw-call diet. The shadow pass draws one call per material group, so a skinned body with 11 groups cost 11
+   draws a figure (143 of 213 shadow draws in the pitch shot). Each body casts through a one-group twin instead: same skeleton, same vertex
+   buffers, no groups, on SHADOW_LAYER only (the main camera never sees it), so the shadow is the same silhouette for 1 draw. Decal planes
+   (numbers, names, logos) lie on the body and add nothing to its shadow, and parts under SHADOW_MIN_R (hair tufts, buttons: a 2048 map
+   over the 150 m key-light box is 7 cm a texel) cannot show in it: they stop casting. Builds swap the body geometry (setBuild), so the
+   twin follows its source every frame; new gear / caps are picked up by the sweep every SHADOW_SWEEP frames. ?off=shadowdiet = the old pass. */
+const SHADOW_LAYER=7,SHADOW_SWEEP=30,SHADOW_MIN_R=.04,SHADOW_FIGS=[],SHADOW_TWINS=[],twinGeos=new WeakMap();let shadowSweepN=0;
+key.shadow.camera.layers.enable(SHADOW_LAYER);/* a shadow camera with only layer 0 copies the main camera's mask; with layer 7 too it keeps its own */
+function twinGeo(src){let g=twinGeos.get(src);if(g)return g;g=new THREE.BufferGeometry();g.setIndex(src.index);
+  for(const k in src.attributes)g.setAttribute(k,src.attributes[k]);g.boundingSphere=src.boundingSphere;g.boundingBox=src.boundingBox;twinGeos.set(src,g);return g}
+function shadowTwin(m){const t=new THREE.SkinnedMesh(twinGeo(m.geometry),SHADOW_TWIN_MAT);t.layers.set(SHADOW_LAYER);t.castShadow=true;t.receiveShadow=false;
+  t.frustumCulled=false;t.bindMode=m.bindMode;m.add(t);t.bind(m.skeleton,m.bindMatrix);m.castShadow=false;m.userData.shadowTwin=t;SHADOW_TWINS.push([m,t])}
+const SHADOW_TWIN_MAT=new THREE.MeshBasicMaterial({colorWrite:false});
+function shadowDiet(){for(const [m,t] of SHADOW_TWINS){if(t.geometry!==twinGeos.get(m.geometry))t.geometry=twinGeo(m.geometry)}
+  if(shadowSweepN--%SHADOW_SWEEP)return;shadowSweepN=SHADOW_SWEEP-1;
+  for(const f of SHADOW_FIGS)f.g.traverse(o=>{if(!o.isMesh||o.layers.mask===1<<SHADOW_LAYER)return;
+    if(o.isSkinnedMesh&&Array.isArray(o.material)&&o.geometry.groups.length>1&&!o.userData.shadowTwin&&o.skeleton)shadowTwin(o);
+    else if(o.castShadow&&o.geometry&&(o.geometry.type==='PlaneGeometry'||tinyPart(o)))o.castShadow=false})}
+function tinyPart(o){const g=o.geometry;if(!g.boundingSphere)g.computeBoundingSphere();const sc=o.scale;return g.boundingSphere.radius*Math.max(Math.abs(sc.x),Math.abs(sc.y),Math.abs(sc.z))<SHADOW_MIN_R}
 const KITS=new Map(),kitOf=m=>window.PL&&PL.makeKit&&(m===matDef||m===matOff||m===matCo||m===matMgr||m===matBn[0]||m===matBn[1])?KITS.get(m)||KITS.set(m,PL.makeKit(m)).get(m):undefined,paintKit=(m,t)=>{const k=window.PL&&kitOf(m);if(k)PL.setKit(k,TEAMS[t],t===1);else m.color.setHex(TEAMS[t].color)};/* #204: side 1 = home (white), side 0 = road */
 const BODY_OF=(team,name)=>{const R=ROSTERS[team];return R.bat.find(x=>x.name===name)||(R.bench||[]).find(x=>x.name===name)||R.pit.find(x=>x.name===name)};
 /* Body-type weights are snapped to .25 steps so the geometry cache is not one entry per player */
@@ -2626,7 +2646,7 @@ addEventListener('keydown',e=>{if(!studio||e.target.tagName==='SELECT')return;if
 function tierBuild(){const b=window.BOOT&&BOOT.t&&BOOT.t.build;return b&&b!=='?'?String(b):''}/* #1465: a stored tier never survives a new build */
 const IS_MOBILE=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches,FPS_WIN=90,FPS_BUDGET_MS=19,FPS_WARMUP_MS=4000,TIER_MAX=3;
 const TIER_KEEP_MS=6*36e5;/* #1465: six hours (was two days) */
-let tierSig=null,envOn=true;var gScale=1,fGuard=null,tierAutoFloor=IS_MOBILE?1:0,fgShown='';/* #1465: render scale of the tier's pixel ratio; tiers above tierAutoFloor were dropped by the guard *//* #1114: declared before setTier can run (a TDZ throw left a half-built stage) */
+let tierSig=null,envOn=true;var gScale=1,gCounts=1,fGuard=null,tierAutoFloor=IS_MOBILE?1:0,fgShown='';/* #1465: render scale of the tier's pixel ratio; tiers above tierAutoFloor were dropped by the guard *//* #1114: declared before setTier can run (a TDZ throw left a half-built stage) */
 let gfxTier=IS_MOBILE?1:0,fpsAcc=0,fpsN=0,fpsAvg=0,tierT0=performance.now();try{const [a,b,bd]=(localStorage.getItem('zu_tier')||'').split('@'),t=+a,at=+b,b0=tierBuild();if(at&&Date.now()-at<TIER_KEEP_MS&&t>gfxTier&&t<=TIER_MAX&&!(bd&&b0&&bd!==b0))gfxTier=t}catch(e){}
 /* ---------- contact shadows (#132) ----------
    Every figure, on every tier (Low included), gets a soft dark patch at the feet plus a fan of six faint long shadows pointing away from the six
@@ -2668,16 +2688,16 @@ function tierHudInit(){if(!IS_DEV||tierHud!==null)return;tierHud=false;let on=tr
   el.onclick=ev=>{ev.stopPropagation();el.remove();tierHud=false;try{localStorage.setItem('zu_hud','0')}catch(e){}note('畫質標籤收起來了（網址加 ?hud=1 叫回來）')};
   ($('tag')||document.body).appendChild(el);tierHud=el}
 function tierHudText(){if(tierHud===null)tierHudInit();if(!tierHud)return;
-  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}${gScale<1?`・解析度 ${Math.round(gScale*100)}%`:''}${fGuard&&fGuard.last>0?`・${fGuard.last} ms`:''}`;tierHud.textContent=t;
+  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}${gScale<1?`・解析度 ${Math.round(gScale*100)}%`:''}${gCounts<1?`・草/觀眾 ${Math.round(gCounts*100)}%`:''}${fGuard&&fGuard.last>0?`・${fGuard.last} ms`:''}`;tierHud.textContent=t;
   tierHud.title=`${gfxMax?`max: ${PP?PP.fx||'-':'no post'} (t TRAA, g SSGI, r SSR, d DoF, m motion blur; - = off)`:`${maxFail?`max failed: ${maxFail}・`:''}0 = 最好、${TIER_MAX} = 最省`}・點一下收起來`}
-function tierRatio(){renderer.setPixelRatio(gfxMax?devicePixelRatio:Math.min(devicePixelRatio,[2,1.25,1,1][gfxTier])*gScale);renderer.setSize(innerWidth,innerHeight)}
+function tierRatio(){renderer.setPixelRatio(gfxMax?devicePixelRatio:Math.min(devicePixelRatio,[2,1.25,1,1][gfxTier])*(gScale||1));renderer.setSize(innerWidth,innerHeight)}
 function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}@${tierBuild()}`)}catch(e){}
-  if(!auto){tierAutoFloor=gfxTier;gScale=1;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
+  if(!auto){tierAutoFloor=gfxTier;gScale=gCounts=1;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
   tierRatio();
   {const sm=gfxMax?MAX_SHADOW_MAP:gfxTier?1024:2048;key.shadow.mapSize.set(sm,sm);key.shadow.radius=gfxMax?MAX_SHADOW_RADIUS:TIER_SHADOW_RADIUS}/* radius is a uniform: no rebuild *//* the shadow node resizes its map from mapSize every frame: a size change needs no rebuild */
   PP=gfxTier>=2||gfxLow||OFF.has('post')?null:(PP&&PP.max===gfxMax&&PP.fx===fxKey()?PP:setupPost());if(!!scene.environment!==gfxMax)skyEnv();
   const sh=gfxTier<3&&!OFF.has('shadowmap');renderer.shadowMap.enabled=sh;key.castShadow=sh;
-  envOn=gfxTier<2;cloudSet();dampSet();bugs.pts.visible=envOn;setCrowdDensity(CROWD_DENSITY[gfxTier]);if(!envOn)blades.im.visible=false;
+  envOn=gfxTier<2;cloudSet();dampSet();bugs.pts.visible=envOn;setCrowdDensity(CROWD_DENSITY[gfxTier]*(gCounts||1));if(!envOn)blades.im.visible=false;
   /* #133: only shadows on/off and post on/off change the shaders. A drop that changes neither (0->1: resolution, map size, crowd) used to
      rebuild every material and freeze the picture for the whole warm-up, right after the click on a first visit; now it costs nothing. */
   tierHudText();/* #258: before the no-rebuild return below, so every tier change shows */
@@ -2786,12 +2806,13 @@ import(new URL('frametime.js',document.currentScript&&document.currentScript.src
 import(new URL('frameguard.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('frameguard'))fGuard=M.frameGuard()}).catch(err=>console.warn('frame guard off',err));
 /* #1465 part 1: one guard step. Scale: new pixel ratio, no shader rebuild. Tier: the old path (setTier), marked auto so the guard may climb back. */
 function guardAct(a){const now=performance.now();
-  if(a.act==='scale'){gScale=a.scale;tierRatio();tierHudText();if(a.scale<1&&!guardAct.said){guardAct.said=1;note(`有點卡，先把解析度降到 ${Math.round(a.scale*100)}%，草地和陰影都留著`)}return}
-  gScale=fGuard.scale;setTier(gfxTier+a.dir,true);tierT0=now;note(a.dir>0?`還是卡，降一級畫質（${gfxTier}/${TIER_MAX}）`:`順了，畫質回到 ${gfxTier}/${TIER_MAX}`)}
+  if(a.act==='step'){const was=gCounts;if(a.scale!==gScale){gScale=a.scale;tierRatio()}gCounts=a.counts;if(gCounts!==was){setCrowdDensity(CROWD_DENSITY[gfxTier]*gCounts);if(realGrass)realGrass.n=-1}tierHudText();
+    if(a.step&&!(guardAct.said>=(gCounts<1?2:1))){guardAct.said=gCounts<1?2:1;note(gCounts<1?'還是有點卡，草和觀眾先少一點，畫質等級不變':`有點卡，先把解析度降到 ${Math.round(a.scale*100)}%，草地和陰影都留著`)}return}
+  gScale=fGuard.scale;gCounts=fGuard.counts;setTier(gfxTier+a.dir,true);tierT0=now;note(a.dir>0?`還是卡，降一級畫質（${gfxTier}/${TIER_MAX}）`:`順了，畫質回到 ${gfxTier}/${TIER_MAX}`)}
 function guardTick(dtMs){if(!fGuard||gfxMax)return;const now=performance.now();
   if(now-tierT0<=FPS_WARMUP_MS||!$('intro').hidden||document.hidden){fGuard.hold(now);return}/* warm-up, a tier change, the entry card, a hidden tab */
   const a=fGuard.push(dtMs,now,gfxTier>tierAutoFloor);if(a&&!(a.act==='tier'&&a.dir>0&&gfxTier>=TIER_MAX))guardAct(a);
-  const k=`${fGuard.last}|${gScale}`;if(k!==fgShown){fgShown=k;tierHudText()}}
+  const k=`${fGuard.last}|${gScale}|${gCounts}`;if(k!==fgShown){fgShown=k;tierHudText()}}
 function fpsTick(dtMs){guardTick(dtMs);const ftR=gfxMax&&ftWin?ftWin.push(dtMs):null;fpsAcc+=dtMs;fpsN++;if(fpsN<FPS_WIN)return;fpsAvg=1000/(fpsAcc/fpsN);const avg=fpsAcc/fpsN;fpsAcc=fpsN=0;
   if(gfxMax){const B=window.BOOT;if(B&&B.t&&!warming){B.t.ftmax=Math.round(avg*10)/10;if(ftR)B.t.ftw=ftR.worst+'/'+ftR.p95}return}/* #211: max never drops; its frame time (ms, last FPS_WIN frames) goes to boot= */
   if(fGuard)return;/* #1465: the guard decides (guardTick); this mean-of-90 drop is the fallback until frameguard.js loads */
@@ -2823,6 +2844,7 @@ function wearTick(i){
   }catch(e){wearN=n;console.warn('ground wear',e)}
 }
 window.CB_PLATE_UMP=()=>({visible:ump.g.visible,k:curEvent&&curEvent.k,card:!$('intro').hidden});/* #81: read-only hook for tests/smoke/play.mjs */
+window.CB_SCENE=scene;/* #1465 D1: read-only hook for render/tools/drawcount_probe.py (figure draw share) */
 renderer.setAnimationLoop(()=>{
   const now=performance.now(),dtMs=now-lastNow,dt=Math.min(dtMs/1000,.1);lastNow=now;if(!warming)fpsTick(dtMs);if(!bootReady&&warmStarted)bootGaps.push(dtMs);
   if(LIVE_ENABLED&&mode==='live'&&liveStart()!==gameStart&&(Date.now()-gameStart)/1000>game.dur){loadGame(liveStart());cues.clear()}
@@ -2845,7 +2867,7 @@ renderer.setAnimationLoop(()=>{
   const playing=e.k==='P'||e.k==='BRK';drumOn=false;excite=Math.max(0,excite-dt*.12);
   if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden);updateAudio(playing&&$('intro').hidden);placeCamera(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
   warmBarTick(now);if(warming)return;/* the last drawn picture stays up while the materials compile */
-  WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});entryFrame(performance.now());if(warmFramesLeft>0)warmFramesLeft--;
+  if(renderer.shadowMap.enabled&&SHADOW_FIGS.length)shadowDiet();WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});entryFrame(performance.now());if(warmFramesLeft>0)warmFramesLeft--;
   if(readyN<READY_FRAMES){++readyN;BOOT_MARK(`f${readyN}`);if(readyN===READY_FRAMES)readyNow()}
 });
 /* #236: on max one boot warm-up, after maxBoot rebuilt the post for max (setTier before warmStarted compiles nothing); warming=true meanwhile so the loop
