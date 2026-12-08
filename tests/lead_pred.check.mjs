@@ -29,7 +29,7 @@ const makeDb = () => {
   return { sql, prepare: t => stmt(t), batch: async list => { const out = []; for (const s of list) out.push(await s.run()); return out; } };
 };
 const HOST = 'https://dev.cloudball-3uy.pages.dev';
-const key = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+const key = (() => { let n = 0; return () => { let h = 0x811c9dc5, out = ''; for (let i = 0; i < 64; i++) { h = Math.imul(h ^ (n * 131 + i * 17 + 1), 0x01000193) >>> 0; out += (h >>> 8 & 255).toString(16).padStart(2, '0').slice(0, 1) + (h >>> 16 & 255).toString(16).padStart(2, '0').slice(1); } n++; return out.slice(0, 64); }; })();   /* fixed key sequence (#1495): the key is the name seed, random keys collided with league names by chance */
 let ipN = 0;
 const call = async (handler, env, { method = 'GET', k, body, path = '/api/guild' } = {}) => {
   const headers = { 'CF-Connecting-IP': `10.1.0.${++ipN % 250}` }; if (k) headers.authorization = `Bearer ${k}`;
@@ -89,7 +89,9 @@ const at3 = predsRow(), r4 = await pr(kl, { id: 'win', p: 0.55 });
 if (r4.body?.locked !== false || predsRow() !== at3) bad(`lock ${EFFORT_GAMES_FULL + 1} in a day must lock nothing and write nothing`);
 
 /* a 系統工會 member (every fan with a player is seated in one, #916) is not a 領隊 */
-const mk = await call(agents.create, env, { method: 'POST', k: km, body: { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: 0 }, path: '/api/player' });
+const MEMBER = { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 } };
+let mk;   /* a name already taken is skipped by drawing on, as the site does */
+for (let nameDraw = 0; nameDraw <= 999; nameDraw++) { mk = await call(agents.create, env, { method: 'POST', k: km, body: { ...MEMBER, nameDraw }, path: '/api/player' }); if (!(mk.status === 409 && mk.body?.why === 'name')) break; }
 if (mk.status !== 201) bad(`member create: ${mk.status} ${JSON.stringify(mk.body)}`);
 if (mk.status === 201) {
   await call(guild.mine, env, { k: km });
