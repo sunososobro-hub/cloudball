@@ -176,7 +176,8 @@ main h2{margin:0 0 10px;font-size:var(--t3)}
 .pad-x { left: 6px; bottom: 4px; } .pad-y { right: 6px; top: 4px; }
 .pad-hint { min-height: 1.4em; }
 /* #1449 F1: 「打友誼賽」 is a link styled as the primary button */
-a.btn.play-cta{display:inline-flex;align-items:center;text-decoration:none}
+/* #1449 part 11: on the created screen it is the one big action, full width with air before the player card (was a small button touching it) */
+a.btn.play-cta{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;min-height:52px;margin:6px 0 16px;font-size:17px;text-decoration:none}
 
 .place-tomorrow{margin:8px 0 0;font-size:.95em;line-height:1.5}
 .adv{margin:12px 0}
