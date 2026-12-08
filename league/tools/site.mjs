@@ -5,13 +5,15 @@
  *   games.json    [{ id, season, date, home, away, score: [home, away], replay }]
  *
  *   node league/tools/site.mjs           print what would be written (no file is written)
- *   node league/tools/site.mjs --write   write the three files
- *   node league/tools/site.mjs --fans fans.json [--write]   real fans [{ team, player }] replace 系統 二軍 players (#437 part 5)
+ *   node league/tools/site.mjs --write   write the three files (refused once a guild season is closed under league/site/guilds/seasons/,
+ *                 #1310 part 4; add --reset to start the league again from day 1)
+ *   node league/tools/site.mjs --fans fans.json [--write]   real fans [{ team, player }] replace 系統 二軍 players (#437 part 5);
+ *                 a fan who claimed a snapshot player moves that row to his team's 二軍 and drops `player.replaces` (#627 part 8)
  *
  * Export only: it reads the league modules and the recorded games and never changes an ability or a result
  * (rules 10, 11). No randomness, no clock: two runs give the same bytes. tests/leaguesite.check.mjs keeps the files
  * equal to this output, so regenerate them in the same PR as any change to the league modules they come from. */
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { TEAMS } from '../teams.js';
@@ -62,7 +64,7 @@ export function systemSecond(teams = TEAMS, rosters = ROSTERS) {
   return out;
 }
 
-/* #748 part 1: a FULL 二軍 per team (not wired into the export yet, part 2): one batter per position of CREATE.positions (the nine of a lineup,
+/* #748 part 1: a FULL 二軍 per team (the 二軍 of the export since part 2): one batter per position of CREATE.positions (the nine of a lineup,
  * DH included), ROTATION_SIZE starters, then SECOND_BULLPEN relievers (roles cycled over the non-SP roles). Same recipe and seeds as systemSecond
  * (an even spread of the creation budget, names unique in the league), so two calls give the same bytes. */
 export const SECOND_BULLPEN = 4, FULL_SECOND_SEED = 748;
@@ -80,6 +82,32 @@ export function fullSecond(teams = TEAMS, rosters = ROSTERS) {
       for (let n = 0; ; n++) { made = makePlayer(seed, { ...c, nameDraw: n }); if (!taken.has(made.player.name)) break; }
       taken.add(made.player.name);
       return { ...made.player, system: true };
+    });
+  });
+  return out;
+}
+
+/* #748 part 2: after the turnover seasons of the day-1 snapshot a team's 二軍 is lopsided (call-ups and releases took players, rookies went to
+ * the least-filled position), so it may not field a lineup. topUpSecond adds 系統 players (the fullSecond recipe, a fresh seed per slot, names and
+ * ids unique in the league) until every team has a batter at each of CREATE.positions, ROTATION_SIZE starters and SECOND_BULLPEN relievers;
+ * nobody is removed. Pure: returns new { id: row } players, same input = same bytes. */
+export function topUpSecond(players, teams = TEAMS) {
+  const out = { ...players }, taken = new Set(Object.values(out).map(p => p.name));
+  const relief = CREATE.roles.filter(r => r !== 'SP'), look = { head: 0, skin: 0, hair: 0 };
+  teams.forEach((t, ti) => {
+    const mine = Object.values(out).filter(p => p.team === t.id && p.tier === TIER.SECOND);
+    const need = [];
+    for (const pos of CREATE.positions) if (!mine.some(p => p.role === 'B' && p.pos === pos)) need.push({ kind: 'bat', pos });
+    for (let n = mine.filter(p => p.pos === 'SP').length; n < ROTATION_SIZE; n++) need.push({ kind: 'pit', role: 'SP' });
+    for (let n = mine.filter(p => p.role === 'P' && p.pos !== 'SP').length, i = 0; n < SECOND_BULLPEN; n++, i++) need.push({ kind: 'pit', role: relief[i % relief.length] });
+    need.forEach((slot, i) => {
+      const keys = CREATE.keys[slot.kind], per = CREATE.budget[slot.kind] / keys.length, points = Object.fromEntries(keys.map(k => [k, per]));
+      const c = slot.kind === 'bat' ? { kind: 'bat', pos: slot.pos, bats: 'R', build: 'normal', look, points } : { kind: 'pit', role: slot.role, throws: 'R', build: 'normal', look, points };
+      let made;
+      for (let n = 0; ; n++) { made = makePlayer(mixSeed(FULL_SECOND_SEED, ti, 1000 + i, Math.floor(n / 50)), { ...c, nameDraw: n }); if (!taken.has(made.player.name) && !out[made.player.id]) break; }
+      taken.add(made.player.name);
+      const { ovr, ...abilities } = ratingsOf(made.player), p = made.player;
+      out[p.id] = { name: p.name, num: p.num, age: p.age, role: p.role ? 'P' : 'B', pos: p.role || p.pos, hand: p.role ? p.throws : p.hand, overall: ovr, abilities, team: t.id, tier: TIER.SECOND, system: true };
     });
   });
   return out;
@@ -126,6 +154,29 @@ export function placeFans(second, fans = []) {
   return Object.fromEntries(Object.entries(out).map(([id, list]) => [id, list.map(x => x.player)]));
 }
 
+/* #627 part 8: fans who claimed a player of the day-1 snapshot (POST /api/player/claim with a team) keep that player's row: his id is already in
+ * players.json, so he is moved, not added. claims: [{ team, player: { id, replaces? } }] in the fans.json format. Each claimed row goes to `team`'s
+ * 二軍 (tier 2, no system flag); `player.replaces` (the 系統 二軍 filler whose seat he took, chosen by league/claim.js claimPlayer on the server)
+ * is dropped. Refused (an error, the export stops): an unknown team, an id not in players, a 一軍 player, a `replaces` that is not a 系統 二軍
+ * filler of that team. Pure: returns new { id: row } players; no claims = the same bytes. */
+export function placeClaims(players, claims = [], teams = TEAMS) {
+  const out = { ...players }, teamIds = new Set(teams.map(t => t.id));
+  for (const c of claims) {
+    const id = c && c.player && c.player.id, row = id && Object.hasOwn(out, id) ? out[id] : null, gone = c && c.player && c.player.replaces;
+    if (!c || !teamIds.has(c.team)) throw new Error(`claim ${JSON.stringify(id)}: team ${c && c.team} does not exist`);
+    if (!row) throw new Error(`claim ${JSON.stringify(id)}: not a player of the snapshot`);
+    if (row.tier === TIER.FIRST) throw new Error(`claim ${id}: a 一軍 player is never claimed`);
+    if (gone != null) {
+      const r = Object.hasOwn(out, gone) ? out[gone] : null;
+      if (!r || r.system !== true || r.team !== c.team || r.tier !== TIER.SECOND) throw new Error(`claim ${id}: replaces ${gone}, which is not a 系統 二軍 filler of ${c.team}`);
+      delete out[gone];
+    }
+    const { system, ...rest } = row;
+    out[id] = { ...rest, team: c.team, tier: TIER.SECOND };
+  }
+  return out;
+}
+
 /* The factory league as players.json rows (no snapshot): what `turnover_sim.mjs` starts from. */
 export const factoryPlayers = () => buildSite({ second: systemSecond() }).players;
 
@@ -134,6 +185,16 @@ export const factoryPlayers = () => buildSite({ second: systemSecond() }).player
 export function day1(site, seasons = DAY1_SEASONS, seed = DAY1_SEED) {
   if (!seasons) return site;
   const players = simulate(site.players, { seasons, seed }).players;
+  const teams = site.teams.teams.map(t => ({ ...t, roster: Object.keys(players).filter(id => players[id].team === t.id && players[id].tier === TIER.FIRST) }));
+  return { ...site, players, teams: { ...site.teams, teams } };
+}
+
+/* #1295 part 5: season-end growth of the published roster. One season of daily growth (every NPC and 系統 row, the plain age curve up to his
+ * potential, `turnover_sim.trainSeason`) plus the season-end step (retire at RETIRE_AGE, cull, call-ups, rookies), written back into the 一軍 rosters
+ * of teams.json. Seeded by `seed` (the caller passes the season number); same input + seed = same output. Pure: returns new objects.
+ * Fan rows are not special-cased here: the nightly run (#1310) places them after the roll. */
+export function rollSeason(site, seed) {
+  const players = simulate(site.players, { seasons: 1, seed }).players;
   const teams = site.teams.teams.map(t => ({ ...t, roster: Object.keys(players).filter(id => players[id].team === t.id && players[id].tier === TIER.FIRST) }));
   return { ...site, players, teams: { ...site.teams, teams } };
 }
@@ -175,19 +236,75 @@ export function validateSite({ teams, players, games }) {
   return bad;
 }
 
-/* The three files as text, exactly as written. */
-export function siteFiles(root = path.resolve(LEAGUE, '..'), fans = []) {
+/* The three files as text, exactly as written. A fan whose player id is a row of `snapshot` (the committed players.json the server claims
+ * against, #627) is a claim (placeClaims, after the day-1 run); every other fan is a created player (placeFans, before it). */
+export function siteFiles(root = path.resolve(LEAGUE, '..'), fans = [], snapshot = fans.length ? committedPlayers(root) : {}) {
+  const isClaim = f => !!(f && f.player && typeof f.player.id === 'string' && Object.hasOwn(snapshot, f.player.id));
   const games = RECORDED_GAMES.map(g => ({ ...g, rec: parseRecording(readFileSync(path.join(root, g.file), 'utf8')) }));
-  const site = day1(buildSite({ games, second: placeFans(systemSecond(), fans) }));
+  const site = day1(buildSite({ games, second: placeFans(fullSecond(), fans.filter(f => !isClaim(f))) }));
+  site.players = placeClaims(topUpSecond(site.players), fans.filter(isClaim));
   return Object.fromEntries(Object.entries(site).map(([k, v]) => [`${k}.json`, JSON.stringify(v, null, 2) + '\n']));
+}
+
+/* #1021: functions/lib/agents.js imports players.json as a module. `import ... with { type: 'json' }` runs under Node but the Cloudflare
+ * bundler (wrangler 3.114.17) cannot parse it, so the Pages build failed. This is the same data as plain JS (no import attribute, no build step).
+ * Written next to players.json by --write; tests/functions_bundle.check.mjs keeps it equal. */
+export const SNAPSHOT_MODULE = 'players_snapshot.js';
+export const snapshotModule = playersText => `/* Generated by league/tools/site.mjs from players.json (#1021): do not edit, run node league/tools/site.mjs --write. */\nexport default ${playersText.trim()};\n`;
+
+/* the committed league/site/players.json under `root` ({} when there is none) */
+function committedPlayers(root) {
+  try { return JSON.parse(readFileSync(path.join(root, 'league', 'site', 'players.json'), 'utf8')); } catch { return {}; }
+}
+
+/* #1310 part 4: the guild nightly run (league/tools/guild_night.mjs) closes a season by writing guilds/seasons/<N>.json and the 一軍 one year on
+ * into players.json + players_snapshot.js. `--write` rebuilds players.json from the factory league (day 1), so after a closed season it would undo
+ * every close. closedSeasons(dir) = the season numbers closed under `dir` (sorted); writeGuard refuses a write over a closed league unless `reset`
+ * (`--reset`: start the league again from day 1 on purpose). */
+export const CLOSED_DIR = path.join('guilds', 'seasons');
+export function closedSeasons(dir = OUT_DIR) {
+  let names = [];
+  try { names = readdirSync(path.join(dir, CLOSED_DIR)); } catch { return []; }
+  return names.map(n => /^(\d+)\.json$/.exec(n)).filter(Boolean).map(m => Number(m[1])).sort((a, b) => a - b);
+}
+export function writeGuard(dir = OUT_DIR, { reset = false } = {}) {
+  const closed = closedSeasons(dir);
+  if (closed.length && !reset) throw new Error(`site.mjs --write: season ${closed.join(', ')} already closed under ${path.join(dir, CLOSED_DIR)}; `
+    + 'writing would put players.json back to day 1 and undo the close. Pass --reset to start the league again from day 1.');
+  return closed;
+}
+
+/* #1310 part 7: the files under `dir` against a fresh export `fresh` ({ name: text }, siteFiles). Before any close every file must equal it.
+ * Once a season is closed (closedSeasons), the close owns players.json and teams.json (guild_night.mjs closeFiles), so those two are no longer
+ * the day-1 build: they must parse and pass validateSite with the games.json on disk instead; every other file must still equal the export.
+ * Returns problem strings (empty = fine). */
+export const CLOSE_OWNED = ['players.json', 'teams.json'];
+export function diskProblems(dir, fresh) {
+  const bad = [], closed = closedSeasons(dir).length > 0, disk = {};
+  for (const name of Object.keys(fresh)) {
+    try { disk[name] = readFileSync(path.join(dir, name), 'utf8'); } catch { bad.push(`league/site/${name} is missing: run node league/tools/site.mjs --write`); continue; }
+    if (closed && CLOSE_OWNED.includes(name)) continue;
+    if (disk[name] !== fresh[name]) bad.push(`league/site/${name} is stale or hand-edited: run node league/tools/site.mjs --write`);
+  }
+  if (closed && CLOSE_OWNED.every(n => n in disk) && 'games.json' in disk) {
+    let files = null;
+    try { files = { teams: JSON.parse(disk['teams.json']), players: JSON.parse(disk['players.json']), games: JSON.parse(disk['games.json']) }; }
+    catch (e) { bad.push(`closed season: a file does not parse: ${e.message}`); }
+    if (files) for (const p of validateSite(files)) bad.push(`closed season: ${p}`);
+  }
+  return bad;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const at = process.argv.indexOf('--fans');
+  if (process.argv.includes('--write')) {
+    try { writeGuard(OUT_DIR, { reset: process.argv.includes('--reset') }); } catch (e) { console.error(e.message); process.exit(1); }
+  }
   const files = siteFiles(undefined, at > 0 ? JSON.parse(readFileSync(process.argv[at + 1], 'utf8')) : []);
   if (process.argv.includes('--write')) {
     mkdirSync(OUT_DIR, { recursive: true });
     for (const [name, text] of Object.entries(files)) writeFileSync(path.join(OUT_DIR, name), text);
-    console.log(`wrote ${Object.keys(files).join(', ')} to league/site/`);
+    writeFileSync(path.join(OUT_DIR, SNAPSHOT_MODULE), snapshotModule(files['players.json']));
+    console.log(`wrote ${[...Object.keys(files), SNAPSHOT_MODULE].join(', ')} to league/site/`);
   } else for (const [name, text] of Object.entries(files)) console.log(`--- ${name} (${text.length} chars)\n${text.slice(0, 600)}`);
 }

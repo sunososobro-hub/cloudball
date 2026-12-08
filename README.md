@@ -84,6 +84,10 @@ nothing else. Pre-season games are never written there.
   gpt-audio-1.5). The site must show an "AI 語音" label wherever this audio plays (OpenAI usage
   policy disclosure).
 
+## Privacy
+
+No cookies and no tracking. A player you create is remembered by a random key kept in your browser (`localStorage`); the server stores only its hash. To stop mass sign-ups, creating a player stores a salted hash of the network address for one day, never linked to the player. The 3D preview and match page load three.js from jsDelivr, so that CDN sees the request like any web host would.
+
 ## Anonymous viewing counts
 
 The site counts how people watch, without knowing who they are: a random id made for each page load (never stored in a cookie or in the browser), the milestone reached (entered, sound on, inning, game end, fast-forward, leaving), the game seed, and the seconds watched. No IP address, user agent or account is stored by us. Code: `ui/stats.js`, `functions/api/v.js`, `ui/stats-report.mjs`.

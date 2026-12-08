@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.31';
+export const ENGINE_VERSION = '0.4.47';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -44,6 +44,9 @@ export const HBP_CHECK_DUR = 20;           /* s: the trainer and the manager che
 export const MOUND_VISIT_DUR = 16;
 /* #614 part 11: the catcher's mound visit (frame `CVIS`, stream `mound_visit` staff `catcher`). Timing only: drawn from its own seeded RNG
  * (`VISIT_SALT`), so R and the looks RNG keep their sequences; no outcome reads it. */
+export const OBSTRUCTION_SALT = 0x0b57c7ed; /* #614 part 15: seed offset of the RNG for obstruction draws (one per outfield single with second open) */
+export const RD3_SALT = 0x0d3c0ff3;         /* #614 part 16: seed offset of the RNG for runners caught off third (one draw per held runner on a groundout) */
+export const RD2_SALT = 0x0d2c0ff2;         /* #614 part 17: seed offset of the RNG for runners caught off second (one draw per held runner on a left-side groundout) */
 export const VISIT_SALT = 0x0b15175a;      /* seed offset of the RNG that decides catcher visits */
 export const MOUND_VISIT_LIMIT = 4;        /* mound visits per team per nine innings, coach and catcher together (OBR 5.10(m), 4 since 2024) */
 export const MOUND_VISIT_EXTRA = 1;        /* one more for each extra inning a team starts with none left (OBR 5.10(m)) */
@@ -85,6 +88,8 @@ export const ZONE_Y_MIN = 0.55;
 export const ZONE_Y_SPAN = 0.55;
 export const MISS_X_MIN = 0.24;
 export const MISS_X_SPAN = 0.25;
+export const MISS_PER_CTRL = 6;           /* #1100: how far past the zone edge a miss lands is scaled by 1 + this * (1 - ctrl): wilder below ctrl 1, tighter above; ctrl 1 = the old miss exactly */
+export const MISS_X_SCALE_RANGE = [0.5, 1.8];
 export const MISS_LOW_Y = 0.35;
 export const MISS_LOW_SPAN = 0.25;
 export const MISS_HIGH_Y = 1.15;
@@ -95,6 +100,12 @@ export const HBP_P = 0.0077;              /* chance that a taken pitch outside t
  * about 5.4e-4 per PA = ~0.04 a game for both teams. MLB swings ~1.9 times a PA (47% of ~3.9 pitches, Statcast) -> 2.8e-4 a swing,
  * but this engine swings more often: 2.8e-4 gave 0.054 a game (seeds 1-2000), scaled to 0.04 -> 2.1e-4 (0.035 on seeds 1-2000) */
 export const CI_OF_SWING = 0.00021;
+/* #794 part 5: a pitcher's `arm` is his arm strength, so it also adds velocity: his stuff on every pitch is multiplied by
+ * 1 + (arm - 1) x PIT_ARM_STUFF_W, arm clamped to the ARM_MIN..ARM_MIN + ARM_SPAN band (0.85..1.15 -> stuff x0.9625..1.0375,
+ * about -+2.6 km/h on the gun via KMH_PER_STUFF). Before this pitcher arm only fed pickoff / fielding throws, so the arm
+ * build was the weakest pitcher build (season_sim --builds). Tuned on --builds (data in PR #794 part 5): arm build within
+ * the even build's band. The factory staffs average arm 1.007, so league totals barely move. */
+export const PIT_ARM_STUFF_W = 0.25;
 export const TIRE_AFTER_PITCHES = 85;
 export const TIRE_STUFF_PER_PITCH = 0.003;
 export const TIRE_CTRL_PER_PITCH = 0.002;
@@ -181,7 +192,7 @@ export const SPRAY_MAX_DEG = 44;
 export const SPRAY_MAIN_DEG = 88;
 export const SPRAY_NOISE_DEG = 20;
 export const HR_P = 0.162;                /* x pow^2 / stuff, for fly balls */
-export const GB_HIT_P = 0.236;            /* x con / stuff */
+export const GB_HIT_P = 0.195;            /* x con / stuff; #815: 0.236 -> 0.195 so slow-roller infield hits do not raise AVG */
 export const GB_DOUBLE_P = 0.04;
 export const LD_HIT_P = 0.66;             /* x con / stuff */
 export const LD_SINGLE_END = 0.71;
@@ -196,6 +207,13 @@ export const GB_HIT_DIST = [55, 20];
 export const GB_OUT_SPEED = 28;
 export const GB_HIT_SPEED = 32;
 export const GB_PEAK = 0.6;
+/* #815: slow rollers. GB_SLOW_P of the fielded grounders leave the bat slow (GB_SLOW_SPEED m/s, [min, span]) and stop short
+ * (GB_SLOW_DIST m), so the fielder picks the ball up late and the throw races the batter: the close plays at first that make
+ * infield hits. Estimate, owner to check: MLB IFH% (FanGraphs) is about 6-7% of grounders, about 1.2 infield hits a game
+ * for both teams with ~21 grounders a game (run.mjs IFH/game); GB_HIT_P was lowered so the hit total stays the same. */
+export const GB_SLOW_P = 0.17;
+export const GB_SLOW_DIST = [16, 14];
+export const GB_SLOW_SPEED = [6, 6];
 export const LD_SHALLOW_P = 0.4;
 export const LD_SHALLOW_DIST = [35, 10];
 export const LD_DEEP_DIST = [60, 30];
@@ -206,6 +224,21 @@ export const PU_DIST = [15, 30];
 export const PU_HANG = [4, 1.2];
 export const PU_PEAK = [30, 8];
 export const FB_HR_DIST = [114, 22];
+/* #1100 part 1: a home run's distance follows the batter's pow: POW_DIST_W of the [min, span] position comes from where his pow
+ * sits between POW_DIST_LO and POW_DIST_HI (roster pow runs 0.41..1.77, median 0.91), the rest from the same draw as before
+ * (no new draw, so every sequence and every result is unchanged; only the distance of a HR moves). */
+export const POW_DIST_LO = 0.5;
+export const POW_DIST_HI = 1.6;
+export const POW_DIST_W = 0.7;
+/* #1100 part 5: the same pow scales every other air-ball hit or out (LD, FB; not PU, not GB): distance, hang time and apex of a batted
+ * ball are multiplied by 1 + POW_BALL_W * (position of pow between POW_DIST_LO..HI, minus where the median pow POW_BALL_MID sits,
+ * capped at +-POW_BALL_CAP): a strong hitter's fly goes farther and stays up longer, a weak one's is shorter. No new draw (R keeps
+ * its sequence); mean-neutral at the median so league rates hold; a non-HR fly stays inside the wall (FENCE_R). */
+export const POW_BALL_W = 0.2;
+export const POW_BALL_MID = 0.91;
+export const POW_BALL_CAP = 0.5;
+/* #1100 part 6: the same factor scales a grounder's exit speed (GB_OUT_SPEED / GB_HIT_SPEED x it): a strong hitter's grounder arrives sooner, a weak one's
+ * later; distance unchanged, no new draw. The slow rollers (GB_SLOW_*, `rare`) keep their own speed. */
 export const FB_OUT_DIST = [65, 35];
 export const FB_HIT_DIST = [85, 25];
 export const FB_HANG = [3.4, 1.4];
@@ -229,6 +262,15 @@ export const IFF_DROP_PICKUP = 0.8;
 export const SCORE_FROM_2ND_ON_SINGLE = 0.6;
 export const FIRST_TO_THIRD_ON_SINGLE = 0.29;
 export const SCORE_FROM_1ST_ON_DOUBLE = 0.42;
+/* Extra bases taken (#794 part 3): the three chances above are multiplied by the runner's speed factor and the fielding
+ * outfielder's arm factor (spd 1 and arm 1 = exactly the chance above). Data: Baseball-Reference XBT% (extra bases taken
+ * on singles / doubles) runs about 40% for the league, 55-65% for the fastest regulars and 20-25% for the slowest, i.e.
+ * roughly +-40% around average for spd 1.3 / 0.7; Statcast arm strength (league OF ~88 mph, elite 95+) moves the
+ * opponents' advance rate on balls to that fielder by about +-20%, the ARM_MIN..ARM_MIN + ARM_SPAN band (0.85..1.15). */
+export const XB_PER_SPD = 1.3;
+export const XB_SPD_RANGE = [0.6, 1.4];
+export const XB_HOLD_PER_ARM = 1.4;
+export const XB_ARM_RANGE = [0.78, 1.22];
 /* Advancing on a throw (#38): on an outfield single that scores the runner from second, the outfielder throws home
  * with this chance (he is safe: the throw arrives after him) and the batter, with second open, takes it on the throw.
  * First guess, not tuned: about one try in three; it only moves a runner, never adds an out. */
@@ -247,13 +289,20 @@ export const STRETCH_1B_P = 0.03;
  * a game between both teams; only some of those are bobbles on a single). */
 export const OF_BOBBLE_1B_P = 0.012;
 export const OF_BOBBLE_TIME = 1.6;
+/* #614 part 15: obstruction on an outfield single with second open: the batter rounding first is impeded by the first
+ * baseman (no ball, not fielding) with this chance and is awarded second (OBR 6.01(h)(2)), single + E3 (OBR 9.12(c)).
+ * Estimate, not fitted: MLB calls obstruction a few dozen times a season (Retrosheet `OBS`, roughly 20-40 in ~2,430 games),
+ * ~0.01 a game, and only part of those are on the batter at first; this aims at ~0.01 a game. */
+export const OBSTRUCTION_OF_OF_1B_P = 0.0015;
 /* Advancing on an error (#38): a reached-on-error ground ball to an infielder other than the first baseman is a wild
  * throw past first with this chance: the ball ends WILD_THROW_PAST metres (x, z) beyond the bag in foul territory, the
  * batter takes second and every runner two bases. First guess, not tuned (MLB infield errors split roughly evenly
  * between fielding and throwing errors; not every bad throw gets past the first baseman). */
 export const WILD_THROW_SHARE = 0.4;
 export const WILD_THROW_PAST = [6, 6];
-export const DP_TRY_P = 0.44;
+/* #815: 0.44 -> 0.48, so GIDP/game stays near run.mjs REFERENCE (1.29) now that slow rollers cannot be turned two
+ * (1000 seeds 1.14, 10,000 seeds from 50001 1.19; 0.44 gave 1.06 / 1.12) */
+export const DP_TRY_P = 0.48;
 /* Runner on third, fewer than two outs, ball caught by an outfielder (fly or liner): he tags and scores with this chance.
  * Tuned so SF/game approaches tests/replay/run.mjs REFERENCE (MLB 2025 0.54, #38): 0.8 gave 0.40, 0.9 gives 0.45 on 10,000
  * games. The rest of the gap is chances, not this rate (about 0.5 outfield catches a game with a runner on third). */
@@ -325,12 +374,48 @@ export const PO_REACT = 0.3;
  * (a short infield toss, under run.mjs MAX_THROW). Estimate, not a fit: Retrosheet scores about a third of MLB pickoffs at
  * first as "picked off, caught stealing" (POCS: the runner broke for second), most of them run down between the bases. */
 export const RD_OF_PO_P = 0.3;
+/* #614 part 13: line-drive double play. Of the liners an infielder (P included) catches with a runner on and fewer than two
+ * outs, this share find the runner nearest the catch broken on contact (a hit-and-run or a bad read): drawn from `rare`, so R
+ * keeps its sequence. Whether he is doubled off is then timing: he has run from his secondary lead (LEAD_PITCH) since
+ * BAT_RUN_DELAY, needs LD_RETURN_TURN to stop and turn, and runs back at RUN_SPEED; the ball must be held on his base first.
+ * Data: estimate. MLB line-drive double plays are roughly 0.1 a game for both teams (Retrosheet play-by-play, LD + DP lines);
+ * 0.28 gives 0.091 a game here (seeds 1-2000; about two in three runners who broke get back in time). */
+export const LD_DOUBLED_OFF_P = 0.28;
+/* #614 part 14: line-drive triple play. With nobody out and a second runner on, this share of the broken-runner liners above
+ * had him off too (a hit-and-run with two on sends both; a bad read is one man). Taken from the low end of the same `rare`
+ * number, so no new draw. Data: estimate. MLB has about 5 triple plays a season (2430 games, ~0.002 a game; SABR triple-play
+ * list), about a third of them on a caught liner. 0.2 gives 0.0008 a game here (seeds 1-10000), plus ~0.0003 ground 5-4-3s. */
+export const LD_BOTH_BROKE_OF_P = 0.2;
+export const LD_RETURN_TURN = 0.45;       /* s: a runner going full speed stops, turns and starts back (about 2 steps) */
+export const LD_SOLO_R = 6;               /* m: a fielder who catches it this close to the runner's bag steps on it himself */
 export const RD_RELEASE = 0.4;
 export const RD_THROW_V = 25;
 export const RD_TURN = 0.5;
 export const RD_CHASE = 0.8;
 export const RD_1B_UP = 4;
 export const RD_TAG_REACH = 1.0;
+/* #614 part 16: rundown off third. Of the groundouts to an infielder (P included) with a runner on third, first open, fewer than
+ * two outs and the runner held, this share find him broken on contact (a bad read or a contact play); drawn from its own RNG
+ * (RD3_SALT) so R, look and rare keep their sequences. Then timing decides: he runs from his secondary lead (LEAD_PITCH) since
+ * BAT_RUN_DELAY, the fielder throws home instead of to first, the runner stops when the catcher has it (RD_TURN), the catcher
+ * runs him back RD_CHASE s and tosses to the third baseman (or SS when 3B fielded it), who has stepped RD_3B_UP m down the
+ * line and tags him before he is back. Too close to home (within RD3_MIN_GAP m) or any step that does not fit = the ordinary
+ * groundout. The batter is safe at first: a fielder's choice. Data: estimate, no count at hand (a rare play, well under the
+ * ~0.1 a game of line-drive double plays). 0.25 gives 0.0095 a game here (seeds 1-2000), nearly all on balls back to the
+ * pitcher: on a longer throw home the runner is within RD3_MIN_GAP and the play stays the groundout. */
+export const RD3_OF_GB_HOLD_P = 0.25;
+export const RD3_MIN_GAP = 6;     /* m: a runner this close to home when the catcher has the ball is not run back (he would be tagged at the plate) */
+export const RD_3B_UP = 4;        /* m: the third baseman steps this far down the line toward home before the toss */
+/* #614 part 17: rundown off second. Of the groundouts to 3B, SS or P with the runner on second alone, fewer than two outs and
+ * the runner held, this share find him broken for third on contact (the ball was in front of him: a bad read); own RNG
+ * (RD2_SALT) so R, look, rare and rd3R keep their sequences. Then timing decides: he runs from his secondary lead
+ * (LEAD_PITCH) since BAT_RUN_DELAY, the fielder throws to third instead of first, he stops when the cover has it (RD_TURN),
+ * the cover runs him back RD_CHASE s and tosses to the man covering second, RD_2B_UP m toward third, who tags him before he
+ * is back. Within RD2_MIN_GAP m of third or any step that does not fit = the ordinary groundout. The batter is safe at first:
+ * a fielder's choice. Data: estimate, no count at hand (rare, the same order as the rundown off third). */
+export const RD2_OF_GB_HOLD_P = 0.12;
+export const RD2_MIN_GAP = 4;     /* m: a runner this close to third when the cover has the ball slides in, he is not run back */
+export const RD_2B_UP = 4;        /* m: the man covering second steps this far toward third before the toss */
 export const RD_STEP = 0.01;      /* s: time step when finding where the first baseman meets the runner */
 /* Throw-over that does not get him (#38): same set-up, drawn with POF_P after the pickoff draw, at most POF_MAX_PA times
  * in one plate appearance (MLB rule since 2023: two disengagements per plate appearance; a third that does not get the
@@ -363,7 +448,7 @@ export const IBB_MIN_INNING = 4;
 export const IBB_MIN_POWER = 1;
 export const IBB_CONSIDER_P = 0.8;
 export const IBB_CLOSE_RUNS = 1;          /* the coach's own pick is a walk only within this many runs... */
-export const IBB_COACH_MIN_INNING = 8;    /* ...and from this inning on; earlier he pitches to the batter */
+export const IBB_COACH_MIN_INNING = 9;    /* ...and from this inning on; earlier he pitches to the batter. 8 -> 9 (#794 part 3): over 4000 games IBB/game was 0.324 at 8 against the run.mjs reference 0.23 (1000-seed print 0.35, on the tolerance edge); 0.236 at 9 */
 /* pinch hit (#436 part 2, on since part 5 / 0.4.15); simGame opts.pinchHit overrides */
 export const PINCH_HIT_ON = true;
 export const PH_MIN_INNING = 7;           /* asked only from this inning on, with a runner on second or third */
@@ -378,6 +463,55 @@ export const PR_DUR = 8;                  /* seconds of the pinch-run frame (jog
 /* defensive replacement (#436 part 7, on since part 8 / 0.4.17); simGame opts.defSub overrides */
 export const DEF_SUB_ON = true;
 export const DS_MIN_INNING = 8;           /* asked only from this inning on, at the start of the half the leading team fields */
+/* grudges (#379 part 3, off); simGame opts.grudge overrides. A hit batter holds a grudge against the pitcher:
+ * GRUDGE_HBP points, times the batter's temperament factor (temperOf in the league temper module). No draw: the score is a record
+ * only, retaliation and bench-clearing are later parts of #379. First guesses, no data yet. */
+export const GRUDGE_ON = false;
+export const GRUDGE_HBP = 1;
+export const GRUDGE_TEMPER_SCALE = { '火爆': 1.5, '平穩': 1, '溫和': 0.5 };
+/* retaliation (#379 part 4, off; needs GRUDGE_ON); simGame opts.retaliate overrides. The offended team's pitcher gets one chance, at the
+ * first batter he faces after his team's batter was hit: RETALIATE_P x the grudge points x his own temperament factor, capped. A hit
+ * there is marked `retaliation` and ends the feud for the game (umpire's warning, OBR 6.02(c)(9)). First guesses, no data yet. */
+export const RETALIATE_ON = false;
+export const RETALIATE_P = 0.15;
+export const RETALIATE_MAX_P = 0.4;
+export const FEUD_SALT = 0x0f3e0d17;      /* #379 part 4: seed offset of the seeded RNG for retaliation draws */
+/* bench-clearing (#379 part 5, off; needs RETALIATE_ON); simGame opts.benchClear overrides. Right after a retaliation pitch the hit
+ * batter may charge the mound and both benches empty: BENCH_CLEAR_P x the batter's temperament factor, capped, from the feud RNG.
+ * Timing only (a BENCH frame of BENCH_CLEAR_DUR, stream `bench_clearing`); ejections are a later part. First guesses, no data yet. */
+export const BENCH_CLEAR_ON = false;
+export const BENCH_CLEAR_P = 0.2;
+export const BENCH_CLEAR_MAX_P = 0.35;
+export const BENCH_CLEAR_DUR = 240;     /* s: benches and bullpens empty, umpires separate the players, both benches are warned */
+/* ejection (#379 part 6, off; needs BENCH_CLEAR_ON); simGame opts.eject overrides. After a bench-clearing the umpire ejects the pitcher
+ * who threw at the batter with EJECT_PITCHER_P (feud RNG); his team must bring in the next reliever before the next pitch (no vote).
+ * With no reliever left he stays in (the staff is used up). Batter ejections are a later part. First guess, no data yet. */
+export const EJECT_ON = false;
+export const EJECT_PITCHER_P = 0.5;
+/* batter ejection (#379 part 7, off; needs BENCH_CLEAR_ON); simGame opts.ejectBatter overrides. After a bench-clearing (and the part 6
+ * pitcher draw) the umpire ejects the hit batter who charged the mound with EJECT_BATTER_P x his temperament factor, capped (feud RNG).
+ * He is on first after the hit: before the next pitch the fastest bench man runs for him and takes his lineup slot (no vote).
+ * Empty bench: he stays in. First guesses, no data yet. */
+export const EJECT_BATTER_ON = false;
+export const EJECT_BATTER_P = 0.3;
+export const EJECT_BATTER_MAX_P = 0.45;
+/* grudges across games (#379 part 8): a game with the grudge record on returns `owed`, { <team index>: unsettled points } (hits its
+ * pitchers have not answered yet); the league passes the last meeting's `owed` as simGame opts.owed and each team starts the next
+ * game against that opponent with GRUDGE_CARRY of it (memory fades, a new umpire, no warning yet). No draw; no opts.owed = 0, so
+ * games without it are unchanged. First guess, no data yet. */
+export const GRUDGE_CARRY = 0.5;
+/* short injuries (#379 part 10, off): with INJURY_ON (simGame opts.injury overrides) the engine draws, after the last out, one
+ * chance per player who appeared (every batting row, every pitcher who faced a batter), INJURY_P, plus INJURY_HBP_P for each time he
+ * was hit by a pitch, from its own seeded RNG (INJURY_SALT), so R and every other RNG keep their sequences and the game itself never
+ * changes. An injured player misses INJURY_DAYS[0]..INJURY_DAYS[1] whole game days (drawn only for him); nothing permanent. simGame
+ * returns `injuries`, [{ team, name, id, days, hbp }]; the league skips him until he is back. First guesses, not fitted: MLB puts
+ * roughly 0.01 players per player-game on the injured list, most short day-to-day knocks never reach it; a hit batter misses a game
+ * or two now and then. */
+export const INJURY_ON = false;
+export const INJURY_SALT = 0x01a7e2d5;
+export const INJURY_P = 0.004;
+export const INJURY_HBP_P = 0.05;
+export const INJURY_DAYS = [1, 5];
 export const DS_EDGE = 0.1;               /* asked only when the bench man's glove (def x arm) is this much better at that position */
 export const DS_OFF_POS = 0.8;            /* glove factor the coach gives a man playing out of his own position (a pinch hitter / runner) */
 export const DS_CLOSE_RUNS = 3;           /* coach's own pick is the replacement only with a lead of at most this many runs */
@@ -452,6 +586,12 @@ export const RETURN_AFTER_THROW = 0.7;
 
 /* ---- running ---- */
 export const RUN_SPEED = 7.8;
+/* Batter-runner pace (#794): his `spd` scales RUN_SPEED out of the box (infield hits, beating the double play, stretching
+ * a single), so a speed build pays off at the plate, not only on steals. Statcast sprint speed: league average 27 ft/s,
+ * elite 30 (+11%), slow 24 (-11%); factory players ~0.9-1.2 (display 42-90); a created player at the display cap 70 reads
+ * only spd ~1.06 (league/ratings.js), so a fresh speed build runs barely faster (#815 part 2). */
+export const RUN_PACE_PER_SPD = 0.35;
+export const RUN_PACE_RANGE = [0.88, 1.12];
 export const WALK_SPEED = 4.5;            /* trot on a walk */
 /* #266: home-run trot. MLB trots run about 22-23 s home to home (Statcast / Tater Trot Tracker averages, 2015-2024);
  * 4 x 27.43 m at 5.0 m/s with RUN_ACCEL is 22.4 s. Every runner of a home run trots at this pace. */
@@ -488,3 +628,36 @@ export const HOLD_OFF = 0.8;
 export const DP_SHIFT = 0.3;
 export const HOLD2_SHIFT = 0.4;
 export const HOT3_SHIFT = 0.5;
+/* ---- 經紀人 agent set (#795 part 2): a created player's own pre-set frequencies (the league agent set), read by the engine as
+ * decision inputs. Each table is indexed by the cell's level LEVEL_MIN..LEVEL_MAX (0..4); the middle entry (LEVEL_NEUTRAL)
+ * is exactly 1, so a neutral or missing set plays today's game byte for byte. First estimates: part 3 (season sim) tunes them. */
+export const AGENT_SWING_EARLY_MULT = [0.8, 0.9, 1, 1.1, 1.2];   /* swing chance (zone and chase) before AGENT_EARLY_PITCHES pitches of the PA */
+export const AGENT_EARLY_PITCHES = 2;                            /* "early" = the first two pitches of the at-bat (counts 0-0, 1-0, 0-1) */
+export const AGENT_STEAL_TRY_MULT = [0, 0.5, 1, 1.5, 2];         /* the runner's chance to go once a steal is considered */
+export const AGENT_STEAL_OK_MULT = [1.04, 1.02, 1, 0.97, 0.94];  /* success chance: a choosy runner picks his pitch, a steal-happy one runs into bad jumps */
+export const AGENT_BUNT_MULT = [0, 0.5, 1, 1.3, 1.6];            /* chance the batter offers a sacrifice when the bunt is on the table (capped at 1) */
+/* ---- #795 part 2b: the pitcher's frequencies, same indexing (middle entry exactly 1). First estimates: part 3 tunes them.
+ * fastball share: more fastballs = more strikes (fewer walks) AND batters time them (more contact, fewer strikeouts). */
+export const AGENT_FASTBALL_SHARE_MULT = [0.6, 0.8, 1, 1.2, 1.4];       /* share of 直球 in his mix (factory 0.5 -> 0.3..0.7) */
+export const AGENT_FASTBALL_SHARE_MAX = 0.85;                          /* never a fastball-only pitcher */
+export const AGENT_FASTBALL_ZONE_MULT = [0.95, 0.975, 1, 1.025, 1.05];  /* chance the pitch is in the zone */
+export const AGENT_FASTBALL_CONTACT_MULT = [0.95, 0.975, 1, 1.025, 1.05];   /* batter's contact chance on a swing */
+/* edges: pitch to the corners = fewer pitches in the zone (more walks) AND zone strikes harder to hit (more strikeouts) */
+export const AGENT_EDGE_ZONE_MULT = [1.06, 1.03, 1, 0.97, 0.94];
+export const AGENT_EDGE_CONTACT_MULT = [1.05, 1.025, 1, 0.97, 0.94];   /* contact on a swing at a pitch in the zone */
+/* pickoff: throw over more = more pickoffs and fewer steal tries of the runner on first AND more balks */
+export const AGENT_PICKOFF_MULT = [0, 0.5, 1, 1.5, 2];                  /* PO_P and POF_P (throw-overs) */
+export const AGENT_PICKOFF_HOLD_MULT = [1.3, 1.15, 1, 0.85, 0.7];       /* the runner on first's chance to go once a steal of second is considered */
+export const AGENT_PICKOFF_BALK_MULT = [0.5, 0.75, 1, 1.5, 2];          /* BK_P with runners on */
+
+/* #1100 part 8: bounds of the per-pitch stuff factor the league hands the engine (pitcher.pitchF); 1 = the pitcher's own stuff, so an untrained pitch plays as before */
+export const PITCH_F_MIN = 0.5;
+export const PITCH_F_MAX = 1.6;
+/* #1154: variety. A pitcher with his own `pitches` list is harder to time the more different pitches he really throws:
+ * his stuff is multiplied by 1 + min(VARIETY_MAX, VARIETY_PER_PITCH * (n - 1)), n = 1 / (sum of his mix shares squared),
+ * the effective number of pitches (5 equal pitches = 5, one pitch taking most of the mix = close to 1). No list (every
+ * factory pitcher) = factor 1, byte-identical. Tuned with league/tools/pitch_mix_sim.mjs (numbers in the PR of #1154).
+ * #1165: 0.04 -> 0.012 at 4000 games: at 0.04 three pitches at creation (extras CREATE.extraPitchDrop under) beat one by 5-6 % RA9 in
+ * every role; at 0.012 they lose by 1.6-3.4 % and three pitches at his stuff win by 3.4 % (data in the PR). */
+export const VARIETY_PER_PITCH = 0.012;
+export const VARIETY_MAX = 0.08;

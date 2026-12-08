@@ -116,6 +116,9 @@ export function buildBackstop(o={}){
     pa.setXYZ(i,x,y,BELLY*Math.sin(Math.PI*s)*Math.sin(Math.PI*t));uv.setXY(i,(x+W/2)/CELL,y/CELL)}
   geo.computeVertexNormals();
   const nm=new THREE.MeshStandardNodeMaterial({color:0x1d2024,roughness:.55,metalness:.1,map:netTex(),alphaMap:netTex(),transparent:true,opacity:NET_OPACITY,depthWrite:false,side:THREE.DoubleSide});
+  /* #236 part 13: a transparent DoubleSide material is drawn by three in two passes (back, then front): two pipelines and two big lit programs
+     for one sheet. The net is a single thin sheet, so one pass with both sides looks the same and the driver compiles it once. */
+  nm.forceSinglePass=true;
   keepBehind(nm);const netM=add(geo,nm,0,0,netZ,false);netM.renderOrder=2;netM.name='prop:backstopNet';
   /* border ropes: along the bottom tie line and up each post */
   const rope=mat('rubber',{relief:'plain',color:0x15171a});

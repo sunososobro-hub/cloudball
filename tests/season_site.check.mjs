@@ -11,10 +11,10 @@ import path from 'node:path';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const imp = p => import(pathToFileURL(path.join(ROOT, p)));
 const { siteFile, seasonAt, dayIndex, health } = await imp('league/season_site.js');
-const { runSeason, runSeasons, siteSerialize, PLAYERS_IN, MIN_SITE_DAYS } = await imp('league/tools/season_run.mjs');
+const { runSeason, runSeasons, siteRosters, siteSerialize, PLAYERS_IN, MIN_SITE_DAYS } = await imp('league/tools/season_run.mjs');
 const { readFileSync } = await import('node:fs');
 const { combine } = await imp('ui/site/shared.js');
-const { view } = await imp('ui/site/home.js');
+const { view, trialPanel } = await imp('ui/site/home.js');
 const problems = [], bad = s => problems.push(s), eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) bad(`${m}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); };
 
 /* determinism: the tool twice, byte for byte, and equal to the in-process run */
@@ -28,7 +28,7 @@ eq(file.nights.map(n => n.day), file.nights.map((_, i) => i), 'nights count on w
 if (file.nights.length < MIN_SITE_DAYS) bad(`default file covers ${file.nights.length} nights, want >= ${MIN_SITE_DAYS}`);
 eq(file.seasons.map(x => x.nights).reduce((a, b) => a + b, 0), file.nights.length, 'seasons add up to the nights');
 eq(file.seasons.map(x => !!x.turnover), file.seasons.map((_, i) => i < file.seasons.length - 1), 'turnover between seasons, none after the last');
-eq(JSON.stringify(file.seasons[0].champion), JSON.stringify(runSeason(3).champion), 'season 1 = the single-season run of the same seed');
+eq(JSON.stringify(file.seasons[0].champion), JSON.stringify(runSeason(3, { rosters: siteRosters(JSON.parse(readFileSync(PLAYERS_IN, 'utf8')), 1) }).champion), 'season 1 = the single-season run of the same seed on the snapshot 一軍');
 const two = JSON.parse(execFileSync(process.execPath, [...args, '--seasons', '2'], { encoding: 'utf8' }));
 eq([two.seasons.length, two.nights.length, two.nights[two.seasons[0].nights].season, two.nights[two.seasons[0].nights].day], [2, two.seasons[0].nights + two.seasons[1].nights, 2, two.seasons[0].nights], '--seasons 2: season 2 opens the night after the final');
 if (file.champion !== file.seasons[file.seasons.length - 1].champion) bad('file champion is the last season\'s');
@@ -92,18 +92,31 @@ eq(health({ ...hand, engine: { commit: 'abcdef0123456789', version: '1' } }, '20
 /* the 首頁 */
 const teams = { season: '0', teams: ['A', 'B', 'C', 'D'].map(id => ({ id, name: id + '隊' })) };
 const none = view({ ...combine({ teams }), today: '2026-12-02' });
-if (!none.includes('賽季尚未開始') || !none.includes('試跑')) bad('home: no season file shows 賽季尚未開始 under 試跑');
+if (!none.includes('未開賽') || !none.includes('熱身賽季')) bad('home: no season file shows 未開賽 under 試跑');
 const page = view({ ...combine({ teams, trial: hand }), today: '2026-12-02' });
-for (const want of ['第 1 季（試跑）', '第 2 天，共 2 天', 'C隊 <span class="at">對</span> B隊', '先發 c2・b2', '昨晚', '>2 : 5<', '試跑・非正式'])
+for (const want of ['第 1 季 <b class="num">2/2</b>', 'C隊 <span class="at">對</span> B隊', '>c2・b2<', '昨晚', '>2 : 5<', '不算正式成績'])
   if (!page.includes(want)) bad(`home with a season file: missing ${want}`);
 if (page.includes('>3 : 0<')) bad('home: tonight\'s score must stay hidden');
 const p2 = view({ ...combine({ teams, trial: hand2 }), today: '2026-12-03' });
-for (const want of ['第 2 季（試跑）', '第 1 天，共 2 天', '昨晚']) if (!p2.includes(want)) bad(`home on season 2 night 1: missing ${want}`);
+for (const want of ['第 2 季 <b class="num">1/2</b>', '昨晚']) if (!p2.includes(want)) bad(`home on season 2 night 1: missing ${want}`);
 const real = view({ ...combine({ teams, trial: file }), today: '2026-11-28' });
-if (!real.includes('第 1 天') || real.includes('昨晚')) bad('home on opening day: day 1, no last night');
+if (!real.includes('<b class="num">1/') || real.includes('昨晚')) bad('home on opening day: day 1, no last night');
+
+/* #1379: one standings table. While a 熱身賽季 runs, 戰績 shows its standings (A 1-0, D 1-0, B 0-1, C 0-1 after night 0) and the
+ * panel drops its own table; before the start and with no file the 戰績 table stays on the ledger records. */
+const rowsOf = html => [...html.matchAll(/<tr><td class="num rk">(\d+)<\/td><td>.*?>([A-D])隊<\/a><\/td><td class="num">(\d+)<\/td><td class="num">(\d+)<\/td>/g)].map(m => `${m[1]} ${m[2]} ${m[3]}-${m[4]}`);
+eq(rowsOf(page), ['1 A 1-0', '2 D 1-0', '3 B 0-1', '4 C 0-1'], 'home 戰績 = 熱身賽季 standings');
+if ((page.match(/<table/g) || []).length !== 1) bad('home: exactly one standings table while a 熱身賽季 runs');
+if (!page.includes('<small class="tier">一軍</small>')) bad('home: last night\'s score must say 一軍');
+const ledgerTeams = { season: '0', teams: ['A', 'B', 'C', 'D'].map((id, i) => ({ id, name: id + '隊', record: { w: i === 2 ? 1 : 0, l: i === 3 ? 1 : 0 } })) };
+const pre = view({ ...combine({ teams: ledgerTeams, trial: hand }), today: '2026-11-30' });
+eq(rowsOf(pre)[0], '1 C 1-0', 'home before the 熱身賽季 start: 戰績 from the ledger');
+eq((pre.match(/<table/g) || []).length, 2, 'home before the start: panel keeps its zero table, 戰績 stays the ledger');
+eq(rowsOf(view({ ...combine({ teams: ledgerTeams }), today: '2026-12-02' }))[0], '1 C 1-0', 'home with no 熱身賽季 file: 戰績 from the ledger');
+if (!trialPanel({ ...combine({ teams, trial: hand }), today: '2026-12-02' }).includes('<table')) bad('trialPanel alone keeps its standings table');
 
 const hp = view({ ...combine({ teams, trial: hand }), today: '2026-12-02', hour: 5 });
-if (!hp.includes('最近一晚 2026-12-01 算完・引擎 x・共 2 場') || hp.includes('class="health stale"')) bad('home: health line missing or red on a fresh file');
+if (!hp.includes('12/1・2 場<span class="dev-only">・引擎 x') || hp.includes('class="health stale"')) bad('home: health line missing or red on a fresh file');
 const hs = view({ ...combine({ teams, trial: hand }), today: '2026-12-09' });
 if (!hs.includes('class="health stale"')) bad('home: stale health line must be red');
 if (view({ ...combine({ teams }), today: '2026-12-02' }).includes('health')) bad('home: no file -> no health line');
@@ -116,8 +129,8 @@ const tTeams = { season: '0', teams: T.map(id => ({ id, name: id })) };
 const linked = view({ ...combine({ teams: tTeams, trial: ht, farm: [farmRec('f-7', 0, [0, 1]), farmRec('f-8', 1, [2, 3]), farmRec('f-9', 0, [3, 2])] }), today: '2026-12-02' });
 if (!linked.includes('href="play.html?f=f-7"')) bad('home: last night game 1 should link to f-7');
 if (linked.includes('f-8') || linked.includes('f-9')) bad('home: a record of another night or with swapped teams must not link');
-if (linked.split('二軍重播').length !== 2) bad('home: exactly one 二軍重播 link expected');
-if (view({ ...combine({ teams: tTeams, trial: ht }), today: '2026-12-02' }).includes('二軍重播')) bad('home: no farm file -> no replay link');
+if (linked.split('二軍 ▶').length !== 2) bad('home: exactly one 二軍 ▶ link expected');
+if (view({ ...combine({ teams: tTeams, trial: ht }), today: '2026-12-02' }).includes('二軍 ▶')) bad('home: no farm file -> no replay link');
 
 /* the refill: --days N covers at least N nights and the first nights stay the same (same seed, start, commit) */
 const small = JSON.parse(execFileSync(process.execPath, [...args, '--days', '10'], { encoding: 'utf8' })), big = JSON.parse(out1);

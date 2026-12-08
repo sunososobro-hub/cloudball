@@ -1,18 +1,18 @@
 {
  "seed": 369,
  "players": 1000,
- "horizon": 540,
+ "horizon": 42,
  "target": 62,
  "hands": {
-  "share": 0.56,
-  "p25": 42,
-  "median": 64,
-  "p75": 85
+  "share": 0.681,
+  "p25": 4,
+  "median": 6,
+  "p75": 7
  },
  "active": {
-  "share": 0.56,
-  "p25": 21,
-  "median": 32,
-  "p75": 43
+  "share": 1,
+  "p25": 2,
+  "median": 4,
+  "p75": 6
  }
 }

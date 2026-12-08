@@ -42,7 +42,7 @@ Read after `common.md`. One worker kind for every area: render, ui, engine, leag
   after opening; it merges itself when the checks `test` and `gate` pass. A PR touching `.agent/`, `.github/` or
   `tests/replay/run.mjs` never gets it from the worker: the reviewer turns it on with its PASS. (Trap: comment-triggered
   `merge-gate` runs use the copy on `main`, which until the next release passes every protected path pre-season.)
-- Issue: `status:doing` -> `status:review`. End the run (never wait for CI or the merge). Fix round: PR comment
+- Issue: `status:doing` -> `status:review`; a part (`Refs #N`) -> `status:todo` (W3 skips it while its PR is open). Open the rest that can run in parallel as own `status:todo` tickets (`Refs #N`, one part each, owner decisions copied in); dependent ones `status:blocked`, and the part they wait for unblocks them when it merges. End the run (never wait for CI or the merge). Fix round: PR comment
   whose last line is the `cb-usage:` line, issue back to `status:review`.
 
 ## Side findings (max 2 per run, search duplicates first)

@@ -36,9 +36,10 @@ if (!t.includes('&lt;b&gt;王大明') || t.includes('李二軍') || t.includes('
 if (!m.includes('李二軍') || m.includes('陳自由')) bad('minors tab must list tier 2 only');
 if (!f.includes('陳自由') || f.includes('李二軍')) bad('free agents tab must list tier 3 only');
 if (g.indexOf('2026-11-22') > g.indexOf('2026-11-21') || !g.includes('href="play.html"') || g.includes('opening.json') || g.includes('javascript:')) bad('games tab: newest first, safe link only');
-if (!/還沒有自己的球員/.test(myPlayerView(full, '')) || !/找不到/.test(myPlayerView(full, 'zzz')) || !myPlayerView(full, 'a2').includes('二軍')) bad('my player tab: empty state, unknown id, tier shown');
+if (!/還沒有球員/.test(myPlayerView(full, '')) || !/找不到/.test(myPlayerView(full, 'zzz')) || !myPlayerView(full, 'a2').includes('二軍')) bad('my player tab: empty state, unknown id, tier shown');
 for (const [what, html] of [['no player', myPlayerView(full, '')], ['unknown id', myPlayerView(full, 'zzz')], ['player', myPlayerView(full, 'a1')]])
-  if (!html.includes('<a href="agent.html">')) bad(`my player tab (${what}) must link to agent.html (#341)`);
+  /* #1029 made the no-player view two doors (<a class="door" href="agent.html">), so the link may carry a class */
+  if (!/<a (?:class="[^"]*" )?href="agent\.html">/.test(html)) bad(`my player tab (${what}) must link to agent.html (#341)`);
 /* created players (#399): API rows merge into the published data as tier-3 free agents; the owner's id resolves in 我的球員 */
 { const rows = [{ id: 'fa-1', kind: 'bat', player: { id: 'fa-1', name: '新打者', num: 9, pos: 'SS', hand: 'R', age: 21 }, ratings: { ovr: 55, con: 60, pow: 50, eye: 50, spd: 50, arm: 50, pot: 77 } },
     { id: 'fa-2', kind: 'pit', player: { id: 'fa-2', name: '新投手', num: 11, role: 'CL', throws: 'L', age: 22 }, ratings: { ovr: 48, stuff: 60, ctrl: 50, arm: 50, pot: 70 } }, { id: 'a3', kind: 'bat', player: { name: '蓋掉', pos: 'C' }, ratings: { ovr: 1 } }, null, { id: 'x' }];
@@ -49,6 +50,15 @@ for (const [what, html] of [['no player', myPlayerView(full, '')], ['unknown id'
   { const t = mergeCreated(full, [{ ...rows[0], player: { ...rows[0].player, temper: '溫和' } }, { ...rows[1], player: { ...rows[1].player, temper: 'angry' } }]).players;
     if (t['fa-1'].temper !== '溫和' || 'temper' in t['fa-2'] || 'temper' in d.players['fa-1']) bad('#379: a created player keeps a valid chosen temperament only'); }
   if (render('fa', mergeCreated(missing, rows)).includes('目前沒有人') || !/目前沒有人/.test(render('fa', mergeCreated(missing, null)))) bad('#399: no API rows = the old empty state; rows alone fill an empty site'); }
+/* #438: a created player placed in 二軍 sits in the 二軍 tab only, one placed in 自由市場 in the 自由市場 tab only; 我的球員 names the place and offers the move */
+{ const mk = (id, name, place) => ({ id, kind: 'bat', player: { id, name, num: 5, pos: 'SS', hand: 'R', age: 21, ...(place ? { place } : {}) }, ratings: { ovr: 55, con: 60, pow: 50, eye: 50, spd: 50, arm: 50 } });
+  const d = mergeCreated(full, [mk('pl-s', '二軍新人', 'second'), mk('pl-f', '市場新人', 'free'), mk('pl-o', '舊球員', null)]);
+  const mi = render('minors', d), fa = render('fa', d), cnt = (h, n) => h.split(n).length - 1;
+  if (cnt(mi, '二軍新人') !== 1 || mi.includes('市場新人') || mi.includes('舊球員')) bad('#438: 二軍 tab lists the 二軍-placed player once and nobody else');
+  if (cnt(fa, '市場新人') !== 1 || cnt(fa, '舊球員') !== 1 || fa.includes('二軍新人')) bad('#438: 自由市場 tab lists free / unplaced players once, not the 二軍 one');
+  const a = myPlayerView(d, 'pl-s'), b = myPlayerView(d, 'pl-f');
+  if (!a.includes('目前在二軍') || !a.includes('data-place="free"') || !b.includes('目前在自由市場') || !b.includes('data-place="second"')) bad('#438: 我的球員 shows the place and a button to the other one');
+  if (myPlayerView(d, 'a1').includes('data-place')) bad('#438: a published player gets no move button'); }
 const ag = readFileSync(path.join(ROOT, 'ui/agent.js'), 'utf8');
 if (/Object\.entries\(LOOK\)|外觀：/.test(ag)) bad('agent.js: the look chips (head, skin, hair) stay hidden until #151 (#341)');
 if (seasonLabel(full) !== '熱身賽' || seasonLabel(plain) !== '' || seasonLabel(combine({ teams: { season: '1', teams: [] } })) !== '第 1 季') bad('season label comes from teams.json season only: 0 reads 熱身賽 (#343), later seasons 第 N 季');
@@ -108,11 +118,17 @@ if (!/ui\/site\/teams\.css/.test(css)) bad('index.html must load ui/site/teams.c
 if (safeUrl('data:text/html,x') || safeUrl('JavaScript:x') || !safeUrl('https://a.b/c') || !safeUrl('replay/1.json')) bad('safeUrl');
 
 /* the real files, when the league window has published them */
-/* 首頁 (#358): hero = newest finished game, 看重播 link, highlight button only when the data has one, standings share a rank on equal wins, blocks without data are left out */
+/* 首頁 (#358, #1025): hero = newest finished game, 進球場 button, highlight button only when the data has one, standings share a rank on equal wins, blocks without data are left out */
 {
   const h = render('home', full), tie = combine({ teams: { teams: [{ id: 'a', name: 'A隊', record: { w: 2, l: 0 } }, { id: 'b', name: 'B隊', record: { w: 1, l: 1 } }, { id: 'c', name: 'C隊', record: { w: 1, l: 1 } }, { id: 'd', name: 'D隊', record: { w: 0, l: 2 } }] } });
   const ranks = x => [...render('home', x).matchAll(/class="num rk">(\d+)</g)].map(m => m[1]).join();
-  if (!h.includes('class="hero"') || !/最新一場・2026-11-22/.test(h) || !render('home', combine({ teams: { teams: teamList }, games: [games[0]] })).includes('href="play.html">看重播<') || h.includes('>看重播<') || h.includes('看重點影片') || !h.includes('href="agent.html"') || !h.includes('建立我的球員')) bad('home: hero shows the newest game, 看重播 (only with a safe link) and the join card; no highlight button without a highlight');
+  if (!h.includes('class="hero"') || !/class="eyebrow">2026-11-22</.test(h) || !render('home', combine({ teams: { teams: teamList }, games: [games[0]] })).includes('href="play.html">進球場<') || !h.includes('href="play.html">進球場<') || h.includes('看重點影片') || !h.includes('href="agent.html"') || !h.includes('>我的球員<')) bad('home: hero shows the newest game, 進球場 (the game page when the replay link is unsafe) and the join card; no highlight link without a highlight');
+  /* #1025: one primary button on the front page, 進球場, first in the page; every other link comes after it */
+  for (const [x, nm] of [[h, 'full'], [render('home', none), 'no data'], [render('home', noTier), 'no games']]) {
+    const prim = [...x.matchAll(/<a class="btn( go)?"[^>]*>([^<]*)</g)];
+    if (prim.length !== 1 || !prim[0][1] || prim[0][2] !== '進球場') bad(`home (${nm}): exactly one primary button, 進球場 (got ${prim.map(m => m[2]).join() || 'none'})`);
+    else if (x.indexOf('<a ') !== x.indexOf('<a class="btn go"')) bad(`home (${nm}): 進球場 must be the first link on the page`);
+  }
   if (!render('home', combine({ teams: { teams: teamList }, games: [{ ...games[0], highlight: 'https://x.y/h.mp4' }] })).includes('>看重點影片<')) bad('home: 看重點影片 appears when the game has a highlight');
   if (ranks(tie) !== '1,2,2,4') bad(`home: standings by wins, equal wins share a rank (got ${ranks(tie)})`);
   if ((h.match(/class="hc"/g) || []).length !== 2 || !h.includes('href="#teams/pheasants"') || !/class="vid"|class="vid" /.test(h) || !h.includes('href="#games"')) bad('home: team cards link to the team page, videos link to 比賽影片');
@@ -126,10 +142,52 @@ const real = {}; let any = false;
 for (const [k, f] of Object.entries(DATA_FILES)) if (existsSync(path.join(ROOT, f))) { real[k] = JSON.parse(readFileSync(path.join(ROOT, f), 'utf8')); any = true; }
 if (any) { const d = combine(real); for (const [tab] of TABS) { const h = render(tab, d, Object.keys(d.players)[0]); if (/undefined|NaN|\[object/.test(h)) bad(`real data/${tab}: bad output`); } }
 
+/* #379 part 15: rivalries from season.json `rivals`, only of a finished season (no spoiler of nights not revealed yet) */
+{ const g = { home: 'pheasants', away: 'owls', score: [1, 2] };
+  const trial = { trial: true, start: '2026-11-01', seasons: [{ n: 1, rivals: { nemesis: { pheasants: 'owls', owls: 'gone' }, top: { a1: [{ id: 'a3', points: 1.5 }, { id: 'ghost', points: 1 }] } } }, { n: 2, rivals: { nemesis: { owls: 'pheasants' }, top: { a1: [{ id: 'a2', points: 9 }] } } }],
+    nights: [{ season: 1, day: 0, phase: 'season', games: [g] }, { season: 2, day: 1, phase: 'season', games: [g] }] };
+  const at = today => ({ ...full, trial, today }), riv = h => [...h.matchAll(/<p class="riv">([\s\S]*?)<\/p>/g)].map(m => m[1]), nem = h => [...h.matchAll(/<p class="nem">([^<]*)<\/p>/g)].map(m => m[1]);
+  const open = d => render('teams', d, '', 'pheasants', 'all', 'a1');
+  const on = open(at('2026-11-02'));
+  if (riv(on).length !== 1 || !riv(on)[0].includes('第 1 季') || !riv(on)[0].includes('陳自由') || !riv(on)[0].includes('1.5') || riv(on)[0].includes('ghost') || riv(on)[0].includes('李二軍')) bad(`rivals: the open card shows last season's top grudges, site players only (got ${riv(on)})`);
+  if (nem(on).join() !== '宿敵：新竹爆肝貓頭鷹') bad(`rivals: the 宿敵 line is the team card's, opponent on the site only (got ${nem(on)})`);
+  if (riv(render('teams', at('2026-11-02'), '', 'pheasants')).length) bad('rivals: a closed card shows no grudge line');
+  const first = open(at('2026-11-01'));
+  if (riv(first).length || nem(first).length) bad('rivals: the first season (not finished) shows nothing');
+  const over = open(at('2026-11-05'));
+  if (!riv(over)[0] || !riv(over)[0].includes('第 2 季') || !riv(over)[0].includes('李二軍') || nem(over).join() !== '宿敵：台北房貸帝雉') bad(`rivals: after the run the last season is shown (got ${riv(over)} / ${nem(over)})`);
+  if (riv(open(full)).length || nem(open(full)).length || riv(open({ ...full, trial: { ...trial, seasons: [{ n: 1 }, { n: 2 }] }, today: '2026-11-02' })).length) bad('rivals: no file, no date or no rivals key -> no line');
+  for (const tab of ['minors', 'fa']) { const id = tab === 'minors' ? 'a2' : 'a3', d = { ...at('2026-11-02'), trial: { ...trial, seasons: [{ n: 1, rivals: { nemesis: {}, top: { [id]: [{ id: 'a1', points: 2 }] } } }, { n: 2 }] } };
+    if (!(riv(render(tab, d, '', 'all', id))[0] || '').includes('&lt;b&gt;王大明')) bad(`rivals: the ${tab} open card shows its grudge line, names escaped`); }
+}
 const html = readFileSync(path.join(ROOT, 'index.html'), 'utf8'), page = readFileSync(path.join(ROOT, 'ui/site-page.js'), 'utf8');
 if (!/ui\/site-page\.js/.test(html)) bad('index.html must load ui/site-page.js');
 if (!/href="play\.html"/.test(html) || !existsSync(path.join(ROOT, 'play.html'))) bad('the data site must link to the game (play.html)');
 if (replayLink('https://x.y/v.mp4') !== 'https://x.y/v.mp4' || replayLink('a/b.json?x=1') !== 'play.html') bad('replayLink');
 if (/https?:\/\/(?!fonts\.|github\.com\/sunososobro)/.test(html + page)) bad('the data site makes no network call besides its own data files');
+/* #1072: 汗水 +N / 10 under 綜合 for a created player that carries a lift; none (a 系統 / 一軍 player) = no row; never a potential */
+{ const base = { name: '汗', age: 22, role: 'B', pos: 'SS', overall: 60, abilities: {}, team: null, tier: 3 };
+  const sw = lift => render('me', { teams: {}, teamList: [], players: { w1: lift === undefined ? base : { ...base, lift } }, games: [] }, 'w1');
+  if (!/<dt>汗水<\/dt><dd>\+6 \/ 10<\/dd>/.test(sw(6))) bad('me: 汗水 +6 / 10 missing for lift 6');
+  if (!/<dt>汗水<\/dt><dd>\+0 \/ 10<\/dd>/.test(sw(0))) bad('me: 汗水 +0 / 10 missing for lift 0');
+  if (/汗水/.test(sw(undefined))) bad('me: a player without a lift shows 汗水');
+  if (/pot/i.test(sw(6))) bad('me: the page mentions the potential'); }
+/* #1093 part 1: 下一次覺醒抽 N / 14 from the effort days; hidden at age >= 30 and without effort; never the potential */
+{ const base = { name: '汗', age: 22, role: 'B', pos: 'SS', overall: 60, abilities: {}, team: null, tier: 3, lift: 2 };
+  const rr = p => render('me', { teams: {}, teamList: [], players: { w1: { ...base, ...p } }, games: [] }, 'w1');
+  if (!/<dt>覺醒<\/dt><dd><span class="bar"[^>]*><i style="width:64%"><\/i><\/span> 9 \/ 14<\/dd>/.test(rr({ effort: 9 }))) bad('me: 覺醒 bar + 9 / 14 missing at 9 effort days');
+  if (!/ 3 \/ 14<\/dd>/.test(rr({ effort: 17 }))) bad('me: progress must wrap after 14 effort days (17 -> 3 / 14)');
+  if (!/ 0 \/ 14<\/dd>/.test(rr({ effort: 0 }))) bad('me: 0 effort days must show 0 / 14');
+  if (/覺醒/.test(rr({}))) bad('me: a player without effort shows the roll line');
+  if (/覺醒/.test(rr({ effort: 9, age: 30 }))) bad('me: the roll line must be hidden from age 30');
+  if (/pot/i.test(rr({ effort: 9 }))) bad('me: the page mentions the potential'); }
+/* #1093 part 3: 最多還剩 N 抽 = 30 - age, shown honestly as 0 from 30, only with effort; never the potential */
+{ const base = { name: '汗', age: 22, role: 'B', pos: 'SS', overall: 60, abilities: {}, team: null, tier: 3, lift: 2 };
+  const rl = p => render('me', { teams: {}, teamList: [], players: { w1: { ...base, ...p } }, games: [] }, 'w1');
+  if (!/<dt>剩餘<\/dt><dd>剩 8 抽<\/dd>/.test(rl({ effort: 9 }))) bad('me: 最多還剩 8 抽 missing at age 22');
+  if (!/剩 0 抽/.test(rl({ effort: 9, age: 30 }))) bad('me: age 30 must show 最多還剩 0 抽');
+  if (!/剩 0 抽/.test(rl({ effort: 9, age: 34 }))) bad('me: age 34 must show 最多還剩 0 抽, never a negative');
+  if (/剩 \d+ 抽/.test(rl({}))) bad('me: a player without effort shows rolls left');
+  if (/pot/i.test(rl({ effort: 9 }))) bad('me: the page mentions the potential'); }
 console.log(problems.length ? problems.map(p => 'FAIL ' + p).join('\n') : `OK site data (${any ? 'real files + ' : ''}fixtures, empty lists, ${TABS.length} tabs)`);
 process.exit(problems.length ? 1 : 0);
