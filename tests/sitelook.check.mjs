@@ -46,6 +46,10 @@ for (const page of pages) {
 { const t = readFileSync(path.join(ROOT, 'ui/site/teams.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); const lit = [...t.matchAll(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi)].map(m => m[0]); if (lit.length) problems.push('ui/site/teams.css has its own colours: ' + [...new Set(lit)].join(' ')); if (/box-shadow/.test(t)) problems.push('ui/site/teams.css draws a shadow'); if (/font-size:\s*\d/.test(t)) problems.push('ui/site/teams.css sets a px font-size off the token scale'); }
 /* #1450 part 10: ui/guide.css (the shared base) has no colour literal: tokens from ui/site-look.css only */
 { const t = readFileSync(path.join(ROOT, 'ui/guide.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); const lit = [...t.matchAll(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi)].map(m => m[0]); if (lit.length) problems.push('ui/guide.css has its own colours: ' + [...new Set(lit)].join(' ')); }
+/* #1450 part 11: ui/site/home.css (首頁) has no colour literal: tokens from ui/site-look.css only; the ticket notch mask stops (alpha, not colour) are skipped */
+const litOf = css => [...css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(?:-webkit-)?mask\s*:[^;}]*/g, '').matchAll(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi)].map(m => m[0]);
+{ const lit = litOf(readFileSync(path.join(ROOT, 'ui/site/home.css'), 'utf8')); if (lit.length) problems.push('ui/site/home.css has its own colours: ' + [...new Set(lit)].join(' ')); }
+if (litOf('.a{mask:radial-gradient(#0000,#000)}').length || litOf('.a{color:#b3261e}').join() !== '#b3261e') problems.push('self-test: home.css literal scan is wrong');
 /* the guard itself: it must see a planted dark palette and a missing link */
 if (!paletteOf(':root{color-scheme:dark;--bg:#000}').includes('color-scheme') || !paletteOf(':root{--bg:#000}').includes('--bg')) problems.push('self-test: palette scan missed a planted palette');
 if (problems.length) { console.error('sitelook: FAIL\n' + problems.map(p => '  ' + p).join('\n')); process.exit(1); }

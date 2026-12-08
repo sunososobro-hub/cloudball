@@ -33,7 +33,7 @@
 @media (min-width:900px){.hcards{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}}
 .hc{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--panel);color:var(--ink);text-decoration:none}
 .hc:hover{border-color:var(--gold)}
-.hc .blk{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:8px;min-height:120px;padding:10px 12px;background:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.45)),var(--tc,#5b6479);color:#fff}
+.hc .blk{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:8px;min-height:120px;padding:10px 12px;background:linear-gradient(var(--scrim),var(--scrim)),var(--tc,var(--soft-ink));color:var(--on-team)}
 .hc .blk .lg{width:72px;height:72px;object-fit:contain}.hc .blk>b{font:600 16px/1.3 var(--hf,inherit)}
 .hc .pw{position:absolute;top:8px;right:10px;display:flex;flex-direction:column;align-items:flex-end;line-height:1}
 .hc .pw small{font-size:11px;letter-spacing:.15em;opacity:.8}.hc .pw b{font:600 34px/1 var(--nf,inherit)}
@@ -45,9 +45,9 @@
 @media (min-width:700px){.vids{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .vid{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--panel);color:var(--ink);text-decoration:none}
 a.vid:hover{border-color:var(--gold)}
-.thumb{display:flex;align-items:center;justify-content:center;min-height:96px;background:linear-gradient(100deg,var(--a,#333) 0 50%,var(--h,#555) 50% 100%);position:relative}
-.thumb::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.55)}
-.thumb b{position:relative;font:600 32px/1 var(--nf,inherit);color:#fff}
+.thumb{display:flex;align-items:center;justify-content:center;min-height:96px;background:linear-gradient(100deg,var(--a,var(--ink)) 0 50%,var(--h,var(--soft-ink)) 50% 100%);position:relative}
+.thumb::before{content:"";position:absolute;inset:0;background:var(--scrim-hi)}
+.thumb b{position:relative;font:600 32px/1 var(--nf,inherit);color:var(--on-team)}
 .vt{display:flex;flex-direction:column;gap:2px;padding:10px 12px}.vt b{font-size:15px;font-weight:600;line-height:1.35}.vt small{color:var(--muted);font-size:13px}
 /* 試跑賽季 panel (#743) */
 .trial{display:grid;gap:10px;padding:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel)}
@@ -57,18 +57,18 @@ a.vid:hover{border-color:var(--gold)}
 .trial .gl small{color:var(--muted);font-size:13px}.trial .gl .at{color:var(--muted);font-size:13px}.trial .gl b{color:var(--gold)}
 .trial .gl .farm-replay{display:inline-flex;align-items:center;min-height:44px;font-size:14px}.trial .gl .rl{display:flex;flex-wrap:wrap;gap:0 20px}
 .trial .empty{margin:0}
-.trial .health{margin:0;font-size:13px;color:var(--muted)}.trial .health.stale{color:#b3261e;font-weight:600}
+.trial .health{margin:0;font-size:13px;color:var(--muted)}.trial .health.stale{color:var(--err);font-weight:600}
 /* #1296 part 2: symbols instead of sentences */
 .join{grid-auto-flow:column;grid-template-columns:auto 1fr;align-items:center;justify-items:end}.join .jic{font-size:28px;letter-spacing:.1em;justify-self:start}
 .trial .info{display:inline-block;margin-left:8px;font-weight:400}.trial .info summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:-12px 0;color:var(--muted)}
 .trial .info summary::-webkit-details-marker{display:none}.trial .info span{font-size:12px;color:var(--muted)}
 .prog{display:inline-block;vertical-align:middle;width:96px;height:8px;margin-left:8px;border-radius:4px;background:var(--line);overflow:hidden}.prog i{display:block;height:100%;background:var(--accent)}
-.trial .health .dot{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--field)}.trial .health.stale .dot{background:#b3261e}
+.trial .health .dot{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--field)}.trial .health.stale .dot{background:var(--err)}
 .home .gl.rp{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:2px}.gl.rp li{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px}.gl.rp .at{color:var(--muted);font-size:13px}.gl.rp .farm-replay{display:inline-flex;align-items:center;min-height:44px;font-size:14px;margin-left:auto}
 /* #1450 part 2: first screen in the A1 look (ticket + ball card pinned on paper, one serif headline, 進球場 + one outline button). Tokens from ui/site-look.css */
 .front{display:grid;gap:14px}
 .front .pin{position:relative;height:300px}
-.ticket{position:absolute;left:4px;top:18px;width:214px;display:grid;gap:6px;padding:14px 16px 16px;border-radius:10px;background:var(--stub,#e0ab35);color:var(--ink,#26231e);transform:rotate(-5deg);box-shadow:0 10px 18px -12px rgba(60,40,0,.6);
+.ticket{position:absolute;left:4px;top:18px;width:214px;display:grid;gap:6px;padding:14px 16px 16px;border-radius:10px;background:var(--stub);color:var(--ink);transform:rotate(-5deg);box-shadow:0 10px 18px -12px var(--stub-lift);
   -webkit-mask:radial-gradient(circle 9px at 0 50%,#0000 98%,#000) left/51% 100% no-repeat,radial-gradient(circle 9px at 100% 50%,#0000 98%,#000) right/51% 100% no-repeat;
   mask:radial-gradient(circle 9px at 0 50%,#0000 98%,#000) left/51% 100% no-repeat,radial-gradient(circle 9px at 100% 50%,#0000 98%,#000) right/51% 100% no-repeat}
 .ticket small{font:700 var(--t5,13px)/1 var(--sans);letter-spacing:.14em}
@@ -76,10 +76,10 @@ a.vid:hover{border-color:var(--gold)}
 .ticket .vs{display:grid;gap:4px;font:700 15px/1.2 var(--sans)}
 .ticket .vs span{display:flex;align-items:center;gap:8px}.ticket .vs .lg{width:30px;height:30px;object-fit:contain}
 .ticket .vs b{margin-left:auto;font:700 22px/1 var(--cond)}
-.ticket hr{width:100%;margin:6px 0 0;border:0;border-top:2px dashed rgba(38,35,30,.45)}
+.ticket hr{width:100%;margin:6px 0 0;border:0;border-top:2px dashed var(--tear)}
 .ticket em{font:500 12px/1 var(--sans);font-style:normal}
-.bcard{position:absolute;right:4px;top:84px;width:182px;display:grid;padding:8px 8px 10px;border-radius:12px;background:#fff;color:var(--ink);transform:rotate(4deg);box-shadow:0 16px 26px -14px rgba(30,25,10,.7)}
-.bcard .pic{display:grid;place-items:center;aspect-ratio:1/1.08;border-radius:7px;background:linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.25)),var(--tc,var(--field));color:#fff}
+.bcard{position:absolute;right:4px;top:84px;width:182px;display:grid;padding:8px 8px 10px;border-radius:12px;background:var(--panel);color:var(--ink);transform:rotate(4deg);box-shadow:0 16px 26px -14px var(--lift)}
+.bcard .pic{display:grid;place-items:center;aspect-ratio:1/1.08;border-radius:7px;background:linear-gradient(var(--scrim-lo),var(--scrim-lo)),var(--tc,var(--field));color:var(--on-team)}
 .bcard .pic b{font:700 64px/1 var(--cond)}
 .bcard.make .pic{background:var(--card);border:2px dashed var(--rule);color:var(--field)}
 .bcard .nm{display:flex;justify-content:space-between;align-items:baseline;padding:8px 4px 0}
