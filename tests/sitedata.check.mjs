@@ -31,7 +31,7 @@ for (const [name, d] of [['fixtures', full], ['array form', plain], ['empty', no
     if (/<b>王大明|javascript:/.test(html)) bad(`${name}/${tab}: unescaped data or unsafe link`);
     if (name === 'empty' && tab !== 'me' && !/class="empty"/.test(html)) bad(`empty/${tab}: needs an empty state`);
   }
-const t = render('teams', full, '', 'pheasants'), m = render('minors', full), f = render('fa', full), g = render('games', full);
+const t = render('teams', full, '', 'pheasants'), m = render('minors', full), f = render('fa', full, '', 'p') + render('fa', full, '', 'b'), g = render('games', full);   /* #1455 part 5: 自由市場 opens on 投手; both switches together = every tier-3 player */
 if (!t.includes('&lt;b&gt;王大明') || t.includes('李二軍') || t.includes('gone')) bad('teams tab: shows tier 1 roster ids that exist, nothing else');
 if (!m.includes('李二軍') || m.includes('陳自由')) bad('minors tab must list tier 2 only');
 if (!f.includes('陳自由') || f.includes('李二軍')) bad('free agents tab must list tier 3 only');
@@ -43,7 +43,7 @@ for (const [what, html] of [['no player', myPlayerView(full, '')], ['unknown id'
 /* created players (#399): API rows merge into the published data as tier-3 free agents; the owner's id resolves in 我的球員 */
 { const rows = [{ id: 'fa-1', kind: 'bat', player: { id: 'fa-1', name: '新打者', num: 9, pos: 'SS', hand: 'R', age: 21 }, ratings: { ovr: 55, con: 60, pow: 50, eye: 50, spd: 50, arm: 50, pot: 77 } },
     { id: 'fa-2', kind: 'pit', player: { id: 'fa-2', name: '新投手', num: 11, role: 'CL', throws: 'L', age: 22 }, ratings: { ovr: 48, stuff: 60, ctrl: 50, arm: 50, pot: 70 } }, { id: 'a3', kind: 'bat', player: { name: '蓋掉', pos: 'C' }, ratings: { ovr: 1 } }, null, { id: 'x' }];
-  const d = mergeCreated(full, rows), fa = render('fa', d), mine = myPlayerView(d, 'fa-1');
+  const d = mergeCreated(full, rows), fa = render('fa', d, '', 'p') + render('fa', d, '', 'b'), mine = myPlayerView(d, 'fa-1');
   if (!fa.includes('新打者') || !fa.includes('新投手') || !fa.includes('陳自由') || fa.includes('蓋掉')) bad('#399: free agents tab lists created players next to the published ones, never replacing a published id');
   if (!mine.includes('新打者') || mine.includes('找不到') || mine.includes('77') || !mine.includes('自由市場')) bad('#399: 我的球員 finds the created player by id, tier 3, no pot');
   if (Object.keys(d.players).length !== 5 || Object.keys(full.players).length !== 3) bad('#399: merge adds the 2 good rows only and does not change its input');
@@ -53,7 +53,7 @@ for (const [what, html] of [['no player', myPlayerView(full, '')], ['unknown id'
 /* #438: a created player placed in 二軍 sits in the 二軍 tab only, one placed in 自由市場 in the 自由市場 tab only; 我的球員 names the place and offers the move */
 { const mk = (id, name, place) => ({ id, kind: 'bat', player: { id, name, num: 5, pos: 'SS', hand: 'R', age: 21, ...(place ? { place } : {}) }, ratings: { ovr: 55, con: 60, pow: 50, eye: 50, spd: 50, arm: 50 } });
   const d = mergeCreated(full, [mk('pl-s', '二軍新人', 'second'), mk('pl-f', '市場新人', 'free'), mk('pl-o', '舊球員', null)]);
-  const mi = render('minors', d, '', 'b@-'), fa = render('fa', d), cnt = (h, n) => h.split(n).length - 1;
+  const mi = render('minors', d, '', 'b@-'), fa = render('fa', d, '', 'b'), cnt = (h, n) => h.split(n).length - 1;
   if (cnt(mi, '二軍新人') !== 1 || mi.includes('市場新人') || mi.includes('舊球員')) bad('#438: 二軍 tab lists the 二軍-placed player once and nobody else');
   if (cnt(fa, '市場新人') !== 1 || cnt(fa, '舊球員') !== 1 || fa.includes('二軍新人')) bad('#438: 自由市場 tab lists free / unplaced players once, not the 二軍 one');
   const a = myPlayerView(d, 'pl-s'), b = myPlayerView(d, 'pl-f');
@@ -104,7 +104,10 @@ if (/class="pc/.test(render('teams', full, '', 'nope'))) bad('teams tab: an unkn
   const dCatch = build(all.filter(n => n !== 'cc'));
   if (nm(render('teams', dCatch, '', 'x', 'c')) !== '' || !/class="empty"/.test(render('teams', dCatch, '', 'x', 'c'))) bad('roster: an empty filter says so');
   const fa = render('fa', combine({ teams: [], players: Object.fromEntries(list.slice(0, 5).map(([n, p]) => [n, { ...p, tier: 3, team: null }])) }), '', 'p');
-  if (!fa.includes('class="flt"') || !fa.includes('href="#fa/p"') || nm(fa) !== 'rp高,sp高,sp低' || !/data-id="sp高"[\s\S]*href="#fa\/p\/sp%E9%AB%98"/.test(fa) || /<table/.test(fa)) bad('自由市場 uses the same cards, filter and hash (#fa/<filter>/<id>)');
+  const fb = render('fa', combine({ teams: [], players: Object.fromEntries(list.slice(3).map(([n, p]) => [n, { ...p, tier: 3, team: null }])) }), '', 'b');
+  if (!fa.includes('class="flt srt"') || !fb.includes('class="flt"') || !fb.includes('href="#fa/if"') || !/class="mr"[\s\S]*class="r"/.test(fa) || !fa.includes('href="#fa/p"') || nm(fa) !== 'rp高,sp高,sp低' || !/data-id="sp高"[\s\S]*href="#fa\/p\/sp%E9%AB%98"/.test(fa) || /<table/.test(fa)) bad('自由市場 uses the same cards, filter and hash (#fa/<filter>/<id>)');
+  { const ob = render('fa', combine({ teams: [], players: Object.fromEntries(list.map(([n, p]) => [n, { ...p, tier: 3, team: null }])) }), '', 'p', 'ss');
+    if (!/class="mr open" data-id="ss"/.test(ob) || !ob.includes('href="#fa/b"')) bad('自由市場: a link to a batter under the 投手 filter opens him under 野手'); }
   const mi = render('minors', combine({ teams: [{ id: 'x', name: '甲隊', roster: [] }], players: Object.fromEntries(list.map(([n, p]) => [n, { ...p, tier: 2 }])) }), '', 'if');
   if (!mi.includes('href="#minors/p@x"') || nm(mi) !== '1b,ss' || /<table/.test(mi)) bad('二軍 rows: filter and team in the hash (#minors/<filter>@<team>/<id>), no table');
   for (const h of [hAll, op, fa, mi]) if (/\sstyle="--tc:(?!#[0-9a-f]{6}")/i.test(h)) bad('roster: the tile colour is a plain hex colour, never data text');
