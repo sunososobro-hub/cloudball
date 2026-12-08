@@ -772,7 +772,7 @@ function applySky(S){skyCur=S;csSoft=GRADE?GRADE.softOf(S.mood):csSoft;const moo
   skyU.horizon.value.set(...S.horizon);skyU.zenith.value.set(...S.zenith);skyU.glow.value.set(...S.glow);skyU.beam.value=S.beam;
   for(const sp of towerSpots)sp.intensity=S.tower*Math.PI;glowMat.opacity=S.lamp;lampMat.color.setRGB(...LAMP_RGB.map(v=>Math.max(1,v*S.lamp)));
   stars.visible=S.stars;bugs.pts.material.visible=S.bugs;/* material switch: the tier code keeps owning bugs.pts.visible */
-  cloudSet();dampSet();if(scene.environment)skyEnv()}/* #211 max: the image-based light follows the new sky; only once setTier has turned it on (renderer ready), same shaders, new texture */
+  pitchLightSet();cloudSet();dampSet();if(scene.environment)skyEnv()}/* #211 max: the image-based light follows the new sky; only once setTier has turned it on (renderer ready), same shaders, new texture */
 const PARK_Q=(()=>{try{return new URLSearchParams(location.search).get('park')||''}catch(e){return''}})();
 const PROP_Q=(()=>{try{return new URLSearchParams(location.search).get('prop')}catch(e){return null}})();if(PROP_Q!==null)import(new URL('props/viewer.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>M.startViewer({name:PROP_Q,renderer,scene,tier:()=>gfxTier,max:()=>gfxMax,dugout,park:()=>PARKS[parkCur&&parkCur.id]||PARK_DEFAULT})).catch(err=>console.warn('prop viewer off',err));/* #215: ?prop=<object> = one polished prop alone on a neutral floor (render/props/viewer.js, imported only with the switch) */
 let parkCur=null;
@@ -2322,6 +2322,17 @@ let leadM=null;import(new URL('lead.js',document.currentScript&&document.current
 let pfM=null;import(new URL('pitchframe.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{pfM=M}).catch(err=>console.warn('portrait pitch shot off',err));
 let platecamM=null;import(new URL('platecam.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{platecamM=M}).catch(err=>console.warn('plate camera off',err));
 /* #211: tight key-shadow frustum on the batter while the tight shot is on, max only (render/keyfit.js, pure). Light direction is unchanged. */
+/* #1457 part 6 (item c): on the pitch shot (keyMode 'pitch') the fill, hemisphere and far-side tower spots drop by render/pitchlight.js's factor
+   so a body at the plate shows a lit and a shaded side (about 4 : 1), and the key shadow gets darker; the key and key-side towers stay whole.
+   Other shots and `?off=pitchlight` keep the park sky as it is. Visual only (rules 10, 12). */
+var plM=null;/* var: applySky runs before this line on load; plM stays null until the import lands */import(new URL('pitchlight.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{plM=M;pitchLightSet()}).catch(err=>console.warn('pitch light off',err));
+/* Part 7: on a tower-lit sky (night, dusk) the pitch-shot key moves to the key-side light tower (m.keyOff, same distance), `?off=nightkey` keeps the
+   park key direction; leaving the pitch shot or a day sky puts the key back on keyfit's KEY_OFFSET. */
+function pitchLightSet(){const S=skyCur;if(!plM||!S)return;const T=towerSpots.map(sp=>({pos:sp.position.toArray(),aim:sp.target.position.toArray()}));
+  const m=plM&&keyMode==='pitch'&&!OFF.has('pitchlight')?plM.pitchLight(S,T,OFF.has('nightkey')||!keyfitM?null:key.target.position.toArray()):null,plFar=m?m.farTowers:null;
+  fill.intensity=S.fill*Math.PI*(m?m.fill:1);hemi.intensity=S.hemi*Math.PI*(m?m.hemi:1);towerSpots.forEach((sp,i)=>{sp.intensity=S.tower*Math.PI*(m&&plFar[i]?m.far:1)});key.shadow.intensity=m?m.shadow:KEY_SHADOW_I;
+  if(keyMode==='pitch'&&keyfitM){const o=m&&m.keyOff||keyfitM.KEY_OFFSET;key.position.copy(key.target.position).add(_plK.set(...o))}}
+const _plK=new THREE.Vector3();
 let keyfitM=null,keyMode='';import(new URL('keyfit.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{keyfitM=M}).catch(err=>console.warn('key fit off',err));
 /* #211 item 4: depth of field on the tight batter shot and the plate camera, max only (render/dof.js, pure). Focus = distance to the batter / the plate aim. */
 let dofM=null;import(new URL('dof.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{dofM=M}).catch(err=>console.warn('dof off',err));
@@ -2336,7 +2347,7 @@ let finM=null;import(new URL('finish.js',document.currentScript&&document.curren
 function finFrame(){if(finM&&finU.f)finU.f.value=finM.grainFrame(curT())}
 /* #1457 part 5: mode 'tight' (max tight batter shot), 'pitch' (the portrait / landscape pitch shot, any tier with the key shadow; `?off=pitchkey`
    keeps the park box) or '' (the whole park). The box only moves when the mode changes, except 'tight', which follows the batter. */
-function fitKey(mode){if(!keyfitM)return;if(mode===keyMode&&mode!=='tight')return;const f=mode==='tight'?keyfitM.keyFit(batter.g.position):mode==='pitch'&&keyfitM.keyFitPitch?keyfitM.keyFitPitch():keyfitM.keyFit(null),c=key.shadow.camera;keyMode=mode;key.target.position.set(...f.target);key.position.set(...f.position);Object.assign(c,{left:-f.half,right:f.half,top:f.half,bottom:-f.half});c.updateProjectionMatrix();key.target.updateMatrixWorld()}
+function fitKey(mode){if(!keyfitM)return;if(mode===keyMode&&mode!=='tight')return;const f=mode==='tight'?keyfitM.keyFit(batter.g.position):mode==='pitch'&&keyfitM.keyFitPitch?keyfitM.keyFitPitch():keyfitM.keyFit(null),c=key.shadow.camera;keyMode=mode;key.target.position.set(...f.target);key.position.set(...f.position);pitchLightSet();Object.assign(c,{left:-f.half,right:f.half,top:f.half,bottom:-f.half});c.updateProjectionMatrix();key.target.updateMatrixWorld()}
 function directorShot(){const e=curEvent,u=curU;let id=5;
   if(e&&e.k==='P'){if(u<ARRIVE+.35)id=3;else if(e.r==='inplay'&&u<ARRIVE+e.play.hang+.6)id=4;else id=5}
   if(id!==shotNow){shotNow=id;FOLLOW_T.set(0,1.3,-9);camera.fov=fitFov(SEATS[id].follow?30:(pfM&&!OFF.has('portraitcam')?pfM.pitchSeat(SEATS[id],camera.aspect,!OFF.has('widecam')):SEATS[id]).fov);camera.updateProjectionMatrix()}
@@ -2372,7 +2383,7 @@ addEventListener('orientationchange',()=>setTimeout(()=>{camera.aspect=innerWidt
 const ENTRY_WATCH_MS=15000;let entryT0=0,entryDraw=0,entryGap=0;const entryLog=[];
 const entryNote=x=>{if(entryT0&&entryLog.length<12)entryLog.push(`${x}@${Math.round(performance.now()-entryT0)}`)};
 function entryFrame(now){if(!entryT0||now-entryT0>ENTRY_WATCH_MS)return;if(!entryDraw)entryNote('f1');else entryGap=Math.max(entryGap,now-entryDraw);entryDraw=now}
-$('report').onclick=async()=>{const B=window.BOOT,code=`#BUG entry=${entryLog.join(',')||'-'},gap${Math.round(entryGap)} boot=${B&&B.str?B.str()||'-':'-'}${OFF.size?` off=${[...OFF].join('+')}`:''} fps=${fpsAvg.toFixed(0)} tier=${gfxMax?`max(${PP?PP.fx:'nopost'})`:gfxTier}${maxWish&&!gfxMax?`(max-${IS_GPU?'off':'gl'})`:''} be=${IS_GPU?'gpu':'gl'} px=${renderer.domElement.width}x${renderer.domElement.height} seed=${seedCur} t=${curT().toFixed(1)} seat=${seat} zoom=${zoomed} mode=${mode} dec=${JSON.stringify(decisions||{})} ev=${curEvent?curEvent.k+(curEvent.r?'/'+curEvent.r:''):''} u=${curU.toFixed(2)}${studio?` act=${studio.key}#${studio.n+1}`:''}`;
+$('report').onclick=async()=>{const B=window.BOOT,code=`#BUG entry=${entryLog.join(',')||'-'},gap${Math.round(entryGap)} boot=${B&&B.str?B.str()||'-':'-'}${OFF.size?` off=${[...OFF].join('+')}`:''} fps=${fpsAvg.toFixed(0)} tier=${gfxMax?`max(${PP?PP.fx:'nopost'})`:gfxTier}${maxWish&&!gfxMax?`(max-${IS_GPU?'off':'gl'})`:''} be=${IS_GPU?'gpu':'gl'} px=${renderer.domElement.width}x${renderer.domElement.height} seed=${seedCur} t=${curT().toFixed(1)} seat=${seat} zoom=${zoomed} mode=${mode} dec=${JSON.stringify(decisions||{})} ev=${curEvent?curEvent.k+(curEvent.r?'/'+curEvent.r:''):''} u=${curU.toFixed(2)}${studio?` act=${studio.key}#${studio.n+1}`:''}${probeLast&&probeM?' '+probeM.probeField(probeLast):''}`;
   try{await navigator.clipboard.writeText(code);note('已複製，貼給 Claude 就能重現這一刻')}catch(err){prompt('複製這行貼給 Claude：',code)}};
 const luEl=$('lu');
 function showLineup(){let h='<div class="cols">';for(let t=0;t<2;t++){const R=ROSTERS[tmi(t)],f=game.ev.find(x=>x.k==='P'&&x.pit&&x.pit[0]===t),sp=f?R.pit[f.pit[1]]:R.pit[0];
@@ -2648,7 +2659,7 @@ addEventListener('keydown',e=>{if(!studio||e.target.tagName==='SELECT')return;if
 function tierBuild(){const b=window.BOOT&&BOOT.t&&BOOT.t.build;return b&&b!=='?'?String(b):''}/* #1465: a stored tier never survives a new build */
 const IS_MOBILE=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches,FPS_WIN=90,FPS_BUDGET_MS=19,FPS_WARMUP_MS=4000,TIER_MAX=3;
 const TIER_KEEP_MS=6*36e5;/* #1465: six hours (was two days) */
-let tierSig=null,envOn=true;var gScale=1,gCounts=1,fGuard=null,tierAutoFloor=IS_MOBILE?1:0,fgShown='';/* #1465: render scale of the tier's pixel ratio; tiers above tierAutoFloor were dropped by the guard *//* #1114: declared before setTier can run (a TDZ throw left a half-built stage) */
+let tierSig=null,envOn=true;var gScale=1,gCounts=1,gNoShadow=false,cbMs=-1,fGuard=null,tierAutoFloor=IS_MOBILE?1:0,fgShown='';/* #1465: render scale of the tier's pixel ratio; tiers above tierAutoFloor were dropped by the guard *//* #1114: declared before setTier can run (a TDZ throw left a half-built stage) */
 let gfxTier=IS_MOBILE?1:0,fpsAcc=0,fpsN=0,fpsAvg=0,tierT0=performance.now();try{const [a,b,bd]=(localStorage.getItem('zu_tier')||'').split('@'),t=+a,at=+b,b0=tierBuild();if(at&&Date.now()-at<TIER_KEEP_MS&&t>gfxTier&&t<=TIER_MAX&&!(bd&&b0&&bd!==b0))gfxTier=t}catch(e){}
 /* ---------- contact shadows (#132) ----------
    Every figure, on every tier (Low included), gets a soft dark patch at the feet plus a fan of six faint long shadows pointing away from the six
@@ -2690,15 +2701,15 @@ function tierHudInit(){if(!IS_DEV||tierHud!==null)return;tierHud=false;let on=tr
   el.onclick=ev=>{ev.stopPropagation();el.remove();tierHud=false;try{localStorage.setItem('zu_hud','0')}catch(e){}note('畫質標籤收起來了（網址加 ?hud=1 叫回來）')};
   ($('tag')||document.body).appendChild(el);tierHud=el}
 function tierHudText(){if(tierHud===null)tierHudInit();if(!tierHud)return;
-  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}${gScale<1?`・解析度 ${Math.round(gScale*100)}%`:''}${gCounts<1?`・草/觀眾 ${Math.round(gCounts*100)}%`:''}${fGuard&&fGuard.last>0?`・${fGuard.last} ms`:''}`;tierHud.textContent=t;
+  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}${gScale<1?`・解析度 ${Math.round(gScale*100)}%`:''}${gCounts<1?`・草/觀眾 ${Math.round(gCounts*100)}%`:''}${gNoShadow?'・陰影關':''}${fGuard&&fGuard.last>0?`・${fGuard.last} ms`:''}${fGuard&&fGuard.lastCpu>0?`（JS ${fGuard.lastCpu}）`:''}`;tierHud.textContent=t;
   tierHud.title=`${gfxMax?`max: ${PP?PP.fx||'-':'no post'} (t TRAA, g SSGI, r SSR, d DoF, m motion blur; - = off)`:`${maxFail?`max failed: ${maxFail}・`:''}0 = 最好、${TIER_MAX} = 最省`}・點一下收起來`}
 function tierRatio(){renderer.setPixelRatio(gfxMax?devicePixelRatio:Math.min(devicePixelRatio,[2,1.25,1,1][gfxTier])*(gScale||1));renderer.setSize(innerWidth,innerHeight)}
 function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}@${tierBuild()}`)}catch(e){}
-  if(!auto){tierAutoFloor=gfxTier;gScale=gCounts=1;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
+  if(!auto){tierAutoFloor=gfxTier;gScale=gCounts=1;gNoShadow=false;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
   tierRatio();
   {const sm=gfxMax?MAX_SHADOW_MAP:gfxTier?1024:2048;key.shadow.mapSize.set(sm,sm);key.shadow.radius=gfxMax?MAX_SHADOW_RADIUS:TIER_SHADOW_RADIUS}/* radius is a uniform: no rebuild *//* the shadow node resizes its map from mapSize every frame: a size change needs no rebuild */
   PP=gfxTier>=2||gfxLow||OFF.has('post')?null:(PP&&PP.max===gfxMax&&PP.fx===fxKey()?PP:setupPost());if(!!scene.environment!==gfxMax)skyEnv();
-  const sh=gfxTier<3&&!OFF.has('shadowmap');renderer.shadowMap.enabled=sh;key.castShadow=sh;
+  const sh=gfxTier<3&&!OFF.has('shadowmap')&&!gNoShadow;renderer.shadowMap.enabled=sh;/* #1465 part 5: the guard's CPU cut */key.castShadow=sh;
   envOn=gfxTier<2;cloudSet();dampSet();bugs.pts.visible=envOn;setCrowdDensity(CROWD_DENSITY[gfxTier]*(gCounts||1));if(!envOn)blades.im.visible=false;
   /* #133: only shadows on/off and post on/off change the shaders. A drop that changes neither (0->1: resolution, map size, crowd) used to
      rebuild every material and freeze the picture for the whole warm-up, right after the click on a first visit; now it costs nothing. */
@@ -2805,16 +2816,33 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
   if(run!==warmRun)return;warming=false;if(!bootReady){BOOT_MARK(`w1/${nObj}`+(run>1?`r${run}`:''));bootCompiled()}/* #236: the newest warm-up wakes the buttons: on max, maxLoad's setTier(0) starts run 2 during the boot and run 1 returns above */entryNote(`w${Math.round(performance.now()-w0)}`);fpsAcc=fpsN=0;tierT0=performance.now()/* the compile is not a slow frame */}
 let ftWin=null;/* #211 item 5: max-tier frame window (avg, worst, p95 ms), render/frametime.js */
 import(new URL('frametime.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{ftWin=M.frameWindow(FPS_WIN)}).catch(err=>console.warn('frame time off',err));
-import(new URL('frameguard.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('frameguard'))fGuard=M.frameGuard()}).catch(err=>console.warn('frame guard off',err));
+import(new URL('frameguard.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(OFF.has('frameguard'))return;const ig=!IS_MOBILE&&!gfxMax&&!OFF.has('igpu')&&M.integratedGpu(gpuName());fGuard=M.frameGuard(ig?{startStep:2}:{});if(ig){gScale=fGuard.scale;tierRatio();tierHudText();entryNote('igpu')}}).catch(err=>console.warn('frame guard off',err));
 /* #1465 part 1: one guard step. Scale: new pixel ratio, no shader rebuild. Tier: the old path (setTier), marked auto so the guard may climb back. */
+/* #1465 part 5: the GPU's name for integratedGpu (WebGL renderer string; '' when the browser hides it) */
+/* #1465 D4: ?probe=1 (dev only) times this machine by itself once the game is on screen: render/probe.js counts the WebGL2 calls
+   (draws, UBO uploads, binds) and the time inside them for RUN_MS, then shows one table (tap = run again) and adds probe= to the 🐞 report.
+   The GL wrap is on only while a run is going. WebGPU backend: no GL numbers ('-'), the frame and callback times still count. */
+let probeM=null,probeR=null,probeGl=null,probeOut=null,probeLast=null;
+if(IS_DEV&&(()=>{try{return new URLSearchParams(location.search).get('probe')==='1'}catch(e){return false}})())
+  import(new URL('probe.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{probeM=M}).catch(err=>console.warn('probe off',err));
+function probeEl(t){if(!probeOut){probeOut=document.createElement('pre');probeOut.style.cssText='position:fixed;left:8px;top:8px;z-index:60;margin:0;padding:8px 10px;background:rgba(0,0,0,.78);color:#fff;font:12px/1.35 ui-monospace,monospace;border-radius:6px;cursor:pointer;white-space:pre';probeOut.onclick=ev=>{ev.stopPropagation();probeR=null;probeLast=null};document.body.appendChild(probeOut)}probeOut.textContent=t}
+function probeTick(dtMs,cb){if(!probeM||probeLast||warming||!$('intro').hidden||document.hidden)return;
+  if(!probeR){if(performance.now()-tierT0<=FPS_WARMUP_MS)return;probeR=probeM.probeRun();probeGl=!IS_GPU&&window.WebGL2RenderingContext?probeM.glCounter(WebGL2RenderingContext.prototype,()=>performance.now()):null;probeEl('probe: measuring…');return}
+  const g=probeGl?probeGl.frame():null,s=probeR.push({dt:dtMs,cb,gl:g?g.gl:NaN,draws:g?g.draws:NaN,ubo:g?g.ubo:NaN,fb:g?g.fb:NaN});
+  if(!s){probeEl(`probe: measuring… ${Math.round(probeR.progress*100)}%`);return}
+  if(probeGl){probeGl.restore();probeGl=null}probeLast=s;
+  const info={canvas:`${renderer.domElement.width}x${renderer.domElement.height}`,tier:gfxMax?'max':`${gfxTier}${gScale<1?` @${gScale}`:''}${gNoShadow?' noshadow':''}`,backend:IS_GPU?'WebGPU':'WebGL 2',gpu:gpuName()};
+  const txt=probeM.probeTable(s,info);probeEl(txt+'\n(tap: run again)');console.log('#1465 probe\n'+txt)}
+function gpuName(){try{const gl=document.createElement('canvas').getContext('webgl2');if(!gl)return '';const x=gl.getExtension('WEBGL_debug_renderer_info');const r=gl.getParameter(x?x.UNMASKED_RENDERER_WEBGL:gl.RENDERER)||'';const l=gl.getExtension('WEBGL_lose_context');if(l)l.loseContext();return r}catch(e){return ''}}
 function guardAct(a){const now=performance.now();
+  if(a.act==='shadows'){gNoShadow=!a.on;setTier(gfxTier,true);tierT0=now;if(!a.on)note('有點卡，先關掉陰影（畫面大小、草地都留著）');return}/* #1465 part 5: CPU bound (draw calls): shadows before render scale */
   if(a.act==='step'){const was=gCounts;if(a.scale!==gScale){gScale=a.scale;tierRatio()}gCounts=a.counts;if(gCounts!==was){setCrowdDensity(CROWD_DENSITY[gfxTier]*gCounts);if(realGrass)realGrass.n=-1}tierHudText();
     if(a.step&&!(guardAct.said>=(gCounts<1?2:1))){guardAct.said=gCounts<1?2:1;note(gCounts<1?'還是有點卡，草和觀眾先少一點，畫質等級不變':`有點卡，先把解析度降到 ${Math.round(a.scale*100)}%，草地和陰影都留著`)}return}
   gScale=fGuard.scale;gCounts=fGuard.counts;setTier(gfxTier+a.dir,true);tierT0=now;note(a.dir>0?`還是卡，降一級畫質（${gfxTier}/${TIER_MAX}）`:`順了，畫質回到 ${gfxTier}/${TIER_MAX}`)}
 function guardTick(dtMs){if(!fGuard||gfxMax)return;const now=performance.now();
   if(now-tierT0<=FPS_WARMUP_MS||!$('intro').hidden||document.hidden){fGuard.hold(now);return}/* warm-up, a tier change, the entry card, a hidden tab */
-  const a=fGuard.push(dtMs,now,gfxTier>tierAutoFloor);if(a&&!(a.act==='tier'&&a.dir>0&&gfxTier>=TIER_MAX))guardAct(a);
-  const k=`${fGuard.last}|${gScale}|${gCounts}`;if(k!==fgShown){fgShown=k;tierHudText()}}
+  const a=fGuard.push(dtMs,now,gfxTier>tierAutoFloor,OFF.has('cpuguard')?undefined:cbMs);if(a&&!(a.act==='tier'&&a.dir>0&&gfxTier>=TIER_MAX))guardAct(a);
+  const k=`${fGuard.last}|${fGuard.lastCpu}|${gScale}|${gCounts}|${gNoShadow}`;if(k!==fgShown){fgShown=k;tierHudText()}}
 function fpsTick(dtMs){guardTick(dtMs);const ftR=gfxMax&&ftWin?ftWin.push(dtMs):null;fpsAcc+=dtMs;fpsN++;if(fpsN<FPS_WIN)return;fpsAvg=1000/(fpsAcc/fpsN);const avg=fpsAcc/fpsN;fpsAcc=fpsN=0;
   if(gfxMax){const B=window.BOOT;if(B&&B.t&&!warming){B.t.ftmax=Math.round(avg*10)/10;if(ftR)B.t.ftw=ftR.worst+'/'+ftR.p95}return}/* #211: max never drops; its frame time (ms, last FPS_WIN frames) goes to boot= */
   if(fGuard)return;/* #1465: the guard decides (guardTick); this mean-of-90 drop is the fallback until frameguard.js loads */
@@ -2869,7 +2897,7 @@ renderer.setAnimationLoop(()=>{
   const playing=e.k==='P'||e.k==='BRK';drumOn=false;excite=Math.max(0,excite-dt*.12);
   if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden);updateAudio(playing&&$('intro').hidden);placeCamera(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
   warmBarTick(now);if(warming)return;/* the last drawn picture stays up while the materials compile */
-  if(renderer.shadowMap.enabled&&SHADOW_FIGS.length)shadowDiet();WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});entryFrame(performance.now());if(warmFramesLeft>0)warmFramesLeft--;
+  if(renderer.shadowMap.enabled&&SHADOW_FIGS.length)shadowDiet();WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});const cbEnd=performance.now();cbMs=cbEnd-now;if(probeM)probeTick(dtMs,cbMs);/* #1465 part 5: the whole callback, game + draw submit (CPU) */entryFrame(cbEnd);if(warmFramesLeft>0)warmFramesLeft--;
   if(readyN<READY_FRAMES){++readyN;BOOT_MARK(`f${readyN}`);if(readyN===READY_FRAMES)readyNow()}
 });
 /* #236: on max one boot warm-up, after maxBoot rebuilt the post for max (setTier before warmStarted compiles nothing); warming=true meanwhile so the loop
