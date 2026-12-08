@@ -1,7 +1,7 @@
 /* #1465 D4: render/probe.js. glCounter on a fake WebGL2 prototype counts draws, UBO uploads (UNIFORM_BUFFER only) and framebuffer
    binds per frame, sums the time inside the calls from the injected clock, keeps `this` and return values, and restore() puts the
    originals back. probeRun leaves out the first SKIP_MS, returns the medians after RUN_MS; probeTable / probeField print them. */
-import {glCounter,probeRun,probeTable,probeField,PROBE} from '../render/probe.js';
+import {glCounter,probeRun,probeTable,probeField,PROBE,SWEEP,probeSweep,sweepTable,sweepField} from '../render/probe.js';
 const bad=[],ok=(c,m)=>{if(!c)bad.push(m)};
 let clock=0;const now=()=>clock;
 const calls=[];
@@ -37,5 +37,17 @@ for(const w of ['fps','50','draw calls / frame','101','486x287','WebGL 2','760M'
 ok(probeField(s)==='probe=fps50,cb11,gl3,dr101,ubo50,fb4',`field ${probeField(s)}`);
 const gpu=probeRun({skipMs:0,runMs:40});let s2=null;for(let i=0;i<5&&!s2;i++)s2=gpu.push({dt:20,cb:8,gl:NaN,draws:NaN,ubo:NaN,fb:NaN});
 ok(s2&&probeField(s2)==='probe=fps50,cb8,gl-,dr-,ubo-,fb-',`WebGPU field ${s2&&probeField(s2)}`);
+/* #1465 C: probeSweep walks SWEEP in order, base first; 'next' after each case but the last, 'done' after it, results in order */
+ok(SWEEP[0].k==='base'&&new Set(SWEEP.map(x=>x.k)).size===SWEEP.length,'SWEEP starts at base, keys unique');
+const sw=probeSweep({skipMs:40,runMs:200}),seen=[],ft={base:20,shadows:15,post:18,scale:16,counts:19.5};let last=null,guard=0;
+while(guard++<10000){const st=sw.step;if(!st)break;if(seen[seen.length-1]!==st.k)seen.push(st.k);last=sw.push({dt:ft[st.k],cb:8,gl:2,draws:st.k==='shadows'?300:600,ubo:9,fb:3});if(last==='done')break;ok(last===null||last==='next',`push -> ${last}`)}
+ok(last==='done'&&sw.step===null,'sweep ends done');ok(seen.join()===SWEEP.map(x=>x.k).join(),`order ${seen}`);
+ok(sw.results.length===SWEEP.length&&sw.results.every((r,i)=>r.k===SWEEP[i].k),'one result per case');
+ok(sw.results[1].ftMed===15&&sw.results[1].draws===300,`shadows case measured on its own frames (${sw.results[1].ftMed}, ${sw.results[1].draws})`);
+ok(sw.push({dt:1})==='done'&&sw.progress===1,'done stays done');
+const tb=sweepTable(sw.results);
+for(const w of ['as is','shadows off','post off','render scale .7','grass+crowd 35%','-5','-2','-4','-0.5','frame vs as is'])ok(tb.includes(w),`sweep table has ${w}`);
+ok(tb.split('\n').length===SWEEP.length+1,'header + one row per case');
+ok(sweepField(sw.results).startsWith('sweep=base:50/20/8/600,shadows:66.7/15/8/300'),`sweep field ${sweepField(sw.results)}`);
 if(bad.length){console.error('probe.check FAIL\n'+bad.join('\n'));process.exit(1)}
 console.log('probe.check ok');

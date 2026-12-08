@@ -2383,7 +2383,7 @@ addEventListener('orientationchange',()=>setTimeout(()=>{camera.aspect=innerWidt
 const ENTRY_WATCH_MS=15000;let entryT0=0,entryDraw=0,entryGap=0;const entryLog=[];
 const entryNote=x=>{if(entryT0&&entryLog.length<12)entryLog.push(`${x}@${Math.round(performance.now()-entryT0)}`)};
 function entryFrame(now){if(!entryT0||now-entryT0>ENTRY_WATCH_MS)return;if(!entryDraw)entryNote('f1');else entryGap=Math.max(entryGap,now-entryDraw);entryDraw=now}
-$('report').onclick=async()=>{const B=window.BOOT,code=`#BUG entry=${entryLog.join(',')||'-'},gap${Math.round(entryGap)} boot=${B&&B.str?B.str()||'-':'-'}${OFF.size?` off=${[...OFF].join('+')}`:''} fps=${fpsAvg.toFixed(0)} tier=${gfxMax?`max(${PP?PP.fx:'nopost'})`:gfxTier}${maxWish&&!gfxMax?`(max-${IS_GPU?'off':'gl'})`:''} be=${IS_GPU?'gpu':'gl'} px=${renderer.domElement.width}x${renderer.domElement.height} seed=${seedCur} t=${curT().toFixed(1)} seat=${seat} zoom=${zoomed} mode=${mode} dec=${JSON.stringify(decisions||{})} ev=${curEvent?curEvent.k+(curEvent.r?'/'+curEvent.r:''):''} u=${curU.toFixed(2)}${studio?` act=${studio.key}#${studio.n+1}`:''}${probeLast&&probeM?' '+probeM.probeField(probeLast):''}`;
+$('report').onclick=async()=>{const B=window.BOOT,code=`#BUG entry=${entryLog.join(',')||'-'},gap${Math.round(entryGap)} boot=${B&&B.str?B.str()||'-':'-'}${OFF.size?` off=${[...OFF].join('+')}`:''} fps=${fpsAvg.toFixed(0)} tier=${gfxMax?`max(${PP?PP.fx:'nopost'})`:gfxTier}${maxWish&&!gfxMax?`(max-${IS_GPU?'off':'gl'})`:''} be=${IS_GPU?'gpu':'gl'} px=${renderer.domElement.width}x${renderer.domElement.height} seed=${seedCur} t=${curT().toFixed(1)} seat=${seat} zoom=${zoomed} mode=${mode} dec=${JSON.stringify(decisions||{})} ev=${curEvent?curEvent.k+(curEvent.r?'/'+curEvent.r:''):''} u=${curU.toFixed(2)}${studio?` act=${studio.key}#${studio.n+1}`:''}${probeLast&&probeM?' '+probeM.probeField(probeLast):''}${probeSwLast&&probeM?' '+probeM.sweepField(probeSwLast):''}`;
   try{await navigator.clipboard.writeText(code);note('已複製，貼給 Claude 就能重現這一刻')}catch(err){prompt('複製這行貼給 Claude：',code)}};
 const luEl=$('lu');
 function showLineup(){let h='<div class="cols">';for(let t=0;t<2;t++){const R=ROSTERS[tmi(t)],f=game.ev.find(x=>x.k==='P'&&x.pit&&x.pit[0]===t),sp=f?R.pit[f.pit[1]]:R.pit[0];
@@ -2711,7 +2711,7 @@ function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTie
   if(!auto){tierAutoFloor=gfxTier;gScale=gCounts=1;gNoShadow=false;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
   tierRatio();
   {const sm=gfxMax?MAX_SHADOW_MAP:gfxTier?1024:2048;key.shadow.mapSize.set(sm,sm);key.shadow.radius=gfxMax?MAX_SHADOW_RADIUS:TIER_SHADOW_RADIUS}/* radius is a uniform: no rebuild *//* the shadow node resizes its map from mapSize every frame: a size change needs no rebuild */
-  PP=gfxTier>=2||gfxLow||OFF.has('post')?null:(PP&&PP.max===gfxMax&&PP.fx===fxKey()?PP:setupPost());if(!!scene.environment!==gfxMax)skyEnv();
+  PP=gfxTier>=2||gfxLow||OFF.has('post')||probeNoPost?null:(PP&&PP.max===gfxMax&&PP.fx===fxKey()?PP:setupPost());if(!!scene.environment!==gfxMax)skyEnv();
   const sh=gfxTier<3&&!OFF.has('shadowmap')&&!gNoShadow;renderer.shadowMap.enabled=sh;/* #1465 part 5: the guard's CPU cut */key.castShadow=sh;
   envOn=gfxTier<2;cloudSet();dampSet();bugs.pts.visible=envOn;setCrowdDensity(CROWD_DENSITY[gfxTier]*(gCounts||1));if(!envOn)blades.im.visible=false;
   /* #133: only shadows on/off and post on/off change the shaders. A drop that changes neither (0->1: resolution, map size, crowd) used to
@@ -2825,17 +2825,32 @@ import(new URL('frameguard.js',document.currentScript&&document.currentScript.sr
 /* #1465 D4: ?probe=1 (dev only) times this machine by itself once the game is on screen: render/probe.js counts the WebGL2 calls
    (draws, UBO uploads, binds) and the time inside them for RUN_MS, then shows one table (tap = run again) and adds probe= to the 🐞 report.
    The GL wrap is on only while a run is going. WebGPU backend: no GL numbers ('-'), the frame and callback times still count. */
-let probeM=null,probeR=null,probeGl=null,probeOut=null,probeLast=null;
-if(IS_DEV&&(()=>{try{return new URLSearchParams(location.search).get('probe')==='1'}catch(e){return false}})())
+var probeM=null,probeR=null,probeGl=null,probeOut=null,probeLast=null,probeSw=null,probeSwLast=null,probeBase=null,probeHoldT=0,probeNoPost=false;
+/* #1465 C: ?probe=sweep runs the same timing per case (as is, shadows off, post off, scale .7, grass+crowd 35 %), guard held, state put back after */
+const PROBE_MODE=IS_DEV?(()=>{try{const v=new URLSearchParams(location.search).get('probe');return v==='1'||v==='sweep'?v:''}catch(e){return ''}})():'';
+if(PROBE_MODE)
   import(new URL('probe.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{probeM=M}).catch(err=>console.warn('probe off',err));
-function probeEl(t){if(!probeOut){probeOut=document.createElement('pre');probeOut.style.cssText='position:fixed;left:8px;top:8px;z-index:60;margin:0;padding:8px 10px;background:rgba(0,0,0,.78);color:#fff;font:12px/1.35 ui-monospace,monospace;border-radius:6px;cursor:pointer;white-space:pre';probeOut.onclick=ev=>{ev.stopPropagation();probeR=null;probeLast=null};document.body.appendChild(probeOut)}probeOut.textContent=t}
-function probeTick(dtMs,cb){if(!probeM||probeLast||warming||!$('intro').hidden||document.hidden)return;
+function probeEl(t){if(!probeOut){probeOut=document.createElement('pre');probeOut.style.cssText='position:fixed;left:8px;top:8px;z-index:60;margin:0;padding:8px 10px;background:rgba(0,0,0,.78);color:#fff;font:12px/1.35 ui-monospace,monospace;border-radius:6px;cursor:pointer;white-space:pre';probeOut.onclick=ev=>{ev.stopPropagation();if(probeSw)return;probeR=null;probeLast=null;probeSwLast=null};document.body.appendChild(probeOut)}probeOut.textContent=t}
+function probeTick(dtMs,cb){if(PROBE_MODE==='sweep'){sweepTick(dtMs,cb);return}if(!probeM||probeLast||warming||!$('intro').hidden||document.hidden)return;
   if(!probeR){if(performance.now()-tierT0<=FPS_WARMUP_MS)return;probeR=probeM.probeRun();probeGl=!IS_GPU&&window.WebGL2RenderingContext?probeM.glCounter(WebGL2RenderingContext.prototype,()=>performance.now()):null;probeEl('probe: measuring…');return}
   const g=probeGl?probeGl.frame():null,s=probeR.push({dt:dtMs,cb,gl:g?g.gl:NaN,draws:g?g.draws:NaN,ubo:g?g.ubo:NaN,fb:g?g.fb:NaN});
   if(!s){probeEl(`probe: measuring… ${Math.round(probeR.progress*100)}%`);return}
   if(probeGl){probeGl.restore();probeGl=null}probeLast=s;
   const info={canvas:`${renderer.domElement.width}x${renderer.domElement.height}`,tier:gfxMax?'max':`${gfxTier}${gScale<1?` @${gScale}`:''}${gNoShadow?' noshadow':''}`,backend:IS_GPU?'WebGPU':'WebGL 2',gpu:gpuName()};
   const txt=probeM.probeTable(s,info);probeEl(txt+'\n(tap: run again)');console.log('#1465 probe\n'+txt)}
+function probeCase(k){const b=probeBase;gScale=b.s;gCounts=b.c;gNoShadow=b.sh;probeNoPost=false;
+  if(k==='shadows')gNoShadow=true;else if(k==='post')probeNoPost=true;else if(k==='scale')gScale=Math.min(b.s,.7);else if(k==='counts')gCounts=Math.min(b.c,.35);
+  setTier(gfxTier,true);if(realGrass)realGrass.n=-1;probeHoldT=performance.now()+FPS_WARMUP_MS}/* setTier: ratio, crowd, shadows, post; a rebuild warms up */
+function sweepTick(dtMs,cb){if(!probeM||probeSwLast||warming||!$('intro').hidden||document.hidden)return;const now=performance.now();
+  if(!probeSw){if(now-tierT0<=FPS_WARMUP_MS)return;probeBase={s:gScale,c:gCounts,sh:gNoShadow};probeSw=probeM.probeSweep();probeCase(probeSw.step.k);probeEl('sweep: measuring…');return}
+  if(now<probeHoldT)return;if(!probeGl&&!IS_GPU&&window.WebGL2RenderingContext)probeGl=probeM.glCounter(WebGL2RenderingContext.prototype,()=>performance.now());
+  const g=probeGl&&probeGl.wrapped?probeGl.frame():null,st=probeSw.step,r=probeSw.push({dt:dtMs,cb,gl:g?g.gl:NaN,draws:g?g.draws:NaN,ubo:g?g.ubo:NaN,fb:g?g.fb:NaN});
+  if(!r){probeEl(`sweep: ${st.label}… ${Math.round(probeSw.progress*100)}%`);return}
+  if(probeGl){probeGl.restore();probeGl=null}/* off while the next case rebuilds: its warm-up is not counted */
+  if(r==='next'){probeCase(probeSw.step.k);return}
+  probeCase('base');probeSwLast=probeSw.results;probeSw=null;
+  const txt=probeM.sweepTable(probeSwLast)+`\ncanvas ${renderer.domElement.width}x${renderer.domElement.height}・tier ${gfxMax?'max':gfxTier}・${IS_GPU?'WebGPU':'WebGL 2'}・${gpuName()||'-'}`;
+  probeEl(txt+'\n(tap: run again)');console.log('#1465 sweep\n'+txt)}
 function gpuName(){try{const gl=document.createElement('canvas').getContext('webgl2');if(!gl)return '';const x=gl.getExtension('WEBGL_debug_renderer_info');const r=gl.getParameter(x?x.UNMASKED_RENDERER_WEBGL:gl.RENDERER)||'';const l=gl.getExtension('WEBGL_lose_context');if(l)l.loseContext();return r}catch(e){return ''}}
 function guardAct(a){const now=performance.now();
   if(a.act==='shadows'){gNoShadow=!a.on;setTier(gfxTier,true);tierT0=now;if(!a.on)note('有點卡，先關掉陰影（畫面大小、草地都留著）');return}/* #1465 part 5: CPU bound (draw calls): shadows before render scale */
@@ -2843,7 +2858,7 @@ function guardAct(a){const now=performance.now();
     if(a.step&&!(guardAct.said>=(gCounts<1?2:1))){guardAct.said=gCounts<1?2:1;note(gCounts<1?'還是有點卡，草和觀眾先少一點，畫質等級不變':`有點卡，先把解析度降到 ${Math.round(a.scale*100)}%，草地和陰影都留著`)}return}
   gScale=fGuard.scale;gCounts=fGuard.counts;setTier(gfxTier+a.dir,true);tierT0=now;note(a.dir>0?`還是卡，降一級畫質（${gfxTier}/${TIER_MAX}）`:`順了，畫質回到 ${gfxTier}/${TIER_MAX}`)}
 function guardTick(dtMs){if(!fGuard||gfxMax)return;const now=performance.now();
-  if(now-tierT0<=FPS_WARMUP_MS||!$('intro').hidden||document.hidden){fGuard.hold(now);return}/* warm-up, a tier change, the entry card, a hidden tab */
+  if(now-tierT0<=FPS_WARMUP_MS||!$('intro').hidden||document.hidden||probeSw){fGuard.hold(now);return}/* #1465 C: a sweep sets the state itself *//* warm-up, a tier change, the entry card, a hidden tab */
   const a=fGuard.push(dtMs,now,gfxTier>tierAutoFloor,OFF.has('cpuguard')?undefined:cbMs);if(a&&!(a.act==='tier'&&a.dir>0&&gfxTier>=TIER_MAX))guardAct(a);
   const k=`${fGuard.last}|${fGuard.lastCpu}|${gScale}|${gCounts}|${gNoShadow}`;if(k!==fgShown){fgShown=k;tierHudText()}}
 function fpsTick(dtMs){guardTick(dtMs);const ftR=gfxMax&&ftWin?ftWin.push(dtMs):null;fpsAcc+=dtMs;fpsN++;if(fpsN<FPS_WIN)return;fpsAvg=1000/(fpsAcc/fpsN);const avg=fpsAcc/fpsN;fpsAcc=fpsN=0;
