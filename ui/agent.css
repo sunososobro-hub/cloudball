@@ -181,3 +181,13 @@ a.btn.play-cta{display:inline-flex;align-items:center;text-decoration:none}
 .place-tomorrow{margin:8px 0 0;font-size:.95em;line-height:1.5}
 .adv{margin:12px 0}
 .adv>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+
+/* #1449 F7: the card on a phone is a small preview that stays above the step; the kit chips fold into one line (open from 900 px) */
+.pcard .stage-more{flex:1 1 100%;text-align:center}
+.pcard .stage-more>summary{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--rule);border-radius:999px;cursor:pointer;font-size:13px}
+.pcard .stage-more .stage-kit{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:6px}
+@media(max-width:899px){
+  .pcard .stage{padding-top:clamp(150px,26svh,230px)}
+  .pcard .stage-cap{top:4px;font-size:13px}
+}
+@media(min-width:900px){.pcard .stage-more>summary{display:none}}
