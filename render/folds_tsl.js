@@ -18,9 +18,10 @@ export function foldHeightNode(T, p, kind, J) {
   const x = p.x, y = p.y, z = p.z;
   if (kind === 'pants') {
     const K = FOLD.knee, B = FOLD.brk, kn = side(T, x, J, 'kn'), a = T.atan(z.sub(kn.z), x.sub(kn.x)), ck = kn.y.add(K.up);
-    const hk = bumpN(T, y.sub(ck), K.half).mul(K.amp).mul(T.sin(y.sub(ck).mul(TAU / K.wave).add(T.sin(a).mul(K.twist))));
-    const hb = bumpN(T, y.sub(B.y), B.half).mul(B.amp).mul(T.sin(y.sub(B.y).mul(TAU / B.wave).add(T.cos(a).mul(B.twist))));
-    return hk.add(hb);
+    /* #1421 part 21: ring() of folds.js: depth varies around the leg, second harmonic, right leg phase-shifted */
+    const ring = (R, d, tw) => bumpN(T, d, R.half).mul(R.amp).mul(T.sub(1, T.sub(1, T.cos(a.sub(R.face))).mul(R.deep / 2)))
+      .mul(T.sin(d.mul(TAU / R.wave).add(tw.mul(R.twist)).add(T.sin(a.mul(2)).mul(R.h2)).add(T.select(x.lessThan(0), T.float(0), T.float(R.lr)))));
+    return ring(K, y.sub(ck), T.sin(a)).add(ring(B, y.sub(B.y), T.cos(a)));
   }
   if (kind !== 'jersey') return T.float(0);
   const W = FOLD.waist, P = FOLD.pit, S = FOLD.sleeve, pel = J.pelvis;
