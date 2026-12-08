@@ -76,7 +76,7 @@ export const edgeWobble = (x, z) => EDGE_WOBBLE * vnoise(x * WOBBLE_SCALE + 31, 
 export const edgeKeep = (x, z) => smooth(0, FRINGE, grassDist(x, z) - edgeWobble(x, z));
 
 /* ---- scatter ---- */
-export const TUFT_FLOATS = 6;   /* x, z, yaw, height, tint, dry */
+export const TUFT_FLOATS = 7;   /* x, z, yaw, height, tint, dry, ground (part 13: tuftGround) */
 export function placeLayer(layer, n, seed = 1420) {
   const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [cx, cz] = layer.centre, R = layer.reach, [h0, h1] = layer.h;
   let k = 0;
@@ -87,7 +87,7 @@ export function placeLayer(layer, n, seed = 1420) {
     if (rnd() > .2 + clump * 1.2) continue;
     const q = rnd(), fringe = smooth(0, FRINGE, grassDist(x, z));
     out.set([x, z, rnd() * 2 * Math.PI, (h0 + (h1 - h0) * q * q) * (.55 + .9 * clump) * (.5 + .5 * fringe),
-      .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd())], k * TUFT_FLOATS);
+      .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd()), tuftGround(x, z)], k * TUFT_FLOATS);
     k++;
   }
   return out.subarray(0, k * TUFT_FLOATS);
@@ -267,6 +267,20 @@ export function fieldKind(x, z) {
   return 'foul';
 }
 
+/* ---- the tufts take the ground's colour (#1420 part 13) ----
+ * Every tuft was coloured from one grass (stripe 0, #317a36), but the ground under it is the infield square (#3a8440, ~20 % brighter),
+ * the other mowing stripe or the foul grass, times the part 4 grass patches (grassTone). The dense part 11 band and the mound-to-plate
+ * strip sit on the bright infield square, so they read as a darker path (part 11 shot). Per tuft: the linear luminance of the field
+ * colour under it over that of stripe 0, times the far grass tone; the shader multiplies root and tip by it (not flattened by `even`). */
+const linHex = hex => [1, 3, 5].map(i => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
+export const lumHex = hex => { const [r, g, b] = linHex(hex); return .2126 * r + .7152 * g + .0722 * b; };
+export const GROUND_LD = 1e3;   /* lod distance for the tone: patches only, no near grain (a tuft keeps one colour) */
+export function tuftGround(x, z) {
+  const k = fieldKind(x, z), hex = k.startsWith('stripe') ? FIELD_COL.stripe[+k.slice(6)] : FIELD_COL[k];
+  const grass = k === 'diamond' || k === 'foul' || k.startsWith('stripe');
+  return (grass ? lumHex(hex) / lumHex(FIELD_COL.stripe[0]) : 1) * grassTone(x, z, GROUND_LD);
+}
+
 /* ---- zoom-aware tile scale on the game ground (#1420 part 12 (a)) ----
  * Pure mirror of game.js `zs` (GROUND_ZOOM_*): the grass/dirt tile (TILE_PX texels over tileM metres) is sampled at the power-of-two scale
  * that makes one texel cover `texel` screen pixels for a pixel footprint fp (metres per pixel), two neighbouring levels blended by the
@@ -320,7 +334,7 @@ export function placeEdge(n, seed = 14211) {
       if (rnd() > .55 + clump * .8) continue;   /* lighter clumping than NEAR: the band should read as a solid fringe */
       const q = rnd(), fringe = smooth(0, FRINGE, grassDist(x, z));
       out.set([x, z, rnd() * 2 * Math.PI, (h0 + (h1 - h0) * q * q) * (.7 + .6 * clump) * (.5 + .5 * fringe),
-        .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd())], k * TUFT_FLOATS);
+        .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd()), tuftGround(x, z)], k * TUFT_FLOATS);
       k++;
     }
   };

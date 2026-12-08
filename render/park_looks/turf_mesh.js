@@ -2,7 +2,7 @@
  * (render/game.js, imported on demand). Moved out of look_b1.js unchanged except for the parameters: `phone` picks the count table,
  * `grass` is the turf's linear RGB (root = x TUFT_TONE[0], tip = x TUFT_TONE[1]). Pure placement and numbers stay in turf.js.
  * Two instanced tuft layers (near = fine 3-blade tufts, far = wide 1-triangle tufts), drawn in TSL (runs on WebGPU and the WebGL
- * fallback). Per tuft: x, z, yaw, height (aP) and tint, dry (aC). The shader mirrors turf.js: zoom-aware distance (lodDist via
+ * fallback). Per tuft: x, z, yaw, height (aP) and tint, dry, ground (aC; part 13: turf.js tuftGround). The shader mirrors turf.js: zoom-aware distance (lodDist via
  * uLod = lodDist(1, fov)), layer fade, blade widening 3.5 % per lod metre, slow wind on t^2. Normals straight up (lit like the
  * ground); root = the turf's dark green, tip lighter, dry patches toward straw. */
 import * as THREE from 'three/webgpu';
@@ -25,20 +25,20 @@ export function realTurf({ phone = false, grass, gain = vec3(1), even = float(0)
     s = s.mul(float(1).sub(f.w.mul(max(float(0), min(float(1).sub(u.mul(.3 / .45)), float(1).sub(u).mul(.7 / .55)))))); } return s; };
   /* part 11: a third layer, EDGE (turf.js placeEdge: the hero zone first, then the dirt-edge band), same shader */
   for (const L of [NEAR, FAR, EDGE]) {
-    const T = L === EDGE ? placeEdge(EDGE_MAX[phone ? 'phone' : 'desktop']) : placeLayer(L, (L === NEAR ? C.near : C.far)[2]), n = T.length / TUFT_FLOATS, P = new Float32Array(n * 4), A = new Float32Array(n * 2);
-    for (let i = 0; i < n; i++) { const o = i * TUFT_FLOATS; P.set([T[o], T[o + 1], T[o + 2], T[o + 3]], i * 4); A.set([T[o + 4], T[o + 5]], i * 2); }
+    const T = L === EDGE ? placeEdge(EDGE_MAX[phone ? 'phone' : 'desktop']) : placeLayer(L, (L === NEAR ? C.near : C.far)[2]), n = T.length / TUFT_FLOATS, P = new Float32Array(n * 4), A = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const o = i * TUFT_FLOATS; P.set([T[o], T[o + 1], T[o + 2], T[o + 3]], i * 4); A.set([T[o + 4], T[o + 5], T[o + 6]], i * 3); }
     const g = tuftGeometry(L), geo = new THREE.InstancedBufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3)); geo.setAttribute('tt', new THREE.BufferAttribute(g.t, 1));
     geo.setAttribute('normal', new THREE.BufferAttribute(g.pos.map((v, i) => i % 3 === 1 ? 1 : 0), 3)); geo.setIndex(both(g.idx));
-    geo.setAttribute('aP', new THREE.InstancedBufferAttribute(P, 4)); geo.setAttribute('aC', new THREE.InstancedBufferAttribute(A, 2)); geo.instanceCount = n;
-    const aP = attribute('aP', 'vec4'), aC = attribute('aC', 'vec2'), t = attribute('tt', 'float'), p = positionLocal, c = cos(aP.z), s = sin(aP.z);
+    geo.setAttribute('aP', new THREE.InstancedBufferAttribute(P, 4)); geo.setAttribute('aC', new THREE.InstancedBufferAttribute(A, 3)); geo.instanceCount = n;
+    const aP = attribute('aP', 'vec4'), aC = attribute('aC', 'vec3'), t = attribute('tt', 'float'), p = positionLocal, c = cos(aP.z), s = sin(aP.z);
     const ld = distance(cameraPosition, vec3(aP.x, 0, aP.y)).mul(uLod), [o0, o1, i0, i1] = L.fade;
     const k = aP.w.mul(float(1).sub(smoothstep(o0, o1, ld))).mul(smoothstep(i0, i1, ld)), wide = float(1).add(ld.mul(WIDEN));
     const wv = sin(time.mul(WIND.f[0]).add(aP.x.mul(.35)).add(aP.y.mul(.27))).add(sin(time.mul(WIND.f[1]).add(aP.x.mul(1.1)).sub(aP.y.mul(.8))).mul(.5)).mul(t.mul(t)).mul(aP.w).mul(WIND.amp);
     const rx = p.x.mul(c).sub(p.z.mul(s)).mul(wide).mul(k), rz = p.x.mul(s).add(p.z.mul(c)).mul(wide).mul(k);
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
     m.positionNode = vec3(rx.add(aP.x).add(wv.mul(WIND.dir[0])), p.y.mul(k), rz.add(aP.y).add(wv.mul(WIND.dir[1])));
-    m.colorNode = mix(vec3(...grass).mul(TUFT_TONE[0]), vec3(...grass).mul(TUFT_TONE[1]), t).mul(mix(vec3(1), vec3(...DRY), aC.y.mul(t).mul(DRY_K))).mul(max(float(TINT_FLOOR), mix(aC.x, float(1), even))).mul(gain).mul(varying(figShade(aP.x, aP.y)));
+    m.colorNode = mix(vec3(...grass).mul(TUFT_TONE[0]), vec3(...grass).mul(TUFT_TONE[1]), t).mul(mix(vec3(1), vec3(...DRY), aC.y.mul(t).mul(DRY_K))).mul(max(float(TINT_FLOOR), mix(aC.x, float(1), even))).mul(aC.z).mul(gain).mul(varying(figShade(aP.x, aP.y)));
     const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; meshes.push({ mesh, geo, n });
   }
   /* look B1: set(near) (far and edge follow); the game: set(near, far, edge) from turf.js gameTurf */
