@@ -6,13 +6,13 @@
  *   - hold() skips frames right after a warm-up or a tier change
  *   - a stored tier expires and never survives a new build
  * static.mjs runs this file. Usage: node tests/frameguard.check.mjs */
-import { GUARD, frameGuard, quantile, savedTier } from '../render/frameguard.js';
+import { GUARD, frameGuard, quantile, savedTier, integratedGpu } from '../render/frameguard.js';
 
 const problems = [], bad = m => { if (problems.length < 30) problems.push(m); };
 /* feeds `secs` seconds of frames from frameMs(i) and returns the actions with their time */
-function run(g, t, secs, frameMs, canUp = false) {
+function run(g, t, secs, frameMs, canUp = false, cpuMs) {
   const acts = []; let i = 0;
-  for (const end = t.now + secs * 1000; t.now < end; i++) { const dt = frameMs(i); t.now += dt; const a = g.push(dt, t.now, canUp); if (a) acts.push({ ...a, at: t.now }); }
+  for (const end = t.now + secs * 1000; t.now < end; i++) { const dt = frameMs(i); t.now += dt; const a = g.push(dt, t.now, canUp, cpuMs ? cpuMs(i) : undefined); if (a) acts.push({ ...a, at: t.now }); }
   return acts;
 }
 const steady = ms => () => ms;
@@ -83,6 +83,45 @@ if (quantile([1, 2, 3, 4], .75) !== 3 || quantile([5], .75) !== 5) bad('quantile
   if (run(g3, t3, 12, steady(400)).length) bad('a window of 8 frames was judged');
 }
 
+{ /* part 5 (D2): CPU bound -> shadows first, back last */
+  const W = (GUARD.WIN_MS + GUARD.HOLD_MS) / 1000;
+  const g = frameGuard(), t = { now: 0 };
+  const d1 = run(g, t, W + .5, steady(50), false, steady(20));
+  if (!(d1.length === 1 && d1[0].act === 'shadows' && d1[0].on === false)) bad(`CPU bound did not cut shadows first: ${JSON.stringify(d1)}`);
+  if (g.step !== 0 || g.shadows) bad('shadow cut moved the scale or left shadows on');
+  const d2 = run(g, t, W + .5, steady(30), false, steady(20));
+  if (!(d2.length === 1 && d2[0].act === 'step' && d2[0].scale === .85)) bad(`after shadows, scale next: ${JSON.stringify(d2)}`);
+  const up = run(g, t, 3 * GUARD.RECOVER_MS / 1000 + 20, steady(16.7), false, steady(8));
+  if (up.map(a => a.act === 'shadows' ? `s${a.on}` : a.step).join(' ') !== '0 strue') bad(`recovery order ${JSON.stringify(up)}`);
+  if (!g.shadows) bad('shadows not back');
+  /* GPU bound (callback fast, frames slow): shadows stay, scale goes */
+  const g2 = frameGuard(), t2 = { now: 0 };
+  const e = run(g2, t2, W + .5, steady(30), false, steady(6));
+  if (!(e.length === 1 && e[0].act === 'step' && g2.shadows)) bad(`GPU bound cut shadows: ${JSON.stringify(e)}`);
+  /* no CPU numbers (old caller, ?off=cpuguard): part 1 order */
+  const g3 = frameGuard(), t3 = { now: 0 };
+  const f = run(g3, t3, W + .5, steady(30));
+  if (!(f.length === 1 && f[0].act === 'step' && Number.isNaN(g3.lastCpu))) bad('without cpu the guard changed');
+  /* reset brings shadows back */
+  g.reset(t.now); run(g, t, W + .5, steady(50), false, steady(20)); g.reset(t.now);
+  if (!g.shadows || g.step !== 0) bad('reset kept a cut');
+  /* startStep: an integrated GPU starts at scale .7 and climbs back */
+  const g4 = frameGuard({ startStep: 2 }), t4 = { now: 0 };
+  if (g4.scale !== .7) bad(`startStep 2 scale ${g4.scale}`);
+  const u4 = run(g4, t4, 2 * GUARD.RECOVER_MS / 1000 + 10, steady(16.7));
+  if (g4.step !== 0 || u4.length !== 2) bad(`startStep did not climb back: ${JSON.stringify(u4)}`);
+  if (frameGuard({ startStep: 99 }).step !== GUARD.STEPS.length - 1 || frameGuard({ startStep: -3 }).step !== 0) bad('startStep clamp');
+}
+
+{ /* integratedGpu */
+  const yes = ['ANGLE (AMD, AMD Radeon 760M (radeonsi phoenix LLVM 17.0.6), OpenGL 4.6)', 'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)',
+    'ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)', 'ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)', 'AMD Radeon Vega 8 Graphics'];
+  const no = ['ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (AMD, AMD Radeon RX 6700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)',
+    'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)', 'llvmpipe (LLVM 15.0.7, 256 bits)', '', undefined, 'WebKit WebGL'];
+  for (const s of yes) if (!integratedGpu(s)) bad(`not integrated: ${s}`);
+  for (const s of no) if (integratedGpu(s)) bad(`integrated: ${s}`);
+}
+
 { /* stored tier */
   const H = 36e5, now = 100 * H;
   if (savedTier(`2@${now - H}@abc1234`, now, 'abc1234', 6 * H, 0, 3) !== 2) bad('fresh same-build tier not kept');
@@ -94,4 +133,4 @@ if (quantile([1, 2, 3, 4], .75) !== 3 || quantile([5], .75) !== 5) bad('quantile
 }
 
 if (problems.length) { console.error('frameguard check FAILED:\n  ' + problems.join('\n  ')); process.exit(1); }
-console.log('frameguard check OK: hitches ignored, sheds scale .85 -> .7 -> counts .6 -> .35 -> tier, recovers with back-off, hold, stored tier expires per build');
+console.log('frameguard check OK: hitches ignored, sheds scale .85 -> .7 -> counts .6 -> .35 -> tier, recovers with back-off, hold, CPU bound cuts shadows first and restores them last, integrated GPU starts at .7, stored tier expires per build');

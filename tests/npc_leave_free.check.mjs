@@ -33,10 +33,10 @@ const text = Object.entries(file).find(([p]) => /night-/.test(p));
 if (!text || L.freeLeavers(L.movesFrom([JSON.parse(text[1])], Infinity)).map(l => l.name).join() !== '林阿北') bad('a leaver written in a night file must come back from it');
 
 const d = combine({ teams: { season: '1', teams: [{ id: 't1', name: '測試隊' }] }, players: { p1: { name: '陳離開', team: null, tier: 3, role: 'P', pos: 'RP', overall: 40, abilities: {} } } });
-const m = mergeLeavers(d, list), fa = render('fa', m);
+const m = mergeLeavers(d, list), fa = render('fa', m, '', 'p') + render('fa', m, '', 'b');   /* #1455 part 5: rows, 投手 / 野手 switch */
 for (const n of ['張再走', '王小投']) if (!fa.includes(n)) bad(`the 自由市場 tab must show the leaver ${n}`);
 if (fa.split('陳離開').length - 1 !== 1) bad('a leaver whose name is already on the site must not get a second card');
-if (!fa.includes('系統') || !fa.includes('>50<')) bad('a leaver card shows the 系統 tag and his overall');
+if (fa.includes('系統') || fa.includes('真人') || !fa.includes('>50<')) bad('a leaver row shows his overall and no tag (a 系統 tag is gone since #1455, 真人 is for a real person only)');
 if (Object.values(m.players).some(p => p.team != null && p.left)) bad('a leaver joins no team');
 if (mergeLeavers(d, null).players !== d.players && Object.keys(mergeLeavers(d, null).players).length !== 1) bad('no leavers = the site as it was');
 if (d.players['left:張再走']) bad('mergeLeavers must not change its input');

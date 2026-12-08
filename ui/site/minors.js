@@ -8,7 +8,7 @@ import { temperOf } from '../../league/temper.js';
 
 export const BAR_LO = 40, BAR_HI = 80;   /* one scale for the whole page */
 export const pct = v => Math.max(0, Math.min(100, ((Number(v) || 0) - BAR_LO) / (BAR_HI - BAR_LO) * 100));
-const BAT_FILTERS = [['b', '全部野手'], ['c', '捕手'], ['if', '內野手'], ['of', '外野手']];
+export const BAT_FILTERS = [['b', '全部野手'], ['c', '捕手'], ['if', '內野手'], ['of', '外野手']];
 const POS_GROUP = { C: 'c', '1B': 'if', '2B': 'if', '3B': 'if', SS: 'if', LF: 'of', CF: 'of', RF: 'of' };
 const KEYS = { P: ['stuff', 'ctrl', 'arm'], B: ['con', 'pow', 'eye', 'spd', 'arm'] };
 const labelOf = (p, k) => (p.role === 'P' && k === 'arm' ? '體力' : ABILITY_LABEL[k] || k);

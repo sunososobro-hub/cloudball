@@ -176,7 +176,8 @@ main h2{margin:0 0 10px;font-size:var(--t3)}
 .pad-x { left: 6px; bottom: 4px; } .pad-y { right: 6px; top: 4px; }
 .pad-hint { min-height: 1.4em; }
 /* #1449 F1: 「打友誼賽」 is a link styled as the primary button */
-a.btn.play-cta{display:inline-flex;align-items:center;text-decoration:none}
+/* #1449 part 11: on the created screen it is the one big action, full width with air before the player card (was a small button touching it) */
+a.btn.play-cta{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;min-height:52px;margin:6px 0 16px;font-size:17px;text-decoration:none}
 
 .place-tomorrow{margin:8px 0 0;font-size:.95em;line-height:1.5}
 .adv{margin:12px 0}
@@ -187,3 +188,13 @@ a.btn.play-cta{display:inline-flex;align-items:center;text-decoration:none}
 #mine .ballcard .who b{font:900 var(--t2)/1.2 var(--serif)}
 #mine .ballcard .who .no{font:700 var(--t2)/1 var(--cond);color:var(--field)}
 #mine .ballcard .r{margin-top:10px;padding-top:10px;border-top:2px dashed var(--rule)}
+
+/* #1449 F7: the card on a phone is a small preview that stays above the step; the kit chips fold into one line (open from 900 px) */
+.pcard .stage-more{flex:1 1 100%;text-align:center}
+.pcard .stage-more>summary{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--rule);border-radius:999px;cursor:pointer;font-size:13px}
+.pcard .stage-more .stage-kit{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:6px}
+@media(max-width:899px){
+  .pcard .stage{padding-top:clamp(150px,26svh,230px)}
+  .pcard .stage-cap{top:4px;font-size:13px}
+}
+@media(min-width:900px){.pcard .stage-more>summary{display:none}}

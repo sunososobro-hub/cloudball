@@ -44,8 +44,14 @@ export function foldNormalNode(T, kind, J) {
   return T.normalize(T.abs(det).mul(n).sub(grad));
 }
 
+/* #1421 part 20: three r186 keys a program by the material's plain values only; a node property (normalNode) counts as '{}' whatever it holds.
+ * kit.pants is a clone of kit.jersey with the same values, so on the body mesh (same geometry, same skeleton) both got one cache key and the
+ * pants drew with the jersey's program: no knee rings, no break. The fold kind joins the material's program key, so each kind compiles its own. */
+export const foldCacheKey = (base, kind) => base + '|folds:' + kind;
+
 /* applyFolds(material, kind, J): once per material; later calls (or ?off=folds) do nothing. Returns true when the bump was added. */
 export function applyFolds(m, kind, J) {
   if (OFF || !m || !J || DONE.has(m)) return false;
-  DONE.add(m); m.normalNode = foldNormalNode(THREE.TSL, kind, J); m.needsUpdate = true; return true;
+  const base = m.customProgramCacheKey.bind(m);
+  DONE.add(m); m.normalNode = foldNormalNode(THREE.TSL, kind, J); m.customProgramCacheKey = () => foldCacheKey(base(), kind); m.needsUpdate = true; return true;
 }
