@@ -55,7 +55,7 @@ footer input{flex:1;accent-color:var(--a);height:40px}
 <script type="module">
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { makePlayer, makeBat, makeKit, setKit, setCleats, setBeltLoops, setSlotPairs, BUILDS, loadPlayerAssets, loadClip, footDrift, rigFootDrift, headOf, headOfPlayer, HEAD_SHAPES, gearOf, HAIR_TONES, STUBBLE_BY_HAIR, EYE } from './players.js';
+import { makePlayer, makeBat, makeKit, setKit, setCleats, setBeltLoops, setSlotPairs, setJerseyPants, BUILDS, loadPlayerAssets, loadClip, footDrift, rigFootDrift, headOf, headOfPlayer, HEAD_SHAPES, gearOf, HAIR_TONES, STUBBLE_BY_HAIR, EYE } from './players.js';
 import { restPose } from './rest.js';   /* #1421 part 2: standing with weight; ?plain = the old straight rest pose, for before/after */
 {
 
@@ -126,6 +126,7 @@ const KINDS = ['slim', 'normal', 'power', 'heavy'], XS = [-2.7, -.9, .9, 2.7], C
 const OFF = new Set((Q.get('off') || '').split(',').filter(Boolean));
 if (OFF.has('cleat')) setCleats(false);
 if (OFF.has('beltloops')) setBeltLoops(false);
+if (OFF.has('jerseypants')) setJerseyPants(false);   /* #1465 D1(b) step 3: jersey and pants as two draws (before) */
 if (OFF.has('slotpair')) setSlotPairs(false);   /* #1465 D1(b): shoe/belt and eye white/iris as separate draws (before) */
 const FABRIC_REPEAT = 5, FABRIC_NORMAL = .6, KIT_COLOR2 = [0xf4f3ee, 0xf4f3ee, 0xe8c547, 0xe8c547];
 const CS_R = .3, CS_R_CROUCH = .42, CS_PATCH_A = .45, CS_Y = .006, CS_TEX = 64;

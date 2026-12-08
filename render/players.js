@@ -527,14 +527,18 @@ export function kitSlotOf(groups, IX, nv, b = 'sock') {   /* Float32 per vertex:
  * and eye white + iris (two separate spheres). Each pair shares no vertex on the shipped pack (tests/slotpair.check.mjs). Slots of different pairs
  * do share vertices (shoe upper / sock), so KIT_SLOT_ATTR is a vec3 with one channel per pair: channel k = 1 on the vertices of pair k's b slot.
  * ?off=slotpair = shoe/belt and eyes as separate draws again. */
-export const SLOT_PAIRS = [['trim', 'sock'], ['dark', 'belt'], ['eyeWhite', 'iris']];
-export function slotMarks(groups, IX, nv) {   /* Float32 nv x 3: channel k = kitSlotOf(..., SLOT_PAIRS[k][1]) */
-  const out = new Float32Array(nv * 3); SLOT_PAIRS.forEach(([, b], k) => { const m = kitSlotOf(groups, IX, nv, b); for (let v = 0; v < nv; v++) out[v * 3 + k] = m[v] }); return out;
+/* #1465 D1(b) step 3: jersey + pants (same fabric clone, no shared vertex) as a fourth pair, channel 3; the cloth-fold bump picks the jersey or
+ * the pants bands per pixel by the same channel (folds_tsl.js kind 'jersey+pants'). ?off=jerseypants = two draws again. */
+export const SLOT_PAIRS = [['trim', 'sock'], ['dark', 'belt'], ['eyeWhite', 'iris'], ['jersey', 'pants']];
+export const SLOT_CH = SLOT_PAIRS.length;   /* KIT_SLOT_ATTR item size (vec4) */
+export function slotMarks(groups, IX, nv) {   /* Float32 nv x SLOT_CH: channel k = kitSlotOf(..., SLOT_PAIRS[k][1]) */
+  const out = new Float32Array(nv * SLOT_CH); SLOT_PAIRS.forEach(([, b], k) => { const m = kitSlotOf(groups, IX, nv, b); for (let v = 0; v < nv; v++) out[v * SLOT_CH + k] = m[v] }); return out;
 }
-const slotSel = k => THREE.TSL.step(.5, THREE.TSL.attribute(KIT_SLOT_ATTR, 'vec3')['xyz'[k]]);
-let slotPairOn = true;
+const slotSel = k => THREE.TSL.step(.5, THREE.TSL.attribute(KIT_SLOT_ATTR, 'vec4')['xyzw'[k]]);
+let slotPairOn = true, jerseyPantsOn = true;
 export function setSlotPairs(on) { slotPairOn = !!on }
-const pairOn = a => a === 'trim' ? trimSockOn : slotPairOn;
+export function setJerseyPants(on) { jerseyPantsOn = !!on }
+const pairOn = a => a === 'trim' ? trimSockOn : a === 'jersey' ? jerseyPantsOn : slotPairOn;
 /* bodyGroups(groups, on): [start, count, slot] draw groups; a paired slot a covers b's range (right behind it) and b gets no group */
 export function bodyGroups(groups, on = pairOn) {
   const partner = new Map(SLOT_PAIRS.filter(([a]) => on(a)).map(([a, b]) => [a, b])), skip = new Set(partner.values()), out = [];
@@ -770,7 +774,7 @@ function realAsset(build, head = 0) {
   const look = PACK.uv ? faceLookOf(head) : 0, G = gearOf(head), eye = G.eye, hair = look ? G.hair : 0;   /* #207 step 2: facial hair and brows per player, only on the UV (max) pack */
   const roll = PACK.uv ? faceRollOf(head) : 0;   /* #585: per-id face roll, only on the UV (max) pack like the other face detail */
   head = (head | 0) % HEAD_SHAPES.length;
-  const key = buildKey(build) + (trimSockOn ? '' : '|ts') + (slotPairOn ? '' : '|sp') + (head ? '|h' + head : '') + (roll ? '|r' + roll : '') + (look ? '|f' + look + (hair ? 'c' + hair : '') : '') + (eye ? '|e' : ''); if (PACK.geos.has(key)) return PACK.geos.get(key);
+  const key = buildKey(build) + (trimSockOn ? '' : '|ts') + (slotPairOn ? '' : '|sp') + (jerseyPantsOn ? '' : '|jp') + (head ? '|h' + head : '') + (roll ? '|r' + roll : '') + (look ? '|f' + look + (hair ? 'c' + hair : '') : '') + (eye ? '|e' : ''); if (PACK.geos.has(key)) return PACK.geos.get(key);
   const { H, P0, D: Dl, SI, SW, DG, DW, IX } = PACK, J = H.joints, n = H.n;
   const w = typeof build === 'string' ? (build === 'normal' ? {} : { [build]: 1 }) : build || {};
   const P = new Float32Array(P0);
@@ -786,7 +790,7 @@ function realAsset(build, head = 0) {
   if (PACK.att.uv) { geo.setAttribute('uv', PACK.att.uv); geo.setAttribute('skinAttr', PACK.att.sk) }
   geo.setIndex(PACK.att.ix);
   geo.setAttribute('color', new THREE.BufferAttribute(faceColors(P, look, eye, hair, faceParamsOf(roll).eye), 4, true));
-  if (trimSockOn || slotPairOn) { PACK.att.ks = PACK.att.ks || new THREE.BufferAttribute(slotMarks(PACK.groups, PACK.IX, P.length / 3), 3); geo.setAttribute(KIT_SLOT_ATTR, PACK.att.ks) }
+  if (trimSockOn || slotPairOn || jerseyPantsOn) { PACK.att.ks = PACK.att.ks || new THREE.BufferAttribute(slotMarks(PACK.groups, PACK.IX, P.length / 3), SLOT_CH); geo.setAttribute(KIT_SLOT_ATTR, PACK.att.ks) }
   for (const [start, count, name] of bodyGroups(PACK.groups)) geo.addGroup(start, count, R_SLOTS.indexOf(name));
   geo.computeVertexNormals(); geo.computeBoundingSphere();
   if (PACK.seam) {   /* UV seam copies: one normal shared by a vertex and its copies, so the seam does not show in the light */
@@ -1277,9 +1281,9 @@ function makeRealPlayer(opts, A) {
   const plainSkin = skin, tone = opts.skin && opts.skin.isMaterial ? opts.skin.color.getHex(THREE.SRGBColorSpace) : opts.skin ?? 0xc99572;
   const sk = skinMat(tone, 'light');   /* #207: full skin when on (the map follows the head index in setBuild) */
   if (sk) skin = sk;
-  const mesh = new THREE.SkinnedMesh(A.geo, kit ? [kit.jersey, kit.pants, skin, pairMat(dark, kit.belt, slotPairOn, 1), kit.sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(kit.trim, kit.sock), kit.belt, soleMaterial()]
-    : [jersey, pants, skin, dark, sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(jersey, sock), dark, soleMaterial()]);
-  if (FOLDS && kit && J && J.knL && J.shL && J.elL) { FOLDS.applyFolds(kit.jersey, 'jersey', J); FOLDS.applyFolds(kit.pants, 'pants', J) }   /* #1421 part 16 */
+  const mesh = new THREE.SkinnedMesh(A.geo, kit ? [pairMat(kit.jersey, kit.pants, jerseyPantsOn, 3), kit.pants, skin, pairMat(dark, kit.belt, slotPairOn, 1), kit.sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(kit.trim, kit.sock), kit.belt, soleMaterial()]
+    : [pairMat(jersey, pants, jerseyPantsOn, 3), pants, skin, dark, sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(jersey, sock), dark, soleMaterial()]);
+  if (FOLDS && kit && J && J.knL && J.shL && J.elL) { FOLDS.applyFolds(kit.jersey, 'jersey', J); FOLDS.applyFolds(kit.pants, 'pants', J); const jp = mesh.material[0]; if (jp !== kit.jersey) FOLDS.applyFolds(jp, 'jersey+pants', J, slotSel(3)) }   /* #1421 part 16 */
   bodyVertexColors(mesh.material);
   mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh); cullBody(mesh, bones);
   g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));

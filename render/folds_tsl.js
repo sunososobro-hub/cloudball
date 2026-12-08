@@ -15,7 +15,9 @@ const TAU = 2 * Math.PI, DONE = new WeakSet();   /* a WeakSet, not userData: clo
 const bumpN = (T, d, half) => { const u = T.div(d, half), w = T.max(T.sub(1, u.mul(u)), 0); return w.mul(w) };
 const side = (T, x, J, k) => T.select(x.lessThan(0), T.vec3(...J[k + 'L']), T.vec3(...J[k + 'R']));
 
-export function foldHeightNode(T, p, kind, J) {
+export function foldHeightNode(T, p, kind, J, sel) {
+  /* #1465 D1(b) step 3: one draw for jersey + pants; sel (0 jersey, 1 pants per vertex, players.js slot channel 3) picks the bands */
+  if (kind === 'jersey+pants') return T.mix(foldHeightNode(T, p, 'jersey', J), foldHeightNode(T, p, 'pants', J), sel || T.float(0));
   const x = p.x, y = p.y, z = p.z;
   if (kind === 'pants') {
     const K = FOLD.knee, B = FOLD.brk, kn = side(T, x, J, 'kn'), a = T.atan(z.sub(kn.z), x.sub(kn.x)), ck = kn.y.add(K.up);
@@ -37,9 +39,9 @@ export function foldHeightNode(T, p, kind, J) {
 }
 
 /* Normal (view space) = the material's own normal tilted by the fold height's screen-space slope */
-export function foldNormalNode(T, kind, J) {
+export function foldNormalNode(T, kind, J, sel) {
   /* #1421 part 25: plus the cloth sim's own folds, per vertex (render/cloth_folds.js; meshes without the attribute read 0) */
-  const ha = foldHeightNode(T, T.positionGeometry, kind, J), h = SIMFOLDS_OFF ? ha : ha.add(T.attribute(CLOTH_FOLD_ATTR, 'float').mul(CLOTH_FOLD_GAIN));
+  const ha = foldHeightNode(T, T.positionGeometry, kind, J, sel), h = SIMFOLDS_OFF ? ha : ha.add(T.attribute(CLOTH_FOLD_ATTR, 'float').mul(CLOTH_FOLD_GAIN));
   const n = T.materialNormal, pos = T.positionView;
   const dpx = T.dFdx(pos), dpy = T.dFdy(pos), mpp = T.max(T.length(dpx), T.length(dpy));
   const hf = h.mul(T.sub(1, T.smoothstep(FOLD_FADE.from, FOLD_FADE.to, mpp)));
@@ -54,8 +56,8 @@ export function foldNormalNode(T, kind, J) {
 export const foldCacheKey = (base, kind) => base + '|folds:' + kind;
 
 /* applyFolds(material, kind, J): once per material; later calls (or ?off=folds) do nothing. Returns true when the bump was added. */
-export function applyFolds(m, kind, J) {
+export function applyFolds(m, kind, J, sel) {
   if (OFF || !m || !J || DONE.has(m)) return false;
   const base = m.customProgramCacheKey.bind(m);
-  DONE.add(m); m.normalNode = foldNormalNode(THREE.TSL, kind, J); m.customProgramCacheKey = () => foldCacheKey(base(), kind); m.needsUpdate = true; return true;
+  DONE.add(m); m.normalNode = foldNormalNode(THREE.TSL, kind, J, sel); m.customProgramCacheKey = () => foldCacheKey(base(), kind); m.needsUpdate = true; return true;
 }
