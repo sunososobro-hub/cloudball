@@ -17,3 +17,10 @@
 .place-lacks s{white-space:nowrap;margin-right:6px}
 /* #1307 part 4b: status lights + 覺醒 lock */
 .lights .light{display:inline-block;padding:1px 8px;border-radius:10px;border:1px solid var(--line);margin-right:4px}.lights .light.on{border-color:var(--accent);color:var(--accent)}.lights .light.off{opacity:.45;filter:grayscale(1)}.roll-lock{vertical-align:middle}
+/* #1450 part 3: 我的 as a ball card (layer one) with the rest behind 細節 (layer two). Tokens only, from ui/site-look.css. */
+.ballcard{background:#fff;border:1.5px solid var(--rule);border-radius:var(--r);padding:14px;margin:8px 0 12px;box-shadow:0 10px 18px -14px rgba(30,25,10,.7)}
+.bc-head h2{margin:0}.bc-tag{display:block;margin-top:2px;font:500 var(--t5)/1.4 var(--sans);color:var(--soft-ink)}
+.bc-ovr{display:grid;grid-template-columns:3em 1fr 2.2em;align-items:center;gap:10px;margin-top:12px}.bc-ovr>span:first-child{font:500 var(--t5)/1 var(--sans);color:var(--soft-ink)}.bc-ovr b{font:700 var(--t2)/1 var(--cond);text-align:right}
+.obar,.abar{display:block;height:12px;background:#e6e0d1;border-radius:3px;overflow:hidden}.abar{height:8px;background:#ece7da}.obar i,.abar i{display:block;height:100%;background:var(--field);border-radius:3px}
+.bc-abil{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}.bc-abil li{display:grid;grid-template-columns:3em 1fr 2.2em;align-items:center;gap:10px;font:500 var(--t5)/1 var(--sans);color:var(--soft-ink)}.bc-abil b{font:700 var(--t4)/1 var(--cond);text-align:right;color:var(--ink)}
+.me .more{margin:12px 0}.me .more>summary{min-height:44px;display:flex;align-items:center;font:700 var(--t4)/1 var(--sans);color:var(--field);cursor:pointer;border-top:2px dashed var(--rule)}

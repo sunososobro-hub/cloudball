@@ -81,7 +81,7 @@ if (/class="pc/.test(render('teams', full, '', 'nope'))) bad('teams tab: an unkn
   const all = list.map(([n]) => n), d = build(all);
   /* #1455 part 3: 球團 (一軍) is the same two-layer rows as 二軍: rows by default (投手 first), 篩選 closed, the card opens in place on a tap */
   const at = (h, s) => h.indexOf(s, h.indexOf('<section class="team'));
-  const hAll = render('teams', d, '', 'x'), nm = h => [...h.matchAll(/<b class="nm">([^<]+)<\/b>/g)].map(m => m[1]).join();
+  const hAll = render('teams', d, '', 'x'), nm = h => [...h.matchAll(/<b class="nm">([^<]+)/g)].map(m => m[1].trim()).join()   /* a 稱號 badge (#1297) may follow the name inside the same <b> */;
   const seg = hAll.match(/<nav class="seg"[^>]*>(.*?)<\/nav>/)?.[1] || '';
   if (!seg.includes('href="#teams/x/p"') || !seg.includes('href="#teams/x/b"') || !/投手<i class="num">3<\/i>/.test(seg) || !/野手<i class="num">6<\/i>/.test(seg)) bad('roster: a two-way 投手 N / 野手 N switch that keeps the open team in the hash');
   if (/<details class="fl2" open/.test(hAll) || !/<details class="fl2"><summary>篩選/.test(hAll) || /class="grp"/.test(hAll)) bad('roster: 篩選 starts closed and there are no old groups');
@@ -118,7 +118,7 @@ if (safeUrl('data:text/html,x') || safeUrl('JavaScript:x') || !safeUrl('https://
 {
   const h = render('home', full), tie = combine({ teams: { teams: [{ id: 'a', name: 'A隊', record: { w: 2, l: 0 } }, { id: 'b', name: 'B隊', record: { w: 1, l: 1 } }, { id: 'c', name: 'C隊', record: { w: 1, l: 1 } }, { id: 'd', name: 'D隊', record: { w: 0, l: 2 } }] } });
   const ranks = x => [...render('home', x).matchAll(/class="num rk">(\d+)</g)].map(m => m[1]).join();
-  if (!h.includes('class="hero"') || !/class="eyebrow">2026-11-22</.test(h) || !render('home', combine({ teams: { teams: teamList }, games: [games[0]] })).includes('href="play.html">進球場<') || !h.includes('href="play.html">進球場<') || h.includes('看重點影片') || !h.includes('href="agent.html"') || !h.includes('>我的球員<')) bad('home: hero shows the newest game, 進球場 (the game page when the replay link is unsafe) and the join card; no highlight link without a highlight');
+  if (!h.includes('class="hero"') || !/class="eyebrow">2026-11-22</.test(h) || !render('home', combine({ teams: { teams: teamList }, games: [games[0]] })).includes('href="play.html">進球場<') || !h.includes('href="play.html">進球場<') || h.includes('看重點影片') || !h.includes('href="agent.html">建立我的球員<')) bad('home: hero shows the newest game, 進球場 (the game page when the replay link is unsafe) and 建立我的球員; no highlight link without a highlight');
   /* #1025: one primary button on the front page, 進球場, first in the page; every other link comes after it */
   for (const [x, nm] of [[h, 'full'], [render('home', none), 'no data'], [render('home', noTier), 'no games']]) {
     const prim = [...x.matchAll(/<a class="btn( go)?"[^>]*>([^<]*)</g)];
@@ -131,7 +131,16 @@ if (safeUrl('data:text/html,x') || safeUrl('JavaScript:x') || !safeUrl('https://
   const noGames = render('home', noTier), noTeams = render('home', combine({ games })), nothing = render('home', none);
   if (/class="hero"|class="vids"/.test(noGames) || !/aria-label="戰績"/.test(noGames)) bad('home: no games hides the hero and the videos');
   if (/aria-label="戰績"|class="hcards"/.test(noTeams) || !/class="hero"/.test(noTeams)) bad('home: no teams hides 戰績 and the team cards');
-  if (!/class="empty"/.test(nothing) || !/class="join"/.test(nothing)) bad('home: no data at all says so and still shows the join card');
+  if (!/class="empty"/.test(nothing) || !nothing.includes('href="agent.html">建立我的球員<')) bad('home: no data at all says so and still offers 建立我的球員');
+  /* #1450 part 2: first screen = one headline, 進球場 + one outline button; with a remembered player his ball card, 我的球員 instead of 建立我的球員, and his strip */
+  const pid = Object.keys(full.players || {})[0];
+  if ((h.match(/<h1 /g) || []).length !== 1 || /class="mine"/.test(h) || !/class="bcard make"/.test(h)) bad('home without a player: one headline, the 建立我的球員 card, no 我的球員 strip');
+  if (pid) {
+    const hm = render('home', full, pid), p = full.players[pid];
+    if (!hm.includes('<a class="btn alt" href="#me">我的球員<') || hm.includes('建立我的球員') || !hm.includes(`<div class="bcard" role="img" aria-label="${p.name.replace(/</g, '&lt;').replace(/>/g, '&gt;')}">`) || !/<section class="mine"[^]*class="do-now" href="guild.html#friendly"/.test(hm)) bad('home with a player: his ball card (name escaped), 我的球員 button, his strip with 打友誼賽');
+    if (hm.includes('<b>王大明</b>')) bad('home with a player: the name must be escaped');
+    if (!hm.includes(`<span class="num">${p.overall}</span>`)) bad('home with a player: the ball card shows his 綜合');
+  }
   if (render('home', combine({ teams: { teams: teamList }, games: [{ ...games[0], replay: 'javascript:alert(1)' }] })).includes('javascript:')) bad('home: unsafe replay link is dropped');
 }
 const real = {}; let any = false;
