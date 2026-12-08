@@ -312,12 +312,15 @@ function makeHelmet(mat) {
   const flap = new THREE.Mesh(new THREE.SphereGeometry(.05, 10, 8), mat); flap.scale.set(.5, 1, 1); flap.position.set(.11, .07, -.005);   /* A right-handed batter's ear flap faces the pitcher (local +x) */
   g.add(shell, brim, flap); return g;
 }
+let GLOVE_LEATHER = null;
 function makeGlove(leather) {
   const g = new THREE.Group();
-  const pad = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), leather); pad.scale.set(.038, .115, .085); pad.position.set(0, -.07, .02);
-  const thumb = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), leather); thumb.scale.set(.03, .06, .03); thumb.position.set(.012, -.03, .09); thumb.rotation.x = -.5;
+  /* #1465 D1(b): pad and thumb share the leather, so they are one baked geometry (one draw per pass); the web keeps its own colour */
+  GLOVE_LEATHER = GLOVE_LEATHER || (() => { const o = new THREE.Object3D(), bake = (geo, s, p, rx = 0) => { o.scale.set(...s); o.position.set(...p); o.rotation.set(rx, 0, 0); o.updateMatrix(); return geo.applyMatrix4(o.matrix) };
+    return mergeIndexed([bake(new THREE.SphereGeometry(1, 14, 10), [.038, .115, .085], [0, -.07, .02]), bake(new THREE.SphereGeometry(1, 10, 8), [.03, .06, .03], [.012, -.03, .09], -.5)]) })();
+  const pad = new THREE.Mesh(GLOVE_LEATHER, leather);
   const web = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), stdMat(0x5a3a1c, .7)); web.scale.set(.02, .05, .045); web.position.set(.025, -.14, .07);
-  g.add(pad, thumb, web); return g;
+  g.add(pad, web); return g;
 }
 export function makeBat(color = 0xc9a06a) {
   /* Handle at the origin, growing along +y (same as the bat inside the old batPivot) */
@@ -938,10 +941,32 @@ export function hairParts(A, style, capOff = false) {
 }
 const HAIR_LINE = .035, HAIR_CROWN = .006, HAIR_FIT = .006;   /* #744 hairline above the eye line (m), crown margin, extra width so the dome clears the scalp */
 let HAIR_RING = null, HAIR_BALL = null, HAIR_DOME = null;
+/* #1465 D1(b): the parts of one style share the hair material, so they are baked into one geometry (cached per body and style): one draw per pass
+   instead of one per part, same picture (each part keeps its scale and position; normals go through the same transform). */
+const hairGeoCache = new Map();
+/* Indexed geometries with position / normal / uv -> one (no addon import: tests load this file with a stubbed THREE) */
+export function mergeIndexed(list) {
+  const n = list.reduce((a, q) => a + q.attributes.position.count, 0), ni = list.reduce((a, q) => a + q.index.count, 0);
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2), I = new Uint32Array(ni); let v = 0, k = 0;
+  for (const q of list) {
+    const a = q.attributes; P.set(a.position.array, v * 3); N.set(a.normal.array, v * 3); U.set(a.uv.array, v * 2);
+    const ix = q.index.array; for (let i = 0; i < ix.length; i++) I[k + i] = ix[i] + v; v += a.position.count; k += ix.length;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setIndex(new THREE.BufferAttribute(I, 1)); return g;
+}
+export function hairGeometry(A, style, capOff = false) {
+  const key = A.key + ':' + style + ':' + (capOff ? 1 : 0); if (hairGeoCache.has(key)) return hairGeoCache.get(key);
+  HAIR_RING = HAIR_RING || new THREE.CylinderGeometry(1, 1, 1, 24, 1, true, HAIR_ARC[0], HAIR_ARC[1]); HAIR_BALL = HAIR_BALL || new THREE.SphereGeometry(1, 12, 8); HAIR_DOME = HAIR_DOME || new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  const o = new THREE.Object3D(), parts = hairParts(A, style, capOff).map(q => {
+    o.scale.set(...q.s); o.position.set(...q.p); o.updateMatrix();
+    return (q.shape === 'ring' ? HAIR_RING : q.shape === 'dome' ? HAIR_DOME : HAIR_BALL).clone().applyMatrix4(o.matrix);
+  });
+  const geo = parts.length ? mergeIndexed(parts) : null; parts.forEach(q => q.dispose()); hairGeoCache.set(key, geo); return geo;
+}
 function hairMeshes(A, style, mat, capOff = false) {
-  const out = []; HAIR_RING = HAIR_RING || new THREE.CylinderGeometry(1, 1, 1, 24, 1, true, HAIR_ARC[0], HAIR_ARC[1]); HAIR_BALL = HAIR_BALL || new THREE.SphereGeometry(1, 12, 8); HAIR_DOME = HAIR_DOME || new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-  for (const q of hairParts(A, style, capOff)) { const m = new THREE.Mesh(q.shape === 'ring' ? HAIR_RING : q.shape === 'dome' ? HAIR_DOME : HAIR_BALL, mat); m.scale.set(...q.s); m.position.set(...q.p); m.castShadow = true; out.push(m) }
-  return out;
+  const geo = hairGeometry(A, style, capOff); if (!geo) return [];
+  const m = new THREE.Mesh(geo, mat); m.castShadow = true; return [m];
 }
 function fitCapGeometry(A, kind) {
   const J = A.J, hb = A.head, N = J.neck, eyeY = J.eyeL[1];

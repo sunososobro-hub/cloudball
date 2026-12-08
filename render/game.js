@@ -2842,6 +2842,7 @@ function wearTick(i){
   }catch(e){wearN=n;console.warn('ground wear',e)}
 }
 window.CB_PLATE_UMP=()=>({visible:ump.g.visible,k:curEvent&&curEvent.k,card:!$('intro').hidden});/* #81: read-only hook for tests/smoke/play.mjs */
+window.CB_SCENE=scene;/* #1465 D1: read-only hook for render/tools/drawcount_probe.py (figure draw share) */
 renderer.setAnimationLoop(()=>{
   const now=performance.now(),dtMs=now-lastNow,dt=Math.min(dtMs/1000,.1);lastNow=now;if(!warming)fpsTick(dtMs);if(!bootReady&&warmStarted)bootGaps.push(dtMs);
   if(LIVE_ENABLED&&mode==='live'&&liveStart()!==gameStart&&(Date.now()-gameStart)/1000>game.dur){loadGame(liveStart());cues.clear()}
