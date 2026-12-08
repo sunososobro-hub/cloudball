@@ -20,6 +20,8 @@ export function makePreview(host) {
   let spec = null, dressing = { ...DEFAULT_DRESS }, ready = false, dead = false, api = null;
   const turnBtn = host.querySelector('.stage-turn'), zoomBtn = host.querySelector('.stage-zoom');
   const bar = host.querySelector('.stage-bar');
+  const more = host.querySelector('.stage-more');   /* #1449 F7: on a phone the kit / cap / pose chips start folded, so the step's question stays in the first screen */
+  if (more && typeof matchMedia === 'function' && matchMedia('(max-width:899px)').matches) more.open = false;
   const kitBar = host.querySelector('.stage-kit');   /* #595: one button per kit (four teams + free agent) and the cap toggle */
   const say = t => { if (note) { note.textContent = t; note.hidden = !t; } };
   
