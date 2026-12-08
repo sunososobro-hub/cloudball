@@ -538,13 +538,34 @@ const slotSel = k => THREE.TSL.step(.5, THREE.TSL.attribute(KIT_SLOT_ATTR, 'vec4
 let slotPairOn = true, jerseyPantsOn = true;
 export function setSlotPairs(on) { slotPairOn = !!on }
 export function setJerseyPants(on) { jerseyPantsOn = !!on }
-const pairOn = a => a === 'trim' ? trimSockOn : a === 'jersey' ? jerseyPantsOn : slotPairOn;
-/* bodyGroups(groups, on): [start, count, slot] draw groups; a paired slot a covers b's range (right behind it) and b gets no group */
+/* #1465 D1(b) step 4: the outsole joins the shoe upper + belt draw. Sole and upper share vertices (the sole is cut by triangle centre), so no
+ * per-vertex mark can split them; the joined material picks the sole per pixel by bind-pose height instead (positionGeometry.y < CLEAT.soleY,
+ * the same line cutKitGroups cuts at). The belt sits far above that line. joinSlots puts the sole range right behind the belt. ?off=solejoin = own draw. */
+export const SOLE_JOIN = ['belt', 'sole'];
+let soleJoinOn = true;
+export function setSoleJoin(on) { soleJoinOn = !!on }
+const pairOn = a => a === 'trim' ? trimSockOn : a === 'jersey' ? jerseyPantsOn : a === 'sole' ? soleJoinOn : slotPairOn;
+/* bodyGroups(groups, on): [start, count, slot] draw groups; a paired slot a covers b's range (right behind it) and b gets no group;
+ * with on('sole') and on('dark') the dark group also covers the sole range when it starts right where the dark + belt range ends */
 export function bodyGroups(groups, on = pairOn) {
   const partner = new Map(SLOT_PAIRS.filter(([a]) => on(a)).map(([a, b]) => [a, b])), skip = new Set(partner.values()), out = [];
   for (const [start, count, name] of groups) { if (skip.has(name)) continue; const b = partner.get(name), gb = b && groups.find(g => g[2] === b);
     out.push([start, count + (gb ? gb[1] : 0), name]) }
+  const gs = groups.find(g => g[2] === 'sole'), od = out.find(g => g[2] === 'dark');
+  if (on('sole') && on('dark') && gs && od && od[0] + od[1] === gs[0] && groups.some(g => g[2] === 'belt' && g[0] + g[1] === gs[0])) { od[1] += gs[1]; out.splice(out.findIndex(g => g[2] === 'sole'), 1) }
   return out;
+}
+const soleCache = new WeakMap();
+/* soleJoin(m): m's look above CLEAT.soleY (bind pose), the shared sole material's below; follows setCleats. Off or no node materials -> m */
+function soleJoin(m) {
+  if (!soleJoinOn || !slotPairOn || !THREE.MeshStandardNodeMaterial || !THREE.TSL) return m;
+  let j = soleCache.get(m); if (j) return j;
+  const T = THREE.TSL, so = soleMaterial(), isSole = T.step(T.positionGeometry.y, T.float(CLEAT.soleY));
+  j = new THREE.MeshStandardNodeMaterial({ roughness: m.roughness, metalness: m.metalness, normalMap: m.normalMap, vertexColors: true });
+  if (m.normalScale) j.normalScale.copy(m.normalScale);
+  j.colorNode = T.mix(m.colorNode || T.reference('color', 'color', m), T.reference('color', 'color', so), isSole);
+  j.roughnessNode = T.mix(m.roughnessNode || T.reference('roughness', 'float', m), T.reference('roughness', 'float', so), isSole);
+  j.name = (m.name || 'dark') + '+sole'; soleCache.set(m, j); return j;
 }
 const pairCache = new WeakMap();
 /* pairMat(a, b): one material drawing slot a (attribute 0) in a's colour and slot b (attribute 1) in b's; a === b or the switch off -> a */
@@ -714,7 +735,7 @@ function makePack(H, P0, Dk, SI, SW, Wq, IX, UVJ) {
   /* Face and head code reads the old 16-bone split: DG = old bone (group) of the dominant slot, DW = that group's total weight */
   const N = H.n, DG = new Uint8Array(N), DW = new Float32Array(N);
   for (let i = 0; i < N; i++) { const g = H.group[SI[i * 4]]; let w = 0; for (let k = 0; k < 4; k++) if (H.group[SI[i * 4 + k]] === g) w += Wq[i * 4 + k]; DG[i] = g; DW[i] = w / 255 }
-  PACK = { H, P0, D: Dk, SI, SW, DG, DW, IX, geos: new Map(), groups: SLOT_PAIRS.reduce((g, [a, b]) => joinSlots(g, IX, a, b), cutKitGroups(H, P0, IX)),
+  PACK = { H, P0, D: Dk, SI, SW, DG, DW, IX, geos: new Map(), groups: joinSlots(SLOT_PAIRS.reduce((g, [a, b]) => joinSlots(g, IX, a, b), cutKitGroups(H, P0, IX)), IX, ...SOLE_JOIN),
     uv: UVJ && UVJ.uv, seam: UVJ && UVJ.seam, n0: UVJ ? UVJ.n0 : N, sk: UVJ && skinAttrs(P0, N, DG, H.joints) };
   for (const k of H.kinds) ASSETS.set(k, realAsset(k));
 }
@@ -774,7 +795,7 @@ function realAsset(build, head = 0) {
   const look = PACK.uv ? faceLookOf(head) : 0, G = gearOf(head), eye = G.eye, hair = look ? G.hair : 0;   /* #207 step 2: facial hair and brows per player, only on the UV (max) pack */
   const roll = PACK.uv ? faceRollOf(head) : 0;   /* #585: per-id face roll, only on the UV (max) pack like the other face detail */
   head = (head | 0) % HEAD_SHAPES.length;
-  const key = buildKey(build) + (trimSockOn ? '' : '|ts') + (slotPairOn ? '' : '|sp') + (jerseyPantsOn ? '' : '|jp') + (head ? '|h' + head : '') + (roll ? '|r' + roll : '') + (look ? '|f' + look + (hair ? 'c' + hair : '') : '') + (eye ? '|e' : ''); if (PACK.geos.has(key)) return PACK.geos.get(key);
+  const key = buildKey(build) + (trimSockOn ? '' : '|ts') + (slotPairOn ? '' : '|sp') + (jerseyPantsOn ? '' : '|jp') + (soleJoinOn ? '' : '|sj') + (head ? '|h' + head : '') + (roll ? '|r' + roll : '') + (look ? '|f' + look + (hair ? 'c' + hair : '') : '') + (eye ? '|e' : ''); if (PACK.geos.has(key)) return PACK.geos.get(key);
   const { H, P0, D: Dl, SI, SW, DG, DW, IX } = PACK, J = H.joints, n = H.n;
   const w = typeof build === 'string' ? (build === 'normal' ? {} : { [build]: 1 }) : build || {};
   const P = new Float32Array(P0);
@@ -1281,8 +1302,8 @@ function makeRealPlayer(opts, A) {
   const plainSkin = skin, tone = opts.skin && opts.skin.isMaterial ? opts.skin.color.getHex(THREE.SRGBColorSpace) : opts.skin ?? 0xc99572;
   const sk = skinMat(tone, 'light');   /* #207: full skin when on (the map follows the head index in setBuild) */
   if (sk) skin = sk;
-  const mesh = new THREE.SkinnedMesh(A.geo, kit ? [pairMat(kit.jersey, kit.pants, jerseyPantsOn, 3), kit.pants, skin, pairMat(dark, kit.belt, slotPairOn, 1), kit.sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(kit.trim, kit.sock), kit.belt, soleMaterial()]
-    : [pairMat(jersey, pants, jerseyPantsOn, 3), pants, skin, dark, sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(jersey, sock), dark, soleMaterial()]);
+  const mesh = new THREE.SkinnedMesh(A.geo, kit ? [pairMat(kit.jersey, kit.pants, jerseyPantsOn, 3), kit.pants, skin, soleJoin(pairMat(dark, kit.belt, slotPairOn, 1)), kit.sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(kit.trim, kit.sock), kit.belt, soleMaterial()]
+    : [pairMat(jersey, pants, jerseyPantsOn, 3), pants, skin, soleJoin(dark), sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(jersey, sock), dark, soleMaterial()]);
   if (FOLDS && kit && J && J.knL && J.shL && J.elL) { FOLDS.applyFolds(kit.jersey, 'jersey', J); FOLDS.applyFolds(kit.pants, 'pants', J); const jp = mesh.material[0]; if (jp !== kit.jersey) FOLDS.applyFolds(jp, 'jersey+pants', J, slotSel(3)) }   /* #1421 part 16 */
   bodyVertexColors(mesh.material);
   mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh); cullBody(mesh, bones);
