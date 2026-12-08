@@ -284,7 +284,8 @@ if(q.get('x')&&!q.get('hl')&&(q.get('o')||q.get('me'))&&window.READY){await wind
 <script type="module">
 /* The intro line comes straight from league/ and does not wait for three.js. */
 import {TEAMS as LEAGUE_TEAMS} from './league/teams.js';
-const [teamA,teamB]=LEAGUE_TEAMS;
+/* #1449 F6: a 友誼賽 link (x=<away>-<home>-…) plays teams other than the first two: the poster names them */
+const xm=/^(\d+)-(\d+)-/.exec(new URLSearchParams(location.search).get('x')||''),[teamA,teamB]=xm&&LEAGUE_TEAMS[+xm[1]]&&LEAGUE_TEAMS[+xm[2]]?[LEAGUE_TEAMS[+xm[1]],LEAGUE_TEAMS[+xm[2]]]:LEAGUE_TEAMS;
 const pick=document.getElementById('introTeam').children;pick[0].textContent=`我挺${teamA.short}`;pick[1].textContent=`我挺${teamB.short}`;
 /* Poster: away team left, home team right (same order as render/game.js). A logo that fails to load leaves a team-colour tile with the short name. */
 for(const [id,T] of [['sideA',teamA],['sideB',teamB]]){

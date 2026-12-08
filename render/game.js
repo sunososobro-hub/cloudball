@@ -2,7 +2,7 @@
 
 
 /* Everything about the game itself (rules, outcomes, timings of plays) comes from engine/. This file only draws it. */
-const {simGame,ROSTERS,TEAMS,ENGINE_VERSION,mulberry32,FIELD_VAVG,FIELD_REACT,VOTE_WINDOW,FIELD_SPOTS,FIELDER_KEYS,spotXZ,BASES,RELEASE,ARRIVE,CATCH_SNAP,CATCHER_POP,BK_CALL_AT,CHECK_APPEAL_AT,
+const {simGame,ROSTERS:ROSTERS_ALL,TEAMS,ENGINE_VERSION,mulberry32,FIELD_VAVG,FIELD_REACT,VOTE_WINDOW,FIELD_SPOTS,FIELDER_KEYS,spotXZ,BASES,RELEASE,ARRIVE,CATCH_SNAP,CATCHER_POP,BK_CALL_AT,CHECK_APPEAL_AT,
   runDist,runTime,leadAt,tagLeadAt,LEAD_PRIMARY,fielderStart,SLIDE_D,THROW_MIN,RUN_ACCEL,COVER_REACT,COVER_SPEED,PIVOT_SPEED,runnerTimeline,RUN_SPEED,LD_RETURN_TURN,LEAD_PITCH,BAT_RUN_DELAY,XFER_RUSH}=window.ENGINE;
 const $=id=>document.getElementById(id);
 /* #162: dev-site switches, one per boot suspect, so each can be timed on a real GPU without a PR: ?off=shadows,faces,warm,prog,post,shadowmap,park,par
@@ -23,6 +23,9 @@ const seedOf=gs=>(Math.imul((gs/1000)>>>0,2654435761)^0x5bd1e995)>>>0;
 
 /* ---------- schedule & game ---------- */
 let gameStart=0,game=null,mode='live',replayT=0,speed=1,lastIdx=-1,seedCur=0,decisions={},myVotes={};const cues=new Set();
+/* #1449 F6: a side (0 away, 1 home) of the game on screen -> its league team; a 友誼賽 plays on teams other than the first two (game.teams = engine opts.teams) */
+const tm=s=>TEAMS[tmi(s)],tmi=s=>game&&game.teams?game.teams[s]:s;
+const ROSTERS=new Proxy(ROSTERS_ALL,{get:(r,k)=>k==='0'||k==='1'?r[tmi(+k)]:r[k]});   /* rosters by side, as the whole file reads them */
 let myTeam=-1;try{const v=localStorage.getItem('zu_team');if(v!==null)myTeam=+v}catch(e){}
 let DB=null,UID=null,unsubDec=null,unsubVotes=null,voteDocs=[];let parkHook=null;/* #203: set once the park exists; reskins it for the home team of the game */
 const DEC_KEY=/^[PSI]\d+$/;
@@ -63,10 +66,10 @@ function renderVote(e,T){const vp=$('vote');if(e)bugPlace();if(!e){if(!vp.hidden
   else if(!e.pending)foot=tot?`球迷決定：${voteLabel(e,e.pick)}（共 ${tot} 票）`:`沒人投票，由 AI 教練決定：${voteLabel(e,e.pick)}`;
   else foot=u<W+3?'計票中…':`由 AI 教練決定：${voteLabel(e,e.ai)}`;
   const k=[e.id,foot,open,JSON.stringify(c),myVotes[e.id]].join('|');if(k===voteKey)return;voteKey=k;vp.hidden=false;
-  vp.innerHTML=`<div class="vq"><b>${TEAMS[e.team].short}教練團決策・球迷投票</b>${e.q}</div><div class="vopts">${e.opts.map(([v,l])=>`<button data-v="${v}" ${open?'':'disabled'} aria-pressed="${myVotes[e.id]===v}">${l}<span>${c[v]||0} 票</span></button>`).join('')}</div><div class="vfoot">${foot}</div>`}
+  vp.innerHTML=`<div class="vq"><b>${tm(e.team).short}教練團決策・球迷投票</b>${e.q}</div><div class="vopts">${e.opts.map(([v,l])=>`<button data-v="${v}" ${open?'':'disabled'} aria-pressed="${myVotes[e.id]===v}">${l}<span>${c[v]||0} 票</span></button>`).join('')}</div><div class="vfoot">${foot}</div>`}
 let curEvent=null,curU=0;
 $('vote').addEventListener('click',ev=>{const b=ev.target.closest('button[data-v]');if(b&&!b.disabled)castVote(voteEv,b.dataset.v)});
-function setTeam(t){myTeam=t;try{localStorage.setItem('zu_team',String(t))}catch(e){}$('team').textContent=t<0?'選邊站':`挺${TEAMS[t].short}`;voteKey=''}
+function setTeam(t){myTeam=t;try{localStorage.setItem('zu_team',String(t))}catch(e){}$('team').textContent=t<0?'選邊站':`挺${tm(t).short}`;voteKey=''}
 $('team').onclick=()=>setTeam(myTeam===-1?0:myTeam===0?1:-1);
 $('introTeam').addEventListener('click',ev=>{const b=ev.target.closest('button[data-t]');if(!b)return;setTeam(+b.dataset.t);for(const x of $('introTeam').children)x.setAttribute('aria-pressed',x===b)});
 function liveStart(){return Math.floor(Date.now()/1000/CYCLE)*CYCLE*1000}
@@ -2190,10 +2193,10 @@ function hudBug(e,u,s,c){const P=e.k==='P'&&e.r!=='ibb'&&e.r!=='bk'&&!e.po,np=P?
     bp=`<b>P</b> ${Pp.name}`+(sh?`<span class="sp">${e.kmh} km/h ${e.pt}</span>`:'')+`<span class="st">NP ${np}</span>`;
     bb=`<b>${B.num}</b> ${B.name}${B.hand==='L'?'<small>（左打）</small>':''}<span class="av"><i>AVG</i> ${B.avg.toFixed(3).replace(/^0/,'')}</span><span class="st">今日 ${e.line.replace(' 打數 ','打 ').replace(' 安打','安').replace('，',' ')}</span>`}
   const on=i=>s.b[i]&&e.k!=='BRK'?'#ffd24d':'rgba(255,255,255,.18)',dia=`<svg class="dia" viewBox="0 0 66 46"><g stroke="rgba(255,255,255,.7)" stroke-width="1.2"><rect x="26" y="4" width="14" height="14" transform="rotate(45 33 11)" fill="${on(1)}"/><rect x="43" y="21" width="14" height="14" transform="rotate(45 50 28)" fill="${on(0)}"/><rect x="9" y="21" width="14" height="14" transform="rotate(45 16 28)" fill="${on(2)}"/></g></svg>`;
-  for(let t=0;t<2;t++)$('bt'+t).style.background=`linear-gradient(180deg,${TEAMS[t].css},${TEAMS[t].css}aa)`,$('bt'+t).innerHTML=`${logoOf(t)?`<span class="lg">${logoOf(t)}</span>`:''}<span class="tn">${TEAMS[t].short}</span><span class="sc">${s.sc[t]}</span>`;
+  for(let t=0;t<2;t++)$('bt'+t).style.background=`linear-gradient(180deg,${tm(t).css},${tm(t).css}aa)`,$('bt'+t).innerHTML=`${logoOf(tmi(t))?`<span class="lg">${logoOf(tmi(t))}</span>`:''}<span class="tn">${tm(t).short}</span><span class="sc">${s.sc[t]}</span>`;
   $('bin').textContent=e.k==='END'?'終':`${s.half?'▼':'▲'}${s.inn}`;$('bs').innerHTML=dia;
   $('bso').innerHTML=`<div><b>B</b>${dot(c[0],3,'#4cd964')}</div><div><b>S</b>${dot(c[1],2,'#ffd24d')}</div><div><b>O</b>${dot(Math.min(s.outs,2)+(s.outs>=3?1:0),2,'#ff5a5a')}</div>`;
-  if(P){const bc=TEAMS[e.bat[0]].css,pc=TEAMS[e.pit[0]].css;$('bb').style.borderLeft=`6px solid ${bc}`;$('bb').style.background=`linear-gradient(90deg,${bc}40,transparent 65%)`;$('bp').style.borderLeft=`6px solid ${pc}`;$('bp').style.background=`linear-gradient(90deg,${pc}40,transparent 65%)`}
+  if(P){const bc=tm(e.bat[0]).css,pc=tm(e.pit[0]).css;$('bb').style.borderLeft=`6px solid ${bc}`;$('bb').style.background=`linear-gradient(90deg,${bc}40,transparent 65%)`;$('bp').style.borderLeft=`6px solid ${pc}`;$('bp').style.background=`linear-gradient(90deg,${pc}40,transparent 65%)`}
   $('bp').innerHTML=bp;$('bb').innerHTML=bb;$('bp').style.display=bp?'':'none';$('bb').style.display=bb?'':'none';bugPlace()}
 function hud(e,u,s){
   const T=e.t+u;
@@ -2202,7 +2205,7 @@ function hud(e,u,s){
   const key=[JSON.stringify(s.ls),s.H,s.E,s.inn,s.half,s.outs,s.b.map(Boolean),c].join('|');
   if(key!==hudKey){hudKey=key;
     const n=Math.max(9,s.ls[0].length,s.ls[1].length);let h='<tr><th></th>';for(let i=1;i<=n;i++)h+=`<th class="num">${i}</th>`;h+='<th class="num rhe">R</th><th class="num">H</th><th class="num">E</th></tr>';
-    for(let t=0;t<2;t++){h+=`<tr><td><i class="chip" style="background:${TEAMS[t].css}"></i>${TEAMS[t].short}</td>`;for(let i=0;i<n;i++){const v=s.ls[t][i];h+=`<td class="num">${v===undefined?'':v}</td>`}h+=`<td class="num rhe R">${s.sc[t]}</td><td class="num">${s.H[t]}</td><td class="num">${s.E[t]}</td></tr>`}
+    for(let t=0;t<2;t++){h+=`<tr><td><i class="chip" style="background:${tm(t).css}"></i>${tm(t).short}</td>`;for(let i=0;i<n;i++){const v=s.ls[t][i];h+=`<td class="num">${v===undefined?'':v}</td>`}h+=`<td class="num rhe R">${s.sc[t]}</td><td class="num">${s.H[t]}</td><td class="num">${s.E[t]}</td></tr>`}
     $('ls').innerHTML=h;$('inn').textContent=e.k==='END'?'比賽結束':inningLabel(s);
     setDots(dotRows[0],c[0]);setDots(dotRows[1],c[1]);setDots(dotRows[2],Math.min(s.outs,2)+(s.outs>=3?1:0));
     document.querySelectorAll('.bases i').forEach((d,i)=>d.classList.toggle('on',!!s.b[[1,0,2][i]]&&e.k!=='BRK'))}
@@ -2350,8 +2353,8 @@ function entryFrame(now){if(!entryT0||now-entryT0>ENTRY_WATCH_MS)return;if(!entr
 $('report').onclick=async()=>{const B=window.BOOT,code=`#BUG entry=${entryLog.join(',')||'-'},gap${Math.round(entryGap)} boot=${B&&B.str?B.str()||'-':'-'}${OFF.size?` off=${[...OFF].join('+')}`:''} fps=${fpsAvg.toFixed(0)} tier=${gfxMax?`max(${PP?PP.fx:'nopost'})`:gfxTier}${maxWish&&!gfxMax?`(max-${IS_GPU?'off':'gl'})`:''} be=${IS_GPU?'gpu':'gl'} px=${renderer.domElement.width}x${renderer.domElement.height} seed=${seedCur} t=${curT().toFixed(1)} seat=${seat} zoom=${zoomed} mode=${mode} dec=${JSON.stringify(decisions||{})} ev=${curEvent?curEvent.k+(curEvent.r?'/'+curEvent.r:''):''} u=${curU.toFixed(2)}${studio?` act=${studio.key}#${studio.n+1}`:''}`;
   try{await navigator.clipboard.writeText(code);note('已複製，貼給 Claude 就能重現這一刻')}catch(err){prompt('複製這行貼給 Claude：',code)}};
 const luEl=$('lu');
-function showLineup(){let h='<div class="cols">';for(let t=0;t<2;t++){const R=ROSTERS[t],f=game.ev.find(x=>x.k==='P'&&x.pit&&x.pit[0]===t),sp=f?R.pit[f.pit[1]]:R.pit[0];
-  h+=`<div><h3 style="border-left:6px solid ${TEAMS[t].css};padding-left:6px">${TEAMS[t].short}</h3><table>${R.bat.map((b,i)=>`<tr><td>${i+1}</td><td>${b.pos}</td><td>${b.num}</td><td>${b.name}</td><td>.${Math.round(b.avg*1000)}</td></tr>`).join('')}</table><div class="sp"><b style="color:#8fd0ff">先發投手</b> ${sp.num} ${sp.name}</div></div>`}
+function showLineup(){let h='<div class="cols">';for(let t=0;t<2;t++){const R=ROSTERS[tmi(t)],f=game.ev.find(x=>x.k==='P'&&x.pit&&x.pit[0]===t),sp=f?R.pit[f.pit[1]]:R.pit[0];
+  h+=`<div><h3 style="border-left:6px solid ${tm(t).css};padding-left:6px">${tm(t).short}</h3><table>${R.bat.map((b,i)=>`<tr><td>${i+1}</td><td>${b.pos}</td><td>${b.num}</td><td>${b.name}</td><td>.${Math.round(b.avg*1000)}</td></tr>`).join('')}</table><div class="sp"><b style="color:#8fd0ff">先發投手</b> ${sp.num} ${sp.name}</div></div>`}
   luEl.innerHTML=h+'</div><div class="hint">AVG 為預設值，點一下關閉</div>';luEl.hidden=false}
 $('lineup').onclick=()=>{if(luEl.hidden)showLineup();else luEl.hidden=true;if(!$('bar').classList.contains('collapsed'))$('gear').click()};
 luEl.onclick=()=>luEl.hidden=true;
@@ -2482,7 +2485,7 @@ if(window.SITE&&window.SITE.dev){const b=document.createElement('button');b.id='
 const HL_CARD_S=3.2;/* s the card stays up after a jump (real time) */
 let hl=null;/* {segs, i, done, cardT}; segs is null while the booth's lines load */
 const hlCard=$('hlCard'),hlSkip=$('hlSkip');/* #1299 part c: skip button, only while his clip (window.HL_CLIP, play.html &hl=<id>) plays */
-const hlScore=sc=>`${TEAMS[0].short} ${sc[0]}：${sc[1]} ${TEAMS[1].short}`;
+const hlScore=sc=>`${tm(0).short} ${sc[0]}：${sc[1]} ${tm(1).short}`;
 function hlShow(step,text,end){$('hlStep').textContent=step;$('hlText').textContent=text;$('hlEnd').hidden=!end;hlCard.classList.toggle('end',!!end);
   hlCard.hidden=false;hlCard.classList.remove('off');hl.cardT=end?Infinity:performance.now()+HL_CARD_S*1000}
 function hlStop(){hl=null;if(hlSkip)hlSkip.hidden=true;if(hlCard){hlCard.hidden=true;hlCard.classList.remove('end')}}
@@ -2830,14 +2833,14 @@ renderer.setAnimationLoop(()=>{
   const T=curT(),i=findIdx(Math.max(0,T)),e=game.ev[i],u=Math.max(0,T)-e.t;
   if(i!==lastIdx){if(lastIdx>=0&&i<lastIdx-1)cues.clear();lastIdx=i;if(e.big===2&&mode==='live'&&u<1)setTimeout(()=>bigText(e.walkoff?'再見！':'全壘打！'),Math.max(0,(e.showAt-u)*1000))}
   wearTick(i);curEvent=e;curU=u;dustTick(e,u);if(e.k==='VOTE'&&e.pending&&mode!=='replay'&&mode!=='studio'&&mode!=='opening')resolveVote(e);
-  voteEv=mode==='studio'?null:findVote(Math.max(0,T));if(voteEv&&sayOn&&!cues.has(voteEv.id+'open')&&mode!=='replay'){cues.add(voteEv.id+'open');say(0,`${TEAMS[voteEv.team].short}教練團請球迷幫忙決定。${voteEv.q}`,true)}
+  voteEv=mode==='studio'?null:findVote(Math.max(0,T));if(voteEv&&sayOn&&!cues.has(voteEv.id+'open')&&mode!=='replay'){cues.add(voteEv.id+'open');say(0,`${tm(voteEv.team).short}教練團請球迷幫忙決定。${voteEv.q}`,true)}
   const s=poseScene(e,u,dt,i);staffGiveWay();/* #42: staff step off their posts for runners and fielders */
   if(plFresh||scrubbing){plFresh=false;for(const f of [...Object.values(fielders),...runners,ump,...umpB,...coaches,mgr]){f.px=f.g.position.x;f.pz=f.g.position.z;f.restW=undefined}}/* a jump is not a stride */
   for(const k of FIELDER_KEYS)if(!fielders[k].noAnim)animate(fielders[k],dt);runners.forEach(r=>{if(!r.noAnim)animate(r,dt)});[odNext,odDeck,...umpB,...coaches,mgr].forEach(f=>{if(f.g.visible){const sp=animate(f,dt);if(f.restKey)staffStand(f,sp,dt)}});welF.forEach(f=>{if(f.g.visible&&!f.noAnim)animate(f,dt)});if(!ump.noAnim)animate(ump,dt);pmFieldApply();/* #274: after animate, so its key holds */
   hud(e,u,s);if(mode!=='studio'&&!scrubbing)commentary(T);renderVote(voteEv,T);plUpdate();
   {const iv=!$('intro').hidden;if(iv!==introVis){introVis=iv;$('bug').style.visibility=iv?'hidden':''}}/* Hide the scorebug on the intro screen */
   const st=statusText(),sk=st.txt+st.sub;if(sk!==stKey){stKey=sk;$('status').textContent=st.txt;$('status').className=st.cls;$('sched').textContent=st.sub;
-    $('introStatus').textContent=!LIVE_ENABLED?'按進場，馬上開一場新的比賽':st.cls==='live'?`現在 ${inningLabel(s)}，${TEAMS[0].short} ${s.sc[0]}：${s.sc[1]} ${TEAMS[1].short}，直播中`:st.txt}
+    $('introStatus').textContent=!LIVE_ENABLED?'按進場，馬上開一場新的比賽':st.cls==='live'?`現在 ${inningLabel(s)}，${tm(0).short} ${s.sc[0]}：${s.sc[1]} ${tm(1).short}，直播中`:st.txt}
   const playing=e.k==='P'||e.k==='BRK';drumOn=false;excite=Math.max(0,excite-dt*.12);
   if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden);updateAudio(playing&&$('intro').hidden);placeCamera(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
   warmBarTick(now);if(warming)return;/* the last drawn picture stays up while the materials compile */
