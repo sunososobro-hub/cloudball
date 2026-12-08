@@ -116,8 +116,11 @@ if (PL) for (const v of LOOK_CHIPS.hair.keys()) if (PL.gearOf(PL.headOfPlayer({ 
   for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) if (sameSpec(ps[i], ps[j])) bad(`poses ${ids[i]} and ${ids[j]} give the same preview spec`);
   if (withDress(b0, {}).pose !== 'stand' || withDress(b0, { pose: 'nope' }).pose !== 'stand') bad('default and unknown pose must be stand');
   if (withDress(specOfChoice(pit), { pose: 'bat' }).pose !== 'stand') bad('a pitcher must not take the batting stance');
+  /* #1444 part 5: 守備預備 is open to batter and pitcher, 打擊預備 stays batter-only */
+  if (!ids.includes('ready') || withDress(b0, { pose: 'ready' }).pose !== 'ready' || withDress(specOfChoice(pit), { pose: 'ready' }).pose !== 'ready') bad('守備預備 must be a pose for a batter and for a pitcher');
+  if (sameSpec(withDress(specOfChoice(pit), { pose: 'ready' }), withDress(specOfChoice(pit), {}))) bad('a pitcher in 守備預備 must be a different preview spec from his stand');
   if (JSON.stringify(withDress(b0, { pose: 'bat' }).body) !== JSON.stringify(b0.body)) bad('pose must not change the body');
-  for (const id of ids.filter(i => i !== 'stand')) {
+  for (const id of ids.filter(i => i !== 'stand' && i !== 'ready')) {   /* 'ready' is a code pose (render/rest.js), no clip */
     const P = POSE_CLIPS[id]; if (!P) { bad(`pose ${id}: no clip`); continue; }
     let raw = null; try { raw = readFileSync(P.url); } catch { bad(`pose ${id}: ${P.url} missing`); continue; }
     if (raw.length > 100 * 1024) bad(`pose ${id}: ${P.url} is ${raw.length} bytes, over the ~100 KB extra download`);
