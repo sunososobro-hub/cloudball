@@ -2,7 +2,7 @@
  * free-agent list. No free text anywhere: every choice is a button, a chip or a slider, and the server judges it again.
  * The account is a random 32-byte key kept in localStorage; the server stores only its SHA-256 (functions/lib/agents.js).
  * Every call that is not answered ok (no binding, production, offline, a static server) reads as 「還沒開放」. */
-import { PLACE_TEXT, FREE_LACKS, LACKS_LABEL, placeLabel } from './place_text.js';
+import { PLACE_TEXT, PLACE_TOMORROW, placeLabel } from './place_text.js';
 import { CREATE, validateCreate, pointKeys, budgetOf, positionFit, presetBody, presetHt, PLACES, DEFAULT_PLACE, placeOf, NAME_MAX as CREATE_NAME_MAX, nameProblem } from '../league/freeagents.js';
 import { makePreview } from './agent-preview.js';
 import { sampleOr, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
@@ -117,7 +117,7 @@ function showMine(row) {
   /* #1449 F1: one primary next step right after 建立球員 (and on every return): the 友誼賽 + 預測 block, the way he grows */
   { const go = el('a', 'btn play-cta', `▶ ${FRIENDLY_CTA}`); go.href = FRIENDLY_HREF; s.appendChild(el('p', 'agent-entry')).appendChild(go); }
   const ul = el('ul', 'roster me'); ul.appendChild(playerRow(row)); s.append(ul, placeBox(row), el('p', 'left', '1 / 1'));
-  if (pid != null && (row.kind === 'bat' || row.kind === 'pit')) s.append(agentSetBox({ api, key: store.get(), pid, kind: row.kind, storage: localStorage, isClosed }));   /* #795 part 5 */
+  if (pid != null && (row.kind === 'bat' || row.kind === 'pit')) { const adv = el('details', 'adv'); adv.append(el('summary', null, '進階：經紀人設定'), agentSetBox({ api, key: store.get(), pid, kind: row.kind, storage: localStorage, isClosed })); s.append(adv); }   /* #795 part 5; #1449 F11: closed behind one 進階 line */
   s.hidden = false; $('maker').hidden = true; if ($('wiz')) $('wiz').classList.add('solo'); if ($('claim')) $('claim').hidden = true; if ($('mode')) $('mode').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
 }
 
@@ -345,10 +345,10 @@ function buildMaker(key, state) {
     else if (r.body && r.body.why === 'name') { go(0); if (!typed.value.trim()) drawName(draw.n + 1); else refresh(); }   /* a rejected field jumps to the step that holds it */
     else { if (r.body && r.body.why === 'invalid') go(1); refresh(); }
   };
-  const placeRow = chipGroup('一建立就去哪裡', PLACES.map(p => [p, placeLabel(p)]), place, v => { place = v; }, 'place');
-  /* #1307 part 4a: one short line, what 自由市場 lacks next to 二軍, as crossed-out icons */
-  { const lacks = el('p', 'place-lacks'); lacks.setAttribute('aria-label', `${PLACE_TEXT.free[0]}${LACKS_LABEL}${FREE_LACKS.map(x => x[1]).join('、')}`);
-    lacks.append(`${PLACE_TEXT.free[0]}：`); for (const [i, t] of FREE_LACKS) { const x = el('s', null, i + t); x.title = t; lacks.append(x, ' '); } placeRow.appendChild(lacks); }
+  /* #1449 F10: one line under the chips says what happens tomorrow in the chosen place (replaces the crossed-out icons) */
+  const tomorrow = el('p', 'place-tomorrow'); tomorrow.setAttribute('role', 'status'); tomorrow.textContent = PLACE_TOMORROW[place];
+  const placeRow = chipGroup('一建立就去哪裡', PLACES.map(p => [p, placeLabel(p)]), place, v => { place = v; tomorrow.textContent = PLACE_TOMORROW[v]; }, 'place');
+  placeRow.appendChild(tomorrow);
   /* #1137 part 1: five steps, one visible at a time. The panels stay in the DOM, so values survive moving between steps and a failed submit. */
   const panels = [nameField, el('div', 'pos-wrap'), more, el('div')]; panels[1].append(card, side); panels[3].append(placeRow, blockBox, make, msg, (() => { const d = el('details', 'fine info'), a = el('a', null, '詳細'); a.href = PRIVACY_HREF; a.target = '_blank'; a.rel = 'noopener'; d.append(el('summary', null, `ⓘ ${KEY_SHORT}`), el('p', 'left', KEY_WARN), el('p', 'left', PRIVACY_NOTE), a); return d; })());   /* #1296: one short label; the long notes open on tap */
   const pills = el('ol', 'wiz-pills'), kick = el('div', 'wiz-kick'), head = el('h2'), nav = el('div', 'wiz-nav'), back = el('button', 'btn ghost'), next = el('button', 'btn');

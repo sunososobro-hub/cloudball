@@ -178,3 +178,7 @@ main h2{margin:0 0 10px;font-size:20px}
 .pad-hint { min-height: 1.4em; }
 /* #1449 F1: 「打友誼賽」 is a link styled as the primary button */
 a.btn.play-cta{display:inline-flex;align-items:center;text-decoration:none}
+
+.place-tomorrow{margin:8px 0 0;font-size:.95em;line-height:1.5}
+.adv{margin:12px 0}
+.adv>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}

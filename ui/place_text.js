@@ -5,6 +5,8 @@
  *   placeLabel(place)   the name only (chips and buttons, #1296); the line is the long form behind a tooltip / ⓘ
  *   lacksHtml(place)    the crossed-out icon line for 自由市場, '' for 二軍 (labels are constants, no user text) */
 export const PLACE_TEXT = { second: ['二軍', '明天開始出賽，每場都有成績單。'], free: ['自由市場', '等球隊來挑。'] };
+/* #1449 F10: what happens tomorrow, one plain line per place (the maker's 去向 step) */
+export const PLACE_TOMORROW = { second: '二軍：明天起每晚出賽，有成績單，打得好可以升一軍。', free: '自由市場：明天不出賽、沒有成績單，等球隊來挑；想打球隨時可以改去二軍。' };
 export const FREE_LACKS = [['🌙', '每晚比賽'], ['📋', '成績單'], ['⬆️', '升一軍']];
 export const LACKS_LABEL = '沒有';
 export const placeLabel = p => PLACE_TEXT[p][0];
