@@ -1,20 +1,20 @@
-/* #1149 (part 4 of #1143): night.html and guide.html content in white A2 panels (#1137): white, radius 18, padding 16.
- * One page title style; chips and buttons 44 px, navy = selected / primary, red = the one main action. Linked after ui/guide.css. */
-.top h1{font:800 24px/1.2 'Noto Sans TC',sans-serif;letter-spacing:.06em;color:var(--accent);margin:8px 0 6px}
-.top .lead{color:var(--soft)}
-/* night.html: title + lead and the replay list each in a panel */
-body>header.top:has(+main.dev-only){margin-bottom:14px;padding:16px;border-radius:18px;background:#fff;border:1px solid var(--line);box-shadow:0 1px 2px rgba(13,27,42,.06),0 4px 14px rgba(13,27,42,.05)}
-main.dev-only{padding:16px;border-radius:18px;background:#fff;border:1px solid var(--line);box-shadow:0 1px 2px rgba(13,27,42,.06),0 4px 14px rgba(13,27,42,.05)}
-main.dev-only #status,main.dev-only #delayed{width:auto;margin:0 0 8px}
+/* night.html and guide.html content on the site look (#1450 A1 票根與球卡; was #1149's navy A2 panels).
+ * Tokens only from ui/site-look.css (no colour literal here): paper page, white card (var(--panel)) with 12 px corners
+ * and a 1.5 px rule edge, no shadow; sections part with a dashed rule; headings keep the site's serif scale. Linked after ui/guide.css. */
+.top h1{margin:8px 0 6px}
+.top .lead{color:var(--soft-ink);font-size:var(--t4)}
+/* night.html: title + lead sit on the paper, parted from the list by a dashed rule; the replay list is one white card */
+body>header.top:has(+main.dev-only){margin-bottom:16px;padding:0 0 14px;border-bottom:2px dashed var(--rule)}
+main.dev-only{padding:16px;border-radius:var(--r);background:var(--panel);border:1.5px solid var(--rule)}
+main.dev-only #status,main.dev-only #delayed{width:auto;margin:0 0 8px;font-size:var(--t5);color:var(--soft-ink)}
 main.dev-only .status:empty{display:none}
-main.dev-only #games{list-style:none;padding:0;margin:8px 0 0;font-size:15px;color:var(--ink)}
-main.dev-only #games li{padding:10px 0;border-top:1px solid var(--line2)}
+main.dev-only #games{list-style:none;padding:0;margin:8px 0 0;font:700 var(--t4)/1.4 var(--sans);color:var(--ink)}
+main.dev-only #games li{padding:12px 0;border-top:2px dashed var(--rule)}
 main.dev-only #games li:first-child{border-top:0}
-#again{min-height:44px;padding:0 20px;border-radius:10px;background:var(--gold);color:#fff;font-weight:800}
-/* guide.html: each team in its own white panel (team colour stays on the top edge), sort chips navy when selected */
-#teams>.team,#staff,#box{padding:16px;border-radius:18px;background:#fff;border:1px solid var(--line);border-top:3px solid var(--tc,var(--line));box-shadow:0 1px 2px rgba(13,27,42,.06),0 4px 14px rgba(13,27,42,.05)}
+#again{min-height:44px}#again[hidden]{display:none}
+/* guide.html: each team on a white card (team colour stays on the top edge only), chips from the site look */
+#teams>.team,#staff,#box{padding:16px;border-radius:var(--r);background:var(--panel);border:1.5px solid var(--rule);border-top:4px solid var(--tc,var(--rule))}
 #teams>.team{margin-top:14px}
 #staff,#box{margin-top:14px}
 #staff[hidden],#box[hidden]{display:none}
-#nav a,.sortbar button{min-height:44px;border-color:#b9c4d6;background:#fff}
-.sortbar button[aria-pressed="true"],.sortbar button[aria-pressed="true"]:hover{border-color:var(--accent);background:var(--accent);color:#fff}
+#nav a,.sortbar button{min-height:44px;border-color:var(--rule);background:var(--panel)}
