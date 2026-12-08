@@ -77,3 +77,50 @@ export function probeTable(s, info = {}) {
 export function probeField(s) {
   return `probe=fps${show(s.fps)},cb${show(s.cb)},gl${show(s.gl)},dr${show(s.draws)},ubo${show(s.ubo)},fb${show(s.fb)}`;
 }
+
+/* #1465 C: `?probe=sweep` times the same scene as is and then with one suspect off at a time, so a real GPU says which one costs.
+ * The game applies each case (state only, render/game.js probeCase) and feeds frames; this sequencer owns the order and the table.
+ *  - SWEEP: the cases, `base` first (the deltas are against it).
+ *  - probeSweep({steps, skipMs, runMs}): `.step` = the case to apply now (null when done); push(rec) -> null while a case runs,
+ *    'next' when it finished (apply the new `.step`, then hold the frames a rebuild costs), 'done' after the last; `.results` in order.
+ *  - sweepTable(results) / sweepField(results): the overlay rows (fps, frame, callback, GL, draws, frame-time change vs base) and
+ *    the compact 🐞 report field. */
+export const SWEEP = [
+  { k: 'base', label: 'as is' },
+  { k: 'shadows', label: 'shadows off' },
+  { k: 'post', label: 'post off' },
+  { k: 'scale', label: 'render scale .7' },
+  { k: 'counts', label: 'grass+crowd 35%' },
+];
+export const SWEEP_RUN_MS = 4000;
+
+export function probeSweep({ steps = SWEEP, skipMs = PROBE.SKIP_MS, runMs = SWEEP_RUN_MS } = {}) {
+  let i = 0, run = probeRun({ skipMs, runMs });
+  const results = [];
+  return {
+    get step() { return i < steps.length ? steps[i] : null; },
+    get progress() { return Math.min(1, (i + (i < steps.length ? run.progress : 0)) / steps.length); },
+    results,
+    push(rec) {
+      if (i >= steps.length) return 'done';
+      const s = run.push(rec); if (!s) return null;
+      results.push({ ...steps[i], ...s }); i++;
+      if (i >= steps.length) return 'done';
+      run = probeRun({ skipMs, runMs }); return 'next';
+    },
+  };
+}
+
+const signed = v => Number.isFinite(v) ? (v > 0 ? '+' : '') + String(v) : '-';
+export function sweepTable(results) {
+  const base = results.find(r => r.k === 'base');
+  const head = ['case', 'fps', 'frame ms', 'JS cb ms', 'GL ms', 'draws', 'frame vs as is'];
+  const rows = results.map(r => [r.label, show(r.fps), show(r.ftMed), show(r.cb), show(r.gl), show(r.draws),
+    r.k === 'base' || !base ? '' : signed(r1(r.ftMed - base.ftMed))]);
+  const w = head.map((h, c) => Math.max(h.length, ...rows.map(r => r[c].length)));
+  return [head, ...rows].map(r => r.map((v, c) => c ? v.padStart(w[c]) : v.padEnd(w[c])).join('  ')).join('\n');
+}
+
+export function sweepField(results) {
+  return 'sweep=' + results.map(r => `${r.k}:${show(r.fps)}/${show(r.ftMed)}/${show(r.cb)}/${show(r.draws)}`).join(',');
+}
