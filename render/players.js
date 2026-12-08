@@ -21,6 +21,15 @@ import { ROSTERS } from '../league/players.js';
 /* #1421 part 17: belt loops (render/belt_loops.js, pure layout); ?off=beltloops or setBeltLoops(false) = plain belt as before */
 let LOOPS = null, beltLoopsOn = true; import('./belt_loops.js').then(M => { LOOPS = M }).catch(err => console.warn('belt loops off', err));
 export function setBeltLoops(on) { beltLoopsOn = !!on }
+/* #1516: a skinned body is frustum culled against a sphere that follows its root + pelvis bones (FIG_CULL_R covers a dive or a raised
+   bat hand); before, every body drew every pass even off screen (11 material groups = 11 draws each). ?off=figcull or setFigCull(false) = before */
+const FIG_CULL_R = 1.6; let figCullOn = true;
+export function setFigCull(on) { figCullOn = !!on }
+function cullBody(mesh, bones) {
+  if (!figCullOn || !THREE.Sphere) return; const bs = new THREE.Sphere(new THREE.Vector3(), FIG_CULL_R);
+  Object.defineProperty(mesh, 'boundingSphere', { configurable: true, get() { bs.center.copy(bones[0].position).add(bones[1].position); return bs }, set() {} });
+  mesh.frustumCulled = true;
+}
 let FOLDS = null; import('./folds_tsl.js').then(M => { FOLDS = M }).catch(err => console.warn('cloth folds off', err));   /* #207: ages pick who gets the old skin map */
 
 /* ---------- Dimensions (unscaled body coordinates, aligned with the old block figure) ---------- */
@@ -379,7 +388,7 @@ export function makePlayer(opts = {}) {
   mir.add(bones[B.root]);
 
   const mesh = new THREE.SkinnedMesh(bodyGeometry(bd), [jersey, pants, skin, dark, sock, hair]);
-  mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh);
+  mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh); cullBody(mesh, bones);
   g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
 
   /* Attachment points */
@@ -969,6 +978,16 @@ export function hairGeometry(A, style, capOff = false) {
   });
   const geo = parts.length ? mergeIndexed(parts) : null; parts.forEach(q => q.dispose()); hairGeoCache.set(key, geo); return geo;
 }
+/* #1516: every belt loop of one build baked into one geometry in pelvis-bone space (cached per build: A.key), same boxes as one mesh per loop */
+const loopGeoCache = new Map();
+export function beltLoopGeometry(A, pv) {
+  if (!LOOPS || !A.belt) return null; const key = A.key; if (loopGeoCache.has(key)) return loopGeoCache.get(key);
+  const o = new THREE.Object3D(), parts = LOOPS.beltLoops(A.belt).map(L => {
+    o.position.set(L.x - pv[0], L.y - pv[1], L.z - pv[2]); o.rotation.set(0, L.ry, 0); o.scale.set(1, 1, 1); o.updateMatrix();
+    return new THREE.BoxGeometry(L.w, L.h, L.d).applyMatrix4(o.matrix);
+  });
+  const geo = parts.length ? mergeIndexed(parts) : null; parts.forEach(q => q.dispose()); loopGeoCache.set(key, geo); return geo;
+}
 function hairMeshes(A, style, mat, capOff = false) {
   const geo = hairGeometry(A, style, capOff); if (!geo) return [];
   const m = new THREE.Mesh(geo, mat); m.castShadow = true; return [m];
@@ -1207,7 +1226,7 @@ function makeRealPlayer(opts, A) {
     : [jersey, pants, skin, dark, sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), jersey, dark, soleMaterial()]);
   if (FOLDS && kit && J && J.knL && J.shL && J.elL) { FOLDS.applyFolds(kit.jersey, 'jersey', J); FOLDS.applyFolds(kit.pants, 'pants', J) }   /* #1421 part 16 */
   bodyVertexColors(mesh.material);
-  mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh);
+  mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh); cullBody(mesh, bones);
   g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
 
   /* Per limb: rest direction, length, rotation that turns the rest direction into 'down' */
@@ -1286,15 +1305,15 @@ function makeRealPlayer(opts, A) {
       if (G.elbow === i + 1) put(new THREE.CylinderGeometry(ARM_GEAR.padR * lk, ARM_GEAR.padR * .8 * lk, len * ARM_GEAR.padLen, ARM_GEAR.seg), pad, ARM_GEAR.padAt, ARM_GEAR.padFwd);
     }
   };
-  /* #1421 part 17: belt loops in the pants colour on the pelvis bone, laid out per build from this build's belt band (render/belt_loops.js) */
+  /* #1421 part 17: belt loops in the pants colour on the pelvis bone, laid out per build from this build's belt band (render/belt_loops.js).
+     #1516: the loops of one build are one merged geometry (beltLoopGeometry, cached per build) = one draw a figure instead of one per loop;
+     they lie on the belt, so they cast no shadow (the shadow diet dropped each tiny loop already). */
   const loopMeshes = [];
   const placeBeltLoops = () => {
     for (const m of loopMeshes.splice(0)) m.parent.remove(m);
-    if (!LOOPS || !beltLoopsOn || !A.belt) return; const mat = kit ? kit.pants : pants, pv = J.pelvis;
-    for (const L of LOOPS.beltLoops(A.belt)) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(L.w, L.h, L.d), mat); m.position.set(L.x - pv[0], L.y - pv[1], L.z - pv[2]); m.rotation.y = L.ry;
-      m.castShadow = true; bones[B.pelvis].add(m); loopMeshes.push(m);
-    }
+    if (!LOOPS || !beltLoopsOn || !A.belt) return;
+    const geo = beltLoopGeometry(A, J.pelvis); if (!geo) return;
+    const m = new THREE.Mesh(geo, kit ? kit.pants : pants); m.castShadow = false; bones[B.pelvis].add(m); loopMeshes.push(m);
   };
   placeDeco(); placeBeltLoops();
   const dressSync = s => {   /* Every sync: follow the kit's team logo and the back number (game.js sets numMesh directly) */

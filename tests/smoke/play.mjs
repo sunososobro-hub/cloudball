@@ -16,7 +16,7 @@ const PLAY_MS=8000;        /* how long the game runs before the frame is read */
 const SHOT_MS=60000,SHOT_TRIES=3;   /* one screenshot wait, and how many tries */
 /* #1465 D1: WebGL draw calls in one animation frame after 開始 (software GL counts them exactly; a call costs CPU on every machine).
  * Measured at this 960 x 540 viewport, tier 0: 448-577 before the shadow-pass diet, 288-330 after. Target 300 once figures are one draw (D1(b)). */
-const DRAW_BUDGET=400;
+const DRAW_BUDGET=400;   /* #1516: off-screen bodies are culled now (pre-game walk-on: 431 -> 205 at 40 s) */
 const DARK=12;             /* a centre pixel with every channel <= this is black */
 const BLACK_SHARE=0.98;    /* the centre counts as all black when at least this share of its pixels is black */
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.txt':'text/plain','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.glb':'model/gltf-binary','.bin':'application/octet-stream','.ktx2':'image/ktx2','.hdr':'application/octet-stream','.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.woff2':'font/woff2'};
@@ -59,6 +59,16 @@ try{
     else{const mx=Math.max(...dc.f),md=[...dc.f].sort((a,b)=>a-b)[dc.f.length>>1];
       console.log(`draw calls / frame after 開始: median ${md}, max ${mx} over ${dc.f.length} frames (${dc.tier||'tier unknown'}), budget ${DRAW_BUDGET}`);
       if(mx>DRAW_BUDGET)bad.push(`${mx} draw calls in one frame (budget ${DRAW_BUDGET}, #1465 D1)`)}
+    /* #1516: bodies are frustum culled against a sphere that follows the root + pelvis bones (players.js cullBody): every skinned vertex of every
+     * visible body must lie inside its sphere on this frame, or a figure could vanish at the frame edge */
+    const cull=await page.evaluate(()=>{const sc=window.CB_SCENE,T=window.THREE;if(!sc||!T)return null;const v=new T.Vector3(),out={n:0,worst:0,miss:[]};
+      sc.traverse(o=>{if(!o.isSkinnedMesh||!o.frustumCulled||!Object.getOwnPropertyDescriptor(o,'boundingSphere'))return;let p=o;while(p){if(!p.visible)return;p=p.parent}
+        const s=o.boundingSphere.clone().applyMatrix4(o.matrixWorld);let far=0;for(let i=0;i<o.geometry.attributes.position.count;i++){o.getVertexPosition(i,v);v.applyMatrix4(o.matrixWorld);far=Math.max(far,v.distanceTo(s.center)/s.radius)}
+        out.n++;out.worst=Math.max(out.worst,far);if(far>1)out.miss.push(far.toFixed(2))});return out});
+    if(!cull)bad.push('window.CB_SCENE / THREE missing: body cull check could not run');
+    else{console.log(`body cull spheres: ${cull.n} bodies, farthest vertex at ${(cull.worst*100).toFixed(0)}% of the radius`);
+      if(!cull.n)bad.push('no frustum-culled body found (players.js cullBody, #1516)');
+      if(cull.miss.length)bad.push(`${cull.miss.length} bodies reach outside their cull sphere (x radius: ${cull.miss.join(', ')}; #1516)`)}
     if(await page.evaluate(()=>{const i=document.getElementById('intro');return !!i&&!i.hidden}))bad.push('the entry card is still up after 開始');
     /* #81: the entry card hides every figure; the plate umpire must be back on a pitch frame once it is closed */
     let pu=null;for(let k=0;k<40;k++){pu=await page.evaluate(()=>window.CB_PLATE_UMP&&window.CB_PLATE_UMP());if(pu&&!pu.card&&pu.k==='P')break;await page.waitForTimeout(250)}
