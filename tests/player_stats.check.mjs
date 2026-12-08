@@ -155,13 +155,15 @@ for (const g of tg.games) if (!nightsWithRows.has(g.day)) { fail(`night ${g.day}
 
 /* #1380: the minors tab shows the season numbers under each card (batter avg / h / hr, pitcher innings / RA9 / K); a visit before the season, or no stats file, shows none */
 {
-  const mk = today => minorsView({ ...combine({ teams: [{ id: 0, name: '隊' }], players, games: [], trial, stats }), today }, null, 'all');
-  const h = mk('2026-12-03'), a = seasonLine(stats, 'a1', 1, 2), pl = pitchLine(stats, 'p1', 1, 2);
-  if (a && !h.includes(rate(a.avg))) fail('minors card lacks the batter average');
-  if (pl && !h.includes(inningsText(pl.outs))) fail('minors card lacks the pitcher innings');
-  if (!h.includes('class="st"')) fail('minors tab shows no season numbers');
-  if (mk('2026-11-20').includes('class="st"')) fail('a visit before the season must show no numbers');
-  if (minorsView({ ...combine({ teams: [{ id: 0, name: '隊' }], players, games: [], trial }), today: '2026-12-03' }, null, 'all').includes('class="st"')) fail('no stats file must show no numbers');
+  /* #1455: the numbers sit in the open row (layer two), not under every row */
+  const mk = (today, f, id) => minorsView({ ...combine({ teams: [{ id: 0, name: '隊' }], players, games: [], trial, stats }), today }, null, f, id);
+  const hb = mk('2026-12-03', 'b', 'a1'), hp = mk('2026-12-03', 'p', 'p1'), a = seasonLine(stats, 'a1', 1, 2), pl = pitchLine(stats, 'p1', 1, 2);
+  if (a && !hb.includes(rate(a.avg))) fail('minors open row lacks the batter average');
+  if (pl && !hp.includes(inningsText(pl.outs))) fail('minors open row lacks the pitcher innings');
+  if (!hb.includes('class="st"') || !hp.includes('class="st"')) fail('minors open row shows no season numbers');
+  if (mk('2026-12-03', 'b').includes('class="st"')) fail('a closed row must show no numbers');
+  if (mk('2026-11-20', 'b', 'a1').includes('class="st"')) fail('a visit before the season must show no numbers');
+  if (minorsView({ ...combine({ teams: [{ id: 0, name: '隊' }], players, games: [], trial }), today: '2026-12-03' }, null, 'b', 'a1').includes('class="st"')) fail('no stats file must show no numbers');
 }
 
 /* #1380 part 2: sort keys ride in the filter segment (`p~k`); a stat sort lists the best number first, RA9 lowest first, no number last */
@@ -169,15 +171,15 @@ for (const g of tg.games) if (!nightsWithRows.has(g.day)) { fail(`night ${g.day}
   if (filterOf('p~k') !== 'p' || sortOf('p~k') !== 'k' || sortOf('p~zzz') !== '' || sortOf('all') !== '' || sortOf('all~ovr') !== '' || filterOf('zzz~k') !== 'all') fail('filter~sort segment parsing');
   const pl = { ...players, a2: { ...players.a1, name: '丁', overall: 70 } }, st = { ...stats, players: { ...stats.players, a2: rows.map(r => r.map((x, i) => (COLS[i] === 'h' || COLS[i] === 'd' || COLS[i] === 't' || COLS[i] === 'hr' ? 0 : x))) } };
   const d = { ...combine({ teams: [{ id: 0, name: '隊' }], players: pl, games: [], trial, stats: st }), today: '2026-12-03' }, val = statValOf(d);
-  const idOf = html => [...html.matchAll(/class="pc[^"]*" data-id="([^"]+)"/g)].map(m => m[1]);
-  const byOvr = idOf(minorsView(d, null, 'all')), byAvg = idOf(minorsView(d, null, 'all~avg'));
+  const idOf = html => [...html.matchAll(/class="mr[^"]*" data-id="([^"]+)"/g)].map(m => m[1]);
+  const byOvr = idOf(minorsView(d, null, 'b')), byAvg = idOf(minorsView(d, null, 'b~avg'));
   if (!(val('a1', pl.a1, 'avg') > val('a2', pl.a2, 'avg'))) fail('sort fixture: a1 must out-hit a2');
-  if (byOvr.indexOf('a2') > byOvr.indexOf('a1')) fail('default order is by 評價 (a2 is 70)');
+  if (byOvr.indexOf('a2') > byOvr.indexOf('a1')) fail('default order is by 綜合 (a2 is 70)');
   const bat = byAvg.filter(id => ['a1', 'a2', 'z1'].includes(id));
   if (bat.join() !== 'a1,a2,z1') fail(`avg sort: best first, no number last, got ${bat}`);
-  const html = minorsView(d, null, 'all~avg');
-  if (!html.includes('aria-label="排序"') || !html.includes('#minors/all~hr') || !html.includes('#minors/p~avg')) fail('minors tab has no sort row that keeps the key');
-  if (!html.includes('href="#minors/all~avg/a1"')) fail('a card link must keep the sort key');
+  const html = minorsView(d, null, 'b~avg', 'a1');
+  if (!html.includes('aria-label="排序"') || !html.includes('#minors/b~hr@0') || !html.includes('href="#minors/p@0"')) fail('minors tab has no sort row that keeps the key');
+  if (!html.includes('href="#minors/b~avg@0"') || !minorsView(d, null, 'b~avg').includes('href="#minors/b~avg@0/a1"')) fail('a row link must keep the sort key (the open row links back to the list)');
   if (val('p1', pl.p1, 'avg') != null || val('a1', pl.a1, 'ra9') != null) fail('a key for the other role has no number');
 }
 

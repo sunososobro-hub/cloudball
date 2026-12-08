@@ -128,8 +128,8 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   if (r.dom.cardBadge.hidden) bad('#1137: the 綜合 badge shows with the maker');
   const css = readFileSync(path.join(ROOT, 'ui/agent.css'), 'utf8'), lum = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
-  for (const [fg, bg, what] of [['#ffffff', '#0d2a5c', 'stage button'], ['#ffffff', '#b8123e', 'pressed kit button / 綜合 badge'], ['#d6e0f5', '#163569', 'ability label']]) if (ratio(fg, bg) < 4.5) bad(`#1137: ${what} contrast ${ratio(fg, bg).toFixed(2)} < 4.5`);
-  if (!/\.pcard \.stage-ctl button[^{]*\{[^}]*background:#0d2a5c;color:#fff/.test(css)) bad('#1137: stage buttons on the card are white on navy');
+  for (const [fg, bg, what] of [['#ffffff', '#2c5a43', 'stage button'], ['#ffffff', '#2c5a43', 'pressed kit button / 綜合 badge'], ['#d6cfbe', '#1c3b2c', 'ability label']]) if (ratio(fg, bg) < 4.5) bad(`#1137: ${what} contrast ${ratio(fg, bg).toFixed(2)} < 4.5`);
+  if (!/\.pcard \.stage-ctl button[^{]*\{[^}]*background:var\(--field\);color:#fff/.test(css)) bad('#1137: stage buttons on the card are white on field green');
   if (!/\.stage-ctl button\{min-height:44px/.test(css)) bad('#1137: stage buttons stay >= 44px tall');
 }
 /* 1e. #1153: a pitcher picks 球種: 直球 fixed, up to two more; a third extra does nothing and says why; the line follows the count; the choice is posted */

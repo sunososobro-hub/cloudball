@@ -44,6 +44,12 @@ LEG_INNER = .35                    # Pants: share of the drape kept on the inner
 BRIDGE_DY = .02                    # Slice height (m)
 BRIDGE_TOP = .03                   # Bridge fades in from this far below the drape's top band (shoulder joints - DRAPE_TOP)
 BRIDGE_FADE = .04                  # ...over this height, and fades out over the same height above the tuck
+# #1421 part 13 (A): the sleeve is a loose tube, not paint on the upper arm. Per angle bin around the shoulder -> elbow axis,
+# the widest radius below the armpit sets a floor that opens by SLEEVE_FLARE m per m toward the cuff (a short sleeve stands off).
+SLEEVE_IN0, SLEEVE_IN1 = .08, .25  # Fade in along the upper arm (fraction shoulder -> elbow): the shoulder seam stays put
+SLEEVE_FLARE = .06                 # Floor opens this much per metre toward the cuff
+SLEEVE_INNER = .4                  # Share kept on the side facing the torso (sleeve must not cut into the jersey body)
+SLEEVE_CUFF = .7                   # Share kept on the cuff edge itself (it stays a closed hem over the arm)
 
 # The old 16-bone rig. Materials and the old weight split are still computed on it, so the mesh and every old pose stay the same
 BONES16 = ['root', 'pelvis', 'spine', 'neck', 'shL', 'elL', 'handL', 'shR', 'elR', 'handR', 'thL', 'knL', 'ftL', 'thR', 'knR', 'ftR']
@@ -207,6 +213,25 @@ def drape(Ps, idx, axis, y_top, y_lo, y_fade, slope, inner=None):
     nr = r + w * np.maximum(floor - r, 0); s = nr / np.maximum(r, 1e-9)
     Ps[idx, 0] = c[:, 0] + dx * s; Ps[idx, 2] = c[:, 1] + dz * s
 
+def sleeve(Ps, idx, cuff, sh, el, t_cuff):
+    """#1421 part 13: push sleeve vertices idx out to a tube around sh -> el (never in). cuff = bool per idx (hem edge)."""
+    if len(idx) == 0: return
+    a = el - sh; L = np.linalg.norm(a); u = a / L
+    e1 = np.cross(u, [0, 0, 1.]); e1 /= np.linalg.norm(e1); e2 = np.cross(u, e1)
+    Q = Ps[idx] - sh; t = Q @ u / L; v = Q - np.outer(t * L, u); r = np.linalg.norm(v, axis=1)
+    b = ((np.arctan2(v @ e2, v @ e1) + np.pi) / (2 * np.pi) * DRAPE_BINS).astype(int) % DRAPE_BINS
+    pr, pt = np.zeros(DRAPE_BINS), np.full(DRAPE_BINS, SLEEVE_IN1)
+    band = (t >= SLEEVE_IN1 - .05) & (t <= SLEEVE_IN1 + .05)
+    for k in range(DRAPE_BINS):
+        m = band & (b == k)
+        if m.any(): j = np.argmax(np.where(m, r, -1)); pr[k], pt[k] = r[j], t[j]
+    for _ in range(DRAPE_SMOOTH): pr = np.maximum(pr, (np.roll(pr, 1) + 2 * pr + np.roll(pr, -1)) / 4)
+    floor = pr[b] + SLEEVE_FLARE * np.maximum(t - pt[b], 0) * L
+    w = np.clip((t - SLEEVE_IN0) / (SLEEVE_IN1 - SLEEVE_IN0), 0, 1); w = w * w * (3 - 2 * w) * (pr[b] > 0)
+    out = np.cross(u, [0, 1., 0]); out *= np.sign(out @ np.array([sh[0], 0, 0])) / np.linalg.norm(out)  # away from the torso
+    w = w * np.where(v @ out < -.3 * r, SLEEVE_INNER, 1.) * np.where(cuff, SLEEVE_CUFF, 1.)
+    nr = r + w * np.maximum(floor - r, 0); Ps[idx] = sh + np.outer(t * L, u) + v * (nr / np.maximum(r, 1e-9))[:, None]
+
 def hull2(pts):
     """Convex hull of 2-D points (monotone chain), counter-clockwise, no repeated end point."""
     p = sorted(set(map(tuple, np.round(pts, 6))))
@@ -368,6 +393,9 @@ def build(kind):
     shY = (J['shL'][1] + J['shR'][1]) / 2; spZ = J['spine'][2]
     bridge(Ps, tors, (0., spZ), beltY + BELT_H, shY - DRAPE_TOP + BRIDGE_TOP)
     drape(Ps, tors, lambda y: (0., spZ), shY - DRAPE_TOP, beltY + BELT_H + DRAPE_TUCK, beltY + BELT_H, DRAPE_SLOPE)
+    for sd in ('L', 'R'):
+        sl = np.array([i for i in range(n) if i in vm and 0 in vm[i] and vm[i] <= {0, 2} and dom[i] == BI['sh' + sd]], int)
+        if len(sl): sleeve(Ps, sl, np.array([vm[i] == {0, 2} for i in sl]), J['sh' + sd], J['el' + sd], SLEEVE_T)
     for sd, sg in (('L', -1), ('R', 1)):
         th, kn = J['th' + sd], J['kn' + sd]
         leg = np.where(only({1}) & (np.sign(Ps[:, 0]) == sg) & np.isin(dom, [BI['th' + sd], BI['kn' + sd]]))[0]
