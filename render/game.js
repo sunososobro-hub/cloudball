@@ -2383,7 +2383,7 @@ addEventListener('orientationchange',()=>setTimeout(()=>{camera.aspect=innerWidt
 const ENTRY_WATCH_MS=15000;let entryT0=0,entryDraw=0,entryGap=0;const entryLog=[];
 const entryNote=x=>{if(entryT0&&entryLog.length<12)entryLog.push(`${x}@${Math.round(performance.now()-entryT0)}`)};
 function entryFrame(now){if(!entryT0||now-entryT0>ENTRY_WATCH_MS)return;if(!entryDraw)entryNote('f1');else entryGap=Math.max(entryGap,now-entryDraw);entryDraw=now}
-$('report').onclick=async()=>{const B=window.BOOT,code=`#BUG entry=${entryLog.join(',')||'-'},gap${Math.round(entryGap)} boot=${B&&B.str?B.str()||'-':'-'}${OFF.size?` off=${[...OFF].join('+')}`:''} fps=${fpsAvg.toFixed(0)} tier=${gfxMax?`max(${PP?PP.fx:'nopost'})`:gfxTier}${maxWish&&!gfxMax?`(max-${IS_GPU?'off':'gl'})`:''} be=${IS_GPU?'gpu':'gl'} px=${renderer.domElement.width}x${renderer.domElement.height} seed=${seedCur} t=${curT().toFixed(1)} seat=${seat} zoom=${zoomed} mode=${mode} dec=${JSON.stringify(decisions||{})} ev=${curEvent?curEvent.k+(curEvent.r?'/'+curEvent.r:''):''} u=${curU.toFixed(2)}${studio?` act=${studio.key}#${studio.n+1}`:''}`;
+$('report').onclick=async()=>{const B=window.BOOT,code=`#BUG entry=${entryLog.join(',')||'-'},gap${Math.round(entryGap)} boot=${B&&B.str?B.str()||'-':'-'}${OFF.size?` off=${[...OFF].join('+')}`:''} fps=${fpsAvg.toFixed(0)} tier=${gfxMax?`max(${PP?PP.fx:'nopost'})`:gfxTier}${maxWish&&!gfxMax?`(max-${IS_GPU?'off':'gl'})`:''} be=${IS_GPU?'gpu':'gl'} px=${renderer.domElement.width}x${renderer.domElement.height} seed=${seedCur} t=${curT().toFixed(1)} seat=${seat} zoom=${zoomed} mode=${mode} dec=${JSON.stringify(decisions||{})} ev=${curEvent?curEvent.k+(curEvent.r?'/'+curEvent.r:''):''} u=${curU.toFixed(2)}${studio?` act=${studio.key}#${studio.n+1}`:''}${probeLast&&probeM?' '+probeM.probeField(probeLast):''}`;
   try{await navigator.clipboard.writeText(code);note('已複製，貼給 Claude 就能重現這一刻')}catch(err){prompt('複製這行貼給 Claude：',code)}};
 const luEl=$('lu');
 function showLineup(){let h='<div class="cols">';for(let t=0;t<2;t++){const R=ROSTERS[tmi(t)],f=game.ev.find(x=>x.k==='P'&&x.pit&&x.pit[0]===t),sp=f?R.pit[f.pit[1]]:R.pit[0];
@@ -2819,6 +2819,20 @@ import(new URL('frametime.js',document.currentScript&&document.currentScript.src
 import(new URL('frameguard.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(OFF.has('frameguard'))return;const ig=!IS_MOBILE&&!gfxMax&&!OFF.has('igpu')&&M.integratedGpu(gpuName());fGuard=M.frameGuard(ig?{startStep:2}:{});if(ig){gScale=fGuard.scale;tierRatio();tierHudText();entryNote('igpu')}}).catch(err=>console.warn('frame guard off',err));
 /* #1465 part 1: one guard step. Scale: new pixel ratio, no shader rebuild. Tier: the old path (setTier), marked auto so the guard may climb back. */
 /* #1465 part 5: the GPU's name for integratedGpu (WebGL renderer string; '' when the browser hides it) */
+/* #1465 D4: ?probe=1 (dev only) times this machine by itself once the game is on screen: render/probe.js counts the WebGL2 calls
+   (draws, UBO uploads, binds) and the time inside them for RUN_MS, then shows one table (tap = run again) and adds probe= to the 🐞 report.
+   The GL wrap is on only while a run is going. WebGPU backend: no GL numbers ('-'), the frame and callback times still count. */
+let probeM=null,probeR=null,probeGl=null,probeOut=null,probeLast=null;
+if(IS_DEV&&(()=>{try{return new URLSearchParams(location.search).get('probe')==='1'}catch(e){return false}})())
+  import(new URL('probe.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{probeM=M}).catch(err=>console.warn('probe off',err));
+function probeEl(t){if(!probeOut){probeOut=document.createElement('pre');probeOut.style.cssText='position:fixed;left:8px;top:8px;z-index:60;margin:0;padding:8px 10px;background:rgba(0,0,0,.78);color:#fff;font:12px/1.35 ui-monospace,monospace;border-radius:6px;cursor:pointer;white-space:pre';probeOut.onclick=ev=>{ev.stopPropagation();probeR=null;probeLast=null};document.body.appendChild(probeOut)}probeOut.textContent=t}
+function probeTick(dtMs,cb){if(!probeM||probeLast||warming||!$('intro').hidden||document.hidden)return;
+  if(!probeR){if(performance.now()-tierT0<=FPS_WARMUP_MS)return;probeR=probeM.probeRun();probeGl=!IS_GPU&&window.WebGL2RenderingContext?probeM.glCounter(WebGL2RenderingContext.prototype,()=>performance.now()):null;probeEl('probe: measuring…');return}
+  const g=probeGl?probeGl.frame():null,s=probeR.push({dt:dtMs,cb,gl:g?g.gl:NaN,draws:g?g.draws:NaN,ubo:g?g.ubo:NaN,fb:g?g.fb:NaN});
+  if(!s){probeEl(`probe: measuring… ${Math.round(probeR.progress*100)}%`);return}
+  if(probeGl){probeGl.restore();probeGl=null}probeLast=s;
+  const info={canvas:`${renderer.domElement.width}x${renderer.domElement.height}`,tier:gfxMax?'max':`${gfxTier}${gScale<1?` @${gScale}`:''}${gNoShadow?' noshadow':''}`,backend:IS_GPU?'WebGPU':'WebGL 2',gpu:gpuName()};
+  const txt=probeM.probeTable(s,info);probeEl(txt+'\n(tap: run again)');console.log('#1465 probe\n'+txt)}
 function gpuName(){try{const gl=document.createElement('canvas').getContext('webgl2');if(!gl)return '';const x=gl.getExtension('WEBGL_debug_renderer_info');const r=gl.getParameter(x?x.UNMASKED_RENDERER_WEBGL:gl.RENDERER)||'';const l=gl.getExtension('WEBGL_lose_context');if(l)l.loseContext();return r}catch(e){return ''}}
 function guardAct(a){const now=performance.now();
   if(a.act==='shadows'){gNoShadow=!a.on;setTier(gfxTier,true);tierT0=now;if(!a.on)note('有點卡，先關掉陰影（畫面大小、草地都留著）');return}/* #1465 part 5: CPU bound (draw calls): shadows before render scale */
@@ -2883,7 +2897,7 @@ renderer.setAnimationLoop(()=>{
   const playing=e.k==='P'||e.k==='BRK';drumOn=false;excite=Math.max(0,excite-dt*.12);
   if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden);updateAudio(playing&&$('intro').hidden);placeCamera(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
   warmBarTick(now);if(warming)return;/* the last drawn picture stays up while the materials compile */
-  if(renderer.shadowMap.enabled&&SHADOW_FIGS.length)shadowDiet();WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});const cbEnd=performance.now();cbMs=cbEnd-now;/* #1465 part 5: the whole callback, game + draw submit (CPU) */entryFrame(cbEnd);if(warmFramesLeft>0)warmFramesLeft--;
+  if(renderer.shadowMap.enabled&&SHADOW_FIGS.length)shadowDiet();WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});const cbEnd=performance.now();cbMs=cbEnd-now;if(probeM)probeTick(dtMs,cbMs);/* #1465 part 5: the whole callback, game + draw submit (CPU) */entryFrame(cbEnd);if(warmFramesLeft>0)warmFramesLeft--;
   if(readyN<READY_FRAMES){++readyN;BOOT_MARK(`f${readyN}`);if(readyN===READY_FRAMES)readyNow()}
 });
 /* #236: on max one boot warm-up, after maxBoot rebuilt the post for max (setTier before warmStarted compiles nothing); warming=true meanwhile so the loop
