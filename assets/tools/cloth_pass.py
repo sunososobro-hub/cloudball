@@ -24,6 +24,23 @@ LEG_CLOTH_MAX_OUT = .025   # Soft cap on the outward move for the pants (m, tanh
 # tube between sags off the upper arm under gravity; radial write-back around the shoulder -> elbow line.
 SLEEVE_CLOTH_SHRINK = -.035  # Same share as the jersey
 SLEEVE_CLOTH_MAX_OUT = .015  # Soft cap (m): the sleeve is already a loose tube (part 13); more reads as a bell at 25 px
+# #1421 part 25: the fold detail the write-back drops (inward moves, the part above the cap) is kept per vertex as a height
+# for the normal (render/cloth_folds.js): geometry carries the silhouette, the bump carries the sim's folds.
+FOLD_HP_ITERS = 6          # Neighbour-averaging passes for the high-pass (removes the even sink / shrink, keeps fold-scale detail)
+FOLD_CAP = .012            # |height| cap (m): a fold deeper than this is a sim spike, not cloth
+FOLDS = {}                 # vertex -> fold height (m) of the last cloth_settle calls; build_players.py reads it for the normal build
+
+def fold_height(raw, kept, cf, loc):
+    """Per-vertex fold height of one piece: the radial move the sim made minus the move written back (raw, kept: arrays
+    over the piece's vertices in loc order), high-passed over the piece's own face neighbours and capped."""
+    h = np.asarray(raw, float) - np.asarray(kept, float); nb = [set() for _ in h]
+    for f in cf:
+        for a in f:
+            for b in f:
+                if a != b: nb[loc[a]].add(loc[b])
+    lo = h.copy()
+    for _ in range(FOLD_HP_ITERS): lo = np.array([lo[k] if not nb[k] else (lo[k] + lo[list(nb[k])].mean()) / 2 for k in range(len(lo))])
+    return np.clip(h - lo, -FOLD_CAP, FOLD_CAP)
 
 def radial(Q, R, ax):
     """Distance from the piece axis of the start shape Q and the settled shape R, plus Q's foot point and offset.
@@ -82,5 +99,6 @@ def cloth_settle(Ps, skinP, faces, idx, ax, y_top, y_lo, shrink=CLOTH_SHRINK, ma
     out = np.maximum(r1 - r0, 0)
     if __import__('os').environ.get('CLOTH_DEBUG'): print('  raw out: n', len(out), 'pinned', len(pin), 'moved>1mm', int((out > .001).sum()), 'p50', round(float(np.median(out)), 4), 'p95', round(float(np.percentile(out, 95)), 4), 'max', round(float(out.max()), 4))
     out = max_out * np.tanh(out / max_out) if soft else np.minimum(out, max_out); s_ = (r0 + out) / np.maximum(r0, 1e-9)
+    for v, hv in zip(vs, fold_height(r1 - r0, out, cf, loc)): FOLDS[v] = float(hv)
     Ps[vs] = f0 + d0 * s_[:, None]
     return float(out.max())

@@ -5,6 +5,7 @@
  * millimetres, so the broadcast shot never shimmers. ?off=folds keeps today's materials. */
 import * as THREE from 'three/webgpu';
 import { FOLD } from './folds.js';
+import { CLOTH_FOLD_ATTR, CLOTH_FOLD_GAIN, SIMFOLDS_OFF } from './cloth_folds.js';
 
 export const FOLD_FADE = { from: .003, to: .009 };   /* metres per pixel: full bump below `from`, none above `to` (shortest fold wave .028 m) */
 const OFF = (() => { try { return (new URLSearchParams(location.search).get('off') || '').split(',').includes('folds') } catch (e) { return false } })();
@@ -37,7 +38,9 @@ export function foldHeightNode(T, p, kind, J) {
 
 /* Normal (view space) = the material's own normal tilted by the fold height's screen-space slope */
 export function foldNormalNode(T, kind, J) {
-  const h = foldHeightNode(T, T.positionGeometry, kind, J), n = T.materialNormal, pos = T.positionView;
+  /* #1421 part 25: plus the cloth sim's own folds, per vertex (render/cloth_folds.js; meshes without the attribute read 0) */
+  const ha = foldHeightNode(T, T.positionGeometry, kind, J), h = SIMFOLDS_OFF ? ha : ha.add(T.attribute(CLOTH_FOLD_ATTR, 'float').mul(CLOTH_FOLD_GAIN));
+  const n = T.materialNormal, pos = T.positionView;
   const dpx = T.dFdx(pos), dpy = T.dFdy(pos), mpp = T.max(T.length(dpx), T.length(dpy));
   const hf = h.mul(T.sub(1, T.smoothstep(FOLD_FADE.from, FOLD_FADE.to, mpp)));
   const r1 = T.cross(dpy, n), r2 = T.cross(n, dpx), det = T.dot(dpx, r1).mul(T.faceDirection);

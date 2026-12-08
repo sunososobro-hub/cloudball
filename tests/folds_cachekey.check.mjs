@@ -11,7 +11,8 @@ const stub=()=>{const f=function(){};const p=new Proxy(f,{get:(t,k)=>k===Symbol.
 globalThis.__THREE_STUB=stub();
 let src=readFileSync(path.join(ROOT,'render/folds_tsl.js'),'utf8');const n0=src.length;
 src=src.replace(/^import \* as THREE from 'three\/webgpu';.*$/m,'const THREE=globalThis.__THREE_STUB;')
-  .replace(/from '\.\/folds\.js'/,`from '${pathToFileURL(path.join(ROOT,'render/folds.js')).href}'`);
+  .replace(/from '\.\/folds\.js'/,`from '${pathToFileURL(path.join(ROOT,'render/folds.js')).href}'`)
+  .replace(/from '\.\/cloth_folds\.js'/,`from '${pathToFileURL(path.join(ROOT,'render/cloth_folds.js')).href}'`);
 if(src.length===n0||!src.includes('__THREE_STUB'))bad.push('could not stub the three import of render/folds_tsl.js (import line changed?)');
 const dir=mkdtempSync(path.join(tmpdir(),'foldkey-')),file=path.join(dir,'folds_tsl_stub.mjs');let M=null;
 try{writeFileSync(file,src);M=await import(pathToFileURL(file).href)}
