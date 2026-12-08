@@ -8,7 +8,8 @@
  *   endLine(pick, score)    the one line shown after the game: hit / miss (team picks) or just the pick (player picks), then 「今晚結算入帳」.
  *                           No pick = ''. A tie on win / lose = a miss (no winner to match); the game itself has no ties in the league.
  *   sideOf(m)               the guild's side of the play.html `m=` param (league/practice_guild.js `<side>~<member>...`): 0 away, 1 home, or null.
- *   lastRecord(pick, score) / lastText(rec)   (#1449 part 2, F3) what play.html keeps at 終 under LAST_PICK_KEY and the one line 我的 shows on return.
+ *   lastRecord(pick, score) / lastText(rec, p, labels, id)   (#1449 part 2, F3) what play.html keeps at 終 under LAST_PICK_KEY and the one line 我的 shows on return;
+ *                           stampBase / gainsOf (part 9): his numbers at the first 我的 visit after the game, and what went up since.
  *   finalOf(ev, side)       { mine, theirs } final runs from the game's END frame (engine sc = [away, home]), or null without an END frame / side. (#1207 part 5)
  *   pickEntry(search)       (#1449 part 4, F4) the entry buttons of a 預測 game (`x=` + a valid `pk=` + a guild side `m=`): highlights first, so the
  *                           result does not wait behind an hour of game; null for any other link (the page keeps its usual buttons).
@@ -60,10 +61,26 @@ export function lastRecord(pick, score) {
   if (!pick || !score || !Number.isFinite(score.mine) || !Number.isFinite(score.theirs)) return null;
   return { id: pick.id, hit: judge(pick.id, score), mine: score.mine, theirs: score.theirs };
 }
-export function lastText(rec) {
+/* #1449 part 9 (F3 growth): 我的 stamps the record with his numbers the first time it draws it (`stampBase`, site-page.js saves it back), so a later
+ * visit can say what he gained since that game (`gainsOf`: ability keys and 綜合 that went up, whole numbers, from the site data, never computed here).
+ * No stamp, no player or no gain yet = the line keeps 「成長今晚結算」. */
+const numsOf = p => Object.fromEntries(Object.entries((p && p.abilities) || {}).filter(([k, v]) => k !== 'pot' && Number.isFinite(Number(v)) && v !== null && v !== '').map(([k, v]) => [k, Number(v)]));
+export function stampBase(rec, p, id) {
+  if (!rec || typeof rec !== 'object' || rec.base || !p || !id || !Number.isFinite(Number(p.overall))) return null;
+  return { ...rec, base: { id: String(id), ovr: Number(p.overall), ab: numsOf(p) } };
+}
+export function gainsOf(rec, p, id) {
+  const b = rec && rec.base, now = numsOf(p);
+  if (!b || typeof b !== 'object' || !b.ab || typeof b.ab !== 'object' || !p || b.id !== String(id)) return null;   /* another player's numbers never count */
+  const ab = Object.keys(now).filter(k => Number.isFinite(b.ab[k]) && now[k] > b.ab[k]).map(k => [k, Math.round(now[k] - b.ab[k])]);
+  const ovr = Number.isFinite(b.ovr) && Number(p.overall) > b.ovr ? Math.round(Number(p.overall) - b.ovr) : 0;
+  return ab.length || ovr ? { ab, ovr } : null;
+}
+export function lastText(rec, p = null, labels = {}, id = null) {
   if (!rec || typeof rec.id !== 'string' || !Number.isFinite(rec.mine) || !Number.isFinite(rec.theirs)) return '';
-  const what = LABEL[rec.id] || (/^runs-/.test(rec.id) ? '總分' : '你的預測');
-  return `上一場友誼賽 ${rec.mine} : ${rec.theirs}　${rec.hit === true ? `預測${what}：猜中了` : rec.hit === false ? `預測${what}：沒猜中` : `${what}：看你的球員的表現`}，成長今晚結算。`;
+  const what = LABEL[rec.id] || (/^runs-/.test(rec.id) ? '總分' : '你的預測'), g = gainsOf(rec, p, id);
+  const grew = g ? `，之後成長：${[...g.ab.map(([k, d]) => `${labels[k] || k} +${d}`), ...(g.ovr ? [`綜合 +${g.ovr}`] : [])].join('、')}。` : '，成長今晚結算。';
+  return `上一場友誼賽 ${rec.mine} : ${rec.theirs}　${rec.hit === true ? `預測${what}：猜中了` : rec.hit === false ? `預測${what}：沒猜中` : `${what}：看你的球員的表現`}${grew}`;
 }
 
 /* #1449 part 4 (F4): a pick game opens on the highlights with the result at their end; the full game is the second button. */
