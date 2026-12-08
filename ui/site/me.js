@@ -69,7 +69,9 @@ const guildCard = g => g && g.name ? `<p class="agent-entry my-guild"><a href="$
 const agentEntry = label => `<p class="agent-entry"><a href="${AGENT_PAGE}">${esc(label)}</a></p>`;
 /* #435: 換球員 / 解約 (wired in site-page.js; the server does the release, functions/api/player/release.js) */
 export const SWITCH_WARN = '舊球員會進自由市場；在別人簽走他之前，你可以把他取回。';
-const switchBox = () => `<p class="switch"><button type="button" data-act="switch">換球員</button> <button type="button" data-act="release">解約</button>${info(SWITCH_WARN)}</p><p class="switch-msg" role="status" hidden></p>`;
+export const RELEASE_ASK = '再按一次，確定解約';
+/* #1449 F8: 換球員 is a normal button; 解約 sits on its own row and is the one danger button. Both let the player go, so site-page.js asks for a second tap (RELEASE_ASK) */
+const switchBox = () => `<p class="switch"><button type="button" data-act="switch">換球員</button></p><p class="release"><button type="button" class="danger" data-act="release">解約</button> ${info(SWITCH_WARN)}</p><p class="switch-msg" role="status" hidden></p>`;
 /* `sub` = the hash segment after the tab: #me/train is the 訓練 screen (#429), drawn by train.js `mountTrain` */
 /* #1072: 汗水 +N / LIFT_MAX under 綜合 (whole points of the effort lift); only a created player who has it (never the potential) */
 export const sweatRow = p => Number.isFinite(p.lift) ? `<dt>汗水</dt><dd>+${esc(p.lift)} / ${LIFT_MAX}</dd>` : '';

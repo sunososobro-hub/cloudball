@@ -5,7 +5,7 @@ import { lockPaths } from '../league/practice_lock.js';
 import { movesFrom, freeLeavers } from '../league/npc_leave.js';
 import { growRoster } from '../league/roster_growth.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
-import { SEEN_KEY, lastRoll } from './site/me.js';
+import { SEEN_KEY, lastRoll, RELEASE_ASK } from './site/me.js';
 import { LAST_PICK_KEY } from './pick_end.js';
 import { CLIPS_KEY, readBook } from './roll_clip.js';
 import { NEWEST_FILE, newestRows } from './site/newest.js';
@@ -22,6 +22,7 @@ const tabOf = () => { const h = parts()[0]; return TABS.some(t => t[0] === h) ? 
 let data = combine({}), trainTable = null;
 const store = { load: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, save: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked: the split is kept for this page only */ } } };
 function draw() {
+  armed = '';
   const tab = tabOf();
   $('tabs').innerHTML = TABS.map(([k, label]) => `<a role="tab" href="#${k}" aria-selected="${k === tab}">${label}</a>`).join('');
   if (tab === 'me') { loadGuild(); loadMine(); }
@@ -68,6 +69,7 @@ async function loadMine() {
 /* 換球員 / 解約 (#435): one POST with the browser's agent key; the player id is kept so the former agent can 取回 him on agent.html */
 const AGENT_KEY = 'cloudball.agentKey', RELEASED_KEY = 'cloudball.releasedIds';
 const WHY = { none: '你目前沒有球員。', key: '帳號資料不對。', unknown: '伺服器找不到這個帳號。' };
+let armed = '';   /* the act (switch / release) that already got its first tap */
 async function releaseMine(act, msg) {
   let key = null; try { key = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage blocked */ }
   const say = t => { msg.textContent = t; msg.hidden = !t; };
@@ -93,7 +95,9 @@ async function movePlace(to, msg) {
   const p = data.players[myId]; if (p) { p.place = b.place; p.tier = b.place === 'second' ? 2 : 3; } draw();
 }
 $('view').addEventListener('click', e => { const m = e.target.closest && e.target.closest('button[data-place]'); if (m && m.dataset.place) return movePlace(m.dataset.place, $('view').querySelector('.place-msg'));
-  const b = e.target.closest && e.target.closest('button[data-act]'); return b ? releaseMine(b.dataset.act, $('view').querySelector('.switch-msg')) : undefined; });
+  const b = e.target.closest && e.target.closest('button[data-act]'); if (!b) return undefined; const msg = $('view').querySelector('.switch-msg');
+  if (armed !== b.dataset.act) { armed = b.dataset.act; if (msg) { msg.textContent = RELEASE_ASK; msg.hidden = false; } return undefined; }   /* #1449 F8: letting a player go takes two taps */
+  armed = ''; return releaseMine(b.dataset.act, msg); });
 addEventListener('hashchange', draw);
 draw();
 /* created players (#399): the D1 list, ONE call per load (#806: D1 bills the rows read; the newest PAGE_SIZE players show); no answer (closed, offline, no API on this host) = no rows, no error screen */

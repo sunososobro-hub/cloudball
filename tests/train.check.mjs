@@ -81,6 +81,7 @@ if (run(bat, 'b1', null, { id: 'other', result: { side: 'bat', hits: 5, pitches:
   const pool = Object.entries(waitP).filter(([k, p]) => k === 'me' || p.tier === 2).map(([k, p]) => ({ id: k, pos: p.pos, overall: p.overall, waited: 0 }));
   const dec = cu.decide(waitP, pool).waiting.find(x => x.id === 'me');
   if (dec && (w.queue !== dec.queue || !tr.callupText(waitP, 'me').includes('#' + dec.queue))) bad('callupText queue number must equal decide');
+  if (!/一軍線 \d+，他 \d+/.test(tr.callupText(farmP, 'me'))) bad('callupText: 二軍 line must say the 一軍 line and his 綜合 (#1449 F8)');
   if (!/二軍/.test(tr.callupText(farmP, 'me')) || tr.callupText(upP, 'me') !== '一軍' || tr.callupText(P, 'nobody') !== '') bad('callupText wording');
   const dm = combine({ teams: [], players: farmP, games: [] });
   if (!render('me', dm, 'me').includes('二軍')) bad('我的球員 shows no call-up state');

@@ -5,7 +5,7 @@
  * changes, no weekly cap, no server credit (season-1 design). The practice score never converts to ability: it becomes the
  * plain bonus number of league/training.js (#369), shown here and nowhere else. Pure helpers first, `mountTrain` last. */
 import { esc, ABILITY_LABEL } from './shared.js';
-import { decide, slotPos, STATUS, FIRST_TIER } from '../../league/callup.js';
+import { decide, slotPos, weakestAt, STATUS, FIRST_TIER } from '../../league/callup.js';
 import { SPLIT_TOTAL, ACTIVE_BONUS, validateSplit, defaultSplit, trainKeys } from '../../league/training.js';
 
 export const TRAIN_FILE = 'league/site/train_days.json';
@@ -66,7 +66,9 @@ export function callupText(players, id) {
   const c = callupOf(players, id); if (!c) return '';
   if (c.status === STATUS.up) return STATUS.up;
   if (c.status === STATUS.wait) return `ready，但${STATUS.wait} #${c.queue}（${c.pos}）`;
-  return `${STATUS.farm}：綜合不足`;
+  /* #1449 F8: say how far he is: the 一軍 line is the call-up rule's own number (weakestAt), the same one the 二軍 rows draw */
+  const me = players[id], line = weakestAt(players, c.pos);
+  return Number.isFinite(line) && me && Number.isFinite(me.overall) ? `${STATUS.farm}：綜合不足，${c.pos} 一軍線 ${line}，他 ${me.overall}` : `${STATUS.farm}：綜合不足`;
 }
 
 /* the placeholder the 我的球員 tab draws for `#me/train`; mountTrain fills it */
