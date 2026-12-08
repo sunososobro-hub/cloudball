@@ -7,7 +7,7 @@ import sys, json, struct, re, numpy as np
 CLOTH = '--no-cloth' not in sys.argv; sys.argv = [x for x in sys.argv if x != '--no-cloth']
 MH, OUT = sys.argv[1], sys.argv[2]
 if CLOTH:
-    sys.path.insert(0, __import__('os').path.dirname(__file__)); from cloth_pass import cloth_settle, LEG_CLOTH_SHRINK, LEG_CLOTH_MAX_OUT, LEG_COLL_IN
+    sys.path.insert(0, __import__('os').path.dirname(__file__)); from cloth_pass import cloth_settle, LEG_CLOTH_SHRINK, LEG_CLOTH_MAX_OUT, LEG_COLL_IN, SLEEVE_CLOTH_SHRINK, SLEEVE_CLOTH_MAX_OUT
 D = MH + '/makehuman/data/'
 REF_H = 1.86            # Top-of-head height of the unscaled body (matches players.js)
 JERSEY_PUFF, PANTS_PUFF = .02, .018
@@ -401,6 +401,11 @@ def build(kind):
     for sd in ('L', 'R'):
         sl = np.array([i for i in range(n) if i in vm and 0 in vm[i] and vm[i] <= {0, 2} and dom[i] == BI['sh' + sd]], int)
         if len(sl): sleeve(Ps, sl, np.array([vm[i] == {0, 2} for i in sl]), J['sh' + sd], J['el' + sd], SLEEVE_T)
+        # #1421 part 24: the sleeve through the same cloth pass, pinned only at its open edges (armhole seam, cuff);
+        # it sags off the upper arm. Collider = the sleeve's own shape sunk by LEG_COLL_IN, as for the pants (part 23):
+        # smoothing leaves cloth inside the raw skin, and colliding with the raw skin blows the whole tube out evenly.
+        if CLOTH and len(sl): print(kind, sd, 'sleeve cloth max out', round(cloth_settle(Ps, Ps - N * LEG_COLL_IN, fc, sl, ('line', J['sh' + sd], J['el' + sd]), None, None,
+                                                                             SLEEVE_CLOTH_SHRINK, SLEEVE_CLOTH_MAX_OUT, True), 4), 'm')
     for sd, sg in (('L', -1), ('R', 1)):
         th, kn = J['th' + sd], J['kn' + sd]
         leg = np.where(only({1}) & (np.sign(Ps[:, 0]) == sg) & np.isin(dom, [BI['th' + sd], BI['kn' + sd]]))[0]
