@@ -2701,9 +2701,12 @@ function tierHudInit(){if(!IS_DEV||tierHud!==null)return;tierHud=false;let on=tr
   el.onclick=ev=>{ev.stopPropagation();el.remove();tierHud=false;try{localStorage.setItem('zu_hud','0')}catch(e){}note('畫質標籤收起來了（網址加 ?hud=1 叫回來）')};
   ($('tag')||document.body).appendChild(el);tierHud=el}
 function tierHudText(){if(tierHud===null)tierHudInit();if(!tierHud)return;
-  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}${gScale<1?`・解析度 ${Math.round(gScale*100)}%`:''}${gCounts<1?`・草/觀眾 ${Math.round(gCounts*100)}%`:''}${gNoShadow?'・陰影關':''}${fGuard&&fGuard.last>0?`・${fGuard.last} ms`:''}${fGuard&&fGuard.lastCpu>0?`（JS ${fGuard.lastCpu}）`:''}`;tierHud.textContent=t;
+  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}${gScale<1?`・解析度 ${Math.round(gScale*100)}%`:''}${gPxCapped&&!gfxMax?'・像素上限':''}${gCounts<1?`・草/觀眾 ${Math.round(gCounts*100)}%`:''}${gNoShadow?'・陰影關':''}${fGuard&&fGuard.last>0?`・${fGuard.last} ms`:''}${fGuard&&fGuard.lastCpu>0?`（JS ${fGuard.lastCpu}）`:''}`;tierHud.textContent=t;
   tierHud.title=`${gfxMax?`max: ${PP?PP.fx||'-':'no post'} (t TRAA, g SSGI, r SSR, d DoF, m motion blur; - = off)`:`${maxFail?`max failed: ${maxFail}・`:''}0 = 最好、${TIER_MAX} = 最省`}・點一下收起來`}
-function tierRatio(){renderer.setPixelRatio(gfxMax?devicePixelRatio:Math.min(devicePixelRatio,[2,1.25,1,1][gfxTier])*(gScale||1));renderer.setSize(innerWidth,innerHeight)}
+var pxCap=null,gPxCapped=false;/* #1465 B item 3: render/pxcap.js caps the tier's ratio by pixel count (about 1440p), max excluded; ?off=pxcap = old */
+if(!OFF.has('pxcap'))import(new URL('pxcap.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{pxCap=M.capRatio;tierRatio()}).catch(err=>console.warn('pixel cap off',err));
+function tierRatio(){const want=Math.min(devicePixelRatio,[2,1.25,1,1][gfxTier]),r=pxCap&&!gfxMax?pxCap(want,innerWidth,innerHeight):want;gPxCapped=r<want;
+  renderer.setPixelRatio(gfxMax?devicePixelRatio:r*(gScale||1));renderer.setSize(innerWidth,innerHeight)}
 function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}@${tierBuild()}`)}catch(e){}
   if(!auto){tierAutoFloor=gfxTier;gScale=gCounts=1;gNoShadow=false;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
   tierRatio();
@@ -2903,5 +2906,5 @@ renderer.setAnimationLoop(()=>{
 /* #236: on max one boot warm-up, after maxBoot rebuilt the post for max (setTier before warmStarted compiles nothing); warming=true meanwhile so the loop
    does not draw (a draw would build every shader on the frame) */
 if(maxBoot){warming=true;maxBoot.catch(e=>console.warn('max boot',e)).then(()=>warmUp())}else warmUp();
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();tierRatio()});/* #1465: the pixel cap depends on the window size */
 }
