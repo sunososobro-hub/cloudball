@@ -9,7 +9,10 @@
  *                           No pick = ''. A tie on win / lose = a miss (no winner to match); the game itself has no ties in the league.
  *   sideOf(m)               the guild's side of the play.html `m=` param (league/practice_guild.js `<side>~<member>...`): 0 away, 1 home, or null.
  *   lastRecord(pick, score) / lastText(rec)   (#1449 part 2, F3) what play.html keeps at 終 under LAST_PICK_KEY and the one line 我的 shows on return.
- *   finalOf(ev, side)       { mine, theirs } final runs from the game's END frame (engine sc = [away, home]), or null without an END frame / side. (#1207 part 5) */
+ *   finalOf(ev, side)       { mine, theirs } final runs from the game's END frame (engine sc = [away, home]), or null without an END frame / side. (#1207 part 5)
+ *   pickEntry(search)       (#1449 part 4, F4) the entry buttons of a 預測 game (`x=` + a valid `pk=` + a guild side `m=`): highlights first, so the
+ *                           result does not wait behind an hour of game; null for any other link (the page keeps its usual buttons).
+ *   resultShown(bin, hlDone) the end line shows once the scorebug says 終 or the highlights reel reached its end card. */
 const ID = /^[a-z][a-z0-9-]{0,31}(\.[0-9]{1,2})?$/;
 
 export const pickParam = c => (c && typeof c.id === 'string' && ID.test(c.id) && typeof c.p === 'number' && Number.isFinite(c.p) && c.p > 0 && c.p < 1 ? `${c.id}.${Math.round(c.p * 1e4) / 1e4}` : '');
@@ -62,3 +65,11 @@ export function lastText(rec) {
   const what = LABEL[rec.id] || (/^runs-/.test(rec.id) ? '總分' : '你的預測');
   return `上一場友誼賽 ${rec.mine} : ${rec.theirs}　${rec.hit === true ? `預測${what}：猜中了` : rec.hit === false ? `預測${what}：沒猜中` : `${what}：看你的球員的表現`}，成長今晚結算。`;
 }
+
+/* #1449 part 4 (F4): a pick game opens on the highlights with the result at their end; the full game is the second button. */
+export function pickEntry(search) {
+  const q = new URLSearchParams(String(search || ''));
+  if (!q.get('x') || q.get('hl') || !parsePick(q.get('pk')) || sideOf(q.get('m')) === null) return null;
+  return { hl: '看精華和結果', full: '看完整比賽' };
+}
+export const resultShown = (bin, hlDone) => bin === '終' || hlDone === true;
