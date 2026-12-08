@@ -32,6 +32,16 @@ if(thighMax!==0)bad.push(`folds on the mid thigh: ${thighMax}`);
 const chestMax=Math.max(0,...band(jersey,'jersey',p=>Math.abs(p[0])<.06&&p[1]>J.pelvis[1]+FOLD.waist.to+.01&&p[1]<1.4).map(Math.abs));
 if(chestMax!==0)bad.push(`folds on the chest centre: ${chestMax}`);
 if(foldHeight(0,1.7,.1,'skin',J)!==0)bad.push('a non-cloth kind got a fold');
+/* #1421 part 21: the pant rings are not regular: the two legs fold out of step, and depth and phase change around the leg */
+const kneeBand=pants.filter(p=>Math.abs(p[1]-kneeY)<FOLD.knee.half*.5);
+const lrR=rms(kneeBand.map(p=>h(p,'pants')-h([-p[0]+J.knL[0]+J.knR[0],p[1],p[2]],'pants')));
+if(!(lrR>FOLD.knee.amp*.2))bad.push(`left and right knee rings fold in step: mirror rms ${lrR.toFixed(5)} m`);
+const ringAt=(a,y)=>{const k=J.knR,r=.06;return h([k[0]+r*Math.cos(a),y,k[2]+r*Math.sin(a)],'pants')};
+let fr=0,bk=0;for(let i=0;i<64;i++){const y=J.knR[1]+FOLD.knee.up-FOLD.knee.half*.5+i*FOLD.knee.half/64;fr=Math.max(fr,Math.abs(ringAt(Math.PI/2,y)));bk=Math.max(bk,Math.abs(ringAt(-Math.PI/2,y)))}
+if(!(bk<fr*.8))bad.push(`knee ring as deep at the back as at the front (${(bk*1000).toFixed(2)} vs ${(fr*1000).toFixed(2)} mm)`);
+const zero=a=>{for(let i=0;i<200;i++){const y=J.knR[1]+FOLD.knee.up+i*.0002;if(ringAt(a,y)*ringAt(a,y+.0002)<=0)return y}return NaN};
+const zs=[0,1,2,3,4,5].map(k=>zero(k*Math.PI/3)),zspan=Math.max(...zs)-Math.min(...zs);
+if(!(zspan>.004))bad.push(`knee ring lies flat around the leg: crest height spread ${(zspan*1000).toFixed(2)} mm`);
 /* Bounded, continuous, deterministic */
 for(const [vs,k] of [[pants,'pants'],[jersey,'jersey']]){
   let mx=0,jump=0;
@@ -41,4 +51,4 @@ for(const [vs,k] of [[pants,'pants'],[jersey,'jersey']]){
   if(!vs.every(p=>Number.isFinite(h(p,k))))bad.push(k+': non-finite height');
 }
 if(bad.length){console.error('FAIL folds:\n - '+bad.join('\n - '));process.exit(1)}
-console.log(`folds ok: knee rms ${(kneeR*1000).toFixed(2)} mm, waist ${(waistR*1000).toFixed(2)} mm, sleeve ${(sleeveR*1000).toFixed(2)} mm; none on thigh or chest`);
+console.log(`folds ok: knee rms ${(kneeR*1000).toFixed(2)} mm (L/R mirror diff ${(lrR*1000).toFixed(2)}, front/back ${(fr*1000).toFixed(2)}/${(bk*1000).toFixed(2)}, ring wander ${(zspan*1000).toFixed(1)} mm), waist ${(waistR*1000).toFixed(2)} mm, sleeve ${(sleeveR*1000).toFixed(2)} mm; none on thigh or chest`);
