@@ -11,8 +11,8 @@ const sum = s => Object.values(s).reduce((t, x) => t + x, 0);
 const bat = { name: '新打者', age: 21, role: 'B', pos: 'SS', overall: 55, abilities: {}, team: null, tier: 3 }, pit = { name: '新投手', age: 22, role: 'P', pos: 'SP', overall: 48, abilities: {}, team: null, tier: 3 };
 const d = combine({ teams: [], players: { b1: bat, p1: pit }, games: [] });
 
-/* the entry: a 訓練 link on the created player, text when there is no id, the shell on #me/train */
-if (!render('me', d, 'b1').includes('href="#me/train"')) bad('我的球員 has no 訓練 link');
+/* #1449 F2: no 訓練 link on the created player any more (友誼賽 is the growth path); text when there is no id, the shell still on #me/train */
+if (render('me', d, 'b1').includes('href="#me/train"')) bad('#1449: 我的 must not link the old 訓練 screen');
 if (!/還沒有球員/.test(render('me', d, '', 'train')) || render('me', d, '', 'train').includes('train-root')) bad('no player id: say so in text, no screen');
 if (!render('me', d, 'b1', 'train').includes('id="train-root"')) bad('#me/train has no screen shell');
 

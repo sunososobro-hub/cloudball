@@ -210,8 +210,7 @@ export const grassTone = (x, z, ld) => grassToneRaw(x, z, ld) / GROUND_MEAN.gras
  * Phones use the phone table. No frame-time meter of its own: game.js's tier drop already cuts when frames run long. */
 export const GAME_TURF_TIERS = 1;   /* the highest tier (lowest quality) that still draws real tufts */
 export function gameTurfNear(tier, phone = false) {
-  const c = (phone ? TUFT_COUNT.phone : TUFT_COUNT.desktop).near;
-  return tier <= 0 ? c[1] : tier <= GAME_TURF_TIERS ? c[0] : 0;
+  return gameTurf(tier, phone).near;   /* part 11: from GAME_TURF (the edge layer took most of the budget) */
 }
 
 /* ---- per-park turf on the tufts (#1420 part 7) ----
@@ -278,3 +277,67 @@ export function groundZoom(fp, tileM, Z = GROUND_ZOOM) {
   const texM = n => 2 ** n * tileM / Z.tilePx;
   return { L, lf, t, texelPx: [texM(lf) / fp, texM(lf + 1) / fp], periodPx: 2 ** lf * tileM / fp };
 }
+/* ---- dense edge band + mound-to-plate strip (#1420 part 11) ----
+ * The even scatter put 1-2 tufts per m2 on the game ground, invisible from the game cameras (owner, 12-08: 「球場還是跟之前一樣」).
+ * A third tuft layer, EDGE, spends the instances where the cameras look: the hero zone first (a band round the mound and the home
+ * circle plus the grass strip between them, what the centre-field pitch camera frames), then a band along every other infield
+ * dirt/grass edge (base cut-outs, the infield arc, the grass square's corners). Same fine 3-blade tuft as NEAR, a little taller,
+ * fading out later (the high home shot sees the mound at about 57 lod m). Order: the first HERO_N tufts are the hero zone, so any
+ * count >= HERO_N keeps it at full density and phones drawing only HERO_N get just it. Same thinning over FRINGE at the dirt edge. */
+export const EDGE = { name: 'edge', blades: 3, segs: 2, width: .12, h: [.05, .15], fade: [70, 95, -2, -1], centre: INF_C, reach: INF_R + 4 };
+export const EDGE_BAND = .8;      /* m of grass along a dirt edge (~270 m2: ~100 per m2 at the desktop tier 0 count) */
+export const HERO_BAND = 1.4;     /* m of grass round the mound and the home circle */
+export const STRIP_HALF = .9;     /* half width of the mound-to-plate strip, m */
+export const HERO_N = 6000;       /* hero-zone tufts, placed first (about 110 per m2 over its ~55 m2) */
+export const HERO_BOX = [-HOME_R - HERO_BAND, HOME_R + HERO_BAND, INF_C[1] - MOUND_R - HERO_BAND, HOME_R + HERO_BAND];   /* x0, x1, z0, z1 */
+/* 2 = hero zone, 1 = other edge band, 0 = elsewhere (grass only; dirt and chalk are 0) */
+export function edgeZone(x, z) {
+  const d = grassDist(x, z);
+  if (!(d > 0)) return 0;
+  const dm = Math.hypot(x - INF_C[0], z - INF_C[1]) - MOUND_R, dh = Math.hypot(x, z) - HOME_R;
+  if (dm < HERO_BAND || dh < HERO_BAND || (Math.abs(x) < STRIP_HALF && z < 0 && z > INF_C[1])) return 2;
+  return d < EDGE_BAND ? 1 : 0;
+}
+/* density share inside the zone: full in its inner part, tapering to 0 at its outer rim (EDGE_SOFT of the width), so the band and the
+ * strip blend into the even grass instead of reading as dark rectangles (first swiftshader shot of part 11) */
+export const EDGE_SOFT = .6;
+export function edgeWeight(x, z) {
+  const zn = edgeZone(x, z); if (!zn) return 0;
+  const taper = (v, w) => 1 - smooth(w * (1 - EDGE_SOFT), w, v);
+  if (zn === 1) return taper(grassDist(x, z), EDGE_BAND);
+  const dm = Math.hypot(x - INF_C[0], z - INF_C[1]) - MOUND_R, dh = Math.hypot(x, z) - HOME_R;
+  const strip = z < 0 && z > INF_C[1] ? taper(Math.abs(x), STRIP_HALF) : 0;
+  return Math.max(taper(dm, HERO_BAND), taper(dh, HERO_BAND), strip);
+}
+export function placeEdge(n, seed = 14211) {
+  const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [h0, h1] = EDGE.h, [bx0, bx1, bz0, bz1] = HERO_BOX;
+  let k = 0;
+  const pass = (want, zone, pick) => {
+    for (let guard = 0; k < want && guard < want * 60; guard++) {
+      const [x, z] = pick();
+      if (edgeZone(x, z) !== zone || rnd() >= edgeKeep(x, z) * edgeWeight(x, z)) continue;
+      const clump = fbm(x * CLUMP_SCALE, z * CLUMP_SCALE, 2);
+      if (rnd() > .55 + clump * .8) continue;   /* lighter clumping than NEAR: the band should read as a solid fringe */
+      const q = rnd(), fringe = smooth(0, FRINGE, grassDist(x, z));
+      out.set([x, z, rnd() * 2 * Math.PI, (h0 + (h1 - h0) * q * q) * (.7 + .6 * clump) * (.5 + .5 * fringe),
+        .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd())], k * TUFT_FLOATS);
+      k++;
+    }
+  };
+  pass(Math.min(n, HERO_N), 2, () => [bx0 + (bx1 - bx0) * rnd(), bz0 + (bz1 - bz0) * rnd()]);
+  pass(n, 1, () => { const r = EDGE.reach * Math.sqrt(rnd()), a = rnd() * 2 * Math.PI; return [INF_C[0] + Math.cos(a) * r, INF_C[1] + Math.sin(a) * r]; });
+  return out.subarray(0, k * TUFT_FLOATS);
+}
+/* Counts on the game ground per tier, inside part 6's instance budget (near + far of that tier): the edge layer takes most of it,
+ * the even near / far layers keep the rest (at 1-2 per m2 they never showed). Index = tier (0, 1); tiers above GAME_TURF_TIERS draw none. */
+export const GAME_TURF = {
+  desktop: [{ edge: 32000, near: 22000, far: 14000 }, { edge: 14000, near: 8000, far: 5000 }],
+  phone: [{ edge: 12000, near: 7000, far: 5000 }, { edge: HERO_N, near: 2500, far: 1500 }],
+};
+export const EDGE_MAX = { desktop: 32000, phone: 12000 };
+export function gameTurf(tier, phone = false) {
+  const t = (phone ? GAME_TURF.phone : GAME_TURF.desktop)[Math.max(0, tier)];
+  return tier <= GAME_TURF_TIERS && t ? { ...t } : { edge: 0, near: 0, far: 0 };
+}
+/* look B1 (no tier, frame-time budget on the near count): the edge count follows the near count in proportion to the desktop/phone start */
+export const edgeFor = (near, c, phone = false) => Math.round(EDGE_MAX[phone ? 'phone' : 'desktop'] * Math.min(1, near / c.near[1]));
