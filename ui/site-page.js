@@ -6,6 +6,7 @@ import { movesFrom, freeLeavers } from '../league/npc_leave.js';
 import { growRoster } from '../league/roster_growth.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
 import { SEEN_KEY, lastRoll } from './site/me.js';
+import { LAST_PICK_KEY } from './pick_end.js';
 import { CLIPS_KEY, readBook } from './roll_clip.js';
 import { NEWEST_FILE, newestRows } from './site/newest.js';
 import { sampleOr, mirrorMyId, PREVIEW_NOTE } from './sample-api.js';
@@ -26,6 +27,7 @@ function draw() {
   if (tab === 'me') { loadGuild(); loadMine(); }
   const mine = data.players[myId], onMe = tab === 'me' && mine && !parts()[1], seenK = Number(store.load(SEEN_KEY + myId));   /* #1093 part 4: 覺醒 wins show once per browser: draw them, then remember the newest roll */
   if (onMe) data.rollSeen = Number.isFinite(seenK) ? seenK : 0;
+  if (onMe) { try { data.lastPick = JSON.parse(store.load(LAST_PICK_KEY) || 'null'); } catch (e) { data.lastPick = null; } }   /* #1449 part 2 (F3) */
   if (onMe) data.rollClips = readBook(store.load(CLIPS_KEY + myId));   /* #1299 part d2: this browser's kept 友誼賽 clips, for 看覺醒 */
   $('view').innerHTML = render(tab, data, myId, ...parts().slice(1));
   if (onMe && lastRoll(mine) > (data.rollSeen || 0)) { data.rollSeen = lastRoll(mine); store.save(SEEN_KEY + myId, String(data.rollSeen)); }

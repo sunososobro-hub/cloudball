@@ -73,6 +73,12 @@ const page = readFileSync(path.join(ROOT, 'friendly.html'), 'utf8');
     new Function('location', code)({ search, replace: u => { went = u; } });
     if (went !== 'index.html#games') fail(`friendly.html${search} goes to ${went}, want index.html#games`);
   }
+  /* #1449 part 2: a signed-in player (remembered id) with no share link goes to his 友誼賽 block */
+  for (const [search, id, want] of [['', 'p1', 'guild.html#friendly'], ['?x=0-1-0-0-5', 'p1', 'index.html#games'], ['', '', 'index.html#games']]) {
+    let went = null;
+    new Function('location', 'localStorage', code)({ search, replace: u => { went = u; } }, { getItem: k => (k === 'cloudball.myPlayerId' ? id : null) });
+    if (went !== want) fail(`friendly.html${search} with player '${id}' goes to ${went}, want ${want}`);
+  }
   if (!/http-equiv="refresh"/.test(page)) fail('friendly.html has no no-script redirect');
   for (const f of ['ui/friendly.js', 'ui/friendly.css']) if (existsSync(path.join(ROOT, f))) fail(`${f} is back (#1216 F3: the sandbox picker is gone)`);
 }

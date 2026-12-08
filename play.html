@@ -272,7 +272,7 @@ const q=new URLSearchParams(location.search);
 if(q.get('x')&&q.get('pk')){const M=await import('./ui/pick_end.js'),pick=M.parsePick(q.get('pk')),side=M.sideOf(q.get('m'));
   if(pick&&side!==null&&window.READY){await window.READY;const O=window.FRIENDLY&&window.OPENING,score=O&&M.finalOf(O.game&&O.game.ev,side),line=score?M.endLine(pick,score):'';
     const bin=document.getElementById('bin'),box=document.getElementById('pickEnd');
-    if(line&&bin&&box){box.textContent=line;const look=()=>{box.hidden=bin.textContent!=='終'};new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});look()}}}
+    if(line&&bin&&box){box.textContent=line;let kept=false;const look=()=>{box.hidden=bin.textContent!=='終';if(!kept&&!box.hidden){kept=true;try{localStorage.setItem(M.LAST_PICK_KEY,JSON.stringify(M.lastRecord(pick,score)))}catch(e){}}};new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});look()}}}
 /* #1299 part c: the result card's 「看他的精華」. A 友誼賽 (`x=`) not already in a clip whose link names the visitor's own player (`o=` his own
    player, id `own`; a guild game: `me=` his member place, league/practice_guild.js memberSeatId): at 終 a link to the same page + `hl=<id>`
    (his plate appearances / batters faced, skip button). Hidden when he has no play in the game. Display only (rule 10). */
