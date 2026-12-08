@@ -40,6 +40,8 @@ for (const page of pages) {
 }
 { const g = readFileSync(path.join(ROOT, 'ui/guide.css'), 'utf8'); if (/color-scheme\s*:\s*dark/.test(g)) problems.push('ui/guide.css base is dark'); if (paletteOf(g).length) problems.push('ui/guide.css declares a palette (tokens live in ' + TOKEN_FILE + ')'); }
 { const t = readFileSync(path.join(ROOT, TOKEN_FILE), 'utf8'); if (/color-scheme\s*:\s*dark/.test(t)) problems.push(TOKEN_FILE + ' base is dark'); for (const need of ['--paper:#f2eee3', '--ink:#26231e', '--field:#2c5a43', '--stub:#e0ab35', '--rule:#d6cfbe', '--soft-ink:#6d675c']) if (!t.includes(need)) problems.push(TOKEN_FILE + ' lacks ' + need); }
+/* #1450 part 6: ui/agent.css (the maker wizard) has no colour of its own: only token vars, #fff on the field-green stage buttons and the stage-cap shadow */
+{ const a = readFileSync(path.join(ROOT, 'ui/agent.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); const hex = [...a.matchAll(/#[0-9a-f]{3,8}\b/gi)].map(m => m[0].toLowerCase()).filter(h => !['#fff', '#000a'].includes(h)); if (hex.length) problems.push('ui/agent.css has its own colours: ' + [...new Set(hex)].join(' ')); }
 /* the guard itself: it must see a planted dark palette and a missing link */
 if (!paletteOf(':root{color-scheme:dark;--bg:#000}').includes('color-scheme') || !paletteOf(':root{--bg:#000}').includes('--bg')) problems.push('self-test: palette scan missed a planted palette');
 if (problems.length) { console.error('sitelook: FAIL\n' + problems.map(p => '  ' + p).join('\n')); process.exit(1); }
