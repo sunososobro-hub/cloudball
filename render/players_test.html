@@ -55,7 +55,7 @@ footer input{flex:1;accent-color:var(--a);height:40px}
 <script type="module">
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { makePlayer, makeBat, makeKit, setKit, setCleats, setBeltLoops, BUILDS, loadPlayerAssets, loadClip, footDrift, rigFootDrift, headOf, headOfPlayer, HEAD_SHAPES, gearOf, HAIR_TONES, STUBBLE_BY_HAIR, EYE } from './players.js';
+import { makePlayer, makeBat, makeKit, setKit, setCleats, setBeltLoops, setSlotPairs, BUILDS, loadPlayerAssets, loadClip, footDrift, rigFootDrift, headOf, headOfPlayer, HEAD_SHAPES, gearOf, HAIR_TONES, STUBBLE_BY_HAIR, EYE } from './players.js';
 import { restPose } from './rest.js';   /* #1421 part 2: standing with weight; ?plain = the old straight rest pose, for before/after */
 {
 
@@ -122,10 +122,11 @@ const KINDS = ['slim', 'normal', 'power', 'heavy'], XS = [-2.7, -.9, .9, 2.7], C
 /* #1421 part 4: the bench wears what the game wears. Fabric: game.js matDef (fabric_n / fabric_orm, repeat 5, normal .6, roughness in G)
    in a side kit (makeKit / setKit, road look: jersey in the team colour, grey pants, trim in color2), so weave, piping and letters show here too.
    Contact patch: game.js #132 (CS_R, CS_R_CROUCH, CS_PATCH_A, same radial falloff), one soft dark patch under each figure's feet.
-   ?off=fabric = plain colour bodies, ?off=cs = no patch, ?off=cleat = all-dark shoes (#1421 part 10), ?off=beltloops = belt without loops (#1421 part 17) (before/after shots). */
+   ?off=fabric = plain colour bodies, ?off=cs = no patch, ?off=cleat = all-dark shoes (#1421 part 10), ?off=beltloops = belt without loops (#1421 part 17), ?off=slotpair = shoe/belt and eyes as separate draws (#1465) (before/after shots). */
 const OFF = new Set((Q.get('off') || '').split(',').filter(Boolean));
 if (OFF.has('cleat')) setCleats(false);
 if (OFF.has('beltloops')) setBeltLoops(false);
+if (OFF.has('slotpair')) setSlotPairs(false);   /* #1465 D1(b): shoe/belt and eye white/iris as separate draws (before) */
 const FABRIC_REPEAT = 5, FABRIC_NORMAL = .6, KIT_COLOR2 = [0xf4f3ee, 0xf4f3ee, 0xe8c547, 0xe8c547];
 const CS_R = .3, CS_R_CROUCH = .42, CS_PATCH_A = .45, CS_Y = .006, CS_TEX = 64;
 const TXL = new THREE.TextureLoader(), fabTex = n => { const t = TXL.load(`../assets/tex/${n}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(FABRIC_REPEAT, FABRIC_REPEAT); t.anisotropy = 8; return t };
