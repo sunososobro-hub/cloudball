@@ -2299,7 +2299,7 @@ const tightW=(e,u)=>!e||e.k!=='P'||e.r==='ibb'||e.r==='bk'||e.po||!e.c0||e.c0[0]
    or tags up at home; weight = pure function of (event, time), camera only. Loaded by dynamic import: until it is in, the weight is 0. */
 let leadM=null;import(new URL('lead.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{leadM=M}).catch(err=>console.warn('runner lead stance off',err));/* #268 */
 /* #1457 part 1 (render/pitchframe.js): on an upright phone the auto seat is a low shot behind the umpire, plate group in the lower frame, pitcher above.
-   Camera only, landscape unchanged. Until the module is in (or with `?off=portraitcam`) the old seat is used. */
+   Part 4: landscape keeps the telecast seat on a tighter lens (`?off=widecam` = old lens). Camera only. Until the module is in (or with `?off=portraitcam`) the old seat is used. */
 let pfM=null;import(new URL('pitchframe.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{pfM=M}).catch(err=>console.warn('portrait pitch shot off',err));
 let platecamM=null;import(new URL('platecam.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{platecamM=M}).catch(err=>console.warn('plate camera off',err));
 /* #211: tight key-shadow frustum on the batter while the tight shot is on, max only (render/keyfit.js, pure). Light direction is unchanged. */
@@ -2318,9 +2318,9 @@ function finFrame(){if(finM&&finU.f)finU.f.value=finM.grainFrame(curT())}
 function fitKey(on){if(!keyfitM)return;on=on&&gfxMax;if(!on&&!keyTight)return;const f=keyfitM.keyFit(on?batter.g.position:null),c=key.shadow.camera;keyTight=on;key.target.position.set(...f.target);key.position.set(...f.position);Object.assign(c,{left:-f.half,right:f.half,top:f.half,bottom:-f.half});c.updateProjectionMatrix();key.target.updateMatrixWorld()}
 function directorShot(){const e=curEvent,u=curU;let id=5;
   if(e&&e.k==='P'){if(u<ARRIVE+.35)id=3;else if(e.r==='inplay'&&u<ARRIVE+e.play.hang+.6)id=4;else id=5}
-  if(id!==shotNow){shotNow=id;FOLLOW_T.set(0,1.3,-9);camera.fov=fitFov(SEATS[id].follow?30:(pfM&&!OFF.has('portraitcam')?pfM.pitchSeat(SEATS[id],camera.aspect):SEATS[id]).fov);camera.updateProjectionMatrix()}
+  if(id!==shotNow){shotNow=id;FOLLOW_T.set(0,1.3,-9);camera.fov=fitFov(SEATS[id].follow?30:(pfM&&!OFF.has('portraitcam')?pfM.pitchSeat(SEATS[id],camera.aspect,!OFF.has('widecam')):SEATS[id]).fov);camera.updateProjectionMatrix()}
   return SEATS[id]}
-function placeCamera(dt){const s0=SEATS[seat].director?directorShot():SEATS[seat],s=pfM&&!OFF.has('portraitcam')?pfM.pitchSeat(s0,camera.aspect):s0;
+function placeCamera(dt){const s0=SEATS[seat].director?directorShot():SEATS[seat],s=pfM&&!OFF.has('portraitcam')?pfM.pitchSeat(s0,camera.aspect,!OFF.has('widecam')):s0;
   if(renderer.xr&&renderer.xr.isPresenting){const v=s.cam?SEATS[0]:s;rig.position.set(v.x,v.y,v.z);rig.rotation.set(0,look(v.x,0,v.z,v.tx,0,v.tz)[0],0);return}
   rig.rotation.set(0,0,0);camera.position.set(0,0,0);
   const hit=!!(s.auto&&curEvent&&curEvent.k==='P'&&(curEvent.r==='inplay'||curEvent.r==='foul')&&curU>=ARRIVE&&ball.visible);
