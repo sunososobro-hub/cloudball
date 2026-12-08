@@ -2325,10 +2325,14 @@ let platecamM=null;import(new URL('platecam.js',document.currentScript&&document
 /* #1457 part 6 (item c): on the pitch shot (keyMode 'pitch') the fill, hemisphere and far-side tower spots drop by render/pitchlight.js's factor
    so a body at the plate shows a lit and a shaded side (about 4 : 1), and the key shadow gets darker; the key and key-side towers stay whole.
    Other shots and `?off=pitchlight` keep the park sky as it is. Visual only (rules 10, 12). */
-var plM=null,plFar=null;/* var: applySky runs before this line on load; plM stays null until the import lands */import(new URL('pitchlight.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{plM=M;pitchLightSet()}).catch(err=>console.warn('pitch light off',err));
+var plM=null;/* var: applySky runs before this line on load; plM stays null until the import lands */import(new URL('pitchlight.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{plM=M;pitchLightSet()}).catch(err=>console.warn('pitch light off',err));
+/* Part 7: on a tower-lit sky (night, dusk) the pitch-shot key moves to the key-side light tower (m.keyOff, same distance), `?off=nightkey` keeps the
+   park key direction; leaving the pitch shot or a day sky puts the key back on keyfit's KEY_OFFSET. */
 function pitchLightSet(){const S=skyCur;if(!plM||!S)return;const T=towerSpots.map(sp=>({pos:sp.position.toArray(),aim:sp.target.position.toArray()}));
-  const m=plM&&keyMode==='pitch'&&!OFF.has('pitchlight')?plM.pitchLight(S,T):null;if(m&&!plFar)plFar=plM.farTowers(T);
-  fill.intensity=S.fill*Math.PI*(m?m.fill:1);hemi.intensity=S.hemi*Math.PI*(m?m.hemi:1);towerSpots.forEach((sp,i)=>{sp.intensity=S.tower*Math.PI*(m&&plFar[i]?m.far:1)});key.shadow.intensity=m?m.shadow:KEY_SHADOW_I}
+  const m=plM&&keyMode==='pitch'&&!OFF.has('pitchlight')?plM.pitchLight(S,T,OFF.has('nightkey')||!keyfitM?null:key.target.position.toArray()):null,plFar=m?m.farTowers:null;
+  fill.intensity=S.fill*Math.PI*(m?m.fill:1);hemi.intensity=S.hemi*Math.PI*(m?m.hemi:1);towerSpots.forEach((sp,i)=>{sp.intensity=S.tower*Math.PI*(m&&plFar[i]?m.far:1)});key.shadow.intensity=m?m.shadow:KEY_SHADOW_I;
+  if(keyMode==='pitch'&&keyfitM){const o=m&&m.keyOff||keyfitM.KEY_OFFSET;key.position.copy(key.target.position).add(_plK.set(...o))}}
+const _plK=new THREE.Vector3();
 let keyfitM=null,keyMode='';import(new URL('keyfit.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{keyfitM=M}).catch(err=>console.warn('key fit off',err));
 /* #211 item 4: depth of field on the tight batter shot and the plate camera, max only (render/dof.js, pure). Focus = distance to the batter / the plate aim. */
 let dofM=null;import(new URL('dof.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{dofM=M}).catch(err=>console.warn('dof off',err));
@@ -2343,7 +2347,7 @@ let finM=null;import(new URL('finish.js',document.currentScript&&document.curren
 function finFrame(){if(finM&&finU.f)finU.f.value=finM.grainFrame(curT())}
 /* #1457 part 5: mode 'tight' (max tight batter shot), 'pitch' (the portrait / landscape pitch shot, any tier with the key shadow; `?off=pitchkey`
    keeps the park box) or '' (the whole park). The box only moves when the mode changes, except 'tight', which follows the batter. */
-function fitKey(mode){if(!keyfitM)return;if(mode===keyMode&&mode!=='tight')return;const f=mode==='tight'?keyfitM.keyFit(batter.g.position):mode==='pitch'&&keyfitM.keyFitPitch?keyfitM.keyFitPitch():keyfitM.keyFit(null),c=key.shadow.camera;keyMode=mode;pitchLightSet();key.target.position.set(...f.target);key.position.set(...f.position);Object.assign(c,{left:-f.half,right:f.half,top:f.half,bottom:-f.half});c.updateProjectionMatrix();key.target.updateMatrixWorld()}
+function fitKey(mode){if(!keyfitM)return;if(mode===keyMode&&mode!=='tight')return;const f=mode==='tight'?keyfitM.keyFit(batter.g.position):mode==='pitch'&&keyfitM.keyFitPitch?keyfitM.keyFitPitch():keyfitM.keyFit(null),c=key.shadow.camera;keyMode=mode;key.target.position.set(...f.target);key.position.set(...f.position);pitchLightSet();Object.assign(c,{left:-f.half,right:f.half,top:f.half,bottom:-f.half});c.updateProjectionMatrix();key.target.updateMatrixWorld()}
 function directorShot(){const e=curEvent,u=curU;let id=5;
   if(e&&e.k==='P'){if(u<ARRIVE+.35)id=3;else if(e.r==='inplay'&&u<ARRIVE+e.play.hang+.6)id=4;else id=5}
   if(id!==shotNow){shotNow=id;FOLLOW_T.set(0,1.3,-9);camera.fov=fitFov(SEATS[id].follow?30:(pfM&&!OFF.has('portraitcam')?pfM.pitchSeat(SEATS[id],camera.aspect,!OFF.has('widecam')):SEATS[id]).fov);camera.updateProjectionMatrix()}
