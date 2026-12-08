@@ -7,7 +7,7 @@ import sys, json, struct, re, numpy as np
 CLOTH = '--no-cloth' not in sys.argv; sys.argv = [x for x in sys.argv if x != '--no-cloth']
 MH, OUT = sys.argv[1], sys.argv[2]
 if CLOTH:
-    sys.path.insert(0, __import__('os').path.dirname(__file__)); from cloth_pass import cloth_settle
+    sys.path.insert(0, __import__('os').path.dirname(__file__)); from cloth_pass import cloth_settle, LEG_CLOTH_SHRINK, LEG_CLOTH_MAX_OUT, LEG_COLL_IN
 D = MH + '/makehuman/data/'
 REF_H = 1.86            # Top-of-head height of the unscaled body (matches players.js)
 JERSEY_PUFF, PANTS_PUFF = .02, .018
@@ -408,6 +408,11 @@ def build(kind):
             t = (th[1] - y) / (th[1] - kn[1]); return (th[0] + t * (kn[0] - th[0]), th[2] + t * (kn[2] - th[2]))
         drape(Ps, leg, lax, th[1] - LEG_TOP, kn[1] + .05, hemY(sd), LEG_SLOPE,
               inner=lambda x, z, th=th, sg=sg: np.where(sg * (x - th[0]) < 0, LEG_INNER, 1.))
+        # #1421 part 23: the pant leg through the same cloth pass (pinned at the hip band and the hem band). The collider is
+        # the leg's own smoothed shape sunk by LEG_COLL_IN, not the raw skin: smoothing and the crotch flattening leave the
+        # pants up to 4 cm inside the raw skin, and colliding with it would blow the leg out into bumps.
+        if CLOTH: print(kind, sd, 'pants cloth max out', round(cloth_settle(Ps, Ps - N * LEG_COLL_IN, fc, leg, lax, th[1] - LEG_TOP, hemY(sd) + LEG_HEM_FADE,
+                                                                       LEG_CLOTH_SHRINK, LEG_CLOTH_MAX_OUT, True), 4), 'm')
     P2 = Ps + N * puff[:, None]
     # Eyes: small generated spheres (white + dark pupil), attached to the neck bone
     extraP, extraW, extraF = [], [], {6: [], 7: []}
