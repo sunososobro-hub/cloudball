@@ -86,7 +86,7 @@ if (/class="pc/.test(render('teams', full, '', 'nope'))) bad('teams tab: an unkn
   if (!(at(hAll, 'sp高') < at(hAll, 'sp低') && at(hAll, 'sp低') < at(hAll, 'rp高'))) bad('roster: in 全部 the pitchers are SP first (by overall), then RP');
   if (!(at(hAll, '>1b<') < at(hAll, '>ss<') && at(hAll, '>lf<') < at(hAll, '>cf<'))) bad('roster: inside a group, overall high to low');
   const only = f => render('teams', d, '', 'x', f);
-  const pl = only('p'), nm = h => [...h.matchAll(/<b class="nm">([^<]+)<\/b>/g)].map(m => m[1]).join();
+  const pl = only('p'), nm = h => [...h.matchAll(/<b class="nm">([^<]+)/g)].map(m => m[1].trim()).join();   /* a 稱號 badge (#1297) may follow the name inside the same <b> */
   if (nm(pl) !== 'rp高,sp高,sp低' || /class="grp"/.test(pl)) bad(`roster: a filter shows only its group, overall high to low (got ${nm(pl)})`);
   if (nm(only('c')) !== 'cc' || nm(only('if')) !== '1b,ss' || nm(only('of')) !== 'lf,cf') bad('roster: 捕手, 內野手 and 外野手 filters show only their positions');
   if (nm(only('nope')) !== nm(hAll)) bad('roster: an unknown filter reads as 全部');
