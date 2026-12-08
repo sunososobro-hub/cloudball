@@ -20,12 +20,32 @@ CLOTH_MAX_OUT = .03        # Cap on the outward move (m)
 LEG_CLOTH_SHRINK = -.035   # Same share as the jersey; at -.05 the leg pinned at both ends starts to buckle upward
 LEG_COLL_IN = .005         # Pants collider = the leg's start shape sunk this far along the normals (m)
 LEG_CLOTH_MAX_OUT = .025   # Soft cap on the outward move for the pants (m, tanh: no flat plateau); legs must not meet
+# #1421 part 24: each jersey sleeve through the same pass. Pinned only at its open edges (armhole seam, cuff), so the
+# tube between sags off the upper arm under gravity; radial write-back around the shoulder -> elbow line.
+SLEEVE_CLOTH_SHRINK = -.035  # Same share as the jersey
+SLEEVE_CLOTH_MAX_OUT = .015  # Soft cap (m): the sleeve is already a loose tube (part 13); more reads as a bell at 25 px
+
+def radial(Q, R, ax):
+    """Distance from the piece axis of the start shape Q and the settled shape R, plus Q's foot point and offset.
+    ax = (x, z) or ax(y) -> (x, z): a vertical axis; ax = ('line', a, b): the 3-D line through a and b (a sleeve)."""
+    if isinstance(ax, tuple) and len(ax) == 3 and ax[0] == 'line':
+        a, b = np.asarray(ax[1], float), np.asarray(ax[2], float); u = (b - a) / np.linalg.norm(b - a)
+        f0 = a + np.outer((Q - a) @ u, u); d0 = Q - f0
+        d1 = (R - a) - np.outer((R - a) @ u, u)
+        return np.linalg.norm(d0, axis=1), np.linalg.norm(d1, axis=1), f0, d0
+    c = np.array([ax(y) for y in Q[:, 1]]) if callable(ax) else np.tile(np.array(ax, float), (len(Q), 1))
+    f0 = np.stack([c[:, 0], Q[:, 1], c[:, 1]], 1); d0 = Q - f0; d0[:, 1] = 0
+    d1 = R[:, [0, 2]] - c
+    return np.linalg.norm(d0, axis=1), np.hypot(d1[:, 0], d1[:, 1]), f0, d0
 
 def cloth_settle(Ps, skinP, faces, idx, ax, y_top, y_lo, shrink=CLOTH_SHRINK, max_out=CLOTH_MAX_OUT, soft=False):
     """Ps: cloth positions (changed in place); skinP: body positions for collision; faces: all body faces (vertex
     lists); idx: the garment piece vertices; ax = (x, z) of the piece axis, or ax(y) -> (x, z) (a pant leg follows
-    the thigh -> knee line); y_top / y_lo: pinned top band / bottom band (jersey: drape top / tuck; pants: hip / hem).
+    the thigh -> knee line), or ('line', a, b) (a sleeve: shoulder -> elbow); y_top / y_lo: pinned top band / bottom
+    band (jersey: drape top / tuck; pants: hip / hem; None = no band, open edges only).
     soft: the cap is max_out * tanh(move / max_out) instead of a clip (no flat plateau where many vertices hit it)."""
+    if y_top is None: y_top = np.inf
+    if y_lo is None: y_lo = -np.inf
     import bpy, bmesh
     sel = set(int(i) for i in idx)
     cf = [f for f in faces if all(i in sel for i in f)]
@@ -58,10 +78,9 @@ def cloth_settle(Ps, skinP, faces, idx, ax, y_top, y_lo, shrink=CLOTH_SHRINK, ma
     ev = cl.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
     R = np.array([tuple(v.co) for v in ev.vertices]); cl.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh_clear()
     # Write back push-out only, radial from the piece axis, capped
-    Q = Ps[vs]; c = np.array([ax(y) for y in Q[:, 1]]) if callable(ax) else np.array(ax)
-    d0 = Q[:, [0, 2]] - c; r0 = np.hypot(d0[:, 0], d0[:, 1])
-    d1 = R[:, [0, 2]] - c; r1 = np.hypot(d1[:, 0], d1[:, 1])
-    out = np.maximum(r1 - r0, 0); out = max_out * np.tanh(out / max_out) if soft else np.minimum(out, max_out); s_ = (r0 + out) / np.maximum(r0, 1e-9)
-    c = c.reshape(-1, 2)
-    Ps[vs, 0] = c[:, 0] + d0[:, 0] * s_; Ps[vs, 2] = c[:, 1] + d0[:, 1] * s_
+    Q = Ps[vs]; r0, r1, f0, d0 = radial(Q, R, ax)
+    out = np.maximum(r1 - r0, 0)
+    if __import__('os').environ.get('CLOTH_DEBUG'): print('  raw out: n', len(out), 'pinned', len(pin), 'moved>1mm', int((out > .001).sum()), 'p50', round(float(np.median(out)), 4), 'p95', round(float(np.percentile(out, 95)), 4), 'max', round(float(out.max()), 4))
+    out = max_out * np.tanh(out / max_out) if soft else np.minimum(out, max_out); s_ = (r0 + out) / np.maximum(r0, 1e-9)
+    Ps[vs] = f0 + d0 * s_[:, None]
     return float(out.max())
