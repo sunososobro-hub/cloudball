@@ -7,7 +7,10 @@
 <meta http-equiv="refresh" content="0;url=index.html#games">
 <script>/* #1216 F3: friendly.html is no longer a sandbox. A visitor's entry is watching, so every visit goes to the videos tab of the
  * front page. Shared games are play.html?x=... links and never pass through here, so they keep working. */
-location.replace('index.html#games');</script>
+/* #1449 part 2: a signed-in player (the id this browser remembers) with no share link goes to his 友誼賽 block instead. */
+var to = 'index.html#games';
+try { if (!location.search && localStorage.getItem('cloudball.myPlayerId')) to = 'guild.html#friendly'; } catch (e) { /* storage blocked: the videos tab */ }
+location.replace(to);</script>
 <link rel="stylesheet" href="ui/guide.css">
 </head>
 <body>
