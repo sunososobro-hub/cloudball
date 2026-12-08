@@ -151,7 +151,7 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
 @media(pointer:coarse){#land{display:inline-block}}
 #landLine{margin:2px 0 0;font-size:14px;opacity:.85;display:flex;gap:8px;align-items:center;justify-content:center}#landLine[hidden],#landChip[hidden]{display:none}
 #landLine button,#landChip button{min-height:32px;padding:2px 10px;font-size:14px;border-radius:10px}
-#landChip{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:6px;align-items:center;padding:4px 8px;font-size:13px;background:rgba(0,0,0,.65);color:#fff;border-radius:12px;white-space:nowrap}
+#landChip{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 52px);left:50%;transform:translateX(-50%);z-index:6;display:flex;gap:6px;align-items:center;padding:4px 8px;font-size:13px;background:rgba(0,0,0,.65);color:#fff;border-radius:12px;white-space:nowrap}
 /* 手機橫放：高度很矮，介面縮小讓球場多露一點 */
 @media(orientation:landscape) and (max-height:520px){#bug{zoom:.72}#tag,#pinfo,#matchup{display:none}#feed{bottom:auto;top:calc(max(8px,env(safe-area-inset-top)) + 44px);max-width:38vw;font-size:12px}#feed li:nth-child(n+3){display:none}
  #who{padding:4px 8px;font-size:12px}button{min-height:36px;font-size:13px;padding:0 9px}.bar{top:calc(max(8px,env(safe-area-inset-top)) + 44px);max-height:calc(100vh - 56px)}#vote{max-width:46vw}}
@@ -159,6 +159,15 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
 @media(orientation:landscape) and (max-height:520px){#bug{zoom:.8;width:min(400px,calc(100vw - 24px));display:grid;grid-template-columns:auto 1fr;align-items:stretch}#bug .r1{grid-template-columns:1fr;min-width:112px}#bug .tm{padding:1px 6px}#bug .tm .lg{width:22px;height:22px}#bug .tm .sc{font-size:24px}
  #bug .r2{padding:2px 8px;gap:6px;justify-content:start}#bug .bin{font-size:26px;min-width:34px}#bug .bs .dia{width:46px;height:32px}#bug .bso{font-size:12px;line-height:1.2}#bug .bso b{width:12px}
  #bug .bb,#bug .bp{grid-row:2;padding:2px 6px;font-size:12px;min-height:20px;text-overflow:ellipsis}#bug .bb{grid-column:1}#bug .bp{grid-column:2}#bug .bb .av,#bug .bb small,#bug .bp .st{display:none}#bug .ft{display:none}}
+/* #1457 part b: phone held upright: the scorebug is one strip on the bottom edge (teams, score, inning, bases, count), nothing over a figure in play;
+   a tap opens the fuller box (#bug.full, ui/layout.js), another tap closes it. The landscape chip sits under the top buttons (above). */
+@media(orientation:portrait) and (max-width:700px){#bug{left:0;right:0;width:auto;border-radius:0;border-width:1px 0 0;box-shadow:none;cursor:pointer}
+ #bug:not(.full){display:flex;align-items:center;background:rgba(11,13,18,.9);padding-bottom:env(safe-area-inset-bottom)}
+ #bug:not(.full) .r1{display:flex;flex:1;min-width:0}#bug:not(.full) .tm{flex:1;min-width:0;padding:3px 6px;gap:4px}#bug:not(.full) .tm .lg{width:20px;height:20px}
+ #bug:not(.full) .tm .tn{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#bug:not(.full) .tm .sc{font-size:22px}
+ #bug:not(.full) .r2{padding:2px 8px 2px 4px;gap:6px}#bug:not(.full) .bin{font-size:22px;min-width:28px}#bug:not(.full) .bs .dia{width:40px;height:28px}
+ #bug:not(.full) .bso{font-size:11px;line-height:1.15}#bug:not(.full) .bso b{width:11px}
+ #bug:not(.full) .bb,#bug:not(.full) .bp,#bug:not(.full) .ft{display:none!important}}
 @media(prefers-reduced-motion:reduce){#feed li{animation:none}#status.live::before{animation:none}}
 </style>
 </head>
@@ -284,7 +293,8 @@ if(q.get('x')&&!q.get('hl')&&(q.get('o')||q.get('me'))&&window.READY){await wind
 <script type="module">
 /* The intro line comes straight from league/ and does not wait for three.js. */
 import {TEAMS as LEAGUE_TEAMS} from './league/teams.js';
-const [teamA,teamB]=LEAGUE_TEAMS;
+/* #1449 F6: a 友誼賽 link (x=<away>-<home>-…) plays teams other than the first two: the poster names them */
+const xm=/^(\d+)-(\d+)-/.exec(new URLSearchParams(location.search).get('x')||''),[teamA,teamB]=xm&&LEAGUE_TEAMS[+xm[1]]&&LEAGUE_TEAMS[+xm[2]]?[LEAGUE_TEAMS[+xm[1]],LEAGUE_TEAMS[+xm[2]]]:LEAGUE_TEAMS;
 const pick=document.getElementById('introTeam').children;pick[0].textContent=`我挺${teamA.short}`;pick[1].textContent=`我挺${teamB.short}`;
 /* Poster: away team left, home team right (same order as render/game.js). A logo that fails to load leaves a team-colour tile with the short name. */
 for(const [id,T] of [['sideA',teamA],['sideB',teamB]]){
