@@ -1,19 +1,61 @@
-/* Front-page look 清爽白底 (#1025, owner picked B of three on 2026-11-29): navy broadcast score bug, hero, tabs, standings and team cards of index.html. Inspired by MLB/ESPN layouts, nothing copied.
- * index.html only (#1144): the shared light palette, page title, buttons, inputs and the top bar live in ui/guide.css; no other page links this file. */
-:root{--hero-bg:linear-gradient(#bf0d3e,#bf0d3e) top/100% 4px no-repeat,#fff;
-  --sb-bg:#0b2a5b;--sb-line:rgba(255,255,255,.14);--sb-ink:#fff;--win:#fff;--nf:'Barlow Condensed','Noto Sans TC',sans-serif;--hf:'Noto Sans TC',sans-serif}
-h1 small{font-size:12px;letter-spacing:.05em;font-weight:700;color:#fff;background:var(--gold);margin-left:10px;padding:2px 8px;border-radius:4px}
-#tabs{flex:1 1 100%;gap:4px;padding:6px 0 10px;border-bottom:1px solid var(--line)}
-#tabs a{border:0;border-radius:99px;color:var(--soft);font-weight:600}
-#tabs a:hover{background:var(--line2)}#tabs a[aria-selected="true"]{background:var(--accent);color:#fff}
-@media (min-width:900px){#tabs{flex:1 1 auto;border:0;padding:0;justify-content:flex-end}}
-.sb .rc{color:#aab6c9}.eyebrow .fin{border-color:var(--line)}
-.sb-row.win{box-shadow:inset 4px 0 0 var(--gold)}
-.btn.go{background:var(--gold)}
-.flt a{border-radius:99px;color:var(--soft)}.flt a[aria-current="true"]{border-color:var(--accent);background:var(--accent);color:#fff}.tc[aria-expanded="true"]{border-color:var(--accent);background:#eaf0f9;box-shadow:inset 0 0 0 1px var(--accent)}
-.pc,.tc{border-color:var(--line);background:var(--panel)}.pc.open{border-color:var(--accent)}
-.dt tbody tr{border-top-color:var(--line2)}.dt thead th{border-bottom-color:var(--line)}.dt a{color:#0b5cad}
-.dt td.ov,.st .rk{color:var(--gold)}
-.ab .bar{background:#e6eaf0}.ab .bar i{background:var(--accent)}
-.train .big{border-color:var(--accent)}
-.trial{background:#fff}
+/* One look for the whole site (#1450, owner pick A1 票根與球卡, 2026-12-08): paper, ink, field green, ticket yellow.
+ * This is the single token file: every light page links it right after ui/guide.css, and no other stylesheet declares a palette.
+ * Material = paper. A player is a ball card, a game is a ticket. Team colours only on that team's own things (logo, kit, a card edge).
+ * Type scale for the site: 33 / 22 / 17 / 16 / 13 px. Headings Noto Serif TC 900, body Noto Sans TC, read-as-number figures Barlow Condensed 700.
+ * The dark --sb-* / --win vars are the front page's ink bar and its ticket-yellow score (home.css). The 3D views play.html / park.html do not link this file (A2 game entry is part 5). */
+:root{color-scheme:light;
+  --paper:#f2eee3;--card:#fbf9f3;--ink:#26231e;--field:#2c5a43;--field-edge:#1c3b2c;--stub:#e0ab35;--rule:#d6cfbe;--soft-ink:#6d675c;
+  --bg:var(--paper);--panel:#fff;--glass:var(--card);--muted:var(--soft-ink);--soft:var(--soft-ink);--line:var(--rule);--line2:rgba(38,35,30,.07);
+  --gold:var(--field);--accent:var(--field);--on-accent:var(--paper);--r:12px;--tc:#fff;
+  --sans:'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif;--serif:'Noto Serif TC','Songti TC','PMingLiU',serif;--cond:'Barlow Condensed','Noto Sans TC',sans-serif;
+  --nf:var(--cond);--hf:var(--serif);
+  --t1:33px;--t2:22px;--t3:17px;--t4:16px;--t5:13px;
+  --hero-bg:var(--panel);--sb-bg:var(--ink);--sb-line:rgba(242,238,227,.2);--sb-ink:var(--paper);--win:var(--stub)}
+html{font:400 var(--t4)/1.65 var(--sans)}
+body{background:var(--paper)}
+h1,h2,h3{font-family:var(--serif);font-weight:900}
+h1{margin:0;color:var(--ink);font-size:var(--t1);line-height:1.22;letter-spacing:.01em}h2{font-size:var(--t2);line-height:1.3}h3{font-size:var(--t3);line-height:1.35}
+h1 small{font:700 var(--t5)/1 var(--sans);letter-spacing:.04em;color:var(--ink);background:var(--stub);margin-left:10px;padding:4px 8px;border-radius:6px;vertical-align:middle}
+a{color:var(--field)}
+.num{font-weight:700}
+/* buttons: primary = filled green with a 4 px darker bottom edge; secondary = green outline; no unstyled <button> anywhere */
+:where(button){min-height:44px;padding:0 16px;border:1.5px solid var(--field);border-radius:var(--r);background:transparent;color:var(--field);font:700 var(--t4)/1 var(--sans);cursor:pointer}
+:where(button:disabled){opacity:.45;cursor:not-allowed}
+.btn,a.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border:1.5px solid var(--field);border-radius:var(--r);background:var(--field);color:var(--paper);font:700 var(--t4)/1 var(--sans);text-decoration:none;cursor:pointer;box-shadow:0 4px 0 var(--field-edge)}
+.btn:hover{filter:none;background:#336a4e}.btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--field-edge)}
+.btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.btn.ghost,.btn.alt{background:transparent;color:var(--field);border:1.5px solid var(--field);box-shadow:none}
+.btn.ghost:hover,.btn.alt:hover{background:rgba(44,90,67,.08)}
+/* the "do it now" bar: ink with paper text and the day's fact in ticket yellow at the right */
+.play a,.do-now{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:52px;padding:0 16px;border-radius:var(--r);background:var(--ink);color:var(--paper);font:700 var(--t4)/1 var(--sans);text-decoration:none}
+.do-now i{font:500 var(--t5)/1 var(--sans);font-style:normal;color:var(--stub)}
+/* chips and filters: outline pill, selected = ink */
+.sortbar button,.chip,.seg button,.cmp-add,.cmp-btn,.flt a{border-radius:99px;border:1.5px solid var(--rule);background:var(--panel);color:var(--ink);font:700 var(--t5)/1 var(--sans)}
+.sortbar button[aria-pressed="true"],.chip[aria-pressed="true"],.seg button[aria-pressed="true"],.cmp-add[aria-pressed="true"],.flt a[aria-current="true"]{border-color:var(--ink);background:var(--ink);color:var(--paper)}
+/* top bar: mark + pills, same on every page (ui/sitebar.js draws it everywhere but index.html, which draws its own #tabs) */
+.sitebar .mark{font:900 var(--t3)/1.2 var(--serif);letter-spacing:.06em;color:var(--ink)}
+.sitebar nav,#tabs{border-bottom:2px dashed var(--rule)}
+.sitebar nav a,#tabs a{border:1.5px solid transparent;border-radius:99px;color:var(--soft-ink);font:700 var(--t5)/1 var(--sans)}
+.sitebar nav a:hover,#tabs a:hover{background:var(--line2)}
+.sitebar nav a[aria-current="page"],#tabs a[aria-selected="true"]{background:var(--ink);color:var(--paper)}
+@media (min-width:900px){.sitebar nav,#tabs{border:0}}
+#tabs{flex:1 1 100%;gap:4px;padding:6px 0 10px}
+@media (min-width:900px){#tabs{flex:1 1 auto;padding:0;justify-content:flex-end}}
+/* footer and sections part with a dashed rule, not more boxes */
+footer{border-top:2px dashed var(--rule);color:var(--soft-ink);font-size:var(--t5)}
+.team{border-top:2px dashed var(--rule)}
+.empty{background:var(--card);border-color:var(--rule)}
+input[type=text],select{background:#fff;color:var(--ink);border:1.5px solid var(--rule);border-radius:8px;font:500 var(--t4) var(--sans)}
+/* shared data-site pieces that used a second palette */
+.sb .rc{color:rgba(242,238,227,.75)}.eyebrow .fin{border-color:var(--line)}
+.sb-row.win{box-shadow:inset 4px 0 0 var(--stub)}
+.tc[aria-expanded="true"]{border-color:var(--field);background:rgba(44,90,67,.08);box-shadow:inset 0 0 0 1px var(--field)}
+.pc,.tc{border-color:var(--line);background:var(--panel)}.pc.open{border-color:var(--field)}
+.dt tbody tr{border-top-color:var(--line2)}.dt thead th{border-bottom-color:var(--line)}.dt a{color:var(--field)}
+.dt td.ov,.st .rk{color:var(--field)}
+.ab .bar,.r .bar,.cmp-row .bar,.tbl .mini{background:var(--rule)}.ab .bar i{background:var(--field)}
+.train .big{border-color:var(--field)}
+.trial{background:var(--panel)}
+.star{border-color:var(--field);border-left-color:var(--field);background:linear-gradient(90deg,rgba(44,90,67,.12),rgba(44,90,67,.03))}
+.top h1,.sitebar h1{color:var(--ink)}
+.agent-entry a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1.5px solid var(--field);border-radius:var(--r);background:transparent;color:var(--field);font:700 var(--t5)/1 var(--sans);text-decoration:none}
