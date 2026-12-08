@@ -115,8 +115,6 @@ body.cmp-open{padding-bottom:calc(50vh + 24px)}
 @media(min-width:1000px){
   body.wide{padding-inline:max(12px,env(safe-area-inset-left))}
   body.wide .top,body.wide main,body.wide #staff,body.wide #box,body.wide footer{width:min(100%,1600px)}
-  .pair .roster,.pair .sortbar{display:none}
-  .pair .tblw{display:block}
   .crew{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 }
 /* both groups side by side only when each table has room (a whole team in one screen on a 1900 px desktop) */
@@ -209,3 +207,6 @@ details.empty{padding:0 12px}details.empty summary{justify-content:flex-start}
 .prow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .pcard{display:grid;gap:6px;padding:4px 12px 10px;border-top:1px solid var(--line)}
 .pcard[hidden]{display:none}
+
+/* #1455 part 7: from 1000 px the same rows in two columns (one open card at a time per list); the dense table is no longer shown, the sort bar does its sorting. */
+@media(min-width:1000px){.pair .tblw{display:none}.pair .roster{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;align-items:start}.pair .sortbar{display:flex}}
