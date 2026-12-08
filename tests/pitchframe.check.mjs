@@ -1,18 +1,26 @@
 /* Portrait pitch shot (#1457 part 1, render/pitchframe.js). Plain Node, projects real field spots with the module's own camera:
- *   - on a 390 x 844 phone the auto seat becomes the portrait shot; landscape (844 x 390, 16:10) and non-auto seats are unchanged
+ *   - on a 390 x 844 phone the auto seat becomes the portrait shot; non-auto seats are unchanged
+ *   - part 4: landscape (844 x 390, 16:10, 4:3, square) gets the tighter telecast lens: same eye, every figure between LANDSCAPE_FLOOR and LANDSCAPE_TOP,
+ *     the batter at least 1.3 x as tall on screen as on the old lens; `wide` false keeps the old seat
  *   - every figure in the pitch frame is on screen: pitcher head / feet / release hand, both batter boxes (head, feet, bat at 1.7 m reach),
  *     catcher, plate umpire, and the ball's path from release to the plate
  *   - the batter-catcher-umpire group spans at least PORTRAIT_GROUP_MIN of the frame height; the pitcher is above the group's heads;
  *     nothing sits under PORTRAIT_FLOOR (the HUD band on the bottom edge)
  *   - deterministic. static.mjs runs this file. Usage: node tests/pitchframe.check.mjs */
-import { pitchSeat, project, isPortrait, PORTRAIT_GROUP_MIN, PORTRAIT_FLOOR } from '../render/pitchframe.js';
+import { pitchSeat, project, isPortrait, PORTRAIT_GROUP_MIN, PORTRAIT_FLOOR, LANDSCAPE_FLOOR, LANDSCAPE_TOP } from '../render/pitchframe.js';
 import { FIELD_SPOTS, spotXZ } from '../engine/index.js';
 const problems = [], bad = m => problems.push(m);
 const PHONE = 390 / 844, WIDE = 844 / 390, DESK = 16 / 10;
 const AUTO = { x: 1.6, y: 16, z: -112, tx: 0, ty: 1, tz: 0, fov: 5.5, cam: true, auto: true }, BACK = { x: 0, y: 5.4, z: 31.6, tx: 0, ty: 1, tz: -30, fov: 55 };
 const s = pitchSeat(AUTO, PHONE);
 if (s === AUTO || !s.portrait || !s.auto) bad('portrait phone should get the portrait shot');
-for (const a of [WIDE, DESK, 1, 0, NaN, undefined]) if (pitchSeat(AUTO, a) !== AUTO) bad(`aspect ${a} should keep the auto seat`);
+for (const a of [0, NaN, undefined]) if (pitchSeat(AUTO, a) !== AUTO) bad(`aspect ${a} should keep the auto seat`);
+for (const a of [WIDE, DESK, 4 / 3, 1]) {
+  const w = pitchSeat(AUTO, a);
+  if (w === AUTO || w.portrait || !w.auto || !w.cam || w.x !== AUTO.x || w.y !== AUTO.y || w.z !== AUTO.z || !(w.fov < AUTO.fov)) bad(`aspect ${a}: landscape should keep the telecast eye on a tighter lens`);
+  if (pitchSeat(AUTO, a) !== w) bad(`aspect ${a}: landscape seat should be the same object every frame`);
+  if (pitchSeat(AUTO, a, false) !== AUTO) bad(`aspect ${a}: wide off should keep the auto seat`);
+}
 if (pitchSeat(BACK, PHONE) !== BACK) bad('a fixed seat must stay as chosen');
 if (!isPortrait(PHONE) || isPortrait(WIDE)) bad('isPortrait');
 const [px, pz] = spotXZ(...FIELD_SPOTS.P), [cx, cz] = spotXZ(...FIELD_SPOTS.C);
@@ -33,6 +41,15 @@ if (!problems.length) {
   for (const k in P) if (P[k][1] < PORTRAIT_FLOOR) bad(`${k} at y ${P[k][1].toFixed(2)} is under the HUD band (< ${PORTRAIT_FLOOR})`);
   const old = project(AUTO, PHONE, [-BOX_X, 1.9, 0]), oldF = project(AUTO, PHONE, [-BOX_X, 0, 0]);
   console.log(`pitchframe: portrait plate group ${(share * 100).toFixed(0)} % of height (old seat batter ${((old[1] - oldF[1]) / 2 * 100).toFixed(0)} %), pitcher feet at y ${P.pitcherFeet[1].toFixed(2)}`);
+}
+/* part 4: the landscape telecast lens */
+for (const a of [WIDE, DESK, 4 / 3, 1]) {
+  const w = pitchSeat(AUTO, a), L = {};
+  for (const k in pts) { const q = project(w, a, pts[k]); L[k] = q; if (!q || Math.abs(q[0]) > .95 || q[1] < LANDSCAPE_FLOOR || q[1] > LANDSCAPE_TOP) bad(`${k} outside the landscape frame (HUD bands) at aspect ${a.toFixed(2)}: ${q && q.map(v => v.toFixed(2))}`); }
+  if (problems.length) break;
+  const h = (L['batterHead-1'][1] - L['batterFeet-1'][1]) / 2, o = project(AUTO, a, [-BOX_X, 1.9, 0]), of = project(AUTO, a, [-BOX_X, 0, 0]), h0 = (o[1] - of[1]) / 2;
+  if (!(h >= 1.3 * h0)) bad(`aspect ${a.toFixed(2)}: batter ${(h * 100).toFixed(0)} % of the height, old lens ${(h0 * 100).toFixed(0)} %; want >= 1.3 x`);
+  if (a === WIDE && !problems.length) console.log(`pitchframe: landscape batter ${(h * 100).toFixed(0)} % of height (old lens ${(h0 * 100).toFixed(0)} %), pitcher feet y ${L.pitcherFeet[1].toFixed(2)}, umpire head y ${L.umpHead[1].toFixed(2)}`);
 }
 if (JSON.stringify(project(s, PHONE, [0, 1, 0])) !== JSON.stringify(project(pitchSeat(AUTO, PHONE), PHONE, [0, 1, 0]))) bad('not deterministic');
 if (problems.length) { console.error('pitchframe.check FAILED:\n' + problems.join('\n')); process.exit(1); }
