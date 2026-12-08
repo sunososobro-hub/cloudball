@@ -15,8 +15,9 @@ const READY_MS=90000;      /* the start button wakes after the park compiles; so
 const PLAY_MS=8000;        /* how long the game runs before the frame is read */
 const SHOT_MS=60000,SHOT_TRIES=3;   /* one screenshot wait, and how many tries */
 /* #1465 D1: WebGL draw calls in one animation frame after 開始 (software GL counts them exactly; a call costs CPU on every machine).
- * Measured at this 960 x 540 viewport, tier 0: 448-577 before the shadow-pass diet, 288-330 after. Target 300 once figures are one draw (D1(b)). */
-const DRAW_BUDGET=400;   /* #1516: off-screen bodies are culled now (pre-game walk-on: 431 -> 205 at 40 s) */
+ * Measured at this 960 x 540 viewport, tier 0: 448-577 before the shadow-pass diet, 288-330 after. Target 300 once figures are one draw (D1(b)).
+ * After D1(b) parts 13-17 (body groups 11 -> 5, dev 4f59e93): median 133, max 141 in two runs (swiftshader), so the budget is the D1 target. */
+const DRAW_BUDGET=300;   /* #1516: off-screen bodies are culled now (pre-game walk-on: 431 -> 205 at 40 s) */
 const DARK=12;             /* a centre pixel with every channel <= this is black */
 const BLACK_SHARE=0.98;    /* the centre counts as all black when at least this share of its pixels is black */
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.txt':'text/plain','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.glb':'model/gltf-binary','.bin':'application/octet-stream','.ktx2':'image/ktx2','.hdr':'application/octet-stream','.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.woff2':'font/woff2'};
