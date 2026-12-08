@@ -353,7 +353,7 @@ const CROWD_DENSITY=[1,.6,.45,.35];let crowdN=people.length;
    instead of the per-fan matrix loop. Unlit cards follow the sky (crowd_imp.js cardGain in applySky). Seats stay. `?off=imp` (dev) = capsules. */
 let impCrowd=null;const impGain=TSL.uniform(1);
 const impReady=OFF.has('imp')?Promise.resolve():Promise.all(['park_looks/crowd_cards.js','park_looks/crowd_imp.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([C,I])=>{
-  const {A,hex}=I.gameFans(people),c=C.cardCrowd(A,IS_MOBILE_TURF,{hex,gain:impGain});c.setAtlas(C.bakeAtlas(renderer,IS_MOBILE_TURF,OFF.has('impbody')));/* #1421 part 9: ?off=impbody = box figures */c.setCount(crowdN);
+  const fp=OFF.has('crowdfar')?people:I.crowdOrder(Float32Array.from(people.flatMap(f=>[f.wx,f.wz]))).map(i=>people[i]),{A,hex}=I.gameFans(fp),c=C.cardCrowd(/* #1465 B item 4: the tier / guard prefix thins the far stands first (crowd_imp.js crowdOrder); ?off=crowdfar = uniform */A,IS_MOBILE_TURF,{hex,gain:impGain});c.setAtlas(C.bakeAtlas(renderer,IS_MOBILE_TURF,OFF.has('impbody')));/* #1421 part 9: ?off=impbody = box figures */c.setCount(crowdN);
   c.mesh.name='old:crowd:cards';scene.add(c.mesh);crowd.visible=crowdUp.visible=heads.visible=false;impCrowd={c,gain:I.cardGain};if(skyCur)impGain.value=I.cardGain(skyCur)}).catch(err=>console.warn('crowd cards off, capsules',err));
 function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads.count=crowdN;let c=0;while(c<cheerers.length&&cheerers[c].pi<crowdN)c++;crowdUp.count=c;if(impCrowd)impCrowd.c.setCount(crowdN)}
 function updateCrowd(now,ex,batTeam,live){
