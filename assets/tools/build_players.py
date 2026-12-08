@@ -37,6 +37,7 @@ DRAPE_SLOPE = .12                  # Jersey: max inward run per metre of drop be
 DRAPE_TOP = .1                     # Torso: widest point is searched up to this far below the shoulder joints (armpit level)
 DRAPE_TUCK = .06                   # Jersey: drape fades to 0 over this height above the belt (tucked in)
 DRAPE_SMOOTH = 2                   # Bin profile smoothing passes (1-2-1)
+FOLD_Q = .0001                     # #1421 part 25: cloth_folds.b64.txt unit (m per int8 step, +-12.7 mm)
 LEG_SLOPE = .05                    # Pants: max inward run per metre below the widest thigh point (loose at the knee)
 LEG_TOP = .08                      # Pants: widest point searched from this far below the hip joint
 LEG_HEM_FADE = .1                  # Pants: drape fades to 0 over this height above the hem (gathered into the sock)
@@ -449,6 +450,14 @@ def build(kind):
     for f, m in zip(fc + extraF[6] + extraF[7], mat + [6] * len(extraF[6]) + [7] * len(extraF[7])):
         prims[m] += [f[0], f[1], f[2]] + ([f[0], f[2], f[3]] if len(f) == 4 else [])
     write_glb(f'{OUT}/player_{kind}.glb', allP.astype('f4'), allN.astype('f4'), idx.astype('u1'), wv.astype('f4'), prims, J, kind)
+    # #1421 part 25: the cloth sim's fold heights (cloth_pass.FOLDS) of the normal build, one int8 per vertex (the pack's
+    # vertex order), shared by every build like the weights; render/cloth_folds.js turns it into the bump on the kit.
+    if CLOTH and kind == 'normal':
+        import cloth_pass, base64
+        h = np.zeros(len(allP)); h[list(cloth_pass.FOLDS)] = list(cloth_pass.FOLDS.values())
+        q = np.clip(np.round(h / FOLD_Q), -127, 127).astype('i1')
+        open(f'{OUT}/cloth_folds.b64.txt', 'w').write(base64.b64encode(b'CBF1' + struct.pack('<If', len(q), FOLD_Q) + q.tobytes()).decode() + '\n')
+    if CLOTH: __import__('cloth_pass').FOLDS.clear()
 
 def write_glb(path, P, N, JI, WV, prims, J, kind):
     bin_, views, accs = bytearray(), [], []

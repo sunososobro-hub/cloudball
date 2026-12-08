@@ -630,7 +630,7 @@ function skinAttrs(P0, n, DG, J) {
 }
 /* players.b64.txt (base64 of players.bin): shared topology/skeleton/weights + normal positions + slim/power/heavy offsets (made by tools/pack_players.py, replaces 4 gltf files).
  * Builds can be blended: pass a string like 'slim', or weights like {slim:.3,power:.5} (relative to normal). */
-let PACK = null;
+let PACK = null, CLOTH_H = null, CLOTH_M = null;
 export async function loadPlayerAssets(base = './assets/') {
   LOGO_BASE = base;
   /* Hosting only accepts common extensions, so the binary is stored as base64 text (.b64.txt, about 800 KB) */
@@ -647,6 +647,9 @@ export async function loadPlayerAssets(base = './assets/') {
   let SI = new Uint16Array(JI), SW = new Float32Array(n * 4), Wq = WQ, Dk = Dl, UVJ = null; for (let i = 0; i < n * 4; i++) SW[i] = WQ[i] / 255;
   const names = Object.keys(B);
   if (H.v !== PACK_VERSION || H.bones.join() !== names.join() || H.parent.join() !== B_PARENT.join()) throw new Error('players.bin: rig does not match players.js');
+  /* #1421 part 25: the cloth sim's fold heights (optional file; missing or stale = zeros, the analytic folds stay) */
+  CLOTH_M = await import('./cloth_folds.js').catch(() => null);
+  CLOTH_H = CLOTH_M && CLOTH_M.decodeClothFolds(await fetch(base + 'cloth_folds.b64.txt').then(r => r.ok ? r.text() : '').catch(() => ''), n);
   RAW = { H, P0, SI, SW, WQ, D: Dl, IX, base };
   makePack(H, P0, Dk, SI, SW, Wq, IX, UVJ);
   if (!skinWatch) skinWatch = setInterval(skinTick, SKIN_POLL_MS);
@@ -727,8 +730,9 @@ function realAsset(build, head = 0) {
   geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
   /* Topology, weights and index are the same for every build/head: share the attribute objects so the GPU keeps one copy */
   PACK.att = PACK.att || { si: new THREE.Uint16BufferAttribute(SI, 4), sw: new THREE.BufferAttribute(SW, 4), ix: new THREE.BufferAttribute(IX, 1),
-    uv: PACK.uv && new THREE.BufferAttribute(PACK.uv, 2), sk: PACK.sk && new THREE.BufferAttribute(PACK.sk, 2) };
-  geo.setAttribute('skinIndex', PACK.att.si); geo.setAttribute('skinWeight', PACK.att.sw);
+    uv: PACK.uv && new THREE.BufferAttribute(PACK.uv, 2), sk: PACK.sk && new THREE.BufferAttribute(PACK.sk, 2),
+    cf: new THREE.BufferAttribute((CLOTH_H && CLOTH_M.growClothFolds(CLOTH_H, PACK.seam, PACK.n0)) || new Float32Array(H.n), 1) };
+  geo.setAttribute('skinIndex', PACK.att.si); geo.setAttribute('skinWeight', PACK.att.sw); geo.setAttribute('clothFold', PACK.att.cf);   /* render/cloth_folds.js CLOTH_FOLD_ATTR */
   if (PACK.att.uv) { geo.setAttribute('uv', PACK.att.uv); geo.setAttribute('skinAttr', PACK.att.sk) }
   geo.setIndex(PACK.att.ix);
   geo.setAttribute('color', new THREE.BufferAttribute(faceColors(P, look, eye, hair, faceParamsOf(roll).eye), 4, true));

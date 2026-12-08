@@ -5,6 +5,7 @@ import sys,os,asyncio,mimetypes
 from playwright.async_api import async_playwright
 from PIL import Image,ImageDraw
 OUT=os.environ.get('OUT','/tmp'); REPO=sys.argv[1]; MODE=sys.argv[2] if len(sys.argv)>2 else 'stand'; EXTRA=sys.argv[3] if len(sys.argv)>3 else ''
+BEFORE=os.environ.get('BEFORE','folds')  # part 25: BEFORE=simfolds = analytic folds only vs plus the cloth sim's folds
 TH=os.environ.get('THREE_DIR','node_modules/three/')  # npm i three@0.186.1 (the CDN is blocked in sessions)
 # name, camera position, target, fov (the viewer's players stand on x in about -3..3, z 0)
 CAMS=[('front',(.9,1.1,2.4),(.9,.95,0.),34.),('side',(-5.1,1.1,.3),(-2.7,.95,0.),34.),('broadcast',(0.,2.,26.),(0.,1.,0.),13.5)]  # broadcast: ~100 px/m, head ~23 px
@@ -33,11 +34,11 @@ async def shot(b,query):
 async def main():
   async with async_playwright() as p:
     b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
-    off=await shot(b,'&off=folds'+EXTRA); on=await shot(b,EXTRA); await b.close()
+    off=await shot(b,'&off='+BEFORE+EXTRA); on=await shot(b,EXTRA); await b.close()
   W,H=640,480; sheet=Image.new('RGB',(2*W,len(CAMS)*H),'white'); d=ImageDraw.Draw(sheet)
   for r,(a,c) in enumerate(zip(off,on)):
     sheet.paste(Image.open(a).convert('RGB'),(0,r*H)); sheet.paste(Image.open(c).convert('RGB'),(W,r*H))
-    d.text((8,r*H+8),f'{CAMS[r][0]}  ?off=folds (before)',fill='yellow'); d.text((W+8,r*H+8),f'{CAMS[r][0]}  folds (after)',fill='yellow')
+    d.text((8,r*H+8),f'{CAMS[r][0]}  ?off={BEFORE} (before)',fill='yellow'); d.text((W+8,r*H+8),f'{CAMS[r][0]}  folds (after)',fill='yellow')
   from PIL import ImageChops
   for r,(a,c) in enumerate(zip(off,on)):  # how much of the frame the folds change (pixels with any channel moved by > 6)
     df=ImageChops.difference(Image.open(a).convert('RGB'),Image.open(c).convert('RGB')).convert('L').point(lambda v:255 if v>6 else 0)
