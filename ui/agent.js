@@ -8,6 +8,7 @@ import { makePreview } from './agent-preview.js';
 import { sampleOr, PREVIEW_WHY, PREVIEW_NOTE } from './sample-api.js';
 import { agentSetBox } from './agentset-box.js';
 import { claimBox } from './claimbox.js';
+import { FRIENDLY_CTA, FRIENDLY_HREF } from './friendly_cta.js';
 import { TEAMS } from '../league/teams.js';
 import { ratingRow } from './bars.js';
 import { attachCompare } from './compare.js';
@@ -113,6 +114,8 @@ async function showClaim(key) {
 function showMine(row) {
   const pid = row.id ?? (row.player && row.player.id); try { if (pid != null) localStorage.setItem('cloudball.myPlayerId', String(pid)); } catch (e) { /* storage blocked: the data site cannot find him */ }  /* #399: the data site's 我的球員 looks him up by this id */
   const s = $('mine'); s.replaceChildren(el('h2', null, '你的球員'));
+  /* #1449 F1: one primary next step right after 建立球員 (and on every return): the 友誼賽 + 預測 block, the way he grows */
+  { const go = el('a', 'btn play-cta', `▶ ${FRIENDLY_CTA}`); go.href = FRIENDLY_HREF; s.appendChild(el('p', 'agent-entry')).appendChild(go); }
   const ul = el('ul', 'roster me'); ul.appendChild(playerRow(row)); s.append(ul, placeBox(row), el('p', 'left', '1 / 1'));
   if (pid != null && (row.kind === 'bat' || row.kind === 'pit')) s.append(agentSetBox({ api, key: store.get(), pid, kind: row.kind, storage: localStorage, isClosed }));   /* #795 part 5 */
   s.hidden = false; $('maker').hidden = true; if ($('wiz')) $('wiz').classList.add('solo'); if ($('claim')) $('claim').hidden = true; if ($('mode')) $('mode').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);

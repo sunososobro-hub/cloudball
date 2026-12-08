@@ -180,3 +180,5 @@ main h2{margin:0 0 10px;font-size:20px}
 .pad-x, .pad-y { position: absolute; font-size: 12px; opacity: .7; pointer-events: none; }
 .pad-x { left: 6px; bottom: 4px; } .pad-y { right: 6px; top: 4px; }
 .pad-hint { min-height: 1.4em; }
+/* #1449 F1: 「打友誼賽」 is a link styled as the primary button */
+a.btn.play-cta{display:inline-flex;align-items:center;text-decoration:none}

@@ -31,7 +31,8 @@ import { mySpot, movedItems } from './moved_row.js';   /* #1299 part e: the 友�
 import { callupOf } from './site/train.js';
 import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_market.js';
 import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE, SAMPLE_FREE_Q } from './sample-api.js';
-import { freeMine, isFreeGuildId } from '../league/friendly_free.js';   /* #1307 part 3b: a guildless player's 友誼賽 */
+import { freeMine, isFreeGuildId } from '../league/friendly_free.js';
+import { FRIENDLY_ANCHOR } from './friendly_cta.js';   /* #1449 F1: 打友誼賽 lands on guild.html#friendly; the block is first on the page */   /* #1307 part 3b: a guildless player's 友誼賽 */
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
 const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', autolimit: '今天自動招募的建團名額已用完，明天再試，或改選手動招募。', invalid: '團名或球隊有誤，請重新選。', role: '一個帳號只能當領隊或球員，不能兩個都當。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
@@ -168,6 +169,7 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
   const iAmLeader = g.members.some(m => m.leader && m.me), iAmCoach = g.members.some(m => m.coach && m.me);
   const s = $('mine'); s.replaceChildren(el('h2', null, g.name));
   if (g.color && /^#[0-9a-f]{6}$/.test(g.color)) s.firstChild.style.borderLeft = `8px solid ${g.color}`;
+  const fr = friendlySlot(); s.appendChild(fr);   /* #1449 F1: the 友誼賽 block sits first under the name; it is still built in its old turn below */
   s.appendChild(el('p', 'left', g.base ? `基地球隊：${g.base.name}（球團用這支球隊的名單，隊員加入後取代他的位置）`
     : '隊員到自由市場找；人不夠時，比賽由替補球員補上。'));
   const roles = el('dl', 'r');
@@ -208,7 +210,7 @@ function showGuild(g, seats = g.seats || GUILD_SEATS) {
   if (lines.length) { const d = el('details', 'member-log'); d.appendChild(el('summary', null, `進出紀錄（${lines.length}）`)); const lu = el('ul', 'left'); for (const t of lines) lu.appendChild(el('li', null, t)); d.appendChild(lu); s.appendChild(d); }
   s.appendChild(el('p', 'left', g.base ? `其他位置由電腦球員補上（最多 ${seats} 位隊員）。` : `空著的位置比賽時由替補球員上場（最多 ${seats} 位隊員）。`));
   lineupBox(s, g, iAmCoach);
-  friendlyBox(s, g);
+  friendlyBox(fr, g);
   if (iAmLeader) recruitBox(s, g, seats);
   const link = el('input'); link.type = 'text'; link.readOnly = true; link.value = inviteUrl(g); link.setAttribute('aria-label', '邀請連結');
   const copy = el('button', 'btn', '複製邀請連結'); copy.type = 'button';
@@ -374,6 +376,7 @@ async function predictBox(box, before, g, r, pick) {
   await draw();
 }
 
+const friendlySlot = () => { const fr = el('div', 'friendly-first'); fr.id = FRIENDLY_ANCHOR; return fr; };
 async function friendlyBox(parent, g) {
   const box = el('div', 'practice versus'), teamIds = TEAMS.map(t => t.id);
   parent.append(el('h3', null, '友誼賽'), el('p', 'left fine seats-cpu', EMPTY_SEATS_LINE), box);
@@ -485,8 +488,9 @@ function buildMaker(nameMax, system = [], market = null, hasPlayer = false, free
   /* #1303: one account = one role; a fan with a player does not found a guild (the server answers 409 role too).
    * #1307 part 3b: a guildless player (自由市場) keeps 友誼賽 + growth: the same box as a guild's, his one-member 球團 'free-<pid>' on stand-ins */
   if (hasPlayer) {
-    m.appendChild(el('p', 'left', '你已經是球員，不能再當領隊。')); if (system.length) m.append(...systemPicker(system)); m.prepend(...marketBox(market));
-    const fg = freeMine(free); if (fg) friendlyBox(m, fg);
+    /* #1449 F1: 友誼賽 first; no 「成立球團」 heading for a player */
+    const fg = freeMine(free), fr = fg ? friendlySlot() : null; m.replaceChildren(...(fr ? [fr] : []), ...marketBox(market), el('p', 'left', '你已經是球員，不能再當領隊。'));
+    if (system.length) m.append(...systemPicker(system)); if (fr) friendlyBox(fr, fg);
     m.hidden = false; return;
   }
   const label = el('label', null, `團名（最多 ${nameMax} 個字）`), input = el('input'); input.type = 'text'; input.maxLength = nameMax; input.autocomplete = 'off';
@@ -529,6 +533,8 @@ async function start() {
   if (isClosed(r)) { say('還沒開放。'); return; }
   if (!r.body.ok) { say(WHY[r.body.why] || '讀不到你的球團，等一下再試。', true); return; }
   palette = Array.isArray(r.body.colors) ? r.body.colors : []; say('');
+  /* #1449: a player (member or guildless) never sees a page titled 創團 */
+  if (r.body.hasPlayer === true) { const h = document.querySelector('header.top h1'), t = r.body.guild ? '我的球團' : '友誼賽'; if (h) h.textContent = t; document.title = `${t}・雲端職棒`; }
   role.hasPlayer = typeof r.body.hasPlayer === 'boolean' ? r.body.hasPlayer : null; role.leadGames = Number.isInteger(r.body.leadGames) ? r.body.leadGames : 0; $('mine').hidden = true; $('maker').hidden = true;
   if (r.body.guild) showGuild(r.body.guild, r.body.seats); else if (r.body.invite) buildJoin(r.body.invite); else buildMaker(r.body.nameMax, Array.isArray(r.body.systemGuilds) ? r.body.systemGuilds : [], r.body.market, r.body.hasPlayer === true, r.body.free || null);
   { const n = coachNote(location.hash, !!r.body.guild); if (n && !$('maker').hidden) $('maker').prepend(el('p', 'left', n)); }
