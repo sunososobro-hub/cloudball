@@ -53,7 +53,7 @@ for (const [what, html] of [['no player', myPlayerView(full, '')], ['unknown id'
 /* #438: a created player placed in 二軍 sits in the 二軍 tab only, one placed in 自由市場 in the 自由市場 tab only; 我的球員 names the place and offers the move */
 { const mk = (id, name, place) => ({ id, kind: 'bat', player: { id, name, num: 5, pos: 'SS', hand: 'R', age: 21, ...(place ? { place } : {}) }, ratings: { ovr: 55, con: 60, pow: 50, eye: 50, spd: 50, arm: 50 } });
   const d = mergeCreated(full, [mk('pl-s', '二軍新人', 'second'), mk('pl-f', '市場新人', 'free'), mk('pl-o', '舊球員', null)]);
-  const mi = render('minors', d), fa = render('fa', d), cnt = (h, n) => h.split(n).length - 1;
+  const mi = render('minors', d, '', 'b@-'), fa = render('fa', d), cnt = (h, n) => h.split(n).length - 1;
   if (cnt(mi, '二軍新人') !== 1 || mi.includes('市場新人') || mi.includes('舊球員')) bad('#438: 二軍 tab lists the 二軍-placed player once and nobody else');
   if (cnt(fa, '市場新人') !== 1 || cnt(fa, '舊球員') !== 1 || fa.includes('二軍新人')) bad('#438: 自由市場 tab lists free / unplaced players once, not the 二軍 one');
   const a = myPlayerView(d, 'pl-s'), b = myPlayerView(d, 'pl-f');
@@ -110,7 +110,7 @@ if (/class="pc/.test(render('teams', full, '', 'nope'))) bad('teams tab: an unkn
   const fa = render('fa', combine({ teams: [], players: Object.fromEntries(list.slice(0, 5).map(([n, p]) => [n, { ...p, tier: 3, team: null }])) }), '', 'p');
   if (!fa.includes('class="flt"') || !fa.includes('href="#fa/p"') || nm(fa) !== 'rp高,sp高,sp低' || !/data-id="sp高"[\s\S]*href="#fa\/p\/sp%E9%AB%98"/.test(fa) || /<table/.test(fa)) bad('自由市場 uses the same cards, filter and hash (#fa/<filter>/<id>)');
   const mi = render('minors', combine({ teams: [{ id: 'x', name: '甲隊', roster: [] }], players: Object.fromEntries(list.map(([n, p]) => [n, { ...p, tier: 2 }])) }), '', 'if');
-  if (!mi.includes('href="#minors/p"') || nm(mi) !== '1b,ss' || /<table/.test(mi)) bad('二軍 uses the same cards, filter and hash (#minors/<filter>/<id>)');
+  if (!mi.includes('href="#minors/p@x"') || nm(mi) !== '1b,ss' || /<table/.test(mi)) bad('二軍 rows: filter and team in the hash (#minors/<filter>@<team>/<id>), no table');
   for (const h of [hAll, op, fa, mi]) if (/\sstyle="--tc:(?!#[0-9a-f]{6}")/i.test(h)) bad('roster: the tile colour is a plain hex colour, never data text');
 }
 const css = readFileSync(path.join(ROOT, 'index.html'), 'utf8');
