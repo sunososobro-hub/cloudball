@@ -19,7 +19,7 @@ h1{font:700 clamp(26px,5vw,40px)/1.15 'Barlow Condensed','Noto Sans TC',sans-ser
 .team h3{margin:22px 0 8px;font-size:13px;letter-spacing:.2em;color:var(--muted);font-weight:600}
 .sortbar{display:flex;gap:6px;overflow-x:auto;margin:0 0 8px;padding-bottom:2px}
 .sortbar button{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--glass);color:var(--ink);font:600 14px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
-.sortbar button[aria-pressed="true"]{border-color:var(--gold);background:rgba(44,90,67,.12);color:var(--gold)}
+.sortbar button[aria-pressed="true"]{border-color:var(--gold);background:var(--tint);color:var(--gold)}
 .roster{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .p{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--glass)}
 .p .who{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}
@@ -48,8 +48,8 @@ footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);color:v
 .cmp-add,.cmp-btn{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--glass);color:var(--ink);font:600 14px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
 .p .who .cmp-add{margin-left:auto;color:var(--ink);font-size:14px}
 .p .who .see+.cmp-add{margin-left:0}
-.cmp-add[aria-pressed="true"]{border-color:var(--gold);background:rgba(44,90,67,.12);color:var(--gold)}
-.cmp{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:50vh;max-height:50svh;overflow:auto;padding:8px max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));border-top:2px solid var(--gold);background:var(--panel);box-shadow:0 -8px 24px rgba(38,35,30,.18)}
+.cmp-add[aria-pressed="true"]{border-color:var(--gold);background:var(--tint);color:var(--gold)}
+.cmp{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:50vh;max-height:50svh;overflow:auto;padding:8px max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));border-top:2px solid var(--gold);background:var(--panel);box-shadow:0 -8px 24px var(--shade)}
 .cmp[hidden]{display:none}
 .cmp>*{width:min(100%,640px);margin-inline:auto}
 .cmp-head{display:flex;align-items:center;gap:8px}
@@ -80,14 +80,14 @@ body.cmp-open{padding-bottom:calc(50vh + 24px)}
 .nstar{display:block;margin-left:2px;color:var(--gold);font-size:12px;font-weight:600;white-space:nowrap}
 .nstar b{font-size:16px}
 #nav a{flex-wrap:nowrap}
-.star{display:flex;align-items:center;gap:14px;margin:14px 0 0;padding:10px 14px;border:1px solid var(--gold);border-left:6px solid var(--gold);border-radius:12px;background:linear-gradient(90deg,rgba(44,90,67,.12),rgba(44,90,67,.03))}
+.star{display:flex;align-items:center;gap:14px;margin:14px 0 0;padding:10px 14px;border:1px solid var(--gold);border-left:6px solid var(--gold);border-radius:12px;background:linear-gradient(90deg,var(--tint),var(--tint-lo))}
 .star .bigovr{flex:none;display:flex;flex-direction:column;align-items:center;min-width:2.4ch}
 .star .bigovr b{font-size:52px;line-height:1;font-weight:700;color:var(--gold)}
 .star .bigovr small{color:var(--muted);font-size:12px;letter-spacing:.2em}
 .star .top1{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
 .star .top1 b{font-size:20px}
 .star .top1 span{color:var(--muted);font-size:13px}
-.star .top1 .tag{padding:1px 8px;border-radius:6px;background:var(--gold);color:#1a1400;font-weight:700;font-size:13px;letter-spacing:.15em}
+.star .top1 .tag{padding:1px 8px;border-radius:6px;background:var(--gold);color:var(--ink);font-weight:700;font-size:13px;letter-spacing:.15em}
 .star .bio{margin:3px 0 0;font-size:14px}
 .tblw{display:none}
 .tbl{width:100%;border-collapse:collapse;font-size:14px}
@@ -168,24 +168,24 @@ table.box td.num{font-size:16px}
 h1{font:800 22px/1.2 'Noto Sans TC',sans-serif;letter-spacing:.08em;margin:0;color:var(--accent)}
 .num,.num *{font-family:'Barlow Condensed','Noto Sans TC',sans-serif;font-weight:700;font-variant-numeric:tabular-nums}
 .top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;padding-top:max(14px,env(safe-area-inset-top))}.top h1{flex:none}
-.hero,.stage,.join,.hc,.vid,.trial{box-shadow:0 1px 2px rgba(13,27,42,.06),0 4px 14px rgba(13,27,42,.05)}
+.hero,.stage,.join,.hc,.vid,.trial{box-shadow:0 1px 2px var(--shade-lo),0 4px 14px var(--shade-lo)}
 .agent-entry a{border-color:var(--accent);background:transparent;color:var(--accent)}
-.empty{border-color:var(--line);border-radius:var(--r);background:#fff}
+.empty{border-color:var(--line);border-radius:var(--r);background:var(--panel)}
 footer{color:var(--muted)}footer a{color:var(--accent)}
 /* #1053: shared buttons follow the white look */
-.chip[aria-pressed="true"],.seg button[aria-pressed="true"],.sortbar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:#fff}
+.chip[aria-pressed="true"],.seg button[aria-pressed="true"],.sortbar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
 /* a button inside a row is a small outlined action at the right, not a full-width bar */
 .p:has(>.btn){display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .p:has(>.btn)>b{flex:1 1 12em;min-width:0}.p:has(>.btn)>:not(.btn):not(b){flex-basis:100%}
 .p>.btn,.p .acts .btn{min-height:36px;padding:0 14px;font-size:14px;background:var(--panel);color:var(--accent);border:1.5px solid var(--accent);box-shadow:none}
 .p>.btn:hover{border-color:var(--accent)}.p>.btn:disabled{opacity:.4}
-input[type=text],select{background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:8px}
+input[type=text],select{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px}
 /* #1143 part 1: the shared top bar (ui/sitebar.js) on every light page except index.html, which draws the same pills in its own header */
 .sitebar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;width:min(100%,980px);margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 0 10px}
 .sitebar .mark{font:800 22px/1.2 'Noto Sans TC',sans-serif;letter-spacing:.08em;color:var(--accent);text-decoration:none}
 .sitebar nav{display:flex;flex:1 1 100%;gap:4px;overflow-x:auto;padding:6px 0 10px;border-bottom:1px solid var(--line);scrollbar-width:none}
 .sitebar nav a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 16px;border-radius:99px;color:var(--soft);font-weight:600;text-decoration:none}
-.sitebar nav a:hover{background:var(--line2)}.sitebar nav a[aria-current="page"]{background:var(--accent);color:#fff}
+.sitebar nav a:hover{background:var(--line2)}.sitebar nav a[aria-current="page"]{background:var(--accent);color:var(--on-accent)}
 @media (min-width:900px){.sitebar nav{flex:1 1 auto;border:0;padding:0;justify-content:flex-end}}
 @media (min-width:1000px){body.wide .sitebar{width:min(100%,1600px)}}
 /* #1296 part 4: the intro and the 生涯 line open behind ⓘ */
