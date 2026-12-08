@@ -8,6 +8,7 @@
  *   endLine(pick, score)    the one line shown after the game: hit / miss (team picks) or just the pick (player picks), then 「今晚結算入帳」.
  *                           No pick = ''. A tie on win / lose = a miss (no winner to match); the game itself has no ties in the league.
  *   sideOf(m)               the guild's side of the play.html `m=` param (league/practice_guild.js `<side>~<member>...`): 0 away, 1 home, or null.
+ *   lastRecord(pick, score) / lastText(rec)   (#1449 part 2, F3) what play.html keeps at 終 under LAST_PICK_KEY and the one line 我的 shows on return.
  *   finalOf(ev, side)       { mine, theirs } final runs from the game's END frame (engine sc = [away, home]), or null without an END frame / side. (#1207 part 5) */
 const ID = /^[a-z][a-z0-9-]{0,31}(\.[0-9]{1,2})?$/;
 
@@ -47,4 +48,17 @@ export function finalOf(ev, side) {
   const end = ev.findLast(e => e && e.k === 'END'), sc = end && end.s1 && end.s1.sc;
   if (!Array.isArray(sc) || !Number.isFinite(sc[0]) || !Number.isFinite(sc[1])) return null;
   return { mine: sc[side], theirs: sc[1 - side] };
+}
+
+/* #1449 part 2 (F3): the last finished pick, kept by this browser so 我的 can answer 「猜中了嗎」 on return. Display only (rule 10): the payout and the
+ * growth are the nightly recompute's, so the line says 今晚結算 and never a number it does not know. */
+export const LAST_PICK_KEY = 'cloudball.lastPick';
+export function lastRecord(pick, score) {
+  if (!pick || !score || !Number.isFinite(score.mine) || !Number.isFinite(score.theirs)) return null;
+  return { id: pick.id, hit: judge(pick.id, score), mine: score.mine, theirs: score.theirs };
+}
+export function lastText(rec) {
+  if (!rec || typeof rec.id !== 'string' || !Number.isFinite(rec.mine) || !Number.isFinite(rec.theirs)) return '';
+  const what = LABEL[rec.id] || (/^runs-/.test(rec.id) ? '總分' : '你的預測');
+  return `上一場友誼賽 ${rec.mine} : ${rec.theirs}　${rec.hit === true ? `預測${what}：猜中了` : rec.hit === false ? `預測${what}：沒猜中` : `${what}：看你的球員的表現`}，成長今晚結算。`;
 }
