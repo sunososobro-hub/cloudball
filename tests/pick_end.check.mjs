@@ -1,7 +1,8 @@
 /* ui/pick_end.js (#1207 part 4): the end-of-game line of a 預測. Fails when: a pick does not survive the play.html link (pickParam -> parsePick,
  * including ids with a dot like runs-over-8.5); a bad id / p is accepted; a team pick is judged wrong (win, lose, runs over / under, exact line is not over
  * and not under); a player pick is judged at all (the nightly recompute reads those); the line lacks 今晚結算入帳; no pick gives a line. */
-import { pickParam, parsePick, judge, endLine, sideOf, finalOf } from '../ui/pick_end.js';
+import { pickParam, parsePick, judge, endLine, sideOf, finalOf, lastRecord, lastText } from '../ui/pick_end.js';
+import { view } from '../ui/site/me.js';
 import * as ENGINE from '../engine/index.js';
 import { friendlyOpening } from '../league/friendly.js';
 
@@ -48,6 +49,20 @@ for (const seed of [7, 1207, 99]) {
   if (sc[0] !== sc[1] && /沒猜中/.test(line) === won) fail(`game ${seed}: home won=${won} but line says ${line}`);
   if (finalOf(ev.filter(e => e.k !== 'END'), 1) !== null) fail(`game ${seed}: no END frame still gave a score`);
   if (finalOf(ev, null) !== null || finalOf(ev, 2) !== null || finalOf(null, 1) !== null) fail('no side / no stream gave a score');
+}
+
+/* #1449 part 2 (F3): the kept last result and its line on 我的 */
+{
+  const h = lastRecord({ id: 'win', p: 0.5 }, S(3, 2)), m = lastRecord({ id: 'win', p: 0.5 }, S(1, 2)), p = lastRecord({ id: 'hit', p: 0.3 }, S(1, 2));
+  if (!h || h.hit !== true || !m || m.hit !== false || !p || p.hit !== null) fail('lastRecord judged wrong: ' + JSON.stringify([h, m, p]));
+  if (lastRecord(null, S(1, 0)) !== null || lastRecord({ id: 'win', p: 0.5 }, null) !== null) fail('no pick / score kept a record');
+  if (!/猜中了/.test(lastText(h)) || /沒猜中/.test(lastText(h)) || !/沒猜中/.test(lastText(m)) || /猜中/.test(lastText(p)) || !/3 : 2/.test(lastText(h))) fail('lastText: ' + [lastText(h), lastText(m), lastText(p)]);
+  if (lastText(null) !== '' || lastText({ id: 5 }) !== '') fail('bad record gave a line');
+  const P = { b1: { name: 'A', role: 'B', age: 20, overall: 50, tier: 3, team: null, place: 'second', pos: 'SS' } };
+  const withIt = view({ players: P, lastPick: h }, 'b1'), without = view({ players: P }, 'b1');
+  if (!withIt.includes('last-pick') || !withIt.includes('猜中了') || withIt.indexOf('last-pick') > withIt.indexOf('<dl>')) fail('我的 does not show the last result above the numbers');
+  if (without.includes('last-pick')) fail('我的 shows a result line with no record');
+  if (view({ players: P, lastPick: { id: '<b>', mine: 1, theirs: 0, hit: true } }, 'b1').includes('<b>')) fail('record id not escaped');
 }
 
 if (bad) process.exit(1);

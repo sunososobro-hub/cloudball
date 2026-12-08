@@ -180,6 +180,9 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   const row = { id: 'fa-abc', kind: 'bat', player: { id: 'fa-abc', name: '老球員', num: 7, pos: 'SS', bats: 'R', age: 22, ht: 180, wt: 80 }, ratings: { con: 60, pow: 60, eye: 60, spd: 60, arm: 60, ovr: 60, pot: 70 } };
   const c = await run({ key, mine: row });
   if (shown(c.dom) || c.dom.mine.hidden) bad('returning browser with a player: show the player, not the maker');
+  { const { FRIENDLY_HREF } = await import(pathToFileURL(path.join(ROOT, 'ui/friendly_cta.js')).href);   /* #1449 F1: one primary 打友誼賽 link, first under the heading */
+    const links = c.dom.mine.all(e => e.tag === 'a' && e.href === FRIENDLY_HREF), first = c.dom.mine.children[1];
+    if (links.length !== 1 || !first || !first.all(e => e === links[0]).length) bad('#1449 F1: your player must show one 打友誼賽 link right under the heading'); }
   if (c.store.get('cloudball.myPlayerId') !== 'fa-abc') bad('#399: showing the player must store his id under cloudball.myPlayerId for the data site');
   if (a.store.has('cloudball.myPlayerId')) bad('#399: no player, no myPlayerId');
   /* #384: a created player's potential is hidden: no 潛力 row in the card, no pot in the compare rows */
