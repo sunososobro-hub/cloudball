@@ -38,6 +38,12 @@ LEG_SLOPE = .05                    # Pants: max inward run per metre below the w
 LEG_TOP = .08                      # Pants: widest point searched from this far below the hip joint
 LEG_HEM_FADE = .1                  # Pants: drape fades to 0 over this height above the hem (gathered into the sock)
 LEG_INNER = .35                    # Pants: share of the drape kept on the inner half of the leg (legs must not meet)
+# #1421 part 12 (A): the jersey bridges the body's hollows instead of following them (sternum groove, under the pecs, spine
+# groove, the waist above the belly): per horizontal slice the cloth is pushed out to the slice's convex hull, as fabric
+# stretched between the high points would be. Runs before the drape, so the drape falls from the bridged outline.
+BRIDGE_DY = .02                    # Slice height (m)
+BRIDGE_TOP = .03                   # Bridge fades in from this far below the drape's top band (shoulder joints - DRAPE_TOP)
+BRIDGE_FADE = .04                  # ...over this height, and fades out over the same height above the tuck
 
 # The old 16-bone rig. Materials and the old weight split are still computed on it, so the mesh and every old pose stay the same
 BONES16 = ['root', 'pelvis', 'spine', 'neck', 'shL', 'elL', 'handL', 'shR', 'elR', 'handR', 'thL', 'knL', 'ftL', 'thR', 'knR', 'ftR']
@@ -201,6 +207,46 @@ def drape(Ps, idx, axis, y_top, y_lo, y_fade, slope, inner=None):
     nr = r + w * np.maximum(floor - r, 0); s = nr / np.maximum(r, 1e-9)
     Ps[idx, 0] = c[:, 0] + dx * s; Ps[idx, 2] = c[:, 1] + dz * s
 
+def hull2(pts):
+    """Convex hull of 2-D points (monotone chain), counter-clockwise, no repeated end point."""
+    p = sorted(set(map(tuple, np.round(pts, 6))))
+    if len(p) < 3: return np.array(p)
+    cr = lambda o, a, b: (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, hi = [], []
+    for q in p:
+        while len(lo) >= 2 and cr(lo[-2], lo[-1], q) <= 0: lo.pop()
+        lo.append(q)
+    for q in reversed(p):
+        while len(hi) >= 2 and cr(hi[-2], hi[-1], q) <= 0: hi.pop()
+        hi.append(q)
+    return np.array(lo[:-1] + hi[:-1])
+
+def hull_radius(H, c, d):
+    """Distance from c along unit directions d (n, 2) to the boundary of convex polygon H (c inside); nan where no hit."""
+    a, e = H - c, np.roll(H, -1, 0) - H                      # edge k: a[k] + u * e[k], u in [0, 1]
+    den = d[:, None, 0] * e[None, :, 1] - d[:, None, 1] * e[None, :, 0]
+    with np.errstate(divide='ignore', invalid='ignore'):
+        t = (a[None, :, 0] * e[None, :, 1] - a[None, :, 1] * e[None, :, 0]) / den
+        u = (a[None, :, 0] * d[:, None, 1] - a[None, :, 1] * d[:, None, 0]) / den
+    t = np.where((u >= -1e-9) & (u <= 1 + 1e-9) & (t > 0), t, np.inf).min(1)
+    return np.where(np.isfinite(t), t, np.nan)
+
+def bridge(Ps, idx, c, y_lo, y_hi):
+    """#1421 part 12: push garment vertices idx out to the convex hull of their horizontal slice (never in), seen from
+    centre c = (x, z). Weight fades in below y_hi and out above y_lo over BRIDGE_FADE."""
+    if len(idx) == 0: return
+    c = np.asarray(c, float); Q = Ps[idx]
+    for y0 in np.arange(y_lo, y_hi, BRIDGE_DY):
+        m = (Q[:, 1] >= y0) & (Q[:, 1] < y0 + BRIDGE_DY)
+        if m.sum() < 3: continue
+        xz = Q[m][:, [0, 2]]; H = hull2(xz)
+        if len(H) < 3: continue
+        v = xz - c; r = np.hypot(v[:, 0], v[:, 1]); d = v / np.maximum(r, 1e-9)[:, None]
+        rh = hull_radius(H, c, d); rh = np.where(np.isnan(rh), r, np.maximum(rh, r))
+        y = Q[m][:, 1]; w = np.clip(np.minimum(y - y_lo, y_hi - y) / BRIDGE_FADE, 0, 1); w = w * w * (3 - 2 * w)
+        s = (r + w * (rh - r)) / np.maximum(r, 1e-9)
+        sel = idx[m]; Ps[sel, 0] = c[0] + v[:, 0] * s; Ps[sel, 2] = c[1] + v[:, 1] * s
+
 def build(kind):
     V = V0.copy()
     for name, w in list(RACE.items()) + list(BUILDS[kind].items()):
@@ -320,6 +366,7 @@ def build(kind):
     only = lambda ms: np.array([i in vm and vm[i] <= ms for i in range(n)])
     tors = np.where(only({0}) & np.isin(dom, [BI['spine'], BI['pelvis']]))[0]
     shY = (J['shL'][1] + J['shR'][1]) / 2; spZ = J['spine'][2]
+    bridge(Ps, tors, (0., spZ), beltY + BELT_H, shY - DRAPE_TOP + BRIDGE_TOP)
     drape(Ps, tors, lambda y: (0., spZ), shY - DRAPE_TOP, beltY + BELT_H + DRAPE_TUCK, beltY + BELT_H, DRAPE_SLOPE)
     for sd, sg in (('L', -1), ('R', 1)):
         th, kn = J['th' + sd], J['kn' + sd]
