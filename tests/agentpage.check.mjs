@@ -183,6 +183,8 @@ const buttons = dom => dom.maker.all(e => e.tag === 'button').map(b => b.textCon
   { const { FRIENDLY_HREF } = await import(pathToFileURL(path.join(ROOT, 'ui/friendly_cta.js')).href);   /* #1449 F1: one primary 打友誼賽 link, first under the heading */
     const links = c.dom.mine.all(e => e.tag === 'a' && e.href === FRIENDLY_HREF), first = c.dom.mine.children[1];
     if (links.length !== 1 || !first || !first.all(e => e === links[0]).length) bad('#1449 F1: your player must show one 打友誼賽 link right under the heading'); }
+  { const card = c.dom.mine.all(e => e.tag === 'li' && / ballcard\b/.test(' ' + e.className));   /* #1450 part 7: the created player is one ball card with his name, number and 綜合 */
+    if (card.length !== 1 || !card[0].textContent.includes('老球員') || !card[0].textContent.includes('#7') || !card[0].textContent.includes('綜合')) bad('#1450: the created player must be one ball card with name, number and 綜合'); }
   if (c.store.get('cloudball.myPlayerId') !== 'fa-abc') bad('#399: showing the player must store his id under cloudball.myPlayerId for the data site');
   if (a.store.has('cloudball.myPlayerId')) bad('#399: no player, no myPlayerId');
   /* #384: a created player's potential is hidden: no 潛力 row in the card, no pot in the compare rows */

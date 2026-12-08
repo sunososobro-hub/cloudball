@@ -116,7 +116,7 @@ function showMine(row) {
   const s = $('mine'); s.replaceChildren(el('h2', null, '你的球員'));
   /* #1449 F1: one primary next step right after 建立球員 (and on every return): the 友誼賽 + 預測 block, the way he grows */
   { const go = el('a', 'btn play-cta', `▶ ${FRIENDLY_CTA}`); go.href = FRIENDLY_HREF; s.appendChild(el('p', 'agent-entry')).appendChild(go); }
-  const ul = el('ul', 'roster me'); ul.appendChild(playerRow(row)); s.append(ul, placeBox(row), el('p', 'left', '1 / 1'));
+  const ul = el('ul', 'roster me'), card = playerRow(row); card.classList.add('ballcard'); ul.appendChild(card);  /* #1450: the created player is his ball card (white, serif name, green condensed number), not a list row */ s.append(ul, placeBox(row), el('p', 'left', '1 / 1'));
   if (pid != null && (row.kind === 'bat' || row.kind === 'pit')) { const adv = el('details', 'adv'); adv.append(el('summary', null, '進階：經紀人設定'), agentSetBox({ api, key: store.get(), pid, kind: row.kind, storage: localStorage, isClosed })); s.append(adv); }   /* #795 part 5; #1449 F11: closed behind one 進階 line */
   s.hidden = false; $('maker').hidden = true; if ($('wiz')) $('wiz').classList.add('solo'); if ($('claim')) $('claim').hidden = true; if ($('mode')) $('mode').hidden = true; showPreview(specOfRow(row), `${row.player.name} #${row.player.num}`);
 }

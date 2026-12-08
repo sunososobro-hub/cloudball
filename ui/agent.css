@@ -181,3 +181,9 @@ a.btn.play-cta{display:inline-flex;align-items:center;text-decoration:none}
 .place-tomorrow{margin:8px 0 0;font-size:.95em;line-height:1.5}
 .adv{margin:12px 0}
 .adv>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+/* #1450 part 7: the created-player screen is his ball card: white, 12 px corners, serif name, condensed green number, dashed rule before the bars */
+#mine .roster.me{display:block}
+#mine .roster.me li.p.ballcard{padding:14px 14px 12px;border:1.5px solid var(--rule);border-radius:var(--r);background:var(--panel);box-shadow:none}
+#mine .ballcard .who b{font:900 var(--t2)/1.2 var(--serif)}
+#mine .ballcard .who .no{font:700 var(--t2)/1 var(--cond);color:var(--field)}
+#mine .ballcard .r{margin-top:10px;padding-top:10px;border-top:2px dashed var(--rule)}
