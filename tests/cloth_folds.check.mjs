@@ -4,7 +4,7 @@
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
-import {decodeClothFolds,growClothFolds} from '../render/cloth_folds.js';
+import {decodeClothFolds,growClothFolds,foldGainFrom,CLOTH_FOLD_GAIN,CLOTH_FOLD_GAIN_DEFAULT} from '../render/cloth_folds.js';
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),bad=[];
 const raw=Buffer.from(readFileSync(path.join(ROOT,'assets/players.b64.txt'),'utf8').trim(),'base64'),hl=raw.readUInt32LE(4);
 const H=JSON.parse(raw.toString('utf8',8,8+hl)),n=H.n;
@@ -33,5 +33,11 @@ if(h){
   if(growClothFolds(h,null,n)!==h)bad.push('growClothFolds without seams must return the heights unchanged');
   console.log(`cloth folds: ${nz.length} of ${n} vertices, max ${(maxA*1000).toFixed(1)} mm, p95 ${(p95*1000).toFixed(2)} mm`);
 }
+/* Part 26: ?foldgain= overrides the gain for look tuning; junk, negatives and > 8 fall back to the default; no location (node) = default */
+for(const [q,want] of [['?foldgain=3',3],['?foldgain=0',0],['?a=1&foldgain=1.5',1.5],['',CLOTH_FOLD_GAIN_DEFAULT],['?foldgain=',CLOTH_FOLD_GAIN_DEFAULT],
+  ['?foldgain=abc',CLOTH_FOLD_GAIN_DEFAULT],['?foldgain=-1',CLOTH_FOLD_GAIN_DEFAULT],['?foldgain=9',CLOTH_FOLD_GAIN_DEFAULT],[undefined,CLOTH_FOLD_GAIN_DEFAULT]])
+  if(foldGainFrom(q)!==want)bad.push(`foldGainFrom(${JSON.stringify(q)}) = ${foldGainFrom(q)}, want ${want}`);
+if(CLOTH_FOLD_GAIN!==CLOTH_FOLD_GAIN_DEFAULT)bad.push(`CLOTH_FOLD_GAIN without a page is ${CLOTH_FOLD_GAIN}, want the default ${CLOTH_FOLD_GAIN_DEFAULT}`);
+if(!(CLOTH_FOLD_GAIN_DEFAULT>=1&&CLOTH_FOLD_GAIN_DEFAULT<=4))bad.push(`default gain ${CLOTH_FOLD_GAIN_DEFAULT} is outside the part-26 sweep (1..4)`);
 if(bad.length){console.error('FAIL cloth_folds:\n- '+bad.join('\n- '));process.exit(1)}
 console.log('ok cloth_folds');

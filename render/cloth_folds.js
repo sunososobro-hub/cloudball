@@ -4,7 +4,15 @@
  * vertex attribute `clothFold`, so the jersey and pants show where the simulated cloth creased. Pure: no three.js, no DOM.
  * Format: base64 of 'CBF1', u32 vertex count, f32 metres per step, then one int8 per vertex. ?off=simfolds = the analytic folds only. */
 export const CLOTH_FOLD_ATTR = 'clothFold';
-export const CLOTH_FOLD_GAIN = 1;   /* sim heights as measured (p95 1 mm, max 5.5 mm on the normal build); the analytic bands keep their own amps */
+export const CLOTH_FOLD_GAIN_DEFAULT = 2;   /* part 26 sweep (render/shots/folds_p26_gain.jpg, swiftshader side close-up): x1 changes 147 px (reads as nothing), x2 1063 px
+                                              (belly / side creases read), x4 2142 px but the per-vertex height shows as facets; the analytic bands keep their own amps */
+/* ?foldgain=<0..8> overrides the gain for look tuning on a real GPU (part 26); anything else -> the default */
+export function foldGainFrom(search) {
+  let v = null; try { v = new URLSearchParams(search || '').get('foldgain') } catch (e) { return CLOTH_FOLD_GAIN_DEFAULT }
+  const g = v === null || v === '' ? NaN : Number(v);
+  return Number.isFinite(g) && g >= 0 && g <= 8 ? g : CLOTH_FOLD_GAIN_DEFAULT;
+}
+export const CLOTH_FOLD_GAIN = (() => { try { return foldGainFrom(location.search) } catch (e) { return CLOTH_FOLD_GAIN_DEFAULT } })();
 export const SIMFOLDS_OFF = (() => { try { return (new URLSearchParams(location.search).get('off') || '').split(',').includes('simfolds') } catch (e) { return false } })();
 
 /* b64 text -> Float32Array of n heights (m), or null when the file is missing, malformed or made for another vertex count */
