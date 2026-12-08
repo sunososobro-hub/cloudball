@@ -1,0 +1,51 @@
+/* #1421 part 16 (A, cloth folds): render/folds.js foldHeight as a TSL node, applied to the jersey and pants materials as a bump on the normal.
+ * Same bands and constants as folds.js (FOLD), evaluated per pixel on positionGeometry (the bind-pose position, so the folds ride the skinned
+ * body), then the normal is tilted by the screen-space slope of that height (Mikkelsen bump: dFdx/dFdy of height and view position, no UVs).
+ * The bump sits on top of the material's own normal (fabric weave normalMap when present). It fades out once a pixel covers more than a few
+ * millimetres, so the broadcast shot never shimmers. ?off=folds keeps today's materials. */
+import * as THREE from 'three/webgpu';
+import { FOLD } from './folds.js';
+
+export const FOLD_FADE = { from: .003, to: .009 };   /* metres per pixel: full bump below `from`, none above `to` (shortest fold wave .028 m) */
+const OFF = (() => { try { return (new URLSearchParams(location.search).get('off') || '').split(',').includes('folds') } catch (e) { return false } })();
+const TAU = 2 * Math.PI, DONE = new WeakSet();   /* a WeakSet, not userData: clones copy userData but not the node */
+
+/* bump(d, half) of folds.js: (1 - u^2)^2 inside |u| < 1, else 0 */
+const bumpN = (T, d, half) => { const u = T.div(d, half), w = T.max(T.sub(1, u.mul(u)), 0); return w.mul(w) };
+const side = (T, x, J, k) => T.select(x.lessThan(0), T.vec3(...J[k + 'L']), T.vec3(...J[k + 'R']));
+
+export function foldHeightNode(T, p, kind, J) {
+  const x = p.x, y = p.y, z = p.z;
+  if (kind === 'pants') {
+    const K = FOLD.knee, B = FOLD.brk, kn = side(T, x, J, 'kn'), a = T.atan(z.sub(kn.z), x.sub(kn.x)), ck = kn.y.add(K.up);
+    const hk = bumpN(T, y.sub(ck), K.half).mul(K.amp).mul(T.sin(y.sub(ck).mul(TAU / K.wave).add(T.sin(a).mul(K.twist))));
+    const hb = bumpN(T, y.sub(B.y), B.half).mul(B.amp).mul(T.sin(y.sub(B.y).mul(TAU / B.wave).add(T.cos(a).mul(B.twist))));
+    return hk.add(hb);
+  }
+  if (kind !== 'jersey') return T.float(0);
+  const W = FOLD.waist, P = FOLD.pit, S = FOLD.sleeve, pel = J.pelvis;
+  const y0 = pel[1] + W.from, y1 = pel[1] + W.to, mid = (y0 + y1) / 2, half = (y1 - y0) / 2;
+  const a = T.atan(z.sub(pel[2]), x.sub(pel[0])), rel = T.clamp(y.sub(y0).div(y1 - y0), 0, 1);
+  const hw = bumpN(T, y.sub(mid), half).mul(T.sub(1, rel.mul(.5))).mul(W.amp).mul(T.sin(a.mul(W.n).add(y.sub(y0).mul(W.skew))));
+  const sh = side(T, x, J, 'sh'), el = side(T, x, J, 'el'), ax = el.sub(sh), L2 = ax.dot(ax), t = p.sub(sh).dot(ax).div(L2);
+  const tm = (S.from + S.to) / 2, hs = bumpN(T, t.sub(tm), (S.to - S.from) / 2).mul(S.amp).mul(T.sin(t.mul(L2.sqrt()).mul(TAU / S.wave)));
+  const shx = T.abs(sh.x), ax0 = T.abs(x), ym = sh.y.sub((P.below - P.above) / 2), ih = (P.below + P.above) / 2;
+  const hp = bumpN(T, y.sub(ym), ih).mul(bumpN(T, shx.sub(ax0), shx.sub(P.inner))).mul(P.amp).mul(T.sin(y.add(ax0.mul(P.slope)).mul(TAU / P.wave)));
+  return hw.add(T.select(ax0.greaterThan(shx), hs, hp));
+}
+
+/* Normal (view space) = the material's own normal tilted by the fold height's screen-space slope */
+export function foldNormalNode(T, kind, J) {
+  const h = foldHeightNode(T, T.positionGeometry, kind, J), n = T.materialNormal, pos = T.positionView;
+  const dpx = T.dFdx(pos), dpy = T.dFdy(pos), mpp = T.max(T.length(dpx), T.length(dpy));
+  const hf = h.mul(T.sub(1, T.smoothstep(FOLD_FADE.from, FOLD_FADE.to, mpp)));
+  const r1 = T.cross(dpy, n), r2 = T.cross(n, dpx), det = T.dot(dpx, r1).mul(T.faceDirection);
+  const grad = T.sign(det).mul(r1.mul(T.dFdx(hf)).add(r2.mul(T.dFdy(hf))));
+  return T.normalize(T.abs(det).mul(n).sub(grad));
+}
+
+/* applyFolds(material, kind, J): once per material; later calls (or ?off=folds) do nothing. Returns true when the bump was added. */
+export function applyFolds(m, kind, J) {
+  if (OFF || !m || !J || DONE.has(m)) return false;
+  DONE.add(m); m.normalNode = foldNormalNode(THREE.TSL, kind, J); m.needsUpdate = true; return true;
+}
