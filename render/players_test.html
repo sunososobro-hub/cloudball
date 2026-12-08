@@ -55,7 +55,7 @@ footer input{flex:1;accent-color:var(--a);height:40px}
 <script type="module">
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { makePlayer, makeBat, makeKit, setKit, setCleats, setBeltLoops, setSlotPairs, setJerseyPants, setSoleJoin, BUILDS, loadPlayerAssets, loadClip, footDrift, rigFootDrift, headOf, headOfPlayer, HEAD_SHAPES, gearOf, HAIR_TONES, STUBBLE_BY_HAIR, EYE } from './players.js';
+import { makePlayer, makeBat, makeKit, setKit, setCleats, setBeltLoops, setSlotPairs, setJerseyPants, setSoleJoin, setSkinHair, BUILDS, loadPlayerAssets, loadClip, footDrift, rigFootDrift, headOf, headOfPlayer, HEAD_SHAPES, gearOf, HAIR_TONES, STUBBLE_BY_HAIR, EYE } from './players.js';
 import { restPose } from './rest.js';   /* #1421 part 2: standing with weight; ?plain = the old straight rest pose, for before/after */
 {
 
@@ -122,10 +122,11 @@ const KINDS = ['slim', 'normal', 'power', 'heavy'], XS = [-2.7, -.9, .9, 2.7], C
 /* #1421 part 4: the bench wears what the game wears. Fabric: game.js matDef (fabric_n / fabric_orm, repeat 5, normal .6, roughness in G)
    in a side kit (makeKit / setKit, road look: jersey in the team colour, grey pants, trim in color2), so weave, piping and letters show here too.
    Contact patch: game.js #132 (CS_R, CS_R_CROUCH, CS_PATCH_A, same radial falloff), one soft dark patch under each figure's feet.
-   ?off=fabric = plain colour bodies, ?off=cs = no patch, ?off=cleat = all-dark shoes (#1421 part 10), ?off=beltloops = belt without loops (#1421 part 17), ?off=slotpair = shoe/belt and eyes as separate draws (#1465) (before/after shots). */
+   ?off=fabric = plain colour bodies, ?off=cs = no patch, ?off=cleat = all-dark shoes (#1421 part 10), ?off=beltloops = belt without loops (#1421 part 17), ?off=slotpair = shoe/belt and eyes as separate draws (#1465), ?off=skinhair = hair as its own draw (#1465) (before/after shots). */
 const OFF = new Set((Q.get('off') || '').split(',').filter(Boolean));
 if (OFF.has('cleat')) setCleats(false);
 if (OFF.has('beltloops')) setBeltLoops(false);
+if (OFF.has('skinhair')) setSkinHair(false);   /* #1465 D1(b) step 5: hair as its own draw (before) */
 if (OFF.has('solejoin')) setSoleJoin(false);   /* #1465 D1(b) step 4: shoe sole as its own draw (before) */
 if (OFF.has('jerseypants')) setJerseyPants(false);   /* #1465 D1(b) step 3: jersey and pants as two draws (before) */
 if (OFF.has('slotpair')) setSlotPairs(false);   /* #1465 D1(b): shoe/belt and eye white/iris as separate draws (before) */
