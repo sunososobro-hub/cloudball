@@ -125,7 +125,7 @@ const GROUND_REF_FOV=42;/* #1420 part 9: = turf.js REF_FOV (lodDist) */
 const GROUND_FADE_NEAR=25,GROUND_FADE_FAR=70,GROUND_FADE_MAX=.85,GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
 /* #1420 part 12 (a): zoom-aware ground detail. The grass/dirt tiles (1024 px over 2.6 / 3.2 m) were sampled at a fixed scale, so under the
    broadcast lens (2-5 cm of ground per pixel) the GPU averaged 10-20 texels per pixel and the grain went to mush. Now the tile scale follows
-   the pixel footprint (fwidth of the ground position): level L = log2(footprint x GROUND_ZOOM_TEXEL x 1024 / tile m), clamped to
+   the pixel footprint (the finer of the two screen-axis derivatives of the ground position): level L = log2(footprint x GROUND_ZOOM_TEXEL x 1024 / tile m), clamped to
    0..GROUND_ZOOM_LMAX, the two neighbouring power-of-two scales blended by fract(L) (no pop), each level offset so they do not line up.
    A texel then always covers ~GROUND_ZOOM_TEXEL pixels: grain at every zoom and tier, and the finer level repeats only every 1000-2000 px (the coarser 2000-4000, offset), so no tile repeat lines up across
    a phone screen and the #132 anti-carpet fade can be lighter (GROUND_ZOOM_FADE_MAX). Close up (level 0) it is the real-size tile as before.
@@ -152,7 +152,7 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   /* Sample at two scales to reduce visible tiling */
   const gUV=w.div(2.6),gUV2=w.div(9.1).add(vec2(.37,.71)),dUV=w.div(3.2),dUV2=w.div(11.3).add(vec2(.13,.52));
   /* #1420 part 12: zs(T0) -> sample(name, srgb) at the footprint level for a tile of T0 m (see GROUND_ZOOM_TEXEL) */
-  const fp=TSL.max(TSL.max(TSL.fwidth(w.x),TSL.fwidth(w.y)),float(1e-5));
+  const fp=TSL.max(TSL.min(TSL.length(TSL.dFdx(w)),TSL.length(TSL.dFdy(w))),float(1e-5));/* the finer screen axis: on the grazing broadcast view the depth axis is many times coarser and scaling by it smeared the tile into streaks; anisotropic filtering covers that axis */
   const zs=T0=>{const L=tc(TSL.log2(fp.mul(GROUND_ZOOM_TEXEL*1024/T0)),0,GROUND_ZOOM_LMAX),lf=TSL.floor(L),t=TSL.fract(L),
       lvl=n=>w.div(TSL.exp2(n).mul(T0)).add(TSL.fract(vec2(n.mul(.37),n.mul(.71)))),u0=lvl(lf),u1=lvl(lf.add(1));
     return (name,srgb)=>mix(texture(tex(name,srgb),u0),texture(tex(name,srgb),u1),t)};
