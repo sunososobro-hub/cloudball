@@ -32,7 +32,11 @@ const sha = async k => [...new Uint8Array(await crypto.subtle.digest('SHA-256', 
 const BAT = { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look: { head: 3, skin: 2, hair: 5 }, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: 0 };
 const NOW = Date.UTC(2026, 11, 3, 4), COMMIT = 'a'.repeat(40);
 const k = key(); is('register', await call(agents.register, { k }), 201);
-is('create', await call(agents.create, { k, body: BAT }), 201);
+/* the first free name draw: a fixed draw 0 can meet a league player's name (409 name), which made this check flaky */
+const seed = sql.prepare('SELECT seed FROM agents WHERE id = ?').get(await sha(k)).seed >>> 0;
+const used = new Set(sql.prepare('SELECT name FROM players').all().map(r => r.name));
+let d = 0; while (d < 20 && used.has(drawName(seed, d))) d++;
+is('create', await call(agents.create, { k, body: { ...BAT, nameDraw: d } }), 201);
 const g = await call(guild.mine, { method: 'GET', k, path: '/api/guild' }); is('guild', g, 200);
 const t = g.body?.guild;
 if (!t || t.system !== true || !t.name || /創團/.test(t.name)) bad(`a fresh player must sit in a named 系統工會: ${JSON.stringify(t && { id: t.id, name: t.name, system: t.system })}`);
