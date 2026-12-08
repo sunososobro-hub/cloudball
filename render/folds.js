@@ -5,12 +5,15 @@
  * normal (TSL, dFdx/dFdy of this height), so the folds move with the skinned body and need no UVs (the default pack has none).
  * foldHeight(x, y, z, kind, J): kind 'pants' or 'jersey'; anything else -> 0. Bands are 0 outside their envelope, so skin and the cap never get any. */
 export const FOLD = {
-  knee: { up: .02, half: .09, wave: .034, twist: 1.1, amp: .003 },             /* pants: rings over the knee (centre = knee joint y + up) */
-  brk: { y: .34, half: .05, wave: .028, twist: 1.6, amp: .002 },               /* pants: small break where the pant meets the sock */
-  waist: { from: .11, to: .23, n: 9, skew: 14, amp: .0025 },                    /* jersey: vertical bunching above the belt (pelvis joint y + from..to) */
-  pit: { below: .26, above: .04, inner: .07, wave: .045, slope: .7, amp: .002 },  /* jersey: diagonal drape lines from the armpit down the side */
-  sleeve: { from: .06, to: .9, wave: .03, amp: .0015 },                         /* jersey: rings along the sleeve, fraction of shoulder -> elbow */
+  knee: { up: .02, half: .09, wave: .034, twist: 1.1, amp: .006 },             /* pants: rings over the knee (centre = knee joint y + up) */
+  brk: { y: .34, half: .05, wave: .028, twist: 1.6, amp: .004 },               /* pants: small break where the pant meets the sock */
+  waist: { from: .11, to: .23, n: 9, skew: 14, amp: .005 },                    /* jersey: vertical bunching above the belt (pelvis joint y + from..to) */
+  pit: { below: .26, above: .04, inner: .07, wave: .045, slope: .7, amp: .004 },  /* jersey: diagonal drape lines from the armpit down the side */
+  sleeve: { from: .06, to: .9, wave: .03, amp: .003 },                         /* jersey: rings along the sleeve, fraction of shoulder -> elbow */
 };
+/* #1421 part 18: amps doubled from the part-15 values (knee .003, brk .002, waist .0025, pit .002, sleeve .0015) after viewer shots
+ * (render/tools/fold_shot.py, render/shots/folds_p18_*.jpg): at x1 the bump moved 1028 / 1461 px of a 640 x 480 front / side frame and read as
+ * nothing; at x2 4106 / 3197 px, armpit drape and sleeve rings visible up close, no ringing. Broadcast distance: 0 px either way (FOLD_FADE). */
 /* Smooth bump: 1 at d = 0, 0 at |d| >= half, flat at both ends (no seam in the normal where a band stops) */
 export const bump = (d, half) => { const u = d / half; return u * u >= 1 ? 0 : (1 - u * u) ** 2 };
 const knee = (x, y, z, J) => { const s = x < 0 ? 'L' : 'R', k = J['kn' + s]; return { kx: k[0], ky: k[1], kz: k[2] } };
