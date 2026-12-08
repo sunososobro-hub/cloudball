@@ -3,7 +3,7 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { EDGE, EDGE_BAND, HERO_N, HERO_BAND, STRIP_HALF, edgeZone, placeEdge, gameTurf, GAME_TURF, edgeFor, gameGroundFade, GAME_GROUND_FADE, smooth, fieldKind, fieldDirt, fieldChalk, STRIPE_M, STRIPE_Z0, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
+import { EDGE, EDGE_BAND, HERO_N, HERO_BAND, STRIP_HALF, edgeZone, placeEdge, gameTurf, GAME_TURF, edgeFor, gameGroundFade, GAME_GROUND_FADE, smooth, fieldKind, fieldDirt, fieldChalk, STRIPE_M, STRIPE_Z0, groundZoom, GROUND_ZOOM, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 let zonesD = ''; const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
@@ -153,6 +153,18 @@ if (gameTurfNear(0, true) >= gameTurfNear(0, false)) b('phone game tufts not few
   if (fieldKind(30, -30.05) !== 'chalk' || fieldKind(30, -30.2) === 'chalk' || fieldKind(80, -80) === 'chalk' || fieldKind(1, 0) !== 'dirt') b('crisp chalk lines');
   for (let i = 0; i < 20; i++) { const z = STRIPE_Z0 + (i + .5) * STRIPE_M; if (z > -10) break; if (-z >= 106) continue; if (fieldKind(0, z) !== 'stripe' + (i % 2) && fieldKind(0, z) !== 'diamond' && fieldKind(0, z) !== 'dirt' && fieldKind(0, z) !== 'track') b(`mowing band ${i} at z ${z}`); }
   for (const [x, z] of [[0, -18.4 + 2.7], [0, -106]]) if (!(fieldDirt(x, z - .005) * fieldDirt(x, z + .005) < 0)) b(`dirt edge not sharp at ${x},${z}`); }
+// 12. #1420 part 12 (a): zoom-aware ground tile. For every pixel footprint from 0.5 mm to 40 cm (close-up to phone broadcast) the texel
+// covers GROUND_ZOOM.texel..2x screen pixels (never minified to mush, never more than 2x magnified) while the level is unclamped, the
+// finer level's tile repeat is never narrower than texel x tilePx / 2 pixels (the coarser one is 2x that, offset), and the scale is continuous across level changes.
+{ const Z = GROUND_ZOOM, lo = Z.texel * Z.tilePx / 2;
+  for (const tileM of [2.6, 3.2]) for (let e = Math.log2(5e-4); e <= Math.log2(.4); e += .01) {
+    const fp = 2 ** e, g = groundZoom(fp, tileM), tex = g.texelPx[0] * (1 - g.t) + g.texelPx[1] * g.t;
+    if (g.L > 0 && g.L < Z.lmax && !(tex >= Z.texel - 1e-6 && tex <= 2 * Z.texel + 1e-6)) b(`zoom texel ${tex.toFixed(2)} px at fp ${fp.toFixed(4)} m`);
+    if (g.L === 0 && !(g.texelPx[0] >= Z.texel - 1e-6)) b(`zoom close-up minified at fp ${fp}`);
+    if (g.L < Z.lmax && g.periodPx < lo - 1e-6) b(`zoom tile repeats every ${g.periodPx.toFixed(0)} px at fp ${fp.toFixed(4)} m`);
+    const a = groundZoom(fp * (1 - 1e-9), tileM), c = groundZoom(fp * (1 + 1e-9), tileM);
+    const sc = h => 2 ** h.lf * (1 - h.t) + 2 ** (h.lf + 1) * h.t; if (Math.abs(sc(a) - sc(c)) > 1e-5 * sc(a)) b(`zoom scale jumps at fp ${fp}`); }
+  const cfFp = .05, g = groundZoom(cfFp, 3.2); if (!(g.lf >= 4)) b(`phone broadcast footprint 5 cm should sample the dirt tile at >= 16x, got level ${g.L.toFixed(2)}`); }
 /* 12. part 11: the edge layer. Every tuft on grass inside its zone; the first HERO_N fill the hero zone (mound ring, home ring, mound-to-plate
    strip) at >= 100 per m2, the rest lie in the EDGE_BAND along a dirt edge at >= 80 per m2 for the desktop tier 0 count; same every load.
    Game counts: each tier's near + far + edge stays inside part 6's budget (old near + far of that tier), phone tier 1 draws the whole
