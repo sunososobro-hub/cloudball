@@ -2,7 +2,7 @@
  * in front of a fan sees view 0, behind it view IMP_VIEWS/2, and views step evenly around; variants are fixed per fan; the crowd mostly
  * never changes pose at rest (part 14, owner 12-08: sway, no jumping), stands ~IMP_STAND_HOT when excited, eased over ~IMP_EASE s, waves
  * are part of standing, more excitement never sits anyone down, the view is held near a boundary, and the render-target v runs down. static.mjs runs this file. Usage: node tests/crowd_imp.check.mjs */
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_EX, IMP_STAND_HOT, IMP_EASE, IMP_SWAY, IMP_VIEW_HOLD, atlasSize, atlasCell, viewIndex, viewHold, fanVariant, fanPose, easeExcite, fanSway, rtV, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx } from '../render/park_looks/crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_EX, IMP_STAND_HOT, IMP_EASE, IMP_SWAY, IMP_VIEW_HOLD, atlasSize, atlasCell, viewIndex, viewHold, fanVariant, fanPose, easeExcite, fanSway, rtV, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx, fanWeight, crowdOrder, FAN_NEAR, FAN_FAR, FAN_FAR_W } from '../render/park_looks/crowd_imp.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 const near = (a, c, e = 1e-9) => Math.abs(a - c) < e;
@@ -98,5 +98,17 @@ for (let f = 0; f < IMP_FIGS; f++) {
   const knee = (BODY.THIGH + .1) * s.k, reach = Math.sin(-w.arms[1][0]) * BODY.ARM_LEN * w.arms[1][1] * w.k;
   if (Math.max(kx * s.k, knee, reach) > IMP_CARD[0] / 2) b(`figure ${f}: knee ${knee.toFixed(2)} / hand ${reach.toFixed(2)} m leave the half card`);
 }
+/* #1465 B item 4: crowdOrder is a permutation whose prefix (tier / frame-guard density) keeps near fans and thins the far stands */
+let farKeep = 0;
+{ if (fanWeight(0, 30) !== 1 || fanWeight(0, -FAN_NEAR) !== 1 || !near(fanWeight(FAN_FAR, 0), FAN_FAR_W) || !near(fanWeight(0, 200), FAN_FAR_W)) b('fanWeight ends');
+  if (!(fanWeight(0, 80) < 1 && fanWeight(0, 80) > fanWeight(0, 100))) b('fanWeight not falling with distance');
+  let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  const N = 2000, xz = new Float32Array(N * 2); for (let i = 0; i < N; i++) { const far = i % 2, a = i * .37; xz.set([Math.sin(a) * (far ? 120 : 40), -Math.cos(a) * (far ? 120 : 40)], i * 2); }
+  const o = crowdOrder(xz, rnd);
+  if (o.length !== N || new Set(o).size !== N || o.some(i => !(i >= 0 && i < N))) b('crowdOrder not a permutation');
+  for (const k of [.6, .35]) { const pre = o.slice(0, Math.round(N * k)), f = pre.filter(i => i % 2).length / (N / 2), nr = pre.filter(i => !(i % 2)).length / (N / 2);
+    if (!(nr > f * 1.5)) b(`density ${k}: near kept ${nr.toFixed(2)}, far ${f.toFixed(2)}`); if (k === .35) farKeep = f; }
+  const all = new Float32Array(N * 2).fill(10), u = crowdOrder(all, rnd); if (new Set(u).size !== N) b('crowdOrder near-only not a permutation');
+}
 if (bad.length) { console.error('crowd_imp.check FAILED:\n' + bad.join('\n')); process.exit(1); }
-console.log(`crowd_imp.check ok: atlas ${A.w}x${A.h}, phone gutter ${bleedPx(IMP_CELL_PHONE).toFixed(1)} px, stand ${(100 * q).toFixed(1)}% quiet / ${(100 * h).toFixed(1)}% excited, no change at rest, ${(100 * front / N).toFixed(0)}% fronts at home`);
+console.log(`crowd_imp.check ok: atlas ${A.w}x${A.h}, phone gutter ${bleedPx(IMP_CELL_PHONE).toFixed(1)} px, stand ${(100 * q).toFixed(1)}% quiet / ${(100 * h).toFixed(1)}% excited, no change at rest, ${(100 * front / N).toFixed(0)}% fronts at home, far stands keep ${(100 * farKeep).toFixed(0)}% at density .35`);
