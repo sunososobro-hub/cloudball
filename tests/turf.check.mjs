@@ -3,7 +3,7 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { EDGE, EDGE_BAND, HERO_N, HERO_BAND, STRIP_HALF, edgeZone, placeEdge, gameTurf, GAME_TURF, edgeFor, gameGroundFade, GAME_GROUND_FADE, smooth, fieldKind, fieldDirt, fieldChalk, STRIPE_M, STRIPE_Z0, groundZoom, GROUND_ZOOM, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS, tuftGround, lumHex, FIELD_COL, GROUND_LD } from '../render/park_looks/turf.js';
+import { EDGE, EDGE_BAND, HERO_N, HERO_BAND, STRIP_HALF, edgeZone, placeEdge, gameTurf, GAME_TURF, edgeFor, gameGroundFade, GAME_GROUND_FADE, smooth, fieldKind, fieldDirt, fieldChalk, STRIPE_M, STRIPE_Z0, groundZoom, GROUND_ZOOM, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, FIG_BIN, FIG_HIDDEN, figCell, binFigs, figShadeBinned, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS, tuftGround, lumHex, FIELD_COL, GROUND_LD } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 let zonesD = ''; const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
@@ -133,7 +133,25 @@ if (gameTurfNear(0, true) >= gameTurfNear(0, false)) b('phone game tufts not few
   const many = packFigs(Array.from({ length: FIG_MAX + 5 }, (_, i) => [i, 0, .3, .45]));
   if (figShade(FIG_MAX + 2, 0, many) !== 1 || !near(figShade(FIG_MAX - 1, 0, many), .55)) b('packFigs does not drop figures past FIG_MAX');
   const reuse = packFigs([[1, 1, .3, .45]], packFigs([[9, 9, .3, .45], [5, 5, .3, .45]]));
-  if (figShade(5, 5, reuse) !== 1 || figShade(9, 9, reuse) !== 1) b('packFigs leaves stale figures in a reused buffer'); }
+  if (figShade(5, 5, reuse) !== 1 || figShade(9, 9, reuse) !== 1) b('packFigs leaves stale figures in a reused buffer');
+  /* #1465 B item 1: binned shade (what the tuft shader now does) equals the full loop for a game's 23 figures, including a crowd at
+     the plate (batter, catcher, ump, runner) straddling a cell corner; a 5th patch on one cell drops the weakest; outside the grid only
+     misses shade, never adds it */
+  const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(1465);
+  const plate = [[0, 0, .42, .45], [.3, .9, .42, .45], [-.4, 1.4, .3, .45], [1.1, .2, .3, .45]];
+  const game = packFigs([...plate, ...Array.from({ length: 19 }, () => [(rnd() - .5) * 120, -rnd() * 110, .3 + rnd() * .2, .3 + rnd() * .2])]);
+  const bins = binFigs(game);
+  if (bins.length !== FIG_BIN.n * FIG_BIN.n * FIG_BIN.slots) b('binFigs length');
+  let worst = 0, pts = 0;
+  for (let f = 0; f < 23; f++) for (let k = 0; k < 40; k++) { const o = f * FIG_FLOATS, a = rnd() * 6.283, d = rnd() * .7;
+    const x = game[o] + Math.cos(a) * d, z = game[o + 1] + Math.sin(a) * d; worst = Math.max(worst, Math.abs(figShadeBinned(x, z, game, bins) - figShade(x, z, game))); pts++; }
+  if (worst > 1e-6) b(`binned figure shade differs from the full loop by ${worst} over ${pts} points`);
+  const corner = packFigs(Array.from({ length: 5 }, (_, i) => [FIG_BIN.x0 + FIG_BIN.cell * 40 + .1 * i, FIG_BIN.z0 + FIG_BIN.cell * 40, .3, .2 + .05 * i]));
+  const cb = binFigs(corner), cell = figCell(FIG_BIN.x0 + FIG_BIN.cell * 40 + .2, FIG_BIN.z0 + FIG_BIN.cell * 40 + .2);
+  if ([...cb.subarray(cell * FIG_BIN.slots, cell * FIG_BIN.slots + FIG_BIN.slots)].sort().join() !== '1,2,3,4') b('a full cell does not keep its strongest patches');
+  const far = packFigs([[FIG_BIN.x0 - 50, 0, .3, .45]]), fb = binFigs(far);
+  if (fb.some(v => v !== FIG_HIDDEN) || figShadeBinned(FIG_BIN.x0 - 50, 0, far, fb) !== 1) b('a figure outside the bin grid is binned');
+  if (figShadeBinned(0, 0, packFigs([]), binFigs(packFigs([]))) !== 1) b('empty bins shade'); }
 /* 10. part 9: game ground detail fade is zoom-aware: the centre-field pitch camera (112 m, 5.5 deg) keeps the mound and plate detail
    (raw distance flattened them to the max), the wide high-home shot (55 deg) fades exactly as before, never more */
 { const raw = d => GAME_GROUND_FADE.max * smooth(GAME_GROUND_FADE.near, GAME_GROUND_FADE.far, d);

@@ -238,6 +238,37 @@ export function packFigs(list, out = new Float32Array(FIG_MAX * FIG_FLOATS)) {
   for (let i = 0; i < FIG_MAX; i++) { const f = list[i], on = f && f[2] > 0 && f[3] > 0; out.set(on ? f : [0, 0, 1, 0], i * FIG_FLOATS); }
   return out;
 }
+/* #1465 B item 1: the tuft vertex shader looped over all FIG_MAX figures (a distance each, every vertex of every tuft). Now a
+ * FIG_BIN.n^2 grid of FIG_BIN.cell m cells over the tuft reach holds, per cell, the indices of up to FIG_BIN.slots figures whose
+ * patch box touches it (FIG_HIDDEN = empty slot: the shader's figure array has one extra always-hidden entry there). The shader reads
+ * its cell (one nearest texel, RGBA8 = 4 slots) and loops over those 4 only. A full cell keeps its strongest patches (alpha, then
+ * radius); a tuft outside the grid reads the nearest edge cell, which can only miss shade, never add it (the distance test stays). */
+export const FIG_BIN = { cell: 4, n: 64, x0: -128, z0: -168, slots: 4 };   /* covers x -128..128, z -168..88: NEAR / FAR reach */
+export const FIG_HIDDEN = FIG_MAX;
+export const figCell = (x, z) => { const { cell, n, x0, z0 } = FIG_BIN, c = v => Math.max(0, Math.min(n - 1, Math.floor(v / cell)));
+  return c(z - z0) * n + c(x - x0); };
+export function binFigs(figs, out = new Uint8Array(FIG_BIN.n * FIG_BIN.n * FIG_BIN.slots)) {
+  const { cell, n, x0, z0, slots: S } = FIG_BIN, w = i => i === FIG_HIDDEN ? -1 : figs[i * FIG_FLOATS + 3] * 1e3 + figs[i * FIG_FLOATS + 2];
+  out.fill(FIG_HIDDEN);
+  for (let i = 0; i < FIG_MAX; i++) {
+    const o = i * FIG_FLOATS, x = figs[o], z = figs[o + 1], r = figs[o + 2];
+    if (!(r > 0 && figs[o + 3] > 0)) continue;
+    const ix0 = Math.max(0, Math.floor((x - r - x0) / cell)), ix1 = Math.min(n - 1, Math.floor((x + r - x0) / cell));
+    const iz0 = Math.max(0, Math.floor((z - r - z0) / cell)), iz1 = Math.min(n - 1, Math.floor((z + r - z0) / cell));
+    for (let j = iz0; j <= iz1; j++) for (let k = ix0; k <= ix1; k++) {
+      const b = (j * n + k) * S; let lo = 0;
+      for (let s = 1; s < S; s++) if (w(out[b + s]) < w(out[b + lo])) lo = s;
+      if (w(i) > w(out[b + lo])) out[b + lo] = i;
+    }
+  }
+  return out;
+}
+/* what the shader computes: figShade over the figures binned in (x, z)'s cell only */
+export function figShadeBinned(x, z, figs, bins) {
+  const S = FIG_BIN.slots, b = figCell(x, z) * S, sub = new Float32Array(S * FIG_FLOATS);
+  for (let s = 0; s < S; s++) { const i = bins[b + s]; sub.set(i === FIG_HIDDEN ? [0, 0, 1, 0] : figs.subarray(i * FIG_FLOATS, i * FIG_FLOATS + FIG_FLOATS), s * FIG_FLOATS); }
+  return figShade(x, z, sub);
+}
 
 /* ---- zoom-aware game ground detail (#1420 part 9) ----
  * game.js fades the ground's fine albedo/normal detail toward flat by eye distance (#132: GROUND_FADE 25..70 m, max .85). By raw
