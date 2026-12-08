@@ -5,7 +5,7 @@
  * The dark --sb-* / --win vars are the front page's ink bar and its ticket-yellow score (home.css). The 3D views play.html / park.html do not link this file (A2 game entry is part 5). */
 :root{color-scheme:light;
   --paper:#f2eee3;--card:#fbf9f3;--ink:#26231e;--field:#2c5a43;--field-edge:#1c3b2c;--stub:#e0ab35;--rule:#d6cfbe;--soft-ink:#6d675c;
-  --bg:var(--paper);--panel:#fff;--glass:var(--card);--muted:var(--soft-ink);--soft:var(--soft-ink);--line:var(--rule);--line2:rgba(38,35,30,.07);
+  --bg:var(--paper);--panel:#fff;--glass:var(--card);--muted:var(--soft-ink);--soft:var(--soft-ink);--line:var(--rule);--line2:rgba(38,35,30,.07);--tint:rgba(44,90,67,.12);--tint-lo:rgba(44,90,67,.03);--shade:rgba(38,35,30,.18);--shade-lo:rgba(38,35,30,.07);
   --gold:var(--field);--accent:var(--field);--on-accent:var(--paper);--r:12px;--tc:#fff;
   --sans:'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif;--serif:'Noto Serif TC','Songti TC','PMingLiU',serif;--cond:'Barlow Condensed','Noto Sans TC',sans-serif;
   --nf:var(--cond);--hf:var(--serif);
