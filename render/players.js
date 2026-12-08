@@ -16,7 +16,12 @@
  * With the inner mirror, get the world release point from f.handWorld(1), not the old pitchTipAt +x formula.
  */
 import * as THREE from 'three/webgpu';
-import { ROSTERS } from '../league/players.js';   /* #207: ages pick who gets the old skin map */
+import { ROSTERS } from '../league/players.js';
+/* #1421 part 16: cloth fold bump on the kit jersey and pants (?off=folds); loaded beside this module, a figure made before it lands has no folds */
+/* #1421 part 17: belt loops (render/belt_loops.js, pure layout); ?off=beltloops or setBeltLoops(false) = plain belt as before */
+let LOOPS = null, beltLoopsOn = true; import('./belt_loops.js').then(M => { LOOPS = M }).catch(err => console.warn('belt loops off', err));
+export function setBeltLoops(on) { beltLoopsOn = !!on }
+let FOLDS = null; import('./folds_tsl.js').then(M => { FOLDS = M }).catch(err => console.warn('cloth folds off', err));   /* #207: ages pick who gets the old skin map */
 
 /* ---------- Dimensions (unscaled body coordinates, aligned with the old block figure) ---------- */
 export const REF_H = 1.86;               /* Top-of-head height when unscaled; a player of height h is scaled by h/REF_H */
@@ -310,12 +315,15 @@ function makeHelmet(mat) {
   const flap = new THREE.Mesh(new THREE.SphereGeometry(.05, 10, 8), mat); flap.scale.set(.5, 1, 1); flap.position.set(.11, .07, -.005);   /* A right-handed batter's ear flap faces the pitcher (local +x) */
   g.add(shell, brim, flap); return g;
 }
+let GLOVE_LEATHER = null;
 function makeGlove(leather) {
   const g = new THREE.Group();
-  const pad = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), leather); pad.scale.set(.038, .115, .085); pad.position.set(0, -.07, .02);
-  const thumb = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), leather); thumb.scale.set(.03, .06, .03); thumb.position.set(.012, -.03, .09); thumb.rotation.x = -.5;
+  /* #1465 D1(b): pad and thumb share the leather, so they are one baked geometry (one draw per pass); the web keeps its own colour */
+  GLOVE_LEATHER = GLOVE_LEATHER || (() => { const o = new THREE.Object3D(), bake = (geo, s, p, rx = 0) => { o.scale.set(...s); o.position.set(...p); o.rotation.set(rx, 0, 0); o.updateMatrix(); return geo.applyMatrix4(o.matrix) };
+    return mergeIndexed([bake(new THREE.SphereGeometry(1, 14, 10), [.038, .115, .085], [0, -.07, .02]), bake(new THREE.SphereGeometry(1, 10, 8), [.03, .06, .03], [.012, -.03, .09], -.5)]) })();
+  const pad = new THREE.Mesh(GLOVE_LEATHER, leather);
   const web = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), stdMat(0x5a3a1c, .7)); web.scale.set(.02, .05, .045); web.position.set(.025, -.14, .07);
-  g.add(pad, thumb, web); return g;
+  g.add(pad, web); return g;
 }
 export function makeBat(color = 0xc9a06a) {
   /* Handle at the origin, growing along +y (same as the bat inside the old batPivot) */
@@ -738,7 +746,9 @@ function realAsset(build, head = 0) {
     if (Math.abs(y - NUM_FRONT.y) < .025 && Math.abs(Math.abs(x) - Math.abs(NUM_FRONT.x)) < .03) fnumZ = Math.max(fnumZ, z);
   }
   hb.pts = new Float32Array(pts);
-  const A = { key, geo, J, head: hb, backZ, logoZ, fnumZ }; PACK.geos.set(key, A); return A;
+  const bp = [], seen = new Set();   /* #1421 part 17: this build's belt band vertices, for the loops */
+  for (const [start, count, name] of PACK.groups) if (name === 'belt') for (let k = start; k < start + count; k++) { const v = PACK.IX[k]; if (!seen.has(v)) { seen.add(v); bp.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]) } }
+  const A = { key, geo, J, head: hb, backZ, logoZ, fnumZ, belt: new Float32Array(bp) }; PACK.geos.set(key, A); return A;
 }
 /* =====================================================================
  * Faces (#151, first PR): head shapes + painted face detail, all code-generated (0 bytes added).
@@ -936,10 +946,32 @@ export function hairParts(A, style, capOff = false) {
 }
 const HAIR_LINE = .035, HAIR_CROWN = .006, HAIR_FIT = .006;   /* #744 hairline above the eye line (m), crown margin, extra width so the dome clears the scalp */
 let HAIR_RING = null, HAIR_BALL = null, HAIR_DOME = null;
+/* #1465 D1(b): the parts of one style share the hair material, so they are baked into one geometry (cached per body and style): one draw per pass
+   instead of one per part, same picture (each part keeps its scale and position; normals go through the same transform). */
+const hairGeoCache = new Map();
+/* Indexed geometries with position / normal / uv -> one (no addon import: tests load this file with a stubbed THREE) */
+export function mergeIndexed(list) {
+  const n = list.reduce((a, q) => a + q.attributes.position.count, 0), ni = list.reduce((a, q) => a + q.index.count, 0);
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2), I = new Uint32Array(ni); let v = 0, k = 0;
+  for (const q of list) {
+    const a = q.attributes; P.set(a.position.array, v * 3); N.set(a.normal.array, v * 3); U.set(a.uv.array, v * 2);
+    const ix = q.index.array; for (let i = 0; i < ix.length; i++) I[k + i] = ix[i] + v; v += a.position.count; k += ix.length;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setIndex(new THREE.BufferAttribute(I, 1)); return g;
+}
+export function hairGeometry(A, style, capOff = false) {
+  const key = A.key + ':' + style + ':' + (capOff ? 1 : 0); if (hairGeoCache.has(key)) return hairGeoCache.get(key);
+  HAIR_RING = HAIR_RING || new THREE.CylinderGeometry(1, 1, 1, 24, 1, true, HAIR_ARC[0], HAIR_ARC[1]); HAIR_BALL = HAIR_BALL || new THREE.SphereGeometry(1, 12, 8); HAIR_DOME = HAIR_DOME || new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  const o = new THREE.Object3D(), parts = hairParts(A, style, capOff).map(q => {
+    o.scale.set(...q.s); o.position.set(...q.p); o.updateMatrix();
+    return (q.shape === 'ring' ? HAIR_RING : q.shape === 'dome' ? HAIR_DOME : HAIR_BALL).clone().applyMatrix4(o.matrix);
+  });
+  const geo = parts.length ? mergeIndexed(parts) : null; parts.forEach(q => q.dispose()); hairGeoCache.set(key, geo); return geo;
+}
 function hairMeshes(A, style, mat, capOff = false) {
-  const out = []; HAIR_RING = HAIR_RING || new THREE.CylinderGeometry(1, 1, 1, 24, 1, true, HAIR_ARC[0], HAIR_ARC[1]); HAIR_BALL = HAIR_BALL || new THREE.SphereGeometry(1, 12, 8); HAIR_DOME = HAIR_DOME || new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-  for (const q of hairParts(A, style, capOff)) { const m = new THREE.Mesh(q.shape === 'ring' ? HAIR_RING : q.shape === 'dome' ? HAIR_DOME : HAIR_BALL, mat); m.scale.set(...q.s); m.position.set(...q.p); m.castShadow = true; out.push(m) }
-  return out;
+  const geo = hairGeometry(A, style, capOff); if (!geo) return [];
+  const m = new THREE.Mesh(geo, mat); m.castShadow = true; return [m];
 }
 function fitCapGeometry(A, kind) {
   const J = A.J, hb = A.head, N = J.neck, eyeY = J.eyeL[1];
@@ -1173,6 +1205,7 @@ function makeRealPlayer(opts, A) {
   if (sk) skin = sk;
   const mesh = new THREE.SkinnedMesh(A.geo, kit ? [kit.jersey, kit.pants, skin, dark, kit.sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), kit.trim, kit.belt, soleMaterial()]
     : [jersey, pants, skin, dark, sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), jersey, dark, soleMaterial()]);
+  if (FOLDS && kit && J && J.knL && J.shL && J.elL) { FOLDS.applyFolds(kit.jersey, 'jersey', J); FOLDS.applyFolds(kit.pants, 'pants', J) }   /* #1421 part 16 */
   bodyVertexColors(mesh.material);
   mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh);
   g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
@@ -1253,7 +1286,17 @@ function makeRealPlayer(opts, A) {
       if (G.elbow === i + 1) put(new THREE.CylinderGeometry(ARM_GEAR.padR * lk, ARM_GEAR.padR * .8 * lk, len * ARM_GEAR.padLen, ARM_GEAR.seg), pad, ARM_GEAR.padAt, ARM_GEAR.padFwd);
     }
   };
-  placeDeco();
+  /* #1421 part 17: belt loops in the pants colour on the pelvis bone, laid out per build from this build's belt band (render/belt_loops.js) */
+  const loopMeshes = [];
+  const placeBeltLoops = () => {
+    for (const m of loopMeshes.splice(0)) m.parent.remove(m);
+    if (!LOOPS || !beltLoopsOn || !A.belt) return; const mat = kit ? kit.pants : pants, pv = J.pelvis;
+    for (const L of LOOPS.beltLoops(A.belt)) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(L.w, L.h, L.d), mat); m.position.set(L.x - pv[0], L.y - pv[1], L.z - pv[2]); m.rotation.y = L.ry;
+      m.castShadow = true; bones[B.pelvis].add(m); loopMeshes.push(m);
+    }
+  };
+  placeDeco(); placeBeltLoops();
   const dressSync = s => {   /* Every sync: follow the kit's team logo and the back number (game.js sets numMesh directly) */
     deco.scale.x = capLogo.scale.x = s;
     const lg = kit && kit.logo; chestLogo.visible = !!lg && !gearOn; capLogo.visible = !!lg; if (lg) chestLogo.material = capLogo.material = lg;
@@ -1303,7 +1346,7 @@ function makeRealPlayer(opts, A) {
     setThrows(t) { if (opts.role === 'batter' || t === f.throws) return; f.throws = throws = t; f.mirrored = mirrored = t === 'R'; mir.scale.x = mirrored ? -1 : 1 },
     /* Change build: same skeleton (joint points are identical across builds), swap the geometry (cached), rebuild the cap for the new head, scale to that build's height */
     setBuild(build, height, head = 0) { const k = buildKey(build) + ':' + (height || '') + ':' + head; f.buildArgs = [build, height, head]; if (f.buildKey === k) return; f.buildKey = k;
-      f.applySkin(); A = realAsset(build, head); mesh.geometry = A.geo; putHead(headKind); placeDeco(); placeGear(); gearHead = head; putHair(head); placeArmGear(); placeLegStyle(); if (ownHair) hair.color.setHex(hairColorOf(head)); bd.h = height || buildHeight(build); f.k = bd.h / REF_H; body.scale.setScalar(f.k) },
+      f.applySkin(); A = realAsset(build, head); mesh.geometry = A.geo; putHead(headKind); placeDeco(); placeBeltLoops(); placeGear(); gearHead = head; putHair(head); placeArmGear(); placeLegStyle(); if (ownHair) hair.color.setHex(hairColorOf(head)); bd.h = height || buildHeight(build); f.k = bd.h / REF_H; body.scale.setScalar(f.k) },
   };
   f.buildKey = buildKey(opts.build || 'normal') + ':' + (opts.height || '') + ':0'; f.buildArgs = [opts.build || 'normal', opts.height, 0];
   /* #207: the skin slot follows SKIN.full and the map of this head index; rebuild = same build again on the new (UV) pack */

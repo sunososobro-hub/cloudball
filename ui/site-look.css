@@ -10,7 +10,7 @@
   --sans:'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif;--serif:'Noto Serif TC','Songti TC','PMingLiU',serif;--cond:'Barlow Condensed','Noto Sans TC',sans-serif;
   --nf:var(--cond);--hf:var(--serif);
   --t1:33px;--t2:22px;--t3:17px;--t4:16px;--t5:13px;
-  --hero-bg:var(--panel);--sb-bg:var(--ink);--sb-line:rgba(242,238,227,.2);--sb-ink:var(--paper);--win:var(--stub)}
+  --err:#a62b1f;--hero-bg:var(--panel);--sb-bg:var(--ink);--sb-line:rgba(242,238,227,.2);--sb-ink:var(--paper);--win:var(--stub)}
 html{font:400 var(--t4)/1.65 var(--sans)}
 body{background:var(--paper)}
 h1,h2,h3{font-family:var(--serif);font-weight:900}
@@ -59,3 +59,7 @@ input[type=text],select{background:#fff;color:var(--ink);border:1.5px solid var(
 .star{border-color:var(--field);border-left-color:var(--field);background:linear-gradient(90deg,rgba(44,90,67,.12),rgba(44,90,67,.03))}
 .top h1,.sitebar h1{color:var(--ink)}
 .agent-entry a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1.5px solid var(--field);border-radius:var(--r);background:transparent;color:var(--field);font:700 var(--t5)/1 var(--sans);text-decoration:none}
+
+/* #1449 F8: 解約 on its own row, apart from 換球員, the one danger button */
+.me .switch,.me .release{margin:14px 0 0}.me .release{margin-top:28px;display:flex;align-items:center;gap:8px}
+button.danger{border-color:var(--bad,#a3322b);color:var(--bad,#a3322b)}

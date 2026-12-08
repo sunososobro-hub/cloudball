@@ -1,48 +1,48 @@
-/* Fan agent page (agent.html, #179). Builds on ui/guide.css (night palette, .p rows). Phone first: one column, 44 px targets. */
+/* Fan agent page (agent.html, #179). Builds on ui/guide.css + ui/site-look.css (the one paper look, #1450 part 6: tokens only, no colour of its own). Phone first: one column, 44 px targets. */
 html[data-site="production"] .dev-only{display:none!important}
 .prod-note{display:none;width:min(100%,980px);margin:24px auto;padding:12px;border:1px dashed var(--line);border-radius:10px;color:var(--muted)}
 html[data-site="production"] .prod-note{display:block}
 main{--tc:var(--gold)}
 main section{margin-top:26px}
-main h2{margin:0 0 10px;font-size:20px}
+main h2{margin:0 0 10px;font-size:var(--t3)}
 .status{margin:14px 0 0;color:var(--muted)}
-.status.err{color:#b3261e}
+.status.err{color:var(--err)}
 .field{margin:0 0 16px;padding:0;border:0}
-.field>legend,.field>label.t{display:block;margin:0 0 6px;padding:0;color:var(--muted);font-size:13px;letter-spacing:.15em}
+.field>legend,.field>label.t{display:block;margin:0 0 6px;padding:0;color:var(--muted);font-size:13px;letter-spacing:.04em}
 .chips,.seg{display:flex;flex-wrap:wrap;gap:8px}
-.chip,.seg button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--glass);color:var(--ink);font:600 15px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
-.chip[aria-pressed="true"],.seg button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:#fff}
+/* chips: outline pill, selected = ink (the shape and colours come from ui/site-look.css) */
+.chip,.seg button{min-height:44px;min-width:44px;padding:0 14px;cursor:pointer}
 .chips.nums .chip{min-width:44px;padding:0 8px}
 .chips.place{flex-direction:column}.chips.place .chip{text-align:left;padding:10px 14px}
 .place-now{margin:12px 0}
 .namebox{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
-.namebox b{font-size:30px;letter-spacing:.08em}
+.namebox b{font:900 var(--t1)/1.2 var(--serif);letter-spacing:.04em}
 .pts{display:grid;gap:2px}
 .pt{display:grid;grid-template-columns:3em 1fr 3ch;align-items:center;gap:10px;min-height:44px}
 .pt input[type=range]{width:100%;height:44px;accent-color:var(--gold)}
-.pt output{text-align:right;font-weight:600}
-.left{margin:4px 0 0;color:var(--muted);font-size:13px}
+.pt output{text-align:right;font:700 var(--t3)/1 var(--cond)}
+.left{margin:4px 0 0;color:var(--muted);font-size:var(--t5)}
 .left.ok{color:var(--gold)}
 .need{margin:2px 0 6px}
 .need:empty{display:none}
 .me{margin-bottom:8px}
 /* the live preview (#189): sticky at the top, about 40 % of the screen height, so it stays in view while the sliders are used */
-.stage{position:relative;margin:0;height:52vh;height:52svh;min-height:300px;max-height:480px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:radial-gradient(ellipse at 50% 85%,#232b3a,#0c0f16 75%)}
+.stage{position:relative;margin:0;height:52vh;height:52svh;min-height:300px;max-height:480px;border:1.5px solid var(--rule);border-radius:12px;overflow:hidden;background:radial-gradient(ellipse at 50% 85%,var(--field),var(--field-edge) 75%)}
 .stage[hidden]{display:none}
-.stage-sil{position:absolute;inset:0;margin:auto;height:78%;fill:#2a3242;opacity:.9}
+.stage-sil{position:absolute;inset:0;margin:auto;height:78%;fill:var(--paper);opacity:.18}
 .stage.live .stage-sil,.stage.dead .stage-sil{display:none}
 .stage.dead .stage-sil{display:block;opacity:.35}
 .stage-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}
 .stage-bar{position:absolute;left:0;right:0;bottom:0;z-index:2;display:none;flex-direction:column;gap:6px;padding:0 8px 8px}   /* #597: the bar sits below the canvas (ui/agent-preview.js size() leaves its height out of the canvas), above it in z-order */
 .stage.live .stage-bar{display:flex}
 .stage-ctl{display:flex;justify-content:center;gap:8px}
-.stage-ctl button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:#0c0f16cc;color:inherit;font:inherit;font-size:14px;cursor:pointer}
+.stage-ctl button{min-height:44px;padding:0 14px;border:1.5px solid var(--rule);border-radius:999px;background:var(--field-edge);color:var(--paper);font:inherit;font-size:var(--t5);cursor:pointer}
 .stage-kit{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
-.stage-kit button{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:999px;background:#0c0f16cc;color:inherit;font:inherit;font-size:13px;cursor:pointer}
-.stage-kit button[aria-pressed=true]{border-color:#8ab4ff;background:#1b2a4acc}
-.stage-note{position:absolute;left:0;right:0;bottom:10px;margin:0;padding:0 14px;text-align:center;color:var(--muted);font-size:13px}
-.stage-cap{position:absolute;left:0;right:0;top:8px;margin:0;padding:0 14px;text-align:center;font-size:14px;font-weight:600;pointer-events:none;text-shadow:0 1px 3px #000}
-.roster .see{margin-left:auto;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--glass);color:var(--ink);font:600 14px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
+.stage-kit button{min-height:44px;padding:0 10px;border:1.5px solid var(--rule);border-radius:999px;background:var(--field-edge);color:var(--paper);font:inherit;font-size:var(--t5);cursor:pointer}
+.stage-kit button[aria-pressed=true]{border-color:var(--stub);background:var(--field)}
+.stage-note{position:absolute;left:0;right:0;bottom:10px;margin:0;padding:0 14px;text-align:center;color:var(--paper);font-size:var(--t5)}
+.stage-cap{position:absolute;left:0;right:0;top:8px;margin:0;padding:0 14px;text-align:center;font-size:var(--t5);font-weight:700;pointer-events:none;text-shadow:0 1px 3px #000a}
+.roster .see{margin-left:auto;min-height:44px;padding:0 12px;font-size:var(--t5)}
 .roster li.p[aria-current="true"]{outline:1px solid var(--gold)}
 /* wide screens (#197): the page may use up to 1600 px, but the forms stay one readable column; the free-agent list takes three columns */
 @media(min-width:1000px){
@@ -83,43 +83,42 @@ main h2{margin:0 0 10px;font-size:20px}
 .card .chips{gap:6px}
 .card .need{margin:2px 0 0}
 
-/* #1137 part 1 (A2): player card on the left, one step at a time on the right. Mock colours: navy var(--field), crimson var(--field), page var(--card), card inner var(--field-edge) / var(--field-edge) */
+/* #1137 part 1 (A2): player card on the left, one step at a time on the right. #1450 part 6: the card is a ball card (white, 12 px corners, the picture inside with 7 px corners, name in serif, numbers in condensed green) */
 .wiz{display:block;width:min(100%,1100px);margin:10px auto 0}
 .wiz[hidden]{display:none}
-.pcard{position:relative;z-index:5;padding:8px;border-radius:14px;background:var(--field);color:#fff}
-.pcard .stage{height:40vh;height:40svh;min-height:200px;max-height:480px;border:0;border-radius:10px;background:var(--field-edge)}
-.pcard .stage-ctl button,.pcard .stage-kit button{border:1px solid var(--rule);background:var(--field);color:#fff}
+.pcard{position:relative;z-index:5;padding:8px;border:1.5px solid var(--rule);border-radius:12px;background:var(--panel);color:var(--ink)}
+.pcard .stage{height:40vh;height:40svh;min-height:200px;max-height:480px;border:0;border-radius:7px;background:var(--field-edge)}
+.pcard .stage-ctl button,.pcard .stage-kit button{border:1.5px solid var(--rule);background:var(--field);color:#fff}
 .pcard .stage-kit button[aria-pressed=true]{background:var(--field);border-color:#fff}
 .pcard .stage-cap{color:#fff}
 .pc-info{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:8px 4px 2px}
 .pc-top{position:relative}
-.pc-badge{position:absolute;top:8px;right:8px;z-index:3;min-width:52px;padding:3px 10px 4px;border-radius:8px;background:var(--field);color:#fff;text-align:center;line-height:1}
+.pc-badge{position:absolute;top:8px;right:8px;z-index:3;min-width:52px;padding:3px 10px 4px;border-radius:7px;background:var(--field);color:#fff;text-align:center;line-height:1}
 .pc-badge[hidden]{display:none}
-.pc-badge span{display:block;font-size:11px;letter-spacing:.15em;margin-bottom:2px}
-.pc-badge b{font-size:30px;font-weight:700}
+.pc-badge span{display:block;font-size:var(--t5);letter-spacing:.04em;margin-bottom:2px}
+.pc-badge b{font:700 var(--t1)/1 var(--cond)}
 .pc-stats{display:none;margin:12px 0 0;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.pc-stat{padding:6px 8px;border-radius:6px;background:var(--field-edge)}
-.pc-stat dt{font-size:12px;color:var(--rule)}.pc-stat dd{margin:0;font-size:22px;font-weight:700;line-height:1.1}
+.pc-stat{padding:6px 8px;border-radius:7px;background:var(--card)}
+.pc-stat dt{font-size:var(--t5);color:var(--soft-ink)}.pc-stat dd{margin:0;font:700 var(--t2)/1.1 var(--cond);color:var(--field)}
 .pcard .stage-cap{text-shadow:0 1px 3px #000a}
-.pc-name{font-size:18px;font-weight:800;letter-spacing:.08em}
-.pc-meta{font-size:13px;color:var(--rule)}
-.wiz-main{margin-top:12px;padding:16px;border-radius:18px;background:#fff;color:var(--ink);--ink:var(--ink);--muted:var(--soft-ink);--line:var(--rule);--glass:#fff;--gold:var(--field);display:flex;flex-direction:column;gap:14px}
+.pc-name{font:900 var(--t3)/1.3 var(--serif);letter-spacing:.04em}
+.pc-meta{font-size:var(--t5);color:var(--soft-ink)}
+.wiz-main{margin-top:12px;padding:16px;border:1.5px solid var(--rule);border-radius:12px;background:var(--panel);color:var(--ink);--muted:var(--soft-ink);--line:var(--rule);--glass:var(--panel);--gold:var(--field);display:flex;flex-direction:column;gap:14px}
 .wiz-main[hidden]{display:none}
-.wiz-main .chip[aria-pressed="true"],.wiz-main .seg button[aria-pressed="true"]{border-color:var(--field);background:var(--field);color:#fff}
-.wiz-main input[type=text]{box-sizing:border-box;width:100%;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:10px;font:600 16px 'Noto Sans TC',system-ui,sans-serif;color:var(--ink);background:#fff}
-.wiz-kick{font-size:13px;font-weight:700;color:var(--field);letter-spacing:.12em}
-.wiz-main h2{margin:0;font-size:24px;letter-spacing:.08em}
+.wiz-main input[type=text]{box-sizing:border-box;width:100%;min-height:48px;padding:0 14px;border:1.5px solid var(--rule);border-radius:8px;font:500 var(--t4) var(--sans);color:var(--ink);background:#fff}
+.wiz-kick{font-size:var(--t5);font-weight:700;color:var(--field);letter-spacing:.04em}
+.wiz-main h2{margin:0;font-size:var(--t2);letter-spacing:.02em}
 .wiz-pills{display:none;list-style:none;margin:0;padding:0;gap:8px}
 .wiz-pills li{flex:1 1 0}
-.wiz-pills button{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;font:700 14px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
-.wiz-pills .done{background:var(--field);border-color:var(--field);color:#fff}
-.wiz-pills .cur{background:var(--field);border-color:var(--field);color:#fff}
-.wiz-pills .later{background:#fff;color:var(--soft-ink)}
+.wiz-pills button{width:100%;min-height:44px;border:1.5px solid var(--rule);border-radius:99px;font:700 var(--t5)/1 var(--sans);cursor:pointer}
+.wiz-pills .done{background:var(--panel);border-color:var(--field);color:var(--field)}
+.wiz-pills .cur{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.wiz-pills .later{background:var(--panel);color:var(--soft-ink)}
 .wiz-step[hidden]{display:none}
-.wiz-nav{display:flex;gap:12px;flex-wrap:wrap;margin-top:auto;padding-top:14px}
+.wiz-nav{display:flex;gap:12px;flex-wrap:wrap;margin-top:auto;padding-top:14px;border-top:2px dashed var(--rule)}
 .wiz-nav .btn:not(.ghost){flex:1 1 200px}
 .infos{display:grid;gap:10px;margin-top:10px}
-.infos .need{margin:0;padding:12px 14px;border-radius:10px;background:var(--card)}
+.infos .need{margin:0;padding:12px 14px;border-radius:7px;background:var(--card)}
 .infos .need:empty{display:none}
 .fine{margin:8px 0}.fine summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}
 .need .chip{margin-left:8px}
@@ -130,7 +129,7 @@ main h2{margin:0 0 10px;font-size:20px}
   .pcard{position:sticky;top:8px;padding:14px}  /* sticky only beside the steps; on a phone it scrolls with the page (#1294) */
   .pcard .stage{padding-top:520px}
   .pc-stats{display:grid}
-  .pc-info{display:block;padding:12px 2px 0}.pc-name{font-size:30px;letter-spacing:.15em}
+  .pc-info{display:block;padding:12px 2px 0}.pc-name{font-size:var(--t1);letter-spacing:.04em}
   .wiz-main{margin-top:0;padding:26px 30px}
   .wiz-pills{display:flex;grid-column:1/-1}
   .wiz-main{display:flex}
@@ -142,16 +141,16 @@ main h2{margin:0 0 10px;font-size:20px}
 .pos-wrap>.card{flex:0 1 440px;min-width:0;width:100%;padding:0;border:0}
 .pos-wrap>.card>legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .pos-side{flex:1 1 220px;min-width:0}
-.hand-t{margin:0 0 6px;color:var(--muted);font-size:13px;letter-spacing:.15em}
-.field-pos{position:relative;height:300px;border-radius:14px;background:#dcebdd;overflow:hidden}
-.field-dia{position:absolute;left:50%;top:136px;width:130px;height:130px;margin-left:-65px;border-radius:6px;background:#dcc9a2;transform:rotate(45deg)}
-.field-pos .fp{position:absolute;transform:translateX(-50%);min-width:64px;padding:0 8px;border-radius:22px;background:#fff;color:var(--ink);font-size:14px;white-space:nowrap}
-.field-pos .fp[aria-pressed="true"]{background:var(--field);color:#fff}
+.hand-t{margin:0 0 6px;color:var(--muted);font-size:var(--t5);letter-spacing:.04em}
+.field-pos{position:relative;height:300px;border-radius:12px;background:rgba(44,90,67,.14);overflow:hidden}
+.field-dia{position:absolute;left:50%;top:136px;width:130px;height:130px;margin-left:-65px;border-radius:6px;background:rgba(224,171,53,.38);transform:rotate(45deg)}
+.field-pos .fp{position:absolute;transform:translateX(-50%);min-width:64px;padding:0 8px;border-radius:22px;background:var(--panel);color:var(--ink);font-size:var(--t5);white-space:nowrap}
+.field-pos .fp[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .fp-cf{left:50%;top:8px}.fp-lf{left:17%;top:54px}.fp-rf{left:83%;top:54px}
 .fp-ss{left:33%;top:112px}.fp-2b{left:67%;top:112px}
 .fp-3b{left:16%;top:178px}.fp-1b{left:84%;top:178px}
 .fp-c{left:50%;top:246px}.fp-p{left:50%;top:180px}.fp-dh{left:84%;top:246px}
-@media(min-width:900px){.field-pos{height:330px}.field-dia{top:150px;width:150px;height:150px;margin-left:-75px}.field-pos .fp{min-width:76px;padding:0 14px;font-size:15px}
+@media(min-width:900px){.field-pos{height:330px}.field-dia{top:150px;width:150px;height:150px;margin-left:-75px}.field-pos .fp{min-width:76px;padding:0 14px;font-size:var(--t5)}
   .fp-cf{top:14px}.fp-lf{left:12%;top:58px}.fp-rf{left:88%;top:58px}.fp-ss{top:124px}.fp-2b{top:124px}.fp-3b{left:13%;top:200px}.fp-1b{left:87%;top:200px}.fp-c{top:270px}.fp-p{top:203px}.fp-dh{left:87%;top:270px}}
 
 /* #1152: the card grows (420 px from 900 px); the preview gets the freed height (390 px: 48svh, desktop: 520 px) and the buttons sit in ONE wrapping row under it, inside the card, never on the figure.
@@ -162,9 +161,9 @@ main h2{margin:0 0 10px;font-size:20px}
 .pcard .stage-sil{height:78%}
 /* the 創團 link: a small outlined button, no dark block of the old palette */
 .agent-entry{margin:6px 0 0}
-.agent-entry .agent-guild{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--field);border-radius:10px;background:#fff;color:var(--field);font-weight:700;text-decoration:none}
+.agent-entry .agent-guild{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1.5px solid var(--field);border-radius:var(--r);background:transparent;color:var(--field);font-weight:700;text-decoration:none}
 /* #1153: pitcher's 球種 */
-.pc-pitches{margin:8px 0 0;font-size:14px;font-weight:600}
+.pc-pitches{margin:8px 0 0;font-size:var(--t5);font-weight:700}
 .chip:disabled{opacity:.75;cursor:default}
 .pitch-line{font-weight:600}
 .place-lacks{margin:6px 0 0;font-size:.9em;opacity:.75}
@@ -178,3 +177,7 @@ main h2{margin:0 0 10px;font-size:20px}
 .pad-hint { min-height: 1.4em; }
 /* #1449 F1: 「打友誼賽」 is a link styled as the primary button */
 a.btn.play-cta{display:inline-flex;align-items:center;text-decoration:none}
+
+.place-tomorrow{margin:8px 0 0;font-size:.95em;line-height:1.5}
+.adv{margin:12px 0}
+.adv>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}

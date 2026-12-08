@@ -115,8 +115,6 @@ body.cmp-open{padding-bottom:calc(50vh + 24px)}
 @media(min-width:1000px){
   body.wide{padding-inline:max(12px,env(safe-area-inset-left))}
   body.wide .top,body.wide main,body.wide #staff,body.wide #box,body.wide footer{width:min(100%,1600px)}
-  .pair .roster,.pair .sortbar{display:none}
-  .pair .tblw{display:block}
   .crew{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 }
 /* both groups side by side only when each table has room (a whole team in one screen on a 1900 px desktop) */
@@ -197,3 +195,18 @@ details.empty{padding:0 12px}details.empty summary{justify-content:flex-start}
 /* #1380 part 3: 熱身 season numbers on the 名鑑 (cards: a row under the bars; table: three columns after 潛力) */
 .roster .st{display:flex;gap:14px;margin:6px 0 0;padding:0;font-size:13px;color:var(--muted)}.roster .st span{display:flex;flex-direction:column;line-height:1.2}.roster .st small{font-size:11px}.roster .st b{font-weight:700;color:var(--ink)}
 .blk h3 .warm{font-size:12px;font-weight:600;color:var(--muted)}.tbl td.stc{text-align:right}
+
+/* #1455 part 6: layer one = one row per player (rank, name, bar on the 1-100 scale, 綜合); the card opens in place (.pcard). Phones and mid widths; the wide table is unchanged. */
+.roster>.p{padding:0;gap:0}
+.prow{display:grid;grid-template-columns:2ch minmax(0,1fr) minmax(56px,30%) 3.2ch;align-items:center;gap:10px;width:100%;min-height:47px;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--ink);font:600 15px 'Noto Sans TC',system-ui,sans-serif;text-align:left;cursor:pointer}
+.prow .rk{color:var(--muted);font-size:14px;text-align:right}
+.prow>b:not(.num){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.prow .pbar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.prow .pbar i{display:block;height:100%;border-radius:4px}
+.prow .ov{font-size:20px;text-align:right}
+.prow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.pcard{display:grid;gap:6px;padding:4px 12px 10px;border-top:1px solid var(--line)}
+.pcard[hidden]{display:none}
+
+/* #1455 part 7: from 1000 px the same rows in two columns (one open card at a time per list); the dense table is no longer shown, the sort bar does its sorting. */
+@media(min-width:1000px){.pair .tblw{display:none}.pair .roster{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;align-items:start}.pair .sortbar{display:flex}}
