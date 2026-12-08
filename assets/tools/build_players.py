@@ -1,10 +1,13 @@
 """Convert a MakeHuman (CC0 assets) body into a cloudball glb: 24 bones (the old 16 plus chest, clavicles, forearm twist, toes, head), separate materials for jersey/pants/socks/shoes/skin/hair/eyes.
-Usage: python3 build_players.py <makehuman repo path> <output folder>, then run python3 glb2gltf.py in.glb out.gltf.json on each glb (artifacts cannot hold .glb)
+Usage: python3 build_players.py <makehuman repo path> <output folder> [--no-cloth] (the cloth pass needs bpy), then run python3 glb2gltf.py in.glb out.gltf.json on each glb (artifacts cannot hold .glb)
 Asset licence: the MakeHuman base mesh, targets and default rig/weights are all CC0 (see LICENSE.ASSETS.md in that repo).
 A sparse clone must include makehuman/data/3dobjs, rigs, targets/macrodetails, targets/stomach, targets/torso."""
 import sys, json, struct, re, numpy as np
 
+CLOTH = '--no-cloth' not in sys.argv; sys.argv = [x for x in sys.argv if x != '--no-cloth']
 MH, OUT = sys.argv[1], sys.argv[2]
+if CLOTH:
+    sys.path.insert(0, __import__('os').path.dirname(__file__)); from cloth_pass import cloth_settle
 D = MH + '/makehuman/data/'
 REF_H = 1.86            # Top-of-head height of the unscaled body (matches players.js)
 JERSEY_PUFF, PANTS_PUFF = .02, .018
@@ -393,6 +396,8 @@ def build(kind):
     shY = (J['shL'][1] + J['shR'][1]) / 2; spZ = J['spine'][2]
     bridge(Ps, tors, (0., spZ), beltY + BELT_H, shY - DRAPE_TOP + BRIDGE_TOP)
     drape(Ps, tors, lambda y: (0., spZ), shY - DRAPE_TOP, beltY + BELT_H + DRAPE_TUCK, beltY + BELT_H, DRAPE_SLOPE)
+    # #1421 part 22: Blender cloth pass on the jersey torso (cloth_pass.py), push-out only; --no-cloth = the old file
+    if CLOTH: print(kind, 'cloth max out', round(cloth_settle(Ps, P, fc, tors, (0., spZ), shY - DRAPE_TOP, beltY + BELT_H + DRAPE_TUCK), 4), 'm')
     for sd in ('L', 'R'):
         sl = np.array([i for i in range(n) if i in vm and 0 in vm[i] and vm[i] <= {0, 2} and dom[i] == BI['sh' + sd]], int)
         if len(sl): sleeve(Ps, sl, np.array([vm[i] == {0, 2} for i in sl]), J['sh' + sd], J['el' + sd], SLEEVE_T)
