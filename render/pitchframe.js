@@ -3,7 +3,9 @@
  * about 14 % of the screen height. On a portrait screen the auto seat becomes a low camera behind the umpire looking out at the mound:
  * the batter-catcher-umpire group fills the middle band of the frame (at least PORTRAIT_GROUP_MIN of its height), the pitcher stands
  * above them, and the ball's flight runs between the two. Camera only: no event timing, no pose, no engine input (rules 10 and 12).
- * Landscape keeps the seat it was given. render/game.js loads this by dynamic import; `?off=portraitcam` keeps the old shot. */
+ * Landscape (part 4): the same centre-field telecast seat on a tighter lens, aimed lower so the pitcher and the plate group sit in the
+ * middle of the frame instead of its lower half (batter about 24 % of the height, was 17 %), all of them above the player bar and the scorebug. render/game.js loads this by dynamic import;
+ * `?off=portraitcam` keeps the old portrait shot, `?off=widecam` the old landscape lens. */
 export const PORTRAIT_MAX_ASPECT = 1;                        /* width / height below this is a portrait screen */
 export const PORTRAIT_CAM = [0, 3.4, 11.5];                  /* m: behind the umpire (2.6 m back), in front of the backstop net (20 m) */
 export const PORTRAIT_AIM = [0, -2.6, -12];                  /* m: a look-down direction (below the dirt on purpose) that puts the plate
@@ -11,11 +13,21 @@ export const PORTRAIT_AIM = [0, -2.6, -12];                  /* m: a look-down d
 export const PORTRAIT_FOV = 38;                              /* deg, vertical; a 390 x 844 screen sees about 18 deg across */
 export const PORTRAIT_GROUP_MIN = 1 / 3;                     /* the plate group's share of the frame height the owner asked for */
 export const PORTRAIT_FLOOR = -.4;                           /* screen y (-1 bottom): figures stay above the lower 30 %, where the HUD sits */
+export const LANDSCAPE_FOV = 4;                              /* deg, vertical; the telecast seat had 5.5 */
+export const LANDSCAPE_AIM_Y = -.8;                          /* m at the plate: below the dirt on purpose, lifts the pitcher's feet clear of the bottom HUD */
+export const LANDSCAPE_FLOOR = -.55;                         /* screen y: the player bar and the scorebug fill the band under this on an 844 x 390 screen */
+export const LANDSCAPE_TOP = .8;                             /* screen y: the corner buttons sit above this */
 const SHOT = Object.freeze({ x: PORTRAIT_CAM[0], y: PORTRAIT_CAM[1], z: PORTRAIT_CAM[2], tx: PORTRAIT_AIM[0], ty: PORTRAIT_AIM[1], tz: PORTRAIT_AIM[2],
   fov: PORTRAIT_FOV, cam: true, auto: true, portrait: true });
 export const isPortrait = aspect => typeof aspect === 'number' && aspect > 0 && aspect < PORTRAIT_MAX_ASPECT;
-/* The seat to draw: the portrait shot when `seat` is the auto broadcast seat and the screen is upright, else `seat` itself. */
-export function pitchSeat(seat, aspect) { return seat && seat.auto && isPortrait(aspect) ? SHOT : seat; }
+const WIDE = new WeakMap();
+const wideOf = seat => { let w = WIDE.get(seat); if (!w) { w = Object.freeze({ ...seat, ty: LANDSCAPE_AIM_Y, fov: LANDSCAPE_FOV, wide: true }); WIDE.set(seat, w); } return w; };
+/* The seat to draw: for the auto broadcast seat the portrait shot on an upright screen, the tighter telecast lens on a landscape one
+ * (unless `wide` is false); any other seat, or no usable aspect, is `seat` itself. The same seat object comes back every frame. */
+export function pitchSeat(seat, aspect, wide = true) {
+  if (!seat || !seat.auto || !(aspect > 0)) return seat;
+  return isPortrait(aspect) ? SHOT : wide && !seat.portrait ? wideOf(seat) : seat;
+}
 /* Where a world point lands on screen for a seat (pinhole camera, level horizon, vertical fov): [x, y] in -1..1 when on screen, null behind.
  * For checks and probes; game.js aims the real camera with the same eye, target and fov. */
 export function project(seat, aspect, p) {
