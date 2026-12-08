@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 /* ui/pick_end.js (#1207 part 4): the end-of-game line of a 預測. Fails when: a pick does not survive the play.html link (pickParam -> parsePick,
  * including ids with a dot like runs-over-8.5); a bad id / p is accepted; a team pick is judged wrong (win, lose, runs over / under, exact line is not over
  * and not under); a player pick is judged at all (the nightly recompute reads those); the line lacks 今晚結算入帳; no pick gives a line. */
-import { pickParam, parsePick, judge, endLine, sideOf, finalOf, lastRecord, lastText, pickEntry, resultShown } from '../ui/pick_end.js';
+import { pickParam, parsePick, judge, endLine, sideOf, finalOf, lastRecord, lastText, pickEntry, resultShown, stampBase } from '../ui/pick_end.js';
 import { view } from '../ui/site/me.js';
 import * as ENGINE from '../engine/index.js';
 import { friendlyOpening } from '../league/friendly.js';
@@ -64,6 +64,25 @@ for (const seed of [7, 1207, 99]) {
   if (!withIt.includes('last-pick') || !withIt.includes('猜中了') || withIt.indexOf('last-pick') > withIt.indexOf('<dl>')) fail('我的 does not show the last result above the numbers');
   if (without.includes('last-pick')) fail('我的 shows a result line with no record');
   if (view({ players: P, lastPick: { id: '<b>', mine: 1, theirs: 0, hit: true } }, 'b1').includes('<b>')) fail('record id not escaped');
+}
+
+/* #1449 part 9 (F3 growth): his numbers stamped at the first 我的 visit after the game, then what went up since.
+ * Fails when: a record is stamped twice or without a player / id; a gain is not named with its ability and amount; a drop or no change reads as growth;
+ * another player's stamp counts; the line still says 今晚結算 once a gain shows, or drops it before. */
+{
+  const L = { pow: '力量', eye: '選球', con: '打擊' };
+  const r = lastRecord({ id: 'win', p: 0.5 }, S(3, 2)), p0 = { overall: 50, abilities: { con: 40, pow: 55, eye: 48, pot: 70 } };
+  const st = stampBase(r, p0, 'b1');
+  if (!st || st.base.ovr !== 50 || st.base.ab.pow !== 55 || 'pot' in st.base.ab || st.base.id !== 'b1') fail('stampBase: ' + JSON.stringify(st));
+  if (stampBase(st, p0, 'b1') !== null || stampBase(r, null, 'b1') !== null || stampBase(r, p0, '') !== null || stampBase(null, p0, 'b1') !== null) fail('stamped twice / without player or id');
+  const p1 = { overall: 51, abilities: { con: 39, pow: 57, eye: 49, pot: 72 } };
+  const t = lastText(st, p1, L, 'b1');
+  if (!/力量 \+2/.test(t) || !/選球 \+1/.test(t) || !/綜合 \+1/.test(t) || /打擊/.test(t) || /潛力|pot/.test(t) || /今晚結算/.test(t) || !/猜中了/.test(t)) fail('growth line: ' + t);
+  if (!/今晚結算/.test(lastText(st, p0, L, 'b1')) || !/今晚結算/.test(lastText(st, { overall: 49, abilities: { con: 30 } }, L, 'b1'))) fail('no gain / a drop reads as growth');
+  if (!/今晚結算/.test(lastText(st, p1, L, 'b2')) || !/今晚結算/.test(lastText(r, p1, L, 'b1'))) fail('another player or an unstamped record shows growth');
+  const P = { b1: { name: 'A', role: 'B', age: 20, overall: 51, tier: 3, team: null, place: 'second', pos: 'SS', abilities: { pow: 57 } } };
+  const html = view({ players: P, lastPick: st }, 'b1');
+  if (!/長打 \+2/.test(html) || !/綜合 \+1/.test(html)) fail('我的 does not show the growth since the game');
 }
 
 /* #1449 part 4 (F4): a pick game opens on the highlights with the result at their end; other links keep the usual buttons. */

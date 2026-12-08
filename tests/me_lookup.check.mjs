@@ -11,7 +11,7 @@ const KEY = 'cloudball.myPlayerId';
 const row = (id, name) => ({ id, kind: 'bat', player: { name, num: 7, age: 20, pos: 'SS', hand: 'R', place: 'free' }, ratings: { ovr: 55, con: 50, pow: 50, eye: 50, spd: 50, arm: 50 } });
 const src = readFileSync(new URL('../ui/site-page.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '').replace(/Promise\.all\(\[[\s\S]*$/, '')
   + '\nglobalThis.T = { ready: () => { loaded = true; }, loadMine, id: () => myId, data: () => data };';
-const prefix = "const TRAIN_FILE = '', mountTrain = () => {}, DATA_FILES = {}, MY_PLAYER_KEY = 'cloudball.myPlayerId', TABS = [['me', 'x']], combine = () => ({ players: {} }), seasonLabel = () => '', SEEN_KEY = 'cloudball.rollSeen.', lastRoll = () => 0, CLIPS_KEY = 'c.', readBook = () => null, sampleOr = () => null, mirrorMyId = (s, x) => x, PREVIEW_NOTE = '';\n";
+const prefix = "const TRAIN_FILE = '', mountTrain = () => {}, DATA_FILES = {}, MY_PLAYER_KEY = 'cloudball.myPlayerId', TABS = [['me', 'x']], combine = () => ({ players: {} }), seasonLabel = () => '', SEEN_KEY = 'cloudball.rollSeen.', lastRoll = () => 0, CLIPS_KEY = 'c.', readBook = () => null, sampleOr = () => null, mirrorMyId = (s, x) => x, PREVIEW_NOTE = '', stampBase = () => null;\n";
 async function run({ store, known = {}, answer }) {
   const calls = [], els = {};
   const elOf = id => els[id] || (els[id] = { innerHTML: '', addEventListener() {}, querySelector: () => null });
