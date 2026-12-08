@@ -46,3 +46,6 @@
 #mine .choice{display:grid;gap:8px;margin:12px 0 4px}#mine .choice-row{align-items:center;gap:6px}#mine .choice-title{min-width:40px;font-size:var(--t5);font-weight:700;color:var(--muted)}
 #mine .choice .chip{min-height:44px;padding:0 12px;border-radius:99px;background:var(--panel);color:var(--ink)}#mine .choice .chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .choice-bars{display:grid;gap:4px}.choice-bars .choice-bar{display:grid;grid-template-columns:auto 44px 1fr auto;align-items:center;gap:6px}.choice-bars progress{width:100%}
+/* #1449 F5: a member's page folds everything after the 友誼賽 block into one closed <details> */
+#mine .member-more{margin-top:22px;padding-top:14px;border-top:1px solid var(--card)}
+#mine .member-more>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;letter-spacing:.08em}
