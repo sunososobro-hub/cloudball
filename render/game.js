@@ -417,7 +417,7 @@ function updateBlades(){const cp=camera.getWorldPosition(_cw),dir=camera.getWorl
     im.setMatrixAt(n,_bm.compose(_bp,_bqq,_bs));const v=.8+hash2(i,j,k+13)*.45;im.setColorAt(n,_bc.setRGB(.085*v,.26*v,.055*v));n++}
   im.count=n;im.instanceMatrix.needsUpdate=true;im.instanceColor.needsUpdate=true}
 /* #1420 part 6: real grass on the game ground (render/park_looks/turf_mesh.js, the look B1 tufts): near + far instanced tuft layers on the
-   field map's grass, count by tier (turf.js gameTurfNear: tier 0 start, tier 1 minimum, lower none). While they draw, the close-up blades
+   field map's grass, count by tier (turf.js gameTurf, part 11: plus the dense edge band and mound-to-plate strip; tiers 0-1 draw, lower none). While they draw, the close-up blades
    above stay hidden. Zoom-aware (uLod = lodDist(1, fov)), so the centre-field pitch camera sees mound-to-plate grass as near grass.
    Root/tip colour from the field map's grass stripe (#317a36); part 7: the park's turf uniforms (turfU, applyTurf) recolour them too, and warmUp compiles them. `?off=grass` (dev) = today's ground. */
 const REAL_GRASS_SRGB=0x317a36,IS_MOBILE_TURF=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches;let realGrass=null;
@@ -431,8 +431,8 @@ const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_loo
 const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
   if(!groundN)return;const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb),isG=F?F.isGrass:TSL.smoothstep(.02,.12,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
   build(F?F.rgb:base.rgb,isG,TSL.mix(v.dirt,v.grass,isG));m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
-function updateRealGrass(){if(!realGrass)return false;const {M,G}=realGrass,n=M.gameTurfNear(gfxTier,IS_MOBILE_TURF);
-  if(n!==realGrass.n){realGrass.n=n;G.set(n);G.group.visible=n>0}if(n<=0)return false;G.uLod.value=M.lodDist(1,camera.fov);return true}
+function updateRealGrass(){if(!realGrass)return false;const {M,G}=realGrass,c=M.gameTurf(gfxTier,IS_MOBILE_TURF),n=c.near+c.far+c.edge;/* part 11: edge band + hero zone (turf.js GAME_TURF) */
+  if(n!==realGrass.n){realGrass.n=n;G.set(c.near,c.far,c.edge);G.group.visible=n>0}if(n<=0)return false;G.uLod.value=M.lodDist(1,camera.fov);return true}
 
 /* ---------- Post-processing: AO (contact shadows) + bloom + vignette + FXAA; lightweight version for the WebGL fallback or phones ---------- */
 const HQ=(window.FORCE_HQ||!!(renderer.backend&&renderer.backend.isWebGPUBackend))&&!/Mobi|Android/i.test(navigator.userAgent);
