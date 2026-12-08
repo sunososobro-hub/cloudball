@@ -1,7 +1,9 @@
-/* 首頁 tab (#358, layout #1025): the league front page. Pure: data in, HTML string out. Real data only; a block with no data is left out, nothing is invented.
- * Order: scoreboard hero (latest game) with the one primary button 進球場, 試跑 panel, 戰績, four team cards, latest game videos, join card.
+/* 首頁 tab (#358, layout #1025, look #1450 part 2): the league front page. Pure: data in, HTML string out. Real data only; a block with no data is left out, nothing is invented.
+ * Order: first screen (#1450 A1: a ticket for tonight's game, the visitor's ball card or the 建立我的球員 card, one headline, the one primary button 進球場
+ * and one secondary), 我的球員 strip (only with a player), scoreboard (latest game), 試跑 panel, 戰績, four team cards, latest game videos, join card.
  * Every other link sits below the hero (owner #1025). Records and strength are display summaries of the published files (rule 10). */
-import { esc, safeUrl, empty, teamOf, teamName, teamCss, tierOneRows, meanOverall, bestOf, logoImg } from './shared.js';
+import { esc, safeUrl, empty, teamOf, teamName, teamCss, tierOneRows, meanOverall, bestOf, logoImg, pos } from './shared.js';
+import { FRIENDLY_HREF, FRIENDLY_CTA } from '../friendly_cta.js';
 import { replayLink, GAME_PAGE } from './games.js';
 import { AGENT_PAGE } from './me.js';
 import { seasonAt, health, nightDate } from '../../league/season_site.js';
@@ -22,16 +24,41 @@ export function standings(d) {
 }
 
 /* the one primary button on the page (#1025): the replay target of the newest game, else the game page */
-const goButton = g => `<p class="acts"><a class="btn go" href="${esc((g && replayLink(g.replay)) || GAME_PAGE)}">進球場</a></p>`;
-/* scoreboard hero (#1025): two rows like a broadcast score bug, away on top; the winner's row is marked */
+const goHref = g => (g && replayLink(g.replay)) || GAME_PAGE;
+/* scoreboard of the newest game (#1025): two rows like a broadcast score bug, away on top; the winner's row is marked. Below the first screen since #1450 part 2 */
 function hero(d, g) {
   const [h, a] = g.score, win = Number(h) > Number(a) ? g.home : Number(a) > Number(h) ? g.away : '';
-  const row = (id, score) => `<div class="sb-row${id === win ? ' win' : ''}">${logoImg(id, 128, 'lg', teamName(d, id), true)}<span class="sd"><b class="tn">${esc(teamName(d, id))}</b><span class="rc">${recText(teamOf(d, id), d) || '&nbsp;'}</span></span><b class="sc num">${esc(score)}</b></div>`;
-  return `<section class="hero" aria-label="最新一場"><p class="eyebrow">${g.date ? esc(g.date) : ''}<span class="fin">終</span></p><div class="sb">${row(g.away, a)}${row(g.home, h)}</div>${goButton(g)}</section>`;
+  const row = (id, score) => `<div class="sb-row${id === win ? ' win' : ''}">${logoImg(id, 128, 'lg', teamName(d, id))}<span class="sd"><b class="tn">${esc(teamName(d, id))}</b><span class="rc">${recText(teamOf(d, id), d) || '&nbsp;'}</span></span><b class="sc num">${esc(score)}</b></div>`;
+  return `<section class="hero" aria-label="最新一場"><p class="eyebrow">${g.date ? esc(g.date) : ''}<span class="fin">終</span></p><div class="sb">${row(g.away, a)}${row(g.home, h)}</div></section>`;
 }
-/* no finished game yet: the hero still carries 進球場 */
-const stage = () => `<section class="stage" aria-label="進球場"><p class="eyebrow">雲端職棒</p>${goButton(null)}</section>`;
-const joinCard = () => `<section class="join" aria-label="加入聯盟"><span class="jic" aria-hidden="true">⚾ ＋</span><p class="acts"><a class="btn ghost" href="${esc(AGENT_PAGE)}">我的球員</a></p></section>`;
+
+/* #1450 part 2, first screen (A1 票根與球卡): one picture (ticket + ball card), one headline, one primary button.
+ * Ticket = tonight's first 熱身賽季 pairing (date in condensed digits, no score: the night is not over); no pairing tonight -> no ticket (the scoreboard below has the last game). */
+export const HEADLINE = ['養一個球員，', '每晚看他上場。'], MAKE_PLAYER = '建立我的球員', MY_PLAYER = '我的球員';
+function ticket(d) {
+  const s = d.trial && d.today ? seasonAt(d.trial, d.today) : null, t = s && s.state !== 'over' && s.tonight.length ? s.tonight[0] : null;
+  if (!t) return '';
+  const side = id => `<span>${logoImg(id, 128, 'lg', teamName(d, id), true)}${esc(teamName(d, id))}</span>`;
+  return `<div class="ticket"><small>今晚</small><b class="num">${esc(nightDate(d.trial.start, s.day).replace('-', '/'))}</b><span class="vs">${side(t.away)}${side(t.home)}</span><hr><em>熱身賽</em></div>`;
+}
+/* the visitor's ball card (white, 12 px corners; turned in the hero only); no player -> the 建立我的球員 card (an icon only: the button below names it) */
+function ballCard(d, myId) {
+  const p = myId != null && myId !== '' && d.players ? d.players[myId] : null;
+  if (!p) return `<div class="bcard make" aria-hidden="true"><span class="pic"><b>＋</b></span><span class="nm"><b>⚾</b></span></div>`;
+  return `<div class="bcard" role="img" aria-label="${esc(p.name)}"><span class="pic" style="--tc:${teamCss(p.team)}"><b class="num">${p.num != null ? esc(p.num) : '—'}</b></span><span class="nm"><b>${esc(p.name)}</b><span class="num">${esc(p.overall)}</span></span><span class="pos">${pos(p)}</span></div>`;
+}
+function front(d, g, myId) {
+  const mine = myId != null && myId !== '' && d.players && d.players[myId];
+  const alt = mine ? `<a class="btn alt" href="#me">${MY_PLAYER}</a>` : `<a class="btn alt" href="${esc(AGENT_PAGE)}">${MAKE_PLAYER}</a>`;
+  return `<section class="front" aria-label="首頁"><div class="pin">${ticket(d)}${ballCard(d, myId)}</div><h1 class="head">${HEADLINE[0]}<br>${HEADLINE[1]}</h1><p class="acts cta"><a class="btn go" href="${esc(goHref(g))}">進球場</a>${alt}</p></section>`;
+}
+/* 我的球員 strip (A1): his slip (number, name, position, 綜合) and the "do it now" bar to 打友誼賽 */
+function mineStrip(d, myId) {
+  const p = myId != null && myId !== '' && d.players ? d.players[myId] : null;
+  if (!p) return '';
+  return `<section class="mine" aria-label="${MY_PLAYER}"><h2>${MY_PLAYER}</h2><a class="slip" href="#me"><span class="no num">${p.num != null ? esc(p.num) : '—'}</span><span><b>${esc(p.name)}</b><span>${pos(p)} 綜合 <b class="num">${esc(p.overall)}</b></span></span></a><a class="do-now" href="${FRIENDLY_HREF}"><span>${FRIENDLY_CTA}</span></a></section>`;
+}
+/* the old join card (⚾＋ 我的球員) is the first screen's 建立我的球員 button since #1450 part 2 */
 
 /* one standings table (#1379): before the official season the ledger holds only the pre-season opener (rule 24), so while a
  * 熱身賽季 file is running (or over) the table shows its standings; the ledger standings come back once no 熱身賽季 is running. */
@@ -112,12 +139,13 @@ export function trialPanel(d, { table: withTable = true } = {}) {
   return `<section class="trial" aria-label="熱身賽季">${head}${parts.join('')}</section>`;
 }
 
-export function view(d) {
+export function view(d, myId) {
   const list = newestFirst(d.games);
-  const blocks = [list.length ? hero(d, list[0]) : stage(), trialPanel(d, { table: !(d.teams.length && trialOf(d)) })];
+  const blocks = [front(d, list[0], myId), mineStrip(d, myId)];
+  if (list.length) blocks.push(hero(d, list[0]));
+  blocks.push(trialPanel(d, { table: !(d.teams.length && trialOf(d)) }));
   if (d.teams.length) blocks.push(table(d), teamCards(d));
   if (list.length) blocks.push(videos(d, list));
   if (!d.teams.length && !list.length) blocks.push(empty('—'));
-  blocks.push(joinCard());
-  return `<div class="home">${blocks.join('')}</div>`;
+  return `<div class="home">${blocks.filter(Boolean).join('')}</div>`;
 }
