@@ -1,0 +1,43 @@
+/* #1421 part 15 (A, cloth folds): a pure fold height field for the jersey and pants, in the body's bind-pose model space (metres, y up,
+ * the pack's joint points J from players.b64.txt). It says where cloth bunches on a ballplayer and how deep (a few millimetres): rings over
+ * the knee and at the pant break, the jersey blousing over the belt, drape lines running down from the armpit, and rings along the sleeve.
+ * No three.js, no randomness: the same point always gives the same height. A later part feeds it into the kit materials as a bump on the
+ * normal (TSL, dFdx/dFdy of this height), so the folds move with the skinned body and need no UVs (the default pack has none).
+ * foldHeight(x, y, z, kind, J): kind 'pants' or 'jersey'; anything else -> 0. Bands are 0 outside their envelope, so skin and the cap never get any. */
+export const FOLD = {
+  knee: { up: .02, half: .09, wave: .034, twist: 1.1, amp: .003 },             /* pants: rings over the knee (centre = knee joint y + up) */
+  brk: { y: .34, half: .05, wave: .028, twist: 1.6, amp: .002 },               /* pants: small break where the pant meets the sock */
+  waist: { from: .11, to: .23, n: 9, skew: 14, amp: .0025 },                    /* jersey: vertical bunching above the belt (pelvis joint y + from..to) */
+  pit: { below: .26, above: .04, inner: .07, wave: .045, slope: .7, amp: .002 },  /* jersey: diagonal drape lines from the armpit down the side */
+  sleeve: { from: .06, to: .9, wave: .03, amp: .0015 },                         /* jersey: rings along the sleeve, fraction of shoulder -> elbow */
+};
+/* Smooth bump: 1 at d = 0, 0 at |d| >= half, flat at both ends (no seam in the normal where a band stops) */
+export const bump = (d, half) => { const u = d / half; return u * u >= 1 ? 0 : (1 - u * u) ** 2 };
+const knee = (x, y, z, J) => { const s = x < 0 ? 'L' : 'R', k = J['kn' + s]; return { kx: k[0], ky: k[1], kz: k[2] } };
+function pantsH(x, y, z, J) {
+  const { kx, ky, kz } = knee(x, y, z, J), a = Math.atan2(z - kz, x - kx), K = FOLD.knee, B = FOLD.brk;
+  const ck = ky + K.up, hk = K.amp * bump(y - ck, K.half) * Math.sin((y - ck) / K.wave * 2 * Math.PI + K.twist * Math.sin(a));
+  const hb = B.amp * bump(y - B.y, B.half) * Math.sin((y - B.y) / B.wave * 2 * Math.PI + B.twist * Math.cos(a));
+  return hk + hb;
+}
+function jerseyH(x, y, z, J) {
+  const W = FOLD.waist, P = FOLD.pit, S = FOLD.sleeve, pel = J.pelvis, s = x < 0 ? 'L' : 'R', sh = J['sh' + s], el = J['el' + s];
+  /* Waist: around the torso axis, folds every 2pi/n, slightly slanted with height; envelope strongest just above the belt */
+  const y0 = pel[1] + W.from, y1 = pel[1] + W.to, mid = (y0 + y1) / 2, half = (y1 - y0) / 2;
+  const a = Math.atan2(z - pel[2], x - pel[0]), wenv = bump(y - mid, half) * (1 - .5 * Math.min(1, Math.max(0, (y - y0) / (y1 - y0))));
+  let h = W.amp * wenv * Math.sin(W.n * a + W.skew * (y - y0));
+  /* Sleeve: past the shoulder joint along the upper arm, rings across the arm */
+  const ax = el[0] - sh[0], ay = el[1] - sh[1], az = el[2] - sh[2], L2 = ax * ax + ay * ay + az * az;
+  const t = ((x - sh[0]) * ax + (y - sh[1]) * ay + (z - sh[2]) * az) / L2;
+  const onArm = Math.abs(x) > Math.abs(sh[0]);
+  if (onArm) { const tm = (S.from + S.to) / 2; h += S.amp * bump(t - tm, (S.to - S.from) / 2) * Math.sin(t * Math.sqrt(L2) / S.wave * 2 * Math.PI) }
+  else {
+    /* Armpit drape: on the torso side under the shoulder, lines falling toward the centre (slope), fading inward */
+    const ym = sh[1] - (P.below - P.above) / 2, ih = (P.below + P.above) / 2, side = bump(Math.abs(sh[0]) - Math.abs(x), Math.abs(sh[0]) - P.inner);
+    h += P.amp * bump(y - ym, ih) * side * Math.sin((y + P.slope * Math.abs(x)) / P.wave * 2 * Math.PI);
+  }
+  return h;
+}
+export function foldHeight(x, y, z, kind, J) { return kind === 'pants' ? pantsH(x, y, z, J) : kind === 'jersey' ? jerseyH(x, y, z, J) : 0 }
+/* Largest |height| any point can get, per kind (bands that can overlap add up) */
+export const FOLD_MAX = { pants: FOLD.knee.amp + FOLD.brk.amp, jersey: FOLD.waist.amp + Math.max(FOLD.pit.amp, FOLD.sleeve.amp) };
