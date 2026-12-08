@@ -16,7 +16,9 @@
  * With the inner mirror, get the world release point from f.handWorld(1), not the old pitchTipAt +x formula.
  */
 import * as THREE from 'three/webgpu';
-import { ROSTERS } from '../league/players.js';   /* #207: ages pick who gets the old skin map */
+import { ROSTERS } from '../league/players.js';
+/* #1421 part 16: cloth fold bump on the kit jersey and pants (?off=folds); loaded beside this module, a figure made before it lands has no folds */
+let FOLDS = null; import('./folds_tsl.js').then(M => { FOLDS = M }).catch(err => console.warn('cloth folds off', err));   /* #207: ages pick who gets the old skin map */
 
 /* ---------- Dimensions (unscaled body coordinates, aligned with the old block figure) ---------- */
 export const REF_H = 1.86;               /* Top-of-head height when unscaled; a player of height h is scaled by h/REF_H */
@@ -1173,6 +1175,7 @@ function makeRealPlayer(opts, A) {
   if (sk) skin = sk;
   const mesh = new THREE.SkinnedMesh(A.geo, kit ? [kit.jersey, kit.pants, skin, dark, kit.sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), kit.trim, kit.belt, soleMaterial()]
     : [jersey, pants, skin, dark, sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), jersey, dark, soleMaterial()]);
+  if (FOLDS && kit && J && J.knL && J.shL && J.elL) { FOLDS.applyFolds(kit.jersey, 'jersey', J); FOLDS.applyFolds(kit.pants, 'pants', J) }   /* #1421 part 16 */
   bodyVertexColors(mesh.material);
   mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh);
   g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
