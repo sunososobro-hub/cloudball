@@ -71,13 +71,13 @@ export const abilityText = p => Object.entries(p.abilities || {}).map(([k, v]) =
 
 /* Roster cards (#353): one builder for 球團 (一軍), 二軍 and 自由市場. A filter row (全部, 投手, 捕手, 內野手, 外野手), then a grid of cards, grouped in 全部.
  * The chosen filter and the open card live in the URL hash next to the tab: `<base>/<filter>[/<player id>]`, so every filter and every card is a plain link.
- * The big number on a card is the 評價 (`overall`), the jersey number is small in the tile corner. No photo: the tile is a flat colour from the team (code-made). */
+ * The big number on a card is the 綜合 (`overall`), the jersey number is small in the tile corner. No photo: the tile is a flat colour from the team (code-made). */
 export const FILTERS = [['all', '全部'], ['p', '投手'], ['c', '捕手'], ['if', '內野手'], ['of', '外野手']];
 /* 全部 lists these groups in this order; a position in none of them (DH, for one) is listed last under 其他 and has no filter of its own */
 const GROUPS = [['p', '投手', ['SP', 'MR', 'RP', 'CL']], ['c', '捕手', ['C']], ['if', '內野手', ['1B', '2B', '3B', 'SS']], ['of', '外野手', ['LF', 'CF', 'RF']]];
 const OTHER = '其他';
-/* #1380 part 2: the filter hash segment may carry a sort key, `<filter>~<key>` (e.g. #minors/p~k); no key = by 評價. */
-export const SORTS = [['ovr', '評價'], ['avg', '打擊率'], ['h', '安打'], ['hr', '全壘打'], ['ip', '局'], ['ra9', 'RA9'], ['k', '三振']];
+/* #1380 part 2: the filter hash segment may carry a sort key, `<filter>~<key>` (e.g. #minors/p~k); no key = by 綜合. */
+export const SORTS = [['ovr', '綜合'], ['avg', '打擊率'], ['h', '安打'], ['hr', '全壘打'], ['ip', '局'], ['ra9', 'RA9'], ['k', '三振']];
 export const filterOf = f => { const k = String(f ?? '').split('~')[0]; return FILTERS.some(x => x[0] === k) ? k : 'all'; };
 export const sortOf = f => { const k = String(f ?? '').split('~')[1]; return SORTS.some(x => x[0] === k && k !== 'ovr') ? k : ''; };
 const seg = (f, s) => f + (s ? '~' + s : '');
@@ -127,13 +127,13 @@ function card(id, p, base, f, open, grudge = '', overalls = null, stat = null) {
   /* #379: the temperament (火爆 / 平穩 / 溫和): a stored one, else the fixed default of the player id (league/temper.js); no effect on ratings */
   const temper = open ? `<p class="tmp">脾氣 <b>${esc(temperOf({ id, temper: p.temper }))}</b></p>` : '';
   /* the open card links back to the list without it (tap again closes); the others link to themselves */
-  return `<div class="pc${open ? ' open' : ''}" data-id="${esc(id)}"><a class="pt" href="${esc(base)}/${f}${open ? '' : '/' + encodeURIComponent(id)}" aria-expanded="${open}"><span class="tile" style="--tc:${teamCss(p.team)}">${p.num != null ? `<span class="no">#${esc(p.num)}</span>` : ''}<b class="ov num">${esc(p.overall)}</b><small>評價</small></span><span class="info"><b class="nm">${esc(p.name)}${overalls ? badgeOf(p, overalls) : ''}${p.system === true ? '<i class="sys">系統</i>' : ''}</b><span class="meta">${meta}</span></span></a>${stat ? stat(id, p) : ''}${panel}${temper}${open ? grudge : ''}</div>`;
+  return `<div class="pc${open ? ' open' : ''}" data-id="${esc(id)}"><a class="pt" href="${esc(base)}/${f}${open ? '' : '/' + encodeURIComponent(id)}" aria-expanded="${open}"><span class="tile" style="--tc:${teamCss(p.team)}">${p.num != null ? `<span class="no">#${esc(p.num)}</span>` : ''}<b class="ov num">${esc(p.overall)}</b><small>綜合</small></span><span class="info"><b class="nm">${esc(p.name)}${overalls ? badgeOf(p, overalls) : ''}${p.system === true ? '<i class="sys">系統</i>' : ''}</b><span class="meta">${meta}</span></span></a>${stat ? stat(id, p) : ''}${panel}${temper}${open ? grudge : ''}</div>`;
 }
 /* rows: [id, player] pairs; `filter` and `openId` come from the hash. Returns the groups (or the one filtered list); '' when nobody shows. */
 /* `grudge` (#379): the open card's grudgeLine, built by the tab (it has the data) */
 export function rosterCards(rows, { base, filter, openId, grudge = '', overalls = null, stat = null, statVal = null } = {}) {
   const f = filterOf(filter), s = sortOf(filter), fs = seg(f, s), grid = list => !list.length ? '' : `<div class="pgrid">${list.map(([id, p]) => card(id, p, base, fs, id === openId, grudge, overalls, stat)).join('')}</div>`;
-  /* #1380 part 2: a stat sort puts those with a number first (best first), the rest after, each tie by 評價 */
+  /* #1380 part 2: a stat sort puts those with a number first (best first), the rest after, each tie by 綜合 */
   const order = list => { if (!s || !statVal) return byOverall(list); const v = ([id, p]) => statVal(id, p, s);
     return list.slice().sort((a, b) => { const x = v(a), y = v(b); return (x == null) - (y == null) || (x == null ? 0 : (s === 'ra9' ? x - y : y - x)) || byOverallCmp(a, b); }); };
   if (f !== 'all') return grid(order(rows.filter(([, p]) => groupKey(p) === f)));
