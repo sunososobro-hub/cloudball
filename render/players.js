@@ -18,6 +18,9 @@
 import * as THREE from 'three/webgpu';
 import { ROSTERS } from '../league/players.js';
 /* #1421 part 16: cloth fold bump on the kit jersey and pants (?off=folds); loaded beside this module, a figure made before it lands has no folds */
+/* #1421 part 17: belt loops (render/belt_loops.js, pure layout); ?off=beltloops or setBeltLoops(false) = plain belt as before */
+let LOOPS = null, beltLoopsOn = true; import('./belt_loops.js').then(M => { LOOPS = M }).catch(err => console.warn('belt loops off', err));
+export function setBeltLoops(on) { beltLoopsOn = !!on }
 let FOLDS = null; import('./folds_tsl.js').then(M => { FOLDS = M }).catch(err => console.warn('cloth folds off', err));   /* #207: ages pick who gets the old skin map */
 
 /* ---------- Dimensions (unscaled body coordinates, aligned with the old block figure) ---------- */
@@ -740,7 +743,9 @@ function realAsset(build, head = 0) {
     if (Math.abs(y - NUM_FRONT.y) < .025 && Math.abs(Math.abs(x) - Math.abs(NUM_FRONT.x)) < .03) fnumZ = Math.max(fnumZ, z);
   }
   hb.pts = new Float32Array(pts);
-  const A = { key, geo, J, head: hb, backZ, logoZ, fnumZ }; PACK.geos.set(key, A); return A;
+  const bp = [], seen = new Set();   /* #1421 part 17: this build's belt band vertices, for the loops */
+  for (const [start, count, name] of PACK.groups) if (name === 'belt') for (let k = start; k < start + count; k++) { const v = PACK.IX[k]; if (!seen.has(v)) { seen.add(v); bp.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]) } }
+  const A = { key, geo, J, head: hb, backZ, logoZ, fnumZ, belt: new Float32Array(bp) }; PACK.geos.set(key, A); return A;
 }
 /* =====================================================================
  * Faces (#151, first PR): head shapes + painted face detail, all code-generated (0 bytes added).
@@ -1256,7 +1261,17 @@ function makeRealPlayer(opts, A) {
       if (G.elbow === i + 1) put(new THREE.CylinderGeometry(ARM_GEAR.padR * lk, ARM_GEAR.padR * .8 * lk, len * ARM_GEAR.padLen, ARM_GEAR.seg), pad, ARM_GEAR.padAt, ARM_GEAR.padFwd);
     }
   };
-  placeDeco();
+  /* #1421 part 17: belt loops in the pants colour on the pelvis bone, laid out per build from this build's belt band (render/belt_loops.js) */
+  const loopMeshes = [];
+  const placeBeltLoops = () => {
+    for (const m of loopMeshes.splice(0)) m.parent.remove(m);
+    if (!LOOPS || !beltLoopsOn || !A.belt) return; const mat = kit ? kit.pants : pants, pv = J.pelvis;
+    for (const L of LOOPS.beltLoops(A.belt)) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(L.w, L.h, L.d), mat); m.position.set(L.x - pv[0], L.y - pv[1], L.z - pv[2]); m.rotation.y = L.ry;
+      m.castShadow = true; bones[B.pelvis].add(m); loopMeshes.push(m);
+    }
+  };
+  placeDeco(); placeBeltLoops();
   const dressSync = s => {   /* Every sync: follow the kit's team logo and the back number (game.js sets numMesh directly) */
     deco.scale.x = capLogo.scale.x = s;
     const lg = kit && kit.logo; chestLogo.visible = !!lg && !gearOn; capLogo.visible = !!lg; if (lg) chestLogo.material = capLogo.material = lg;
@@ -1306,7 +1321,7 @@ function makeRealPlayer(opts, A) {
     setThrows(t) { if (opts.role === 'batter' || t === f.throws) return; f.throws = throws = t; f.mirrored = mirrored = t === 'R'; mir.scale.x = mirrored ? -1 : 1 },
     /* Change build: same skeleton (joint points are identical across builds), swap the geometry (cached), rebuild the cap for the new head, scale to that build's height */
     setBuild(build, height, head = 0) { const k = buildKey(build) + ':' + (height || '') + ':' + head; f.buildArgs = [build, height, head]; if (f.buildKey === k) return; f.buildKey = k;
-      f.applySkin(); A = realAsset(build, head); mesh.geometry = A.geo; putHead(headKind); placeDeco(); placeGear(); gearHead = head; putHair(head); placeArmGear(); placeLegStyle(); if (ownHair) hair.color.setHex(hairColorOf(head)); bd.h = height || buildHeight(build); f.k = bd.h / REF_H; body.scale.setScalar(f.k) },
+      f.applySkin(); A = realAsset(build, head); mesh.geometry = A.geo; putHead(headKind); placeDeco(); placeBeltLoops(); placeGear(); gearHead = head; putHair(head); placeArmGear(); placeLegStyle(); if (ownHair) hair.color.setHex(hairColorOf(head)); bd.h = height || buildHeight(build); f.k = bd.h / REF_H; body.scale.setScalar(f.k) },
   };
   f.buildKey = buildKey(opts.build || 'normal') + ':' + (opts.height || '') + ':0'; f.buildArgs = [opts.build || 'normal', opts.height, 0];
   /* #207: the skin slot follows SKIN.full and the map of this head index; rebuild = same build again on the new (UV) pack */
