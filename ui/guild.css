@@ -1,48 +1,48 @@
-/* #1147 (part of #1143): guild.html content sits in white A2 panels (#1137), controls 44 px, navy primary, visible input borders.
- * Look only: same data, API calls and texts. Linked after ui/guide.css and agent.css so it wins. Navy var(--field), crimson var(--field) as in agent.css. */
+/* #1450 part 4: guild.html in the site look (paper, ink, field green; tokens from ui/site-look.css only). Look only: same data, API calls and texts.
+ * Linked after ui/guide.css, site-look.css and agent.css so it wins. Sections part with a dashed rule, not boxes; buttons as in site-look.css. */
 #guildMain{width:min(100%,980px);margin-inline:auto}
-#maker,#mine{margin-top:16px;padding:16px;border-radius:18px;background:#fff;color:var(--ink);--ink:var(--ink);--muted:var(--soft-ink);--line:var(--rule);box-shadow:0 1px 3px #0d2a5c1f}
+#maker,#mine{margin-top:16px;padding:16px 0 0;border-top:2px dashed var(--rule);background:transparent;color:var(--ink)}
 #maker[hidden],#mine[hidden]{display:none}
-#maker h2,#mine h2{margin:0 0 8px;padding-left:10px;font-size:24px;letter-spacing:.08em}
-#maker h3,#mine h3{margin:22px 0 8px;padding-top:14px;border-top:1px solid var(--card);font-size:17px;letter-spacing:.08em}
+#maker h2,#mine h2{margin:0 0 8px;font:900 var(--t2)/1.3 var(--serif)}
+#maker h3,#mine h3{margin:22px 0 8px;padding-top:14px;border-top:2px dashed var(--rule);font:900 var(--t3)/1.35 var(--serif)}
 #mine h2+.left{margin-top:0}
-#maker .btn,#mine .btn{min-height:44px;padding:0 18px;border:1px solid var(--field);border-radius:10px;background:var(--field);color:#fff;font:700 15px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
-#maker .btn.ghost,#mine .btn.ghost{background:#fff;color:var(--ink);border-color:var(--line)}
-#maker .btn:disabled,#mine .btn:disabled{opacity:.4;cursor:default}
-#maker .seg button,#mine .seg button,#mine .recruit nav button,#mine .recruit button:not(.btn){min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:600 15px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
-#maker .seg button[aria-pressed="true"],#mine .seg button[aria-pressed="true"]{border-color:var(--field);background:var(--field);color:#fff}
-#maker input[type=text],#mine input[type=text],#maker select,#mine select{box-sizing:border-box;width:100%;min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font:600 16px 'Noto Sans TC',system-ui,sans-serif}
+#maker .btn,#mine .btn{min-height:48px;padding:0 20px;border:1.5px solid var(--field);border-radius:var(--r);background:var(--field);color:var(--paper);font:700 var(--t4)/1 var(--sans);box-shadow:0 4px 0 var(--field-edge);cursor:pointer}
+#maker .btn.ghost,#mine .btn.ghost{background:transparent;color:var(--field);box-shadow:none}
+#maker .btn:disabled,#mine .btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+#maker .seg button,#mine .seg button,#mine .recruit nav button,#mine .recruit button:not(.btn){min-height:44px;min-width:44px;padding:0 14px;border:1.5px solid var(--rule);border-radius:99px;background:var(--panel);color:var(--ink);font:700 var(--t5)/1 var(--sans);cursor:pointer}
+#maker .seg button[aria-pressed="true"],#mine .seg button[aria-pressed="true"]{border-color:var(--ink);background:var(--ink);color:var(--paper)}
+#maker input[type=text],#mine input[type=text],#maker select,#mine select{box-sizing:border-box;width:100%;min-height:48px;padding:0 14px;border:1.5px solid var(--rule);border-radius:8px;background:var(--panel);color:var(--ink);font:500 var(--t4) var(--sans)}
 #mine .roster{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-#mine .roster>li.p{padding:12px 14px;background:var(--card)}
-#mine .p>.btn,#mine .p .acts .btn{min-height:44px;background:#fff;color:var(--field);border:1px solid var(--line)}
-#mine .p>.btn:hover{border-color:var(--field)}
+#mine .roster>li.p{padding:12px 14px;background:var(--card);border:1.5px solid var(--rule);border-radius:var(--r)}
+#mine .p>.btn,#mine .p .acts .btn{min-height:44px;background:transparent;color:var(--field);border:1.5px solid var(--field);box-shadow:none}
+#mine .p>.btn:hover{background:rgba(44,90,67,.08)}
 #mine dl.r{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:10px 0}
-#mine dl.r dt{color:var(--muted);font-size:13px;letter-spacing:.15em}#mine dl.r dd{margin:0;font-weight:700}
-#mine .left,#maker .left{font-size:14px}
-@media(min-width:900px){#maker,#mine{padding:26px 30px}}
-/* #1216 (390 / 1280 px look): the 預測 pick box inside the 友誼賽 box (ui/pick_box.js). Each choice is a white card: label + multiplier on
- * top, the trained ability as a chip, then one muted line per payout; the chosen card turns navy. One column on a phone, two from 900 px. */
+#mine dl.r dt{color:var(--soft-ink);font-size:var(--t5)}#mine dl.r dd{margin:0;font-weight:700}
+#mine .left,#maker .left{font-size:var(--t5)}
+@media(min-width:900px){#maker,#mine{padding:26px 0 0}}
+/* #1216 (390 / 1280 px look): the 預測 pick box inside the 友誼賽 box (ui/pick_box.js). Each choice is a card: label + multiplier on
+ * top, the trained ability as a chip, then one muted line per payout; the chosen card turns field green. One column on a phone, two from 900 px. */
 #mine .pick{display:grid;gap:8px;margin:14px 0}
-#mine .pick>h4{margin:0;font-size:15px;letter-spacing:.08em}
+#mine .pick>h4{margin:0;font:900 var(--t4)/1.3 var(--serif)}
 #mine .pick>.left{margin:0 0 2px}
-#mine .pick .pick-choice{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:4px 12px;height:auto;padding:12px 14px;text-align:left;background:#fff;color:var(--ink);border:1px solid var(--line)}
+#mine .pick .pick-choice{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:4px 12px;height:auto;padding:12px 14px;text-align:left;background:var(--panel);color:var(--ink);border:1.5px solid var(--rule);border-radius:var(--r)}
 #mine .pick .pick-choice:hover{border-color:var(--field)}
 #mine .pick .pick-choice:focus-visible{outline:3px solid var(--field);outline-offset:2px}
-#mine .pick-label{font-size:16px;font-weight:800}
-#mine .pick-gain{font:700 22px/1 'Barlow Condensed',system-ui,sans-serif;color:var(--field)}
-#mine .pick-risk{grid-column:2;grid-row:2;justify-self:end;color:var(--field);font-size:13px;letter-spacing:2px}
-#mine .pick-note{color:var(--muted);font-size:12px}
-#mine .pick-ability{grid-column:1;grid-row:2;justify-self:start;padding:2px 10px;border-radius:999px;background:var(--card);color:var(--field);font-size:12px;font-weight:700}
+#mine .pick-label{font-size:var(--t4);font-weight:700}
+#mine .pick-gain{font:700 var(--t2)/1 var(--cond);color:var(--field)}
+#mine .pick-risk{grid-column:2;grid-row:2;justify-self:end;color:var(--field);font-size:var(--t5);letter-spacing:2px}
+#mine .pick-note{color:var(--muted);font-size:var(--t5)}
+#mine .pick-ability{grid-column:1;grid-row:2;justify-self:start;padding:2px 10px;border-radius:999px;background:var(--card);color:var(--field);font-size:var(--t5);font-weight:700}
 #mine .pick-line{grid-column:1/-1;color:var(--muted);font-size:13px;font-weight:500;line-height:1.45}
-#mine .pick .pick-choice[aria-pressed="true"]{background:var(--field);border-color:var(--field);color:#fff}
-#mine .pick-choice[aria-pressed="true"] .pick-gain,#mine .pick-choice[aria-pressed="true"] .pick-risk,#mine .pick-choice[aria-pressed="true"] .pick-line{color:#fff}
-#mine .pick-choice[aria-pressed="true"] .pick-ability{background:#ffffff2e;color:#fff}
+#mine .pick .pick-choice[aria-pressed="true"]{background:var(--field);border-color:var(--field);color:var(--paper)}
+#mine .pick-choice[aria-pressed="true"] .pick-gain,#mine .pick-choice[aria-pressed="true"] .pick-risk,#mine .pick-choice[aria-pressed="true"] .pick-line{color:var(--paper)}
+#mine .pick-choice[aria-pressed="true"] .pick-ability{background:rgba(242,238,227,.2);color:var(--paper)}
 #mine .versus>.btn{margin-top:10px}
 @media(min-width:900px){#mine .pick{grid-template-columns:1fr 1fr}#mine .pick>h4,#mine .pick>.left{grid-column:1/-1}}
 .info summary{cursor:pointer;list-style:none;display:inline-block;padding:2px 8px}
 /* #1299 part e: 友誼賽 "what moved" row (ui/moved_row.js) */
 .moved-row .moved-item{display:inline-flex;align-items:center;gap:4px;margin-right:10px;white-space:nowrap}.moved-row .moved-item.off{opacity:.6}.moved-row progress{width:64px}
-/* #1299 part b2: 打序 / 打法 chips (ui/choice_box.js; .chip from agent.css, navy when pressed) and the 勝率 / own-line bars */
-#mine .choice{display:grid;gap:8px;margin:12px 0 4px}#mine .choice-row{align-items:center;gap:6px}#mine .choice-title{min-width:40px;font-size:13px;font-weight:700;color:var(--muted)}
-#mine .choice .chip{min-height:44px;padding:0 12px;background:#fff;color:var(--ink)}#mine .choice .chip[aria-pressed="true"]{background:var(--field);border-color:var(--field);color:#fff}
+/* #1299 part b2: 打序 / 打法 chips (ui/choice_box.js; .chip from agent.css, ink when pressed) and the 勝率 / own-line bars */
+#mine .choice{display:grid;gap:8px;margin:12px 0 4px}#mine .choice-row{align-items:center;gap:6px}#mine .choice-title{min-width:40px;font-size:var(--t5);font-weight:700;color:var(--muted)}
+#mine .choice .chip{min-height:44px;padding:0 12px;border-radius:99px;background:var(--panel);color:var(--ink)}#mine .choice .chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .choice-bars{display:grid;gap:4px}.choice-bars .choice-bar{display:grid;grid-template-columns:auto 44px 1fr auto;align-items:center;gap:6px}.choice-bars progress{width:100%}

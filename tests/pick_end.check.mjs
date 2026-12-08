@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 /* ui/pick_end.js (#1207 part 4): the end-of-game line of a 預測. Fails when: a pick does not survive the play.html link (pickParam -> parsePick,
  * including ids with a dot like runs-over-8.5); a bad id / p is accepted; a team pick is judged wrong (win, lose, runs over / under, exact line is not over
  * and not under); a player pick is judged at all (the nightly recompute reads those); the line lacks 今晚結算入帳; no pick gives a line. */
-import { pickParam, parsePick, judge, endLine, sideOf, finalOf, lastRecord, lastText } from '../ui/pick_end.js';
+import { pickParam, parsePick, judge, endLine, sideOf, finalOf, lastRecord, lastText, pickEntry, resultShown } from '../ui/pick_end.js';
 import { view } from '../ui/site/me.js';
 import * as ENGINE from '../engine/index.js';
 import { friendlyOpening } from '../league/friendly.js';
@@ -63,6 +64,19 @@ for (const seed of [7, 1207, 99]) {
   if (!withIt.includes('last-pick') || !withIt.includes('猜中了') || withIt.indexOf('last-pick') > withIt.indexOf('<dl>')) fail('我的 does not show the last result above the numbers');
   if (without.includes('last-pick')) fail('我的 shows a result line with no record');
   if (view({ players: P, lastPick: { id: '<b>', mine: 1, theirs: 0, hit: true } }, 'b1').includes('<b>')) fail('record id not escaped');
+}
+
+/* #1449 part 4 (F4): a pick game opens on the highlights with the result at their end; other links keep the usual buttons. */
+{
+  const pe = pickEntry('?x=2-3-abc&pk=win.0.55&m=1~a.b');
+  if (!pe || !/精華/.test(pe.hl) || !/結果/.test(pe.hl) || !/完整/.test(pe.full)) fail('pick game entry: ' + JSON.stringify(pe));
+  for (const s of ['?x=2-3-abc&m=1~a', '?x=2-3-abc&pk=win.0.55', '?pk=win.0.55&m=0~a', '?x=2-3&pk=win.7&m=0~a', '?x=2-3&pk=win.0.5&m=0~a&hl=own', '', null])
+    if (pickEntry(s) !== null) fail('not a pick game but got pick entry: ' + s);
+  if (!resultShown('終', false) || !resultShown('7', true) || resultShown('7', false) || resultShown('終 ', false)) fail('resultShown');
+  /* the highlights end card's buttons and the 「看他的精華」 link once shared id hlEnd, so game.js toggled the wrong one: ids in play.html stay unique */
+  const ids = [...readFileSync(new URL('../play.html', import.meta.url), 'utf8').matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
+  if (dup.length) fail('play.html repeats ids: ' + [...new Set(dup)]);
 }
 
 if (bad) process.exit(1);

@@ -2502,7 +2502,8 @@ function hlTick(){if(!hl)return;if(mode!=='opening'){hlStop();return}
   if(!hl.segs||hl.done||paused||replayT<hl.segs[hl.i].end)return;
   if(hl.i+1<hl.segs.length){hl.i++;hlGo();return}
   hlEnd()}
-function hlEnd(){hl.done=true;if(hlSkip)hlSkip.hidden=true;plSetPaused(true);const fin=game.ev[game.ev.length-1];hlShow('終場',hlScore(fin.s0.sc),true)}
+function hlEnd(){hl.done=true;if(hlSkip)hlSkip.hidden=true;plSetPaused(true);const fin=game.ev[game.ev.length-1];hlShow('終場',hlScore(fin.s0.sc),true);
+  dispatchEvent(new CustomEvent('cloudball:hlend'))}/* #1449 part 4: play.html shows the 預測 result line with the end card */
 if(hlSkip)hlSkip.onclick=()=>{if(hl&&!hl.done)hlEnd()};
 $('hlAgain').onclick=()=>startHighlights();
 $('hlFull').onclick=()=>{hlStop();seekTo(0);plSetPaused(false)};

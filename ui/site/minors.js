@@ -7,7 +7,7 @@ import { weakestAt, slotPos } from '../../league/callup.js'; /* rule 9: display 
 import { temperOf } from '../../league/temper.js';
 
 export const BAR_LO = 40, BAR_HI = 80;   /* one scale for the whole page */
-const pct = v => Math.max(0, Math.min(100, ((Number(v) || 0) - BAR_LO) / (BAR_HI - BAR_LO) * 100));
+export const pct = v => Math.max(0, Math.min(100, ((Number(v) || 0) - BAR_LO) / (BAR_HI - BAR_LO) * 100));
 const BAT_FILTERS = [['b', '全部野手'], ['c', '捕手'], ['if', '內野手'], ['of', '外野手']];
 const POS_GROUP = { C: 'c', '1B': 'if', '2B': 'if', '3B': 'if', SS: 'if', LF: 'of', CF: 'of', RF: 'of' };
 const KEYS = { P: ['stuff', 'ctrl', 'arm'], B: ['con', 'pow', 'eye', 'spd', 'arm'] };
@@ -15,24 +15,25 @@ const labelOf = (p, k) => (p.role === 'P' && k === 'arm' ? '體力' : ABILITY_LA
 const SIDE = { L: '左', R: '右', S: '左右' };
 /* `p`, `b`, `c`, `if`, `of`; anything else (the old `all`, junk) = 投手 */
 const kindOf = f => (['p', 'b', 'c', 'if', 'of'].includes(f) ? f : 'p');
-const isPit = p => p.role === 'P' || (!p.role && !!PITCH_TAG[p.pos]);
-const inKind = (p, k) => (k === 'p' ? isPit(p) : !isPit(p) && (k === 'b' || POS_GROUP[p.pos] === k));
+export const isPit = p => p.role === 'P' || (!p.role && !!PITCH_TAG[p.pos]);
+export const inKind = (p, k) => (k === 'p' ? isPit(p) : !isPit(p) && (k === 'b' || POS_GROUP[p.pos] === k));
 /* the hash segment `<filter>[~<sort>][@<team>]` -> its three parts */
 export function parseSeg(raw) {
   const m = /^([^~@]*)(?:~([^@]*))?(?:@(.*))?$/.exec(String(raw ?? ''));
   const f = m[1] === 'b' ? 'b' : kindOf(filterOf(m[1]));
   return { f, sort: sortOf(`${f === 'b' ? 'all' : f}~${m[2] ?? ''}`), team: m[3] ?? '' };
 }
-const segOf = (f, sort, team) => f + (sort ? '~' + sort : '') + (team !== '' && team != null ? '@' + team : '');
+export const segOf = (f, sort, team) => f + (sort ? '~' + sort : '') + (team !== '' && team != null ? '@' + team : '');
 
-const lineOf = (d, p) => { const w = weakestAt(d.players, slotPos(p)); return Number.isFinite(w) ? w : null; };
-function row(d, id, p, i, o) {
-  const line = lineOf(d, p), open = id === o.openId, href = `#minors/${o.seg}${open ? '' : '/' + encodeURIComponent(id)}`;
+export const lineOf = (d, p) => { const w = weakestAt(d.players, slotPos(p)); return Number.isFinite(w) ? w : null; };
+/* `o.base` = the tab's hash prefix (default #minors; 球團 passes #teams/<team>), so 球團 (一軍) shares these rows (#1455 part 3) */
+export function row(d, id, p, i, o) {
+  const line = lineOf(d, p), open = id === o.openId, href = `${o.base || '#minors'}/${o.seg}${open ? '' : '/' + encodeURIComponent(id)}`;
   const tags = (p.system !== true && 'place' in p ? '<em>真人</em>' : '') + (id === o.myId ? '<em>你的</em>' : '');
   const style = `--w:${pct(p.overall).toFixed(1)}%${line == null ? '' : `;--line:${pct(line).toFixed(1)}%`}`;
   return `<li class="mr${open ? ' open' : ''}" data-id="${esc(id)}"><a class="r" href="${esc(href)}" aria-expanded="${open}"><span class="k num">${i + 1}</span><span class="n"><b class="nm">${esc(p.name)}</b>${badgeOf(p, o.overalls)}${tags}</span><span class="bar${line == null ? ' nl' : ''}" style="${style}"><u></u></span><span class="v num">${esc(p.overall)}</span></a>${open ? more(d, id, p, line, o) : ''}</li>`;
 }
-function more(d, id, p, line, o) {
+export function more(d, id, p, line, o) {
   const abil = KEYS[isPit(p) ? 'P' : 'B'].filter(k => p.abilities && p.abilities[k] != null);
   const gap = line == null ? '該位置一軍沒有人' : p.overall >= line ? '已過一軍線' : `離一軍線還差 ${line - p.overall}`;
   const facts = [pos(p), SIDE[p.hand] ? SIDE[p.hand] + (isPit(p) ? '投' : '打') : '', p.age != null ? `${esc(p.age)} 歲` : '', gap].filter(Boolean);
