@@ -6,14 +6,18 @@
  * uLod = lodDist(1, fov)), layer fade, blade widening 3.5 % per lod metre, slow wind on t^2. Normals straight up (lit like the
  * ground); root = the turf's dark green, tip lighter, dry patches toward straw. */
 import * as THREE from 'three/webgpu';
-import { vec2, vec3, float, mix, max, min, sin, cos, smoothstep, attribute, positionLocal, uniform, uniformArray, varying, time, distance, cameraPosition } from 'three/tsl';
+import { vec2, vec3, float, mix, max, min, sin, cos, smoothstep, attribute, positionLocal, uniform, uniformArray, varying, time, distance, cameraPosition, normalViewGeometry } from 'three/tsl';
 import { NEAR, FAR, EDGE, EDGE_MAX, placeEdge, edgeFor, placeLayer, tuftGeometry, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND, TINT_FLOOR, FIG_MAX, FIG_FLOATS, packFigs } from './turf.js';
 export { lodDist, gameTurfNear, gameTurf } from './turf.js';
 
 export const TUFT_TONE = [.8, 1.45];   /* root = ground colour (linear) x .8, tip x 1.45 */
 const DRY = [1.5, 1.15, .7], DRY_K = .45;   /* dry tips: warmer, at most this share */
-/* both windings instead of DoubleSide: a DoubleSide back face flips the up normal and goes black (as game.js found) */
+/* #1465 B: one winding + DoubleSide (was both windings in the index = every blade rasterised twice). A DoubleSide back face
+ * negates normalView (three negateOnBackSide) and went black; normalNode = normalViewGeometry is the up normal un-negated, so both
+ * sides light like the ground. `?off=tuft1side` (dev site only, as game.js OFF) = the old doubled index, for an A/B on a real GPU. */
+export const TUFT_ONE_SIDE = !(typeof window !== 'undefined' && window.SITE && window.SITE.dev && /[?&]off=[^&]*\btuft1side\b/.test(location.search));
 const both = idx => { const o = new Uint16Array(idx.length * 2); o.set(idx); for (let i = 0; i < idx.length; i += 3) o.set([idx[i], idx[i + 2], idx[i + 1]], idx.length + i); return new THREE.BufferAttribute(o, 1); };
+const oneSide = idx => new THREE.BufferAttribute(Uint16Array.from(idx), 1);
 /* part 7: `gain` (vec3 node) and `even` (float node) = the park's turf uniforms (game.js turfU), so a park change recolours the tufts
  * without a recompile; tint = max(TINT_FLOOR, mix(tint, 1, even)) as turf.js tuftTint. Look B1 passes neither (gain 1, even 0). */
 /* part 8: `figs(list)` = the figures' contact patches ([x, z, radius, alpha], turf.js packFigs) shade the tufts under them (figFall,
@@ -29,7 +33,7 @@ export function realTurf({ phone = false, grass, gain = vec3(1), even = float(0)
     for (let i = 0; i < n; i++) { const o = i * TUFT_FLOATS; P.set([T[o], T[o + 1], T[o + 2], T[o + 3]], i * 4); A.set([T[o + 4], T[o + 5], T[o + 6]], i * 3); }
     const g = tuftGeometry(L), geo = new THREE.InstancedBufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3)); geo.setAttribute('tt', new THREE.BufferAttribute(g.t, 1));
-    geo.setAttribute('normal', new THREE.BufferAttribute(g.pos.map((v, i) => i % 3 === 1 ? 1 : 0), 3)); geo.setIndex(both(g.idx));
+    geo.setAttribute('normal', new THREE.BufferAttribute(g.pos.map((v, i) => i % 3 === 1 ? 1 : 0), 3)); geo.setIndex(TUFT_ONE_SIDE ? oneSide(g.idx) : both(g.idx));
     geo.setAttribute('aP', new THREE.InstancedBufferAttribute(P, 4)); geo.setAttribute('aC', new THREE.InstancedBufferAttribute(A, 3)); geo.instanceCount = n;
     const aP = attribute('aP', 'vec4'), aC = attribute('aC', 'vec3'), t = attribute('tt', 'float'), p = positionLocal, c = cos(aP.z), s = sin(aP.z);
     const ld = distance(cameraPosition, vec3(aP.x, 0, aP.y)).mul(uLod), [o0, o1, i0, i1] = L.fade;
@@ -37,6 +41,7 @@ export function realTurf({ phone = false, grass, gain = vec3(1), even = float(0)
     const wv = sin(time.mul(WIND.f[0]).add(aP.x.mul(.35)).add(aP.y.mul(.27))).add(sin(time.mul(WIND.f[1]).add(aP.x.mul(1.1)).sub(aP.y.mul(.8))).mul(.5)).mul(t.mul(t)).mul(aP.w).mul(WIND.amp);
     const rx = p.x.mul(c).sub(p.z.mul(s)).mul(wide).mul(k), rz = p.x.mul(s).add(p.z.mul(c)).mul(wide).mul(k);
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
+    if (TUFT_ONE_SIDE) { m.side = THREE.DoubleSide; m.normalNode = normalViewGeometry; }
     m.positionNode = vec3(rx.add(aP.x).add(wv.mul(WIND.dir[0])), p.y.mul(k), rz.add(aP.y).add(wv.mul(WIND.dir[1])));
     m.colorNode = mix(vec3(...grass).mul(TUFT_TONE[0]), vec3(...grass).mul(TUFT_TONE[1]), t).mul(mix(vec3(1), vec3(...DRY), aC.y.mul(t).mul(DRY_K))).mul(max(float(TINT_FLOOR), mix(aC.x, float(1), even))).mul(aC.z).mul(gain).mul(varying(figShade(aP.x, aP.y)));
     const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; meshes.push({ mesh, geo, n });
