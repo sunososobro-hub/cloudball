@@ -13,7 +13,7 @@
 <script src="render/maxguard.js"></script>
 <script src="render/warmhold.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;600&family=Noto+Serif+TC:wght@900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="ui/player.css">
 <!-- #133: everything the first screen needs is requested at once, before any module runs (it used to arrive one after another) -->
 <!-- #364: modulepreload links are added by this script, after the import map. Written as static <link> tags they are fetched by the browser's preload scanner before the import map script has run; Firefox then refuses the map ("not allowed after a module has started loading or been preloaded") and every bare "three/..." import fails. Chromium does not care. Keep new preloads in this list, not as <link> tags. -->
@@ -110,21 +110,22 @@ button:focus-visible{outline:2px solid #f2c230;outline-offset:2px}
 #hlEnd{position:fixed;left:50%;bottom:max(124px,calc(env(safe-area-inset-bottom) + 108px));transform:translateX(-50%);padding:8px 16px;min-height:44px;display:inline-flex;align-items:center;gap:6px;text-decoration:none;color:var(--ink);font-weight:700;z-index:20;white-space:nowrap}
 #hlEnd[hidden]{display:none}
 #big{position:fixed;top:30%;left:50%;transform:translate(-50%,-50%);font:700 clamp(40px,8vw,84px)/1 'Barlow Condensed','Noto Sans TC',sans-serif;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.6);pointer-events:none;opacity:0;transition:opacity .4s;white-space:nowrap}
-.over{position:fixed;inset:0;z-index:50;display:grid;place-items:center;overflow:auto;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:radial-gradient(circle at 50% 45%,rgba(7,11,22,.74),rgba(7,11,22,.95));-webkit-backdrop-filter:blur(14px) saturate(.7);backdrop-filter:blur(14px) saturate(.7)}
+.over{position:fixed;inset:0;z-index:50;display:grid;place-items:center;overflow:auto;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:radial-gradient(circle at 50% 45%,rgba(13,21,18,.7),rgba(13,21,18,.96));-webkit-backdrop-filter:blur(14px) saturate(.7);backdrop-filter:blur(14px) saturate(.7)}
 /* Intro = a broadcast matchup card: two big team marks with VS between them. Layout idea only, nothing borrowed from any channel. */
 .card{width:min(100%,1200px);text-align:center;display:flex;flex-direction:column;align-items:center;gap:clamp(10px,2.4vh,22px)}
-.card h1{font:700 clamp(20px,3vw,34px)/1.1 'Barlow Condensed','Noto Sans TC',sans-serif;letter-spacing:.32em;margin:0;padding-left:.32em;color:var(--muted);text-wrap:balance}
+.card h1{font:900 clamp(20px,3vw,34px)/1.1 'Noto Serif TC','Songti TC','PMingLiU',serif;letter-spacing:.32em;margin:0;padding-left:.32em;color:#f1b441;text-wrap:balance}
 .poster{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:clamp(6px,2vw,28px);width:100%}
 .side{margin:0;display:flex;flex-direction:column;align-items:center;gap:clamp(6px,1.6vh,16px)}
 .mark{width:min(37vw,44vh,512px);aspect-ratio:1;display:grid;place-items:center;filter:drop-shadow(0 10px 34px rgba(0,0,0,.6))}
 .mark img{width:100%;height:100%;object-fit:contain;display:block}
 .side figcaption{font-weight:600;font-size:clamp(17px,2.6vw,34px);line-height:1.2;text-wrap:balance;padding-bottom:6px;border-bottom:3px solid var(--tc,#fff)}
 .side.nologo .mark{border-radius:18px;background:linear-gradient(160deg,var(--tc),rgba(7,11,22,.9));font:700 clamp(26px,6.5vw,80px)/1.1 'Noto Sans TC',sans-serif;color:#fff;text-shadow:0 3px 16px rgba(0,0,0,.5);width:min(37vw,44vh,360px)}
-.vs{font:700 clamp(34px,6vw,88px)/1 'Barlow Condensed','Noto Sans TC',sans-serif;letter-spacing:.04em;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.7);align-self:center;margin-bottom:clamp(30px,5vh,56px)}
+.vs{font:700 clamp(34px,6vw,88px)/1 'Barlow Condensed','Noto Sans TC',sans-serif;letter-spacing:.04em;color:#f1b441;text-shadow:0 4px 30px rgba(0,0,0,.7);align-self:center;margin-bottom:clamp(30px,5vh,56px)}
 .card p{color:var(--muted);margin:0}
 .acts{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;width:min(100%,620px)}
-.acts button{flex:1 1 220px;min-height:58px;font-size:18px;border-radius:14px}
-.card .go{background:#f2c230;color:#14110a;border-color:transparent;font-weight:700;padding:0 22px}
+.acts button{flex:1 1 220px;min-height:58px;font-size:18px;border-radius:99px;background:transparent;color:#f1b441;border:1.5px solid #f1b441}
+.card .go{background:#f1b441;color:#0d1512;border-color:#f1b441;font-weight:700;padding:0 22px}
+.acts button:disabled{opacity:.55}
 .card small{display:block;color:var(--muted);font-size:13px}
 .card .guide{color:var(--muted);text-underline-offset:3px;display:inline-block;padding:8px 6px}
 #vote{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);width:min(520px,calc(100vw - 24px));padding:12px 14px;border-color:rgba(242,194,48,.55)}
