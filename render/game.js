@@ -329,22 +329,44 @@ const seats=new THREE.InstancedMesh(seatGeo,new THREE.MeshStandardMaterial({colo
 const SEAT_VAR=.16,SEAT_FADE=.018,SEAT_NEW=.03;
 fans.forEach((f,i)=>{const h=hashG(i,7,41),fade=Math.min(.3,Math.max(0,f.wy-2)*SEAT_FADE);/* instance colour multiplies the base blue: lifting red and green more than blue greys it out like sun-bleached plastic */
   if(h<SEAT_NEW)col.setRGB(1.25,1.25,1.25);else col.setRGB(1+fade*2.5,1+fade*1.5,1+fade*.6).multiplyScalar(1-SEAT_VAR/2+SEAT_VAR*hashG(i,9,43));seats.setColorAt(i,col)});
-const crowdMat=(()=>{const {attribute,mix,vec3}=TSL;const m=new THREE.MeshStandardNodeMaterial({roughness:.85});
-  m.colorNode=attribute('color','vec3').mul(mix(vec3(1),attribute('shirt','vec3'),attribute('tint','float')));return m})();
+/* #1567 (#1564 part 3): per-fan shirt pattern from the instance attribute 'pat' (0 plain, 1 stripe, 2 jersey) in the body's local height: stripes darken
+   every other CROWD_STRIPE_H band; a jersey gets a pale collar band at CROWD_COLLAR_Y. Look per seat: render/crowd_look.js (seeded by seat position). */
+const CROWD_STRIPE_K=7,CROWD_STRIPE_DARK=.4,CROWD_COLLAR_Y=[.97,1.03],CROWD_COLLAR_MIX=.8;
+const crowdMat=(()=>{const {attribute,mix,vec3,float,step,fract,abs,positionLocal}=TSL;const m=new THREE.MeshStandardNodeMaterial({roughness:.85});
+  const y=positionLocal.y,pat=attribute('pat','float'),isStripe=float(1).sub(step(.5,abs(pat.sub(1)))),isJersey=float(1).sub(step(.5,abs(pat.sub(2)))),
+    stripe=step(.5,fract(y.mul(CROWD_STRIPE_K))).mul(isStripe).mul(CROWD_STRIPE_DARK),band=step(CROWD_COLLAR_Y[0],y).mul(step(y,CROWD_COLLAR_Y[1])).mul(isJersey).mul(CROWD_COLLAR_MIX),
+    shirt=mix(attribute('shirt','vec3').mul(float(1).sub(stripe)),vec3(1),band);
+  m.colorNode=attribute('color','vec3').mul(mix(vec3(1),shirt,attribute('tint','float')));return m})();
+const crowdPat=(geo,n)=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(n),1);geo.setAttribute('pat',a);return a};
 const crowdShirts=(geo,n)=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(n*3),3);geo.setAttribute('shirt',a);return a};
 const crowd=new THREE.InstancedMesh(crowdBody(false),crowdMat,people.length),crowdUp=new THREE.InstancedMesh(crowdBody(true),crowdMat,cheerers.length);
-const shirtA=crowdShirts(crowd.geometry,people.length),shirtUpA=crowdShirts(crowdUp.geometry,cheerers.length);
+const shirtA=crowdShirts(crowd.geometry,people.length),shirtUpA=crowdShirts(crowdUp.geometry,cheerers.length),patA=crowdPat(crowd.geometry,people.length),patUpA=crowdPat(crowdUp.geometry,cheerers.length);
 const heads=new THREE.InstancedMesh(new THREE.SphereGeometry(.11,6,4).scale(.9,1.05,.95).translate(0,1.25,0),new THREE.MeshStandardMaterial({roughness:.7}),people.length);
+/* #1567: accessories, ONE extra draw call: cap / towel on the shoulders / sign held up, merged into one geometry with a per-vertex 'kind' (1..3); the
+   per-instance 'acc' (0 none .. 3) scales every other kind to nothing. The instance matrix is the head's, the instance colour the shirt or white. */
+const accMesh=(()=>{const W=CROWD_WHITE,K=[[[new THREE.SphereGeometry(.125,6,3,0,Math.PI*2,0,Math.PI/2).scale(.9,1,.95).translate(0,1.27,0),W],[cBox(.16,.02,.12,0,1.285,.12),W]],
+    [[cBox(.4,.07,.3,0,1.1,0),W]],[[cLimb([0,1.1,.12],[0,1.55,.1],.012),W],[cBox(.5,.34,.025,0,1.72,.1),W]]].map(crowdGeo),n=K.reduce((a,g)=>a+g.attributes.position.count,0);
+  const P=new Float32Array(n*3),N=new Float32Array(n*3),Kd=new Float32Array(n);let o=0;
+  K.forEach((g,k)=>{P.set(g.attributes.position.array,o*3);N.set(g.attributes.normal.array,o*3);Kd.fill(k+1,o,o+g.attributes.position.count);o+=g.attributes.position.count});
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P,3));g.setAttribute('normal',new THREE.BufferAttribute(N,3));g.setAttribute('kind',new THREE.BufferAttribute(Kd,1));
+  const acc=new THREE.InstancedBufferAttribute(new Float32Array(people.length),1);g.setAttribute('acc',acc);
+  const m=new THREE.MeshStandardNodeMaterial({roughness:.8});m.positionNode=TSL.positionLocal.mul(TSL.float(1).sub(TSL.step(.5,TSL.abs(TSL.attribute('kind','float').sub(TSL.attribute('acc','float'))))));
+  const mesh=new THREE.InstancedMesh(g,m,people.length);mesh.name='old:crowd:acc';mesh.frustumCulled=false;mesh.userData.acc=acc;return mesh})();
 fans.forEach((f,i)=>{dummy.position.set(f.wx,f.wy,f.wz);dummy.rotation.set(0,f.sy,0);dummy.scale.set(1,1,1);dummy.updateMatrix();seats.setMatrixAt(i,dummy.matrix)});
 people.forEach((f,i)=>{f.ph=Math.random()*6.28;const home=Math.atan2(-f.wx,-f.wz),d=wrapPI(home-f.sy);
   f.ry=f.sy+clamp(d,-CROWD_YAW_MAX,CROWD_YAW_MAX)+(Math.random()-.5)*2*CROWD_YAW_JIT;f.hy=clamp(wrapPI(home-f.ry),-CROWD_HEAD_MAX,CROWD_HEAD_MAX);
   f.rx=(Math.random()-.5)*2*CROWD_LEAN;f.k=CROWD_SCALE_MIN+Math.random()*CROWD_SCALE_SPAN;
   const tm=f.side===2?(Math.random()<.5?0:1):(Math.random()<.85?f.side:1-f.side);f.team=tm;
   col.setHex(Math.random()<CROWD_TEAM_SHARE?TEAMS[tm].color:CROWD_SHIRTS[(Math.random()*CROWD_SHIRTS.length)|0]).multiplyScalar(.7+Math.random()*.35);shirtA.setXYZ(i,col.r,col.g,col.b);f.shirt=col.getHex();
-  col.setHex([0xc99572,0xe0b48f,0xa8775a,0xd9a983,0x8a5a3c][i%5]);if(Math.random()<.35)col.setHex(Math.random()<.5?0x1a1a1e:0x3a2a1c);heads.setColorAt(i,col)});
+  col.setHex(0xc99572);heads.setColorAt(i,col);accMesh.setColorAt(i,col)});
 cheerers.forEach((f,i)=>{f.ui=i;col.setHex(f.shirt);shirtUpA.setXYZ(i,col.r,col.g,col.b)});
+/* #1567: the seeded look per seat (render/crowd_look.js is a module, game.js is a classic script: applied once it loads; until then plain people) */
+import(new URL('crowd_look.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(L=>{
+  people.forEach((f,i)=>{const l=L.fanLook(f.wx,f.wz);col.setHex(l.hair||l.skin);heads.setColorAt(i,col);patA.array[i]=l.pat;if(f.ui!==undefined)patUpA.array[f.ui]=l.pat;
+    accMesh.userData.acc.array[i]=l.acc;col.setHex(l.accTint?0xffffff:f.shirt);accMesh.setColorAt(i,col)});
+  patA.needsUpdate=patUpA.needsUpdate=accMesh.userData.acc.needsUpdate=true;heads.instanceColor.needsUpdate=accMesh.instanceColor.needsUpdate=true}).catch(err=>console.warn('crowd look off',err));
 seats.instanceMatrix.needsUpdate=true;
-scene.add(seats,crowd,crowdUp,heads);
+scene.add(seats,crowd,crowdUp,heads,accMesh);
 const HIDE=new THREE.Matrix4().makeScale(0,0,0);
 /* Share of fans drawn per quality tier (0 desktop .. 3 lowest); the rest become empty seats. Cheer bodies follow people order, so a prefix too. */
 const CROWD_DENSITY=[1,.6,.45,.35];let crowdN=people.length;
@@ -354,8 +376,8 @@ const CROWD_DENSITY=[1,.6,.45,.35];let crowdN=people.length;
 let impCrowd=null;const impGain=TSL.uniform(1);
 const impReady=OFF.has('imp')?Promise.resolve():Promise.all(['park_looks/crowd_cards.js','park_looks/crowd_imp.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([C,I])=>{
   const fp=OFF.has('crowdfar')?people:I.crowdOrder(Float32Array.from(people.flatMap(f=>[f.wx,f.wz]))).map(i=>people[i]),{A,hex}=I.gameFans(fp),c=C.cardCrowd(/* #1465 B item 4: the tier / guard prefix thins the far stands first (crowd_imp.js crowdOrder); ?off=crowdfar = uniform */A,IS_MOBILE_TURF,{hex,gain:impGain});c.setAtlas(C.bakeAtlas(renderer,IS_MOBILE_TURF,OFF.has('impbody')));/* #1421 part 9: ?off=impbody = box figures */c.setCount(crowdN);
-  c.mesh.name='old:crowd:cards';scene.add(c.mesh);crowd.visible=crowdUp.visible=heads.visible=false;impCrowd={c,gain:I.cardGain};if(skyCur)impGain.value=I.cardGain(skyCur)}).catch(err=>console.warn('crowd cards off, capsules',err));
-function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads.count=crowdN;let c=0;while(c<cheerers.length&&cheerers[c].pi<crowdN)c++;crowdUp.count=c;if(impCrowd)impCrowd.c.setCount(crowdN)}
+  c.mesh.name='old:crowd:cards';scene.add(c.mesh);crowd.visible=crowdUp.visible=heads.visible=accMesh.visible=false;impCrowd={c,gain:I.cardGain};if(skyCur)impGain.value=I.cardGain(skyCur)}).catch(err=>console.warn('crowd cards off, capsules',err));
+function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads.count=accMesh.count=crowdN;let c=0;while(c<cheerers.length&&cheerers[c].pi<crowdN)c++;crowdUp.count=c;if(impCrowd)impCrowd.c.setCount(crowdN)}
 function updateCrowd(now,ex,batTeam,live){
   if(impCrowd){impCrowd.c.update(camera.position.x,camera.position.z,now/1000,ex);return}
   const beat=(now/1000)*BPM/60*2,ts=now/1000;
@@ -363,8 +385,8 @@ function updateCrowd(now,ex,batTeam,live){
     if(live&&f.team===batTeam)up+=Math.max(0,Math.sin(beat*Math.PI))*.1*(i%2?1:.6);
     dummy.position.set(f.wx,f.wy+up,f.wz);dummy.rotation.set(f.rx,f.ry,0,'YXZ');dummy.scale.setScalar(f.k);dummy.updateMatrix();
     const cheer=f.ui!==undefined&&up>CROWD_CHEER_ON;crowd.setMatrixAt(i,cheer?HIDE:dummy.matrix);if(f.ui!==undefined)crowdUp.setMatrixAt(f.ui,cheer?dummy.matrix:HIDE);
-    dummy.rotation.set(f.rx,f.ry+f.hy+Math.sin(ts*.3+f.ph)*CROWD_SWAY,0,'YXZ');dummy.updateMatrix();heads.setMatrixAt(i,dummy.matrix)}
-  crowd.instanceMatrix.needsUpdate=true;crowdUp.instanceMatrix.needsUpdate=true;heads.instanceMatrix.needsUpdate=true;
+    dummy.rotation.set(f.rx,f.ry+f.hy+Math.sin(ts*.3+f.ph)*CROWD_SWAY,0,'YXZ');dummy.updateMatrix();heads.setMatrixAt(i,dummy.matrix);accMesh.setMatrixAt(i,dummy.matrix)}
+  crowd.instanceMatrix.needsUpdate=true;crowdUp.instanceMatrix.needsUpdate=true;heads.instanceMatrix.needsUpdate=true;accMesh.instanceMatrix.needsUpdate=true;
 }
 /* light towers + sky */
 const TOWER_I=.16*Math.PI,BEAM_K=BEAM_DEFAULT,TOWER_ANGLE=.6,TOWER_PENUMBRA=1,TOWER_AIM=[0,-24],TOWER_AIM_K=.1;/* Keep only a hint of light beam, so the camera passing through it does not white out */
