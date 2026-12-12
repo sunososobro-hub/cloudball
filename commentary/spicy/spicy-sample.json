@@ -1,0 +1,12 @@
+[
+  {"id":"spicy-01-homerun","role":"pbp","tone":"爆發、音量拉高、尾音拉長，興奮嗆聲","text":"打出去了——全壘打！投手你這球是送外賣嗎，直接送到看台上！"},
+  {"id":"spicy-02-strikeout","role":"pbp","tone":"快速俐落，帶笑意的嘲諷","text":"三振！打者揮得那麼用力，可惜只揮到空氣，空氣今天表現比他好。"},
+  {"id":"spicy-03-error","role":"color","tone":"低沉乾冷，酸到不行","text":"這個失誤，連球迷都想衝下去幫他接。手套是拿來裝飾的嗎？"},
+  {"id":"spicy-04-doubleplay","role":"pbp","tone":"明亮俐落，痛快","text":"雙殺打！一球換兩個出局，進攻方這局直接被打包帶走。"},
+  {"id":"spicy-05-walkoff","role":"pbp","tone":"極度激動，大喊","text":"再見！再見比賽！客隊可以收行李了，回家路上慢慢檢討。"},
+  {"id":"spicy-06-blownlead","role":"color","tone":"慢、冷、帶一點幸災樂禍","text":"帶著領先走進九局，結果自己親手送出去。這種大方，我真的學不來。"},
+  {"id":"spicy-07-wildpitch","role":"pbp","tone":"驚呼後吐槽","text":"暴投！這球差點飛到隔壁球場，捕手伸長了手也只能目送。"},
+  {"id":"spicy-08-basesloaded","role":"pbp","tone":"緊張壓低再拉高，吊人胃口","text":"滿壘了！投手現在只有一個選擇，要嘛投好，要嘛準備搬家。"},
+  {"id":"spicy-09-pitchingchange","role":"color","tone":"乾冷，挖苦","text":"終於換投手了。再不換，球迷都要衝進場，自己上去投。"},
+  {"id":"spicy-10-fantaunt","role":"fan_macaques","tone":"豪邁大嗓門，江湖味嗆聲","text":"你們這樣也敢叫打擊？回去多吃兩碗飯，下次再來啦！"}
+]
