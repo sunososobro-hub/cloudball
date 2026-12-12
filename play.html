@@ -9,6 +9,7 @@
 <script src="ui/site.js"></script>
 <script src="ui/landhint.js"></script>
 <script src="ui/layout.js"></script>
+<script src="ui/bug_anim.js"></script>
 <script src="ui/bootwait.js"></script>
 <script src="render/maxguard.js"></script>
 <script src="render/warmhold.js"></script>
@@ -78,6 +79,12 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1
 #bug .bb,#bug .bp{display:flex;gap:8px;align-items:center;padding:4px 10px;font-size:14px;border-top:1px solid rgba(255,255,255,.14);white-space:nowrap;overflow:hidden;min-height:26px}#bug .bb b{color:#ffd24d}#bug .bp b{color:#8fd0ff}#bug .st{margin-left:auto;color:#cfd8e8}#bug .sp{margin-left:auto;font-weight:700}#bug .sp+.st{margin-left:10px}
 #bug .av{font-weight:700;font-size:13px;color:#e8edf7}#bug .av i{font-style:normal;font-size:10px;color:#9aa6bd;margin-right:3px}
 #bug .ft{padding:3px 10px;font-size:11px;color:#9aa6bd;background:#14171f;border-top:1px solid rgba(255,255,255,.1)}
+/* #1571: scoreboard animation: a scoring team's number rolls in (0.45 s), the inning / half change sweeps a light bar over the box (0.8 s); seeking and prefers-reduced-motion skip both (ui/bug_anim.js) */
+@keyframes scRoll{from{transform:translateY(-55%);opacity:0}to{transform:none;opacity:1}}
+@keyframes bugWipe{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+#bug .tm .sc.roll{display:inline-block;animation:scRoll .45s ease-out}
+#bug.wipe::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:bugWipe .8s ease-in-out forwards}
+@media(prefers-reduced-motion:reduce){#bug .tm .sc.roll,#bug.wipe::after{animation:none}}
 /* #292: while the loading bar shows, the score bug (and its footer line) must not sit under it */
 body:has(#warmBar:not([hidden])) #bug{visibility:hidden}
 body.nobug #bug{display:none}#bugTag{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));min-width:44px;min-height:44px;padding:4px 10px;z-index:5;background:#0b0d12;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:6px;font:600 13px/1.2 inherit;font-variant-numeric:tabular-nums}
