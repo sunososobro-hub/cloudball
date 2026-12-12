@@ -2240,7 +2240,7 @@ function setDots(el,n){el.querySelectorAll('i').forEach((d,i)=>d.classList.toggl
 const dotRows=document.querySelectorAll('.sit .dots');
 const {bugPlace,applyLayout,editing:isEditing}=window.UILAYOUT({$,clamp,note});/* #4: ui/layout.js */
 
-let bugKey='';
+let bugKey='',bugPrev=null;/* #1571: bugPrev = last drawn {sc,inn,half}; null after a seek (nothing animates) */
 function hudBug(e,u,s,c){const P=e.k==='P'&&e.r!=='ibb'&&e.r!=='bk'&&!e.po,np=P?(u>=ARRIVE?e.pc:e.pc-1):'',sh=P&&u>=RELEASE+.05&&u<ARRIVE+4,k=[s.sc,s.inn,s.half,s.outs,s.b.map(Boolean),c,P?e.t:'',np,sh,e.k==='END'].join('|');if(k===bugKey)return;bugKey=k;
   const dot=(n,t,cl)=>{let h='';for(let i=0;i<t;i++)h+=`<span style="color:${i<n?cl:'rgba(255,255,255,.28)'}">●</span>`;return h};
   let bp='',bb='';
@@ -2251,6 +2251,8 @@ function hudBug(e,u,s,c){const P=e.k==='P'&&e.r!=='ibb'&&e.r!=='bk'&&!e.po,np=P?
   for(let t=0;t<2;t++)$('bt'+t).style.background=`linear-gradient(180deg,${tm(t).css},${tm(t).css}aa)`,$('bt'+t).innerHTML=`${logoOf(tmi(t))?`<span class="lg">${logoOf(tmi(t))}</span>`:''}<span class="tn">${tm(t).short}</span><span class="sc">${s.sc[t]}</span>`;
   $('bin').textContent=e.k==='END'?'終':`${s.half?'▼':'▲'}${s.inn}`;$('bs').innerHTML=dia;
   $('bso').innerHTML=`<div><b>B</b>${dot(c[0],3,'#4cd964')}</div><div><b>S</b>${dot(c[1],2,'#ffd24d')}</div><div><b>O</b>${dot(Math.min(s.outs,2)+(s.outs>=3?1:0),2,'#ff5a5a')}</div>`;
+  {const BA=window.BUGANIM,cur={sc:s.sc.slice(),inn:s.inn,half:s.half},pl=BA?BA.plan(bugPrev,cur,matchMedia('(prefers-reduced-motion:reduce)').matches):null;bugPrev=cur;/* #1571 */
+   if(pl){pl.roll.forEach((r,i)=>{if(r)$('bt'+i).querySelector('.sc').classList.add('roll')});if(pl.wipe){const b=$('bug');b.classList.remove('wipe');void b.offsetWidth;b.classList.add('wipe');setTimeout(()=>b.classList.remove('wipe'),BA.WIPE_MS+50)}}}
   if(P){const bc=tm(e.bat[0]).css,pc=tm(e.pit[0]).css;$('bb').style.borderLeft=`6px solid ${bc}`;$('bb').style.background=`linear-gradient(90deg,${bc}40,transparent 65%)`;$('bp').style.borderLeft=`6px solid ${pc}`;$('bp').style.background=`linear-gradient(90deg,${pc}40,transparent 65%)`}
   $('bp').innerHTML=bp;$('bb').innerHTML=bb;$('bp').style.display=bp?'':'none';$('bb').style.display=bb?'':'none';bugPlace()}
 function hud(e,u,s){
@@ -2470,7 +2472,7 @@ function plCurve(){const g=game;plDots=[];$('plCurve').innerHTML='';$('plDots').
 function plNear(T){const a=plStarts;let lo=0,hi=a.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(a[m]<=T)lo=m;else hi=m-1}return lo<a.length-1&&a[lo+1]-T<T-a[lo]?lo+1:lo}
 const plSnap=T=>plStarts[plNear(clamp(T,0,game.dur))];
 /* floorEv (highlights, #118): land exactly on T, not on a play start, and say only lines bound to event floorEv or later */
-function seekTo(T,floorEv){const from=replayT,t=floorEv==null?plSnap(T):clamp(T,0,game.dur);replayT=t;plFresh=true;lastIdx=-1;cues.clear();bugKey=hudKey=feedKey='';
+function seekTo(T,floorEv){const from=replayT,t=floorEv==null?plSnap(T):clamp(T,0,game.dur);replayT=t;plFresh=true;lastIdx=-1;cues.clear();bugKey=hudKey=feedKey='';bugPrev=null;
   VOICE.stop();hello=null;const ei=floorEv==null?findIdx(t):floorEv,st=game.stream||[];let j=0;while(j<st.length&&st[j].f<ei)j++;seekFloor=j;seekGame=game;
   if(booth&&boothFor===game)booth.due(t-SEEK_EPS);
   dispatchEvent(new CustomEvent('cloudball:seek',{detail:{from,to:t}}))}
