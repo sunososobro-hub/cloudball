@@ -641,16 +641,22 @@ const BACKDROPS={
     trees2:{n:140,r:[395,412],a:[[-72,72]],s:[6,11],c:[0x2f5a2a,0x3c6a30,0x27502a]}},
   mountains:{ridges:[{r:330,a:[-180,180],h:[34,78],c:0x2c4a30,seed:7},{r:470,a:[-180,180],h:[100,170],c:0x3e5668,seed:8}],
     trees:{n:90,r:[126,150],a:[[-85,85]],s:[4,7],c:[0x2f5a2a,0x3c6a30,0x4a7034]}}};
-const bdWinU=TSL.uniform(1),bdKits={};let bdMats=null;
+/* #1565 part 3: day-sky backdrop haze. The scene fog thins with height (HAZE_FLOOR), so a far ridge got only 10-30% haze by day and never met the sky.
+   The four backdrop materials add one more exp2 mix toward the same haze colour from view distance alone (BD_HAZE_D, no height term); it is 0 at dusk
+   and night (lamp > BD_DAY_LAMP), where the scene fog already hides the kit. Uniform only: no extra pass, no recompile on a park change. */
+const BD_HAZE_D=.003;
+const bdWinU=TSL.uniform(1),bdHazeU=TSL.uniform(0),bdKits={};let bdMats=null;
+function bdHazed(m){const {positionView,vec4,mix}=TSL,d=bdHazeU.mul(positionView.z.negate());
+  m.setupFog=function(builder,o){const r=THREE.MeshStandardNodeMaterial.prototype.setupFog.call(this,builder,o);return vec4(mix(r.rgb,hazeU.color,d.mul(d).negate().exp().oneMinus()),r.a)};return m}
 const bdTowers=[[-62,10],[62,10],[-100,-70],[100,-70],[-55,-135],[55,-135]];/* same spots as the light towers below */
 function bdMaterials(){if(bdMats)return bdMats;
-  const ridge=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,side:THREE.DoubleSide}),tree=new THREE.MeshStandardMaterial({roughness:1,flatShading:true}),
-    water=new THREE.MeshStandardMaterial({color:LC(0xffffff),roughness:.2,metalness:0});
-  let block;if(!PARK_SHADERS)block=new THREE.MeshStandardMaterial({roughness:.9});else{const {positionWorld:p,normalWorld:n,fract,floor,sin,dot,vec2,vec3,step,abs,mix,float,color}=TSL;
+  const ridge=bdHazed(new THREE.MeshStandardNodeMaterial({vertexColors:true,roughness:1,side:THREE.DoubleSide})),tree=bdHazed(new THREE.MeshStandardNodeMaterial({roughness:1,flatShading:true})),
+    water=bdHazed(new THREE.MeshStandardNodeMaterial({color:LC(0xffffff),roughness:.2,metalness:0}));
+  let block;if(!PARK_SHADERS)block=bdHazed(new THREE.MeshStandardNodeMaterial({roughness:.9}));else{const {positionWorld:p,normalWorld:n,fract,floor,sin,dot,vec2,vec3,step,abs,mix,float,color}=TSL;
     const u=dot(p.xz,vec2(n.z.negate(),n.x)).div(BD_BAY),v=p.y.div(BD_FLOOR),cell=floor(vec2(u,v)),f=fract(vec2(u,v));
     const win=step(.2,f.x).mul(step(f.x,.8)).mul(step(.3,f.y)).mul(step(f.y,.82)).mul(step(abs(n.y),.5)).mul(step(1,p.y)),
       lit=step(1-BD_LIT,fract(sin(dot(cell,vec2(12.9898,78.233))).mul(43758.5453)));
-    block=new THREE.MeshStandardNodeMaterial({roughness:.85});block.colorNode=vec3(mix(float(1),float(BD_GLASS),win));
+    block=bdHazed(new THREE.MeshStandardNodeMaterial({roughness:.85}));block.colorNode=vec3(mix(float(1),float(BD_GLASS),win));
     block.emissiveNode=color(LC(BD_WIN_C)).mul(win.mul(lit).mul(bdWinU).mul(BD_WIN_I))}
   return bdMats={ridge,tree,water,block}}
 function bdRidge(R0){const {r,h:[h0,h1],c,seed}=R0,a0=R0.a[0]*D2R,a1=R0.a[1]*D2R,full=R0.a[1]-R0.a[0]>=360,N=Math.max(24,Math.round((a1-a0)/D2R*1.2)),rnd=mulberry32(seed+BD_SEED),
@@ -680,7 +686,7 @@ function bdBuild(id){const K=BACKDROPS[id];if(!K)return null;bdMaterials();const
   g.traverse(o=>{o.castShadow=o.receiveShadow=false});g.updateMatrixWorld(true);scene.add(g);return g}
 function applyBackdrop(P,S){const want=OFF.has('backdrop')?null:(P.shape||{}).backdrop;
   if(want&&!bdKits[want])bdKits[want]=bdBuild(want);for(const k in bdKits)if(bdKits[k])bdKits[k].visible=k===want;
-  bdWinU.value=Math.max(0,(S.lamp-BD_DAY_LAMP)/(1-BD_DAY_LAMP))}
+  bdWinU.value=Math.max(0,(S.lamp-BD_DAY_LAMP)/(1-BD_DAY_LAMP));bdHazeU.value=S.lamp>BD_DAY_LAMP?0:BD_HAZE_D}
 /* ---------- #203 item 5 slice 2: stand levels and roof per park (PARKS[id].shape.upper). Additive: built behind or on top of the three infield
    stands (the fans, the old stand meshes, the old roof and render/props/ are not touched), once on first use, then shown or hidden like the
    backdrops. Local stand frame as stand(): +z away from the field, back wall face at z = rows*ROW_D+1, wall top = FRONT_H+rows*ROW_RISE+BACK_WALL.
