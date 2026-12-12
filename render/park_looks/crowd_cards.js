@@ -5,7 +5,7 @@
  * camera a few times a second (view held, pose from eased excitement only: crowd_imp.js part 14); the shader sways each card. One draw call. look_b1.js: &imp=0 = the capsule crowd. */
 import * as THREE from 'three/webgpu';
 import { texture, attribute, cameraPosition, vec2, vec3, normalize, mix, max, sin, time } from 'three/tsl';
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, IMP_FOOT, IMP_SWAY, cardSpan, atlasSize, figureParts, fanVariant, fanCell, bodyPose, easeExcite, swayPeriod } from './crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, IMP_FOOT, IMP_SWAY, cardSpan, atlasSize, CARD_CUT, figureParts, fanVariant, fanCell, bodyPose, easeExcite, swayPeriod } from './crowd_imp.js';
 import { makePlayer } from '../players.js';
 import { SHIRTS } from './crowd_seats.js';
 
@@ -88,7 +88,7 @@ export function cardCrowd(A, phone, opts = {}) {
   geo.setAttribute('tint', new THREE.BufferAttribute(tint, 3)); geo.setAttribute('cell', cellAttr); geo.setAttribute('sway', new THREE.BufferAttribute(sway, 2)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
   const uk = new Float32Array(n * 8); for (let i = 0; i < n; i++) uk.set([0, 0, 1, 0, 1, 1, 0, 1], i * 8); geo.setAttribute('uvk', new THREE.BufferAttribute(uk, 2));   /* corner in the cell */
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
-  const mat = new THREE.MeshBasicNodeMaterial({ alphaTest: .5, side: THREE.DoubleSide });
+  const mat = new THREE.MeshBasicNodeMaterial({ alphaTest: CARD_CUT, side: THREE.DoubleSide });
   const P = attribute('position', 'vec3'), K = attribute('crn', 'vec2'), d = normalize(vec2(cameraPosition.x.sub(P.x), cameraPosition.z.sub(P.z)));
   /* part 14: the card leans sideways by IMP_SWAY m at the head (0 at the floor), its own period and phase: fans sway, they do not hop */
   const W = attribute('sway', 'vec2'), lean = sin(time.mul(W.x).add(W.y)).mul(IMP_SWAY).mul(K.y.add(IMP_FOOT).div(cardSpan()[1]));
@@ -102,7 +102,9 @@ export function cardCrowd(A, phone, opts = {}) {
       const uv = vec2(cv.x, cv.y.oneMinus());   /* part 14: crowd_imp.js rtV, render-target v runs down on both backends (was upside down) */
       /* part 11: mips average the body with the clear (0,0,0,0), so edge texels come out dark (premultiplied); divide by alpha */
       const col = texture(color, uv), mk = texture(mask, uv), m = mk.r.div(max(mk.a, UNPRE_EPS)).clamp(0, 1);
-      const lit = col.rgb.div(max(col.a, UNPRE_EPS)).mul(mix(vec3(1), attribute('tint', 'vec3'), m)); mat.colorNode = opts.gain ? lit.mul(opts.gain) : lit; mat.opacityNode = col.a; mat.needsUpdate = true; mesh.visible = true;
+      const lit = col.rgb.div(max(col.a, UNPRE_EPS)).mul(mix(vec3(1), attribute('tint', 'vec3'), m)); mat.colorNode = opts.gain ? lit.mul(opts.gain) : lit; mat.opacityNode = col.a;
+      mat.maskShadowNode = col.a.greaterThan(CARD_CUT);   /* #1565 part 2: the shadow pass keeps the figure, not the quad (castShadow is set by the caller) */
+      mat.needsUpdate = true; mesh.visible = true;
     },
     /* draw only the first k fans (play.html quality tiers draw a prefix of its shuffled fan list) */
     setCount(k) { count = Math.max(0, Math.min(n, k)); geo.setDrawRange(0, count * 6); last = -1e9; },

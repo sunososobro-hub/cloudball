@@ -146,6 +146,10 @@ export function crowdOrder(xz, rnd = Math.random) {
 /* Cards are unlit (lighting baked into the atlas under a day key), so play.html scales them with its sky: key + fill of the sky setting over
  * CARD_LIGHT_REF = the afternoon sky's key 2.7 + fill .55 (game.js SKY.afternoon), never above 1, never below CARD_LIGHT_MIN (towers light
  * the stands at night). */
+/* #1565 part 2: the cards cast the park key light's shadow, cut to the figure (alpha >= CARD_CUT, same as the card's alphaTest).
+ * Only on CROWD_SHADOW_TIERS (desktop tier 0): the phone tier keeps players + stand roof (issue acceptance) and its frame budget. */
+export const CARD_CUT = .5, CROWD_SHADOW_TIERS = [0];
+export function crowdCastsShadow(tier, shadowsOn) { return !!shadowsOn && CROWD_SHADOW_TIERS.includes(tier); }
 export const CARD_LIGHT_REF = 3.25, CARD_LIGHT_MIN = .3;
 export function cardGain(S) {
   const g = ((S && S.key) || 0) + ((S && S.fill) || 0);
