@@ -201,15 +201,16 @@ const outerMat=!PARK_SHADERS?new THREE.MeshStandardMaterial({color:LC(0x1a2018),
   m.colorNode=color(LC(0x1a2018)).mul(tc(k,.5,1.6));return m})();
 const outer=new THREE.Mesh(new THREE.PlaneGeometry(500,500),outerMat);outer.rotation.x=-Math.PI/2;outer.position.set(0,-.03,-55);scene.add(outer);
 const AD_DARK_TEXT_LUM=.5,PAD_PER_BOARD=5,PAD_SCUFFS=900,PAD_BOARDS=6,AD_REPEAT=4,PAD_EDGE=.1,PAD_TOP=.06,PAD_BULGE=3;
-const adC=document.createElement('canvas');adC.width=2048;adC.height=96;function drawAds(pad){const g=adC.getContext('2d');/* league boards plus one board per team (name on the team colour; dark text on a light colour) */
+let ADS=null;const adC=document.createElement('canvas');adC.width=2048;adC.height=96;function drawAds(pad,parkId){const g=adC.getContext('2d');/* league boards plus one board per team (name on the team colour; dark text on a light colour) */
   const teamAd=T=>{const c=parseInt(T.css.slice(1),16),lum=(.2126*(c>>16)+.7152*(c>>8&255)+.0722*(c&255))/255;return[T.name,T.css,lum>AD_DARK_TEXT_LUM?'#06231f':'#ffffff']};
-  const ads=[['雲端職棒',pad,'#f2c230'],...TEAMS.slice(0,2).map(teamAd),['CLOUD BASEBALL',pad,'#ffffff'],...TEAMS.slice(2,4).map(teamAd)];
+  /* #1570: six boards per park, three fictional sponsors seeded by the park id (render/ads.js); until it loads the old league + team boards */
+  const ads=ADS?ADS.boardsFor(parkId,TEAMS,pad,AD_DARK_TEXT_LUM).map(b=>[b.text,b.bg,b.fg]):[['雲端職棒',pad,'#f2c230'],...TEAMS.slice(0,2).map(teamAd),['雲端職棒',pad,'#ffffff'],...TEAMS.slice(2,4).map(teamAd)];
   ads.forEach(([t,bg,fg],i)=>{const w=2048/ads.length;g.fillStyle=bg;g.fillRect(i*w,0,w,96);g.fillStyle=fg;g.textAlign='center';g.textBaseline='middle';let fs=54;do{g.font=`700 ${fs}px "Noto Sans TC",sans-serif`;fs-=2}while(g.measureText(t).width>w-40&&fs>20);g.fillText(t,i*w+w/2,50);g.fillStyle='rgba(0,0,0,.35)';g.fillRect(i*w+w-3,0,3,96)})
   /* #150 padding: PAD_PER_BOARD vinyl pads per board, a seam between pads, the top roll lit and the bottom scuffed by the warning track */
   const pw=2048/(ads.length*PAD_PER_BOARD);for(let x=pw;x<2048;x+=pw){g.fillStyle='rgba(0,0,0,.5)';g.fillRect(Math.round(x)-1,0,2,96);g.fillStyle='rgba(255,255,255,.07)';g.fillRect(Math.round(x)+1,0,1,96)}
   let gr=g.createLinearGradient(0,0,0,96);gr.addColorStop(0,'rgba(255,255,255,.10)');gr.addColorStop(.12,'rgba(0,0,0,0)');gr.addColorStop(.8,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(40,28,16,.45)');g.fillStyle=gr;g.fillRect(0,0,2048,96);
   let r=777;for(let i=0;i<PAD_SCUFFS;i++){r=(r*1103515245+12345)&0x7fffffff;const x=r%2048;r=(r*1103515245+12345)&0x7fffffff;const y=96-(r%30),a=.08+(r%7)/60;g.fillStyle=`rgba(70,52,34,${a})`;g.fillRect(x,y,3+(r%9),2+(r%4))}}
-drawAds('#1d4d2a');
+drawAds('#1d4d2a','');
 const adTex=new THREE.CanvasTexture(adC);adTex.colorSpace=THREE.SRGBColorSpace;adTex.wrapS=THREE.RepeatWrapping;adTex.repeat.set(-4,1);
 const fence=new THREE.Mesh(new THREE.CylinderGeometry(110,110,3,96,1,true,Math.PI*.75,Math.PI/2),new THREE.MeshStandardMaterial({map:adTex,side:THREE.DoubleSide,roughness:.7,emissive:0xffffff,emissiveMap:adTex,emissiveIntensity:.25}));fence.name='old:wall';fence.position.y=1.5;scene.add(fence);
 {const bt=adTex.clone();bt.repeat.set(4,1);bt.needsUpdate=true;const fm=fence.material.clone();fm.map=bt;fm.emissiveMap=bt;fm.side=THREE.FrontSide;fence.material.side=THREE.BackSide;const fb=new THREE.Mesh(fence.geometry,fm);fb.position.y=1.5;scene.add(fb)}/* A second, unmirrored ad on the back of the wall, so text reads correctly from the outfield stands */
@@ -788,8 +789,9 @@ function drawParkLogo(id){const g=parkLogoC.getContext('2d');g.clearRect(0,0,PAR
   if(im&&im.complete&&im.naturalWidth)g.drawImage(im,0,0,PARK_LOGO_PX,PARK_LOGO_PX);parkLogoTex.needsUpdate=true}
 function applyPark(){const T=TEAMS.find(t=>t.id===PARK_Q)||TEAMS[game&&game.teams?game.teams[1]:1]||{};if(parkCur&&parkCur.id===T.id)return;
   const P=PARKS[T.id]||PARK_DEFAULT,c=new THREE.Color(P.trim);parkCur={id:T.id,home:T.short||'',trimCss:'#'+c.getHexString()};
-  const S=SKIES[P.sky]||SKIES.night;applySky(S);applyBackdrop(P,S);applyUpper(P);applyLinks(P);applyTurf(P);drawAds(P.pad);adTex.needsUpdate=true;yellowPaint.color.copy(c);yellowPaint.emissive.copy(c);for(const m of deckRings||[])m.color.copy(c);drawParkLogo(T.id);sbKey=''}
+  const S=SKIES[P.sky]||SKIES.night;applySky(S);applyBackdrop(P,S);applyUpper(P);applyLinks(P);applyTurf(P);drawAds(P.pad,T.id);adTex.needsUpdate=true;yellowPaint.color.copy(c);yellowPaint.emissive.copy(c);for(const m of deckRings||[])m.color.copy(c);drawParkLogo(T.id);sbKey=''}
 parkHook=applyPark;applyPark();
+import(new URL('ads.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{ADS=M;if(parkCur){drawAds((PARKS[parkCur.id]||PARK_DEFAULT).pad,parkCur.id);adTex.needsUpdate=true}}).catch(err=>console.warn('ad boards default',err));
 
 /* ---------- figures ---------- */
 const GEO={torso:new THREE.CylinderGeometry(.24,.19,.62,12),hips:new THREE.CylinderGeometry(.2,.22,.28,12),head:new THREE.SphereGeometry(.12,16,12),cap:new THREE.SphereGeometry(.13,16,8,0,Math.PI*2,0,Math.PI/2),brim:new THREE.BoxGeometry(.2,.02,.14),
