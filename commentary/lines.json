@@ -1,263 +1,203 @@
-{
-  "version": 2,
-  "note": "Fallback line bank. Used when a game has no script of its own. Each exchange is a call (play-by-play voice) and an optional response (colour voice). Version 2 (#603): name-free; every spoken part is a clip, voiced slots come from closed sets, names and the play text stay on screen. Slots in {braces} are filled from the game so far. `guests` and `fan` are the third seat: the home team's fan, his moments keyed by trigger and by whether the home team just gained (up) or lost (down). See SCRIPT_FORMAT.md, and the point-of-view rules in README.md.",
-  "rules": { "minGapSec": 7, "noRepeatWindow": 14, "colorChance": 0.45, "fanChance": 0.8, "fanGapSec": 5, "fanNoRepeatWindow": 10, "fanOwnShare": 0.3, "fanMaxUses": 2 },
-  "triggers": {
-    "game_start": { "priority": 2, "silence": 0, "delay": 1, "fanChance": 1, "exchanges": [
-      { "call": "各位球迷晚安，今晚是{team}對上{fieldTeam}的熱身賽。", "response": "大家晚安，我是周國棟。這兩隊，我今天很期待。" },
-      { "gag": "bet", "sets": ["bet"], "call": "歡迎收看雲端職棒，今晚{team}作客{fieldTeam}。", "response": "明凱，老規矩喔，比分猜錯的請鹹酥雞。" },
-      { "call": "球員都就位了，{team}先攻，比賽準備開始。", "response": "先看第一局，投手今天的狀況一下就看得出來。" }
-    ] },
-    "batter_up": { "priority": 0, "silence": 0.4, "delay": 0.1, "exchanges": [
-      { "call": "下一位打者站上打擊區。" },
-      { "call": "接下來是{team}的打者。" },
-      { "when": { "batterHits": { "min": 2 } }, "call": "這位打者今天已經{n:batterHits}支安打。", "response": "他今天手感很燙，投手要小心喔。", "alt": ["今天他看球很清楚，投手不能太好猜。", "手感這麼燙，投手跟他正面對決不划算。"] },
-      { "when": { "batterKToday": { "min": 2 } }, "call": "這位打者今天已經被三振{n:batterKToday}次。", "response": "再被三振，我就叫他回去看錄影帶。", "alt": ["這打席先求碰到球再說。", "今天一直被三振，揮棒要縮短一點了。"] },
-      { "when": { "hasPrev": 1 }, "call": "這位打者今天不是第一次站上打擊區了。", "response": "看他這次怎麼調整。", "alt": ["再碰一次，打者心裡比較有底了。", "剛剛投手怎麼配他的，他應該記得。", "看他這次有沒有準備。"] },
-      { "when": { "hadLastInning": 1, "lastInningRuns": { "min": 2 } }, "call": "{team}上一局才拿下{n:lastInningRuns}分，這位打者接著上。", "response": "打線熱起來了，投手要穩住。", "alt": ["上一局打得順，氣勢還在。", "打線連起來了，投手不能讓他們再接下去。"] },
-      { "when": { "hadLastInning": 1, "lastInningRuns": 0, "inning": { "min": 4 } }, "call": "打者上來，{team}上一局沒有得分。", "response": "上一局掛零，這局總要有點東西了吧。", "alt": ["上一局空手回去，這局要想辦法上壘。", "這局打線該醒一醒了。", "上一局沒動靜，這局看能不能弄點東西出來。"] },
-      { "when": { "pitchCount": { "min": 85 } }, "call": "打者上來，投手的用球數已經很高了。", "response": "到這個球數，手臂會開始重，我蹲過我知道。", "alt": ["球數到這裡，球速會開始掉。", "這個球數，投手的控球最容易跑掉。"] },
-      { "gag": "story", "needs": ["story"], "once": true, "when": { "inning": { "min": 5 } }, "call": "下一位打者上來。周哥，你今晚講幾次「我當年」了？", "response": "沒幾次啦，是我當年的事比較多而已。" },
-      { "when": { "batterPa": { "eq": 0 } }, "call": "{inning}局{half}，{outs}出局，{team}的打者，今天第一個打席。" },
-      { "when": { "batterAb": { "min": 1 }, "batterHits": { "eq": 0 } }, "call": "這位打者今天還沒有安打。", "response": "這個打席他要把球看清楚。", "alt": ["還沒開張，這次先求有，不要求好。", "別急，等一顆自己要的球。", "一直沒安打，這打席不要亂追。"] },
-      { "when": { "batterAb": { "min": 2 }, "batterHits": { "eq": 1 } }, "call": "這位打者今天已經有{n:batterHits}支安打進帳。" },
-      { "when": { "batterHrToday": { "min": 1 } }, "call": "這位打者今天已經轟出{n:batterHrToday}發全壘打。", "response": "投手最好別投到中間。", "alt": ["他已經開過轟了，投手要小心。", "這種手感，一顆失投就飛出去了。"] },
-      { "when": { "pitcherK": { "min": 3 } }, "call": "投手今天已經三振了{n:pitcherK}個人，現在面對下一位打者。" },
-      { "when": { "tied": 0 }, "call": "{inning}局{half}，比數{n:awayScore}比{n:homeScore}，{outs}出局，{team}的打者上場。" },
-      { "when": { "tied": 1 }, "call": "{inning}局{half}，{n:awayScore}比{n:homeScore}平手，{outs}出局，輪到{team}的打者。" }
-    ] },
-    "two_strikes": { "priority": 0, "silence": 0.6, "exchanges": [
-      { "call": "兩好球。" },
-      { "call": "追到兩好球了，投手掌握優勢。" },
-      { "call": "兩好球了。", "response": "換我蹲，下一球我會往外角引誘。" }
-    ] },
-    "full_count": { "priority": 1, "silence": 0.3, "exchanges": [
-      { "call": "滿球數！" },
-      { "call": "兩好三壞，滿球數。", "response": "這種時候，蹲後面的人手心都是汗。" }
-    ] },
-    "stolen_base": { "priority": 1, "silence": 0.05, "exchanges": [
-      { "call": "跑了！盜壘成功！", "response": "起跑太漂亮了，捕手傳再好也沒用。" },
-      { "gag": "story", "sets": ["story"], "call": "跑了！安全上壘！", "response": "這球如果是我當年，一定抓得到。好啦，可能啦。" }
-    ] },
-    "caught_stealing": { "priority": 1, "silence": 0, "exchanges": [
-      { "call": "跑了——觸殺出局！", "response": "球先到，手套就等在那邊，沒什麼好吵的。" },
-      { "call": "盜壘，被抓到了！", "response": "這球傳得漂亮，我要幫捕手拍拍手。" },
-      { "gag": "story", "needs": ["story"], "once": true, "call": "出局！周哥，這球你當年也抓得到吧？", "response": "我當年喔，瞪他一眼，他就自己回去了。" }
-    ] },
-    "run_scores": { "priority": 2, "silence": 0, "exchanges": [
-      { "call": "{team}得分了！", "response": "這{n:runs}分很關鍵。現在比數{n:awayScore}比{n:homeScore}。" },
-      { "call": "回來了！", "response": "壘上有人，就是要這樣打。" },
-      { "when": { "tied": 1 }, "call": "追平了！", "response": "{n:awayScore}比{n:homeScore}，一切重來。" },
-      { "when": { "runs": { "min": 2 } }, "call": "一口氣{n:runs}分！", "response": "一棒{n:runs}分，投手臉都綠了。" }
-    ] },
-    "home_run": { "priority": 2, "silence": 0, "exchanges": [
-      { "gag": "earlyCall", "needs": ["earlyCall"], "once": true, "call": "打出去了——全壘打！", "response": "明凱，這次你沒喊錯，真的出去了。" },
-      { "call": "球飛出去了，過了牆！", "response": "這球不用看，一出棒就知道了。" },
-      { "call": "很遠喔——出牆了！", "response": "吃得太正了，沒有懸念。" },
-      { "when": { "batterHrToday": { "min": 2 } }, "call": "又是他！全壘打！", "response": "今天第{n:batterHrToday}支了，投手今晚應該睡不著。" }
-    ] },
-    "strikeout": { "priority": 1, "silence": 0.2, "exchanges": [
-      { "call": "三振！" },
-      { "call": "揮空了，三振出局！", "response": "這一球投得很刁。" },
-      { "call": "三振！打者出局。", "response": "配球很聰明，前面幾球都是在鋪這一球。" },
-      { "when": { "batterKToday": { "min": 3 } }, "call": "打者今天第{n:batterKToday}次三振。", "response": "帽子戲法了，今天真的不是他的日子。" },
-      { "when": { "batterKToday": 2 }, "call": "又被三振了，今天第二次。", "response": "兩次了，回休息區臉色應該不太好看。" },
-      { "when": { "pitcherK": { "min": 6 } }, "call": "投手今天第{n:pitcherK}次三振！", "response": "今天他這顆球真的很犀利。" }
-    ] },
-    "walk": { "priority": 1, "silence": 0.4, "exchanges": [
-      { "call": "四壞球，保送。" },
-      { "call": "四壞球，保送上一壘。", "response": "很有耐心，壞球都沒有去追。" },
-      { "when": { "runs": { "min": 1 } }, "call": "球太外了，保送！", "response": "擠回來的分數最傷了。" }
-    ] },
-    "intentional_walk": { "priority": 1, "silence": 0.2, "exchanges": [
-      { "call": "故意保送，投手不跟他對決。", "response": "不跟他硬碰，賭下一棒。" }
-    ] },
-    "hit_by_pitch": { "priority": 1, "silence": 0.3, "exchanges": [
-      { "gag": "story", "sets": ["story"], "call": "觸身球！", "response": "這顆很痛喔。我當年被打到，連叫都不敢叫。" },
-      { "call": "觸身球，打者上一壘。" }
-    ] },
-    "single": { "priority": 1, "silence": 0.3, "exchanges": [
-      { "call": "安打！" },
-      { "call": "打出去了，是安打。", "response": "打得很扎實，找到空檔了。" },
-      { "when": { "batterHits": { "min": 3 } }, "call": "安打，今天第{n:batterHits}支！", "response": "猛打賞！今天他說了算。" },
-      { "when": { "hasPrev": 1, "batterHits": 1 }, "call": "清脆的安打。", "response": "上個打席沒有結果，這次他把球打出去了。" }
-    ] },
-    "infield_single": { "priority": 1, "silence": 0.1, "exchanges": [
-      { "call": "內野安打！", "response": "球是到了，可是人比較快，腳程贏的。" }
-    ] },
-    "bunt_single": { "priority": 1, "silence": 0, "exchanges": [
-      { "call": "短打，安全上壘！", "response": "這個短打點得太刁了，內野根本來不及。" }
-    ] },
-    "double": { "priority": 1, "silence": 0.1, "exchanges": [
-      { "call": "二壘安打。", "response": "一棒就站上得點圈了。" },
-      { "call": "打到空檔，二壘安打！", "response": "這球打得很強勁，外野只能追著跑。" }
-    ] },
-    "triple": { "priority": 2, "silence": 0, "exchanges": [
-      { "call": "三壘安打！", "response": "三壘安打欸，這比全壘打還難得。" }
-    ] },
-    "groundout": { "priority": 0, "silence": 0.6, "exchanges": [
-      { "call": "滾地球，處理出局。" },
-      { "call": "滾地球，一壘出局。", "response": "野手處理得很乾淨。" }
-    ] },
-    "flyout": { "priority": 0, "silence": 0.55, "exchanges": [
-      { "call": "飛球，接殺出局。" },
-      { "gag": "earlyCall", "sets": ["earlyCall"], "once": true, "call": "這球很高、很遠……被接殺了。", "response": "明凱，你剛剛是不是又想喊全壘打？" },
-      { "gag": "earlyCall", "needs": ["earlyCall"], "once": true, "call": "這球——喔，守備接到了。", "response": "又喊太早了，今晚第二筆，我幫你記下來。" },
-      { "call": "高飛球，出局。", "response": "打到球的下緣了，只能變成飛球。" }
-    ] },
-    "lineout": { "priority": 0, "silence": 0.6, "exchanges": [
-      { "call": "平飛球，被接殺。", "response": "打得很強，只是剛好打到人。" }
-    ] },
-    "popout": { "priority": 0, "silence": 0.8, "exchanges": [
-      { "call": "內野小飛球，出局。" }
-    ] },
-    "double_play": { "priority": 2, "silence": 0, "exchanges": [
-      { "call": "雙殺打！", "response": "兩個出局數一次拿，漂亮。" },
-      { "call": "兩個出局，守備漂亮地完成雙殺。", "response": "雙殺化解危機，投手可以鬆一口氣。" }
-    ] },
-    "fielders_choice": { "priority": 1, "silence": 0.1, "exchanges": [
-      { "call": "野手選擇，跑者被封殺。", "response": "抓前面的跑者，這個選擇是對的。" }
-    ] },
-    "sac_bunt": { "priority": 1, "silence": 0.3, "exchanges": [
-      { "call": "犧牲短打，跑者推進。", "response": "用一個出局數換一個壘包。很老派，我喜歡。" }
-    ] },
-    "sac_fly": { "priority": 2, "silence": 0, "exchanges": [
-      { "call": "犧牲飛球，跑者回來了！", "response": "球接到才起跑，回傳就是慢了一步。" }
-    ] },
-    "error": { "priority": 1, "silence": 0.1, "exchanges": [
-      { "call": "失誤。", "response": "這個我要噓一下，這是該處理的球。" },
-      { "call": "守備出了差錯。", "response": "這球送人家上壘，投手心裡一定很不是滋味。" }
-    ] },
-    "pitching_change": { "priority": 2, "silence": 0, "exchanges": [
-      { "call": "{team}要換投手了。", "response": "牛棚應該早就在熱身了。" },
-      { "call": "教練走出來了，{team}要換人。", "response": "換個節奏，看能不能壓得住。" },
-      { "call": "{team}換投，教練跟主審比了手勢。", "response": "這一換，他心裡應該早有劇本了。" },
-      { "call": "投手教練先上去講了幾句，總教練還是決定換人。", "response": "給了機會，球數到了就是到了。" }
-    ] },
-    "fan_decision": { "priority": 1, "silence": 0.2, "exchanges": [
-      { "call": "看台上的球迷有意見了，教練團照做。", "response": "有魄力。好壞大家一起扛。" },
-      { "call": "聽到了嗎？球迷的聲音很清楚。", "response": "教練有在聽喔，這個調度有意思。" }
-    ] },
-    "half_end": { "priority": 1, "silence": 0.1, "exchanges": [
-      { "when": { "halfRuns": { "min": 1 } }, "call": "{inning}局{half}結束，{team}這局拿下{n:halfRuns}分，現在比數{n:awayScore}比{n:homeScore}。", "response": "有拿到分就好，這局沒有白打。" },
-      { "when": { "inning": { "min": 7 }, "tied": 1 }, "call": "{inning}局{half}打完，{n:awayScore}比{n:homeScore}，還是平手。", "response": "接下來每一分都要命。" },
-      { "when": { "inning": { "min": 7 }, "margin": { "min": 1, "max": 2 } }, "gag": "bet", "needs": ["bet"], "once": true, "call": "{inning}局{half}結束，{leadTeam}領先{n:margin}分。", "response": "差這一點點，鹹酥雞誰請還很難講。" },
-      { "when": { "inning": { "min": 7 }, "margin": { "min": 1, "max": 2 } }, "call": "{inning}局{half}結束，{leadTeam}領先{n:margin}分。", "response": "一支長打就追上來的距離。" },
-      { "when": { "inning": { "min": 7 }, "margin": { "min": 5 } }, "call": "{inning}局{half}結束，{leadTeam}領先{n:margin}分。", "response": "分數拉開了，落後的那邊要靠一個大局。" }
-    ] },
-    "walkoff": { "priority": 2, "silence": 0, "exchanges": [
-      { "call": "再見比賽！主隊贏了！", "response": "全場都站起來了！這種比賽，看一次少一次。" }
-    ] },
-    "game_end": { "priority": 2, "silence": 0, "exchanges": [
-      { "gag": "bet", "needs": ["bet"], "when": { "tied": 0 }, "call": "比賽結束，{leadTeam}以{n:margin}分之差拿下勝利。", "response": "謝謝大家收看。明凱，鹹酥雞的帳，我們下了節目再算。" },
-      { "gag": "bet", "needs": ["bet"], "when": { "tied": 1 }, "call": "比賽結束，雙方{n:awayScore}比{n:homeScore}握手言和。", "response": "打這麼久沒分勝負，鹹酥雞各付各的。" },
-      { "when": { "tied": 0 }, "call": "比賽結束，{leadTeam}以{n:margin}分之差拿下勝利。", "response": "謝謝大家收看，我們下一場見。" },
-      { "when": { "tied": 1 }, "call": "比賽結束，雙方{n:awayScore}比{n:homeScore}握手言和。", "response": "打這麼久沒有勝負，大家早點回家休息。" }
-    ] },
-    "wild_pitch": { "priority": 1, "silence": 0, "exchanges": [
-      {"call": "球跑掉了，暴投！壘上的跑者趁機推進。"},
-      {"call": "這球投得太偏，捕手攔不住，暴投。", "response": "這種球最怕了，跑者白白多走一個壘包。"},
-      {"call": "暴投，球滾到後面去，跑者跑起來了。"}
-    ] },
-    "passed_ball": { "priority": 1, "silence": 0, "exchanges": [
-      {"call": "捕手漏接，捕逸！跑者往前推進。"},
-      {"call": "球從手套邊擦過去，捕逸，壘上跑者多走了一個壘包。", "response": "這球不算難接，捕手要自己檢討。"}
-    ] },
-    "balk": { "priority": 2, "silence": 0, "exchanges": [
-      {"call": "主審判投手犯規，跑者每人晉一個壘包。"},
-      {"call": "投手的動作被抓到，投手犯規，壘上跑者全部推進。", "response": "動作做一半停住，裁判是不會放過的。"}
-    ] },
-    "pickoff_safe": { "priority": 0, "silence": 0.7, "exchanges": [
-      {"call": "投手回頭牽制，跑者及時回壘，安全。"},
-      {"call": "牽制球傳一壘，跑者一個滑壘回去了。"},
-      {"call": "投手先看一下一壘，牽制，跑者安全。", "response": "跑者離壘太遠，投手想把他逼回去。"}
-    ] },
-    "catcher_visit": { "priority": 0, "silence": 0.2, "exchanges": [
-      {"call": "捕手跑上投手丘，先講幾句話。"},
-      {"call": "暫停，捕手上丘跟投手聊一下。", "response": "得點圈有人，讓投手喘口氣是對的。"},
-      {"call": "捕手摘下面罩，走向投手丘。"}
-    ] }
-  },
-  "guests": {
-    "pheasants": {"nick": "房貸哥", "name": "黃建宏", "cast": "fan"},
-    "owls": {"nick": "爆肝仔", "name": "陳昱辰", "cast": "fan"},
-    "macaques": {"nick": "煞氣伯", "name": "蔡文雄", "cast": "fan"},
-    "muntjacs": {"nick": "宿醉妹", "name": "張詩涵", "cast": "fan_f"}
-  },
-  "fan": [
-    {"on": ["game_start"], "side": "any", "guest": "pheasants", "once": true, "lines": [["pbp", "今晚來賓席上，是主隊的老球迷。"], ["fan", "大家好！門票錢我都算進房貸裡了，我們今天一定要贏。"], ["color", "這筆帳我不幫你算喔。"]]},
-    {"on": ["game_start"], "side": "any", "guest": "owls", "once": true, "lines": [["pbp", "今晚來賓席上，是主隊的鐵粉。"], ["fan", "大家好！我剛下班，直接衝過來的。"], ["color", "你這是剛下班，還是根本沒睡？"]]},
-    {"on": ["game_start"], "side": "any", "guest": "macaques", "once": true, "lines": [["pbp", "今晚來賓席上，是主隊的老球迷。"], ["fan", "大家好！我們今天給我打出氣勢來！"], ["color", "麥克風在你面前，不用那麼大聲。"]]},
-    {"on": ["game_start"], "side": "any", "guest": "muntjacs", "once": true, "lines": [["pbp", "今晚來賓席上，是主隊的球迷。"], ["fan", "嗨……大家好。我今天會小聲一點。"], ["color", "你小聲的時候，都比明凱大聲。"]]},
-    {"on": ["strikeout", "groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "down", "lines": [["fan", "唉——怎麼又這樣啦！"], ["color", "你這口氣嘆得比我還長。"]]},
-    {"on": ["strikeout", "groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "down", "lines": [["fan", "可惡，差一點點而已啦！"], ["color", "差一點？好啦，你說了算。"]]},
-    {"on": ["strikeout", "groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "down", "when": {"inning": {"max": 4}}, "lines": [["fan", "沒關係沒關係，我們是慢熱型的啦。"]]},
-    {"on": ["strikeout", "groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "down", "lines": [["fan", "這個投手今天是吃了什麼？"], ["color", "吃得比你營養啦。"]]},
-    {"on": ["strikeout"], "side": "down", "lines": [["fan", "裁判！那球你有看清楚嗎？"], ["pbp", "主審站得比我們近多了。"]]},
-    {"on": ["double_play"], "side": "down", "lines": [["fan", "雙殺？不要啦——"], ["color", "一棒兩個出局，換我也想哭。"]]},
-    {"on": ["strikeout", "groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "down", "when": {"outs": 3}, "lines": [["fan", "……"], ["pbp", "你還好嗎？"], ["fan", "我沒事，我只是需要安靜一下。"]]},
-    {"on": ["strikeout", "groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "up", "lines": [["fan", "漂亮！帥啦！"]]},
-    {"on": ["strikeout", "groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "up", "lines": [["fan", "你給我回去坐好！"], ["color", "客氣一點，人家也是辛苦在打。"]]},
-    {"on": ["strikeout"], "side": "up", "lines": [["fan", "三振啦！再來一個！"]]},
-    {"on": ["groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "up", "lines": [["fan", "守得好！我們的守備就是這樣！"]]},
-    {"on": ["double_play"], "side": "up", "lines": [["fan", "雙殺！一次兩個！"], ["pbp", "你差點把桌上的水打翻。"]]},
-    {"on": ["strikeout", "groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "up", "when": {"outs": 3}, "lines": [["fan", "這局收工！"], ["color", "收工是你在說的，教練還沒說。"]]},
-    {"on": ["single", "infield_single", "bunt_single", "double", "triple"], "side": "up", "lines": [["fan", "好球！就是這樣！"]]},
-    {"on": ["single", "infield_single", "bunt_single", "double", "triple"], "side": "up", "lines": [["fan", "來了來了，我們要來了！"], ["pbp", "先坐好，比賽還在打。"]]},
-    {"on": ["double", "triple"], "side": "up", "lines": [["fan", "長打啦！就是這樣打！"], ["color", "這球確實打得扎實，我同意你一次。"]]},
-    {"on": ["walk"], "side": "up", "lines": [["fan", "選得好！眼睛很利！"]]},
-    {"on": ["intentional_walk"], "side": "up", "lines": [["fan", "不敢跟他對決喔？"], ["color", "人家怕他，這是尊重。"]]},
-    {"on": ["hit_by_pitch"], "side": "up", "lines": [["fan", "欸！打到人了啦！"], ["color", "這種球沒人故意投的啦。"]]},
-    {"on": ["error"], "side": "up", "lines": [["fan", "謝啦！謝謝你們喔！"], ["color", "人家失誤，你不要笑得那麼開心。"]]},
-    {"on": ["single", "double", "triple"], "side": "down", "lines": [["fan", "蛤——怎麼讓他打出去啦？"]]},
-    {"on": ["single", "infield_single", "bunt_single"], "side": "down", "lines": [["fan", "運氣啦，那是運氣球。"], ["color", "安打就是安打，記錄上不會寫運氣。"]]},
-    {"on": ["double", "triple"], "side": "down", "lines": [["fan", "外野在幹嘛啦！"], ["color", "那球打得好，不要怪外野。"]]},
-    {"on": ["walk"], "side": "down", "lines": [["fan", "投好球啦！不要怕他！"]]},
-    {"on": ["intentional_walk"], "side": "down", "lines": [["fan", "直接保送？教練在想什麼啦。"], ["color", "這是戰術，我站教練這邊。"]]},
-    {"on": ["hit_by_pitch"], "side": "down", "lines": [["fan", "哎呀，手滑而已啦。"], ["color", "被打到的人可不覺得是「而已」。"]]},
-    {"on": ["error"], "side": "down", "lines": [["fan", "那球怎麼沒接到啦——"], ["pbp", "記錄上是失誤沒錯。"]]},
-    {"on": ["run_scores", "home_run"], "side": "up", "lines": [["fan", "得分啦——！得分啦！"], ["color", "冷靜一點，你旁邊坐的是我。"]]},
-    {"on": ["run_scores", "home_run"], "side": "up", "lines": [["fan", "就是這樣打！再來再來！"]]},
-    {"on": ["home_run"], "side": "up", "lines": [["fan", "出去了啦——！我的天啊！"], ["pbp", "你差點把我的耳機叫掉。"]]},
-    {"on": ["home_run"], "side": "up", "lines": [["fan", "我愛你啦！"], ["color", "他聽不到啦，但我聽得很清楚。"]]},
-    {"on": ["run_scores"], "side": "up", "when": {"tied": 1}, "lines": [["fan", "追平了！我就知道！"]]},
-    {"on": ["run_scores", "home_run"], "side": "down", "lines": [["fan", "不會吧……"], ["color", "會喔，分數都上去了。"]]},
-    {"on": ["run_scores", "home_run"], "side": "down", "lines": [["fan", "這分我不承認啦。"], ["pbp", "記分板承認喔。比數{n:awayScore}比{n:homeScore}。"]]},
-    {"on": ["home_run"], "side": "down", "lines": [["fan", "那球……那球是風啦。"], ["color", "風沒那麼大方，是他打得好。"]]},
-    {"on": ["run_scores", "home_run"], "side": "down", "lines": [["fan", "你是要嚇死我喔？"]]},
-    {"on": ["run_scores"], "side": "down", "when": {"runs": {"min": 2}}, "lines": [["fan", "一次{n:runs}分？我要回家了啦。"], ["color", "你回家，誰幫主隊加油？"]]},
-    {"on": ["half_end"], "side": "up", "when": {"halfRuns": {"min": 1}}, "lines": [["fan", "這局有拿分，舒服！"]]},
-    {"on": ["half_end"], "side": "up", "when": {"halfRuns": 0}, "lines": [["fan", "掛零！守得好啦！"], ["color", "你拍手拍到手都紅了。"]]},
-    {"on": ["half_end"], "side": "down", "when": {"halfRuns": 0, "inning": {"max": 8}}, "lines": [["fan", "又掛零……醒醒啊。"], ["pbp", "還有機會啦。"]]},
-    {"on": ["half_end"], "side": "down", "when": {"halfRuns": {"min": 1}}, "lines": [["fan", "這局被拿了{n:halfRuns}分，心好痛。"]]},
-    {"on": ["pitching_change"], "side": "down", "lines": [["fan", "換掉了喔？我覺得他還可以投啊。"], ["color", "教練每天看他牛棚，看得比你清楚啦。"]]},
-    {"on": ["pitching_change"], "side": "up", "lines": [["fan", "把他打下去了啦！"], ["color", "這叫換投，不叫打下去。好啦，也差不多。"]]},
-    {"on": ["pitching_change"], "side": "up", "when": {"inning": {"min": 7}, "margin": {"max": 2}}, "once": true, "lines": [["fan", "教練出手了。"], ["color", "每個教練都有自己的考量，慢慢看。"]]},
-    {"on": ["half_end"], "side": "any", "when": {"inning": {"max": 3}}, "once": true, "lines": [["fan", "主審，我今天會盯著你的好球帶喔。"], ["color", "主審有自己的好球帶，你就當作沒看到吧。"]]},
-    {"on": ["game_end", "walkoff"], "side": "up", "lines": [["fan", "贏啦——！我們贏啦！"], ["color", "恭喜，今晚可以好好睡了。"]]},
-    {"on": ["walkoff"], "side": "up", "lines": [["fan", "再見啦——！"], ["pbp", "你可以把我的手放開了。"]]},
-    {"on": ["game_end"], "side": "down", "lines": [["fan", "……我不想講話。"], ["color", "輸球而已，下一場再來。"]]},
-    {"on": ["game_end"], "side": "down", "lines": [["fan", "都是裁判啦！"], ["pbp", "最後比數是{n:awayScore}比{n:homeScore}。"]]},
-    {"on": ["game_end"], "side": "any", "when": {"tied": 1}, "lines": [["fan", "打這麼久，沒有輸贏喔？"], ["color", "至少沒輸嘛。"]]},
-    {"on": ["run_scores", "home_run"], "side": "up", "guest": "pheasants", "once": true, "lines": [["fan", "這一分，值一期房貸！"], ["color", "你房貸到底幾期？"], ["fan", "三十年啦，不要問。"]]},
-    {"on": ["strikeout"], "side": "down", "guest": "pheasants", "lines": [["fan", "又被三振，我的心跟房貸一樣重。"]]},
-    {"on": ["run_scores", "home_run"], "side": "down", "guest": "pheasants", "lines": [["fan", "失分就像利息，一直往上加。"]]},
-    {"on": ["pitching_change"], "side": "down", "guest": "pheasants", "lines": [["fan", "換投？這筆投資我不看好。"], ["color", "這是棒球，不是理財。"]]},
-    {"on": ["single", "infield_single", "bunt_single", "double", "triple"], "side": "up", "guest": "pheasants", "lines": [["fan", "這支安打，回本了！"]]},
-    {"on": ["strikeout", "groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "down", "guest": "owls", "lines": [["fan", "看這個，比我加班還累……"]]},
-    {"on": ["run_scores", "home_run"], "side": "up", "guest": "owls", "lines": [["fan", "值得了！今天加班到半夜也值得了！"]]},
-    {"on": ["half_end"], "side": "down", "guest": "owls", "when": {"halfRuns": 0}, "lines": [["fan", "又掛零，我明天上班要怎麼跟同事講。"]]},
-    {"on": ["strikeout"], "side": "up", "guest": "owls", "once": true, "lines": [["fan", "三振！比我主管講話還乾脆！"], ["color", "這句我們不會剪掉喔。"]]},
-    {"on": ["half_end"], "side": "any", "guest": "owls", "when": {"inning": {"min": 7, "max": 8}}, "once": true, "lines": [["fan", "好睏……不行，比賽還在打，我不能睡。"], ["pbp", "撐住。"]]},
-    {"on": ["single", "infield_single", "bunt_single", "double", "triple"], "side": "up", "guest": "macaques", "lines": [["fan", "打得好！這才叫煞氣！"]]},
-    {"on": ["groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "down", "guest": "macaques", "lines": [["fan", "年輕人，揮棒要有氣勢啦！"]]},
-    {"on": ["run_scores", "home_run"], "side": "down", "guest": "macaques", "once": true, "lines": [["fan", "我年輕的時候啊，這種球……"], ["pbp", "你也要跟周哥比「我當年」喔？"]]},
-    {"on": ["pitching_change"], "side": "down", "guest": "macaques", "lines": [["fan", "換什麼換！讓他投完！"], ["color", "教練有他的考量啦。"]]},
-    {"on": ["run_scores", "home_run"], "side": "up", "guest": "macaques", "lines": [["fan", "有夠煞氣！"]]},
-    {"on": ["run_scores", "home_run"], "side": "up", "guest": "muntjacs", "once": true, "lines": [["fan", "這一分我要記起來，晚上講給客人聽！"], ["pbp", "記得講比數，{n:awayScore}比{n:homeScore}。"]]},
-    {"on": ["strikeout", "groundout", "flyout", "lineout", "popout", "double_play", "fielders_choice"], "side": "down", "guest": "muntjacs", "lines": [["fan", "頭好痛……不是宿醉，是看球看的。"]]},
-    {"on": ["run_scores", "home_run"], "side": "down", "guest": "muntjacs", "lines": [["fan", "這比昨天那杯還難吞。"]]},
-    {"on": ["strikeout"], "side": "up", "guest": "muntjacs", "lines": [["fan", "三振！乾杯！"], ["color", "你手上那杯是水吧？"]]},
-    {"on": ["single", "infield_single", "bunt_single", "double", "triple"], "side": "up", "guest": "muntjacs", "lines": [["fan", "醒了醒了，我們醒了！"]]}
-  ]
-}
+{"version":2,"note":"Fallback line bank. Used when a game has no script of its own. Each exchange is a call (play-by-play voice) and an optional response (colour voice). Version 2 (#603): name-free; every spoken part is a clip, voiced slots come from closed sets, names and the play text stay on screen. Slots in {braces} are filled from the game so far. `guests` and `fan` are the third seat: the home team's fan, his moments keyed by trigger and by whether the home team just gained (up) or lost (down). See SCRIPT_FORMAT.md, and the point-of-view rules in README.md.","rules":{"minGapSec":7,"noRepeatWindow":14,"colorChance":0.27,"fanChance":0.8,"fanGapSec":5,"fanNoRepeatWindow":10,"fanOwnShare":0.3,"fanMaxUses":2},"triggers":{"game_start":{"priority":2,"silence":0,"delay":1,"fanChance":1,"exchanges":[
+      {"call":"各位球迷晚安，球場的燈亮了，今晚的火藥味比鹹酥雞還重。","response":"火藥味我是沒聞到，倒是聞到明凱昨天的宵夜。","alt":["先說好，今晚誰亂講話，麥克風就沒收。","我來看看，今晚誰又要被我嗆。"]},
+      {"call":"熱身賽開打，說是熱身，我看有人已經先熱起來了。","response":"熱的是嘴，不是手感。","alt":["嘴巴先熱的人，通常最後輸得最難看。"]},
+      {"call":"各位晚安，今晚這場我們不裝客氣，好看就說好看，難看就直接說。","response":"這種直白，我喜歡。","alt":["太直白會被罵，但我不怕。"]},
+      {"call":"球場的草剛剛修過，今晚誰漏接，就別怪草太長。","response":"漏接就是漏接，怪草太沒品。","alt":["我賭今晚至少有一個人怪草。"]},
+      {"call":"今晚雙方都說要贏，嘴上都很行，場上見真章。","response":"嘴上功夫我們這邊也有，不輸他們。","alt":["說得好聽誰都會，球要打得進去才算。"]},
+      {"call":"開場前我先問一句，周哥，今晚你看好誰？","response":"我看好有認真的那一隊，其他免談。","alt":["看好誰是其次，先別睡著。"]},{"gag":"bet","sets":["bet"],"call":"歡迎收看雲端職棒，今晚{team}作客{fieldTeam}。","response":"明凱，老規矩喔，比分猜錯的請鹹酥雞。"}]},"batter_up":{"priority":0,"silence":0.4,"delay":0.1,"exchanges":[
+      {"call":"下一位打者上來，投手好像有點緊張。","response":"緊張是正常的，但太緊張就會投壞。","alt":["打者上來，場邊有人已經開始捏冷汗。"]},
+      {"call":"打者站上打擊區，揮兩下，看起來不好惹。","response":"看起來不好惹，不代表真的好惹，球打到才算。","alt":["這種氣勢，投手應該有感覺到。"]},
+      {"call":"下一棒上場，這棒的結果，可能決定這一局的走向。","response":"決定走向的棒次，通常也是最容易被罵的。"},
+      {"call":"打者慢慢走上來，每一步都像是在拖延時間。","response":"拖延時間是投手最痛恨的，因為他得一直等。"},
+      {"call":"輪到下一位打者，球迷的聲音瞬間變大。","response":"聲音大不一定有用，但至少有氣勢。"},
+      {"call":"下一位打者出場，今晚他會寫下什麼歷史呢？","response":"歷史不會寫，大概是被三振或安打。"},{"when":{"batterHits":{"min":2}},"call":"這位打者今天已經{n:batterHits}支安打。","response":"他今天手感很燙，投手要小心喔。","alt":["今天他看球很清楚，投手不能太好猜。","手感這麼燙，投手跟他正面對決不划算。"]},{"when":{"batterKToday":{"min":2}},"call":"這位打者今天已經被三振{n:batterKToday}次。","response":"再被三振，我就叫他回去看錄影帶。","alt":["這打席先求碰到球再說。","今天一直被三振，揮棒要縮短一點了。"]},{"when":{"hasPrev":1},"call":"這位打者今天不是第一次站上打擊區了。","response":"看他這次怎麼調整。","alt":["再碰一次，打者心裡比較有底了。","剛剛投手怎麼配他的，他應該記得。","看他這次有沒有準備。"]},{"when":{"hadLastInning":1,"lastInningRuns":{"min":2}},"call":"{team}上一局才拿下{n:lastInningRuns}分，這位打者接著上。","response":"打線熱起來了，投手要穩住。","alt":["上一局打得順，氣勢還在。","打線連起來了，投手不能讓他們再接下去。"]},{"when":{"hadLastInning":1,"lastInningRuns":0,"inning":{"min":4}},"call":"打者上來，{team}上一局沒有得分。","response":"上一局掛零，這局總要有點東西了吧。","alt":["上一局空手回去，這局要想辦法上壘。","這局打線該醒一醒了。","上一局沒動靜，這局看能不能弄點東西出來。"]},{"when":{"pitchCount":{"min":85}},"call":"打者上來，投手的用球數已經很高了。","response":"到這個球數，手臂會開始重，我蹲過我知道。","alt":["球數到這裡，球速會開始掉。","這個球數，投手的控球最容易跑掉。"]},{"gag":"story","needs":["story"],"once":true,"when":{"inning":{"min":5}},"call":"下一位打者上來。周哥，你今晚講幾次「我當年」了？","response":"沒幾次啦，是我當年的事比較多而已。"},{"when":{"batterPa":{"eq":0}},"call":"{inning}局{half}，{outs}出局，{team}的打者，今天第一個打席。"},{"when":{"batterAb":{"min":1},"batterHits":{"eq":0}},"call":"這位打者今天還沒有安打。","response":"這個打席他要把球看清楚。","alt":["還沒開張，這次先求有，不要求好。","別急，等一顆自己要的球。","一直沒安打，這打席不要亂追。"]},{"when":{"batterAb":{"min":2},"batterHits":{"eq":1}},"call":"這位打者今天已經有{n:batterHits}支安打進帳。"},{"when":{"batterHrToday":{"min":1}},"call":"這位打者今天已經轟出{n:batterHrToday}發全壘打。","response":"投手最好別投到中間。","alt":["他已經開過轟了，投手要小心。","這種手感，一顆失投就飛出去了。"]},{"when":{"pitcherK":{"min":3}},"call":"投手今天已經三振了{n:pitcherK}個人，現在面對下一位打者。"},{"when":{"tied":0},"call":"{inning}局{half}，比數{n:awayScore}比{n:homeScore}，{outs}出局，{team}的打者上場。"},{"when":{"tied":1},"call":"{inning}局{half}，{n:awayScore}比{n:homeScore}平手，{outs}出局，輪到{team}的打者。"}]},"two_strikes":{"priority":0,"silence":0.6,"exchanges":[
+      {"call":"兩好球，打者已經背貼牆了。","response":"再不揮就要回家吃自己，揮也不一定有用。","alt":["這種時候打者的腦袋大概一片空白。","兩好球沒有退路，打者只剩祈禱。"]},
+      {"call":"兩好球！投手現在想怎麼投都行。","response":"主導權在投手手上，打者只能乖乖跟著他跳舞。"},
+      {"call":"兩好球，打者心裡大概只剩一個念頭，不要被三振。","response":"不要被三振這個念頭，通常最後會被三振。"},
+      {"call":"兩好球了，場邊有人已經開始倒數。","response":"倒數歸倒數，球還沒進手套都不算。"},
+      {"call":"兩好球，這時候揮棒要靠膽子，不是靠腦子。","response":"腦子夠用的人，早就縮短揮棒了。"},
+      {"call":"追到兩好球，投手嘴角有一點點往上。","response":"他要是笑出來，打者一定更氣。"}]},"full_count":{"priority":1,"silence":0.3,"exchanges":[
+      {"call":"滿球數！投手和打者互相瞪，誰先眨眼誰輸。","response":"眨眼就輸，這是我當年用血換來的教訓。","alt":["全場呼吸都停了，只有我的咖啡還在冒煙。"]},
+      {"call":"滿球數，這一球投壞就是保送，投好就是三振，選一個吧。","response":"說得簡單，但這個選擇可以讓人睡不著。","alt":["投手現在心跳大概一百五。"]},
+      {"call":"滿球數！這球一出手，有人要笑有人要哭。","response":"我賭哭的比笑的多。"},
+      {"call":"滿球數，球迷已經站起來了，椅子都比他們冷靜。","response":"椅子是不會緊張的，這點它贏了。"},
+      {"call":"滿球數，打者握棒的手都在抖。","response":"抖的應該是投手，只是他不承認。"},
+      {"call":"滿球數！這種場面，膽小的人早就轉台了。","response":"轉台的人今晚會錯過好戲，活該。"}]},"stolen_base":{"priority":1,"silence":0.05,"exchanges":[
+      {"call":"跑了！盜壘成功，捕手傳得像在寄平信。","response":"平信還比這個快一點，至少會到。","alt":["這個起跑太囂張，我欣賞。","捕手要去補習了，傳球基本功。"]},
+      {"call":"盜壘成功！跑者像是拿了通行證，一路暢通。","response":"暢通到令人傷心，防守一點點阻力都沒有。"},
+      {"call":"偷到了！這個跑者眼睛是長在腳上嗎？","response":"投手一直盯著打者，跑者就趁虛而入，賺到。","alt":["投手你再不回頭看一眼，下一個壘包也被拿走。"]},
+      {"call":"安全上壘！這下投手要頭痛了。","response":"他現在是一邊投球一邊擔心背後，雙倍壓力。"},
+      {"call":"盜壘成功，跑者簡直是在別人家裡拿東西，還不用付錢。","response":"拿得理直氣壯，我服。"},
+      {"call":"跑者又往前一個壘包，防守那邊像是沒睡醒。","response":"睡醒了也來不及，這個起跑太早太準。"},{"gag":"story","sets":["story"],"call":"跑了！安全上壘！","response":"這球如果是我當年，一定抓得到。好啦，可能啦。"}]},"caught_stealing":{"priority":1,"silence":0,"exchanges":[
+      {"call":"盜壘失敗！跑者被抓到了，這下尷尬了。","response":"想偷還不先看看捕手是誰，自己找死。","alt":["這個起跑不夠準，被一手抓到，沒話講。"]},
+      {"call":"被觸殺了！跑者這個決定，場邊每個人都在搖頭。","response":"搖頭是對的，這種球不要跑，回去坐好。"},
+      {"call":"出局！捕手這個傳球像是用尺量過的。","response":"量得這麼準，下次跑者應該改去量別的。"},
+      {"call":"想盜壘結果自己送出局，這筆生意虧大了。","response":"虧到要被教練叫過去談話。"},
+      {"call":"抓到了！這個跑者今晚的盜壘計畫，直接報銷。","response":"報銷得很徹底，連收據都不用開。"},
+      {"call":"跑者被攔下，捕手露出一點得意，我看到了。","response":"有資格得意，那個傳球漂亮。"},{"gag":"story","needs":["story"],"once":true,"call":"出局！周哥，這球你當年也抓得到吧？","response":"我當年喔，瞪他一眼，他就自己回去了。"}]},"run_scores":{"priority":2,"silence":0,"exchanges":[
+      {"call":"得分了！分數被他們一點一點撿回來了。","response":"撿得好，這叫積少成多。","alt":["投手這下心裡不好受。"]},
+      {"call":"回來了！跑者一路衝回本壘，像是趕著下班。","response":"趕下班的人，通常跑得特別快。","alt":["這分很關鍵，不是白給的。"]},
+      {"call":"分數進來了，投手那張臉我不敢看。","response":"看了你會同情他，所以建議你別看。","alt":["這分是他自己惹來的，怪不了別人。"]},
+      {"call":"又一分！今晚的記分板不太安靜。","response":"安靜不下來，大家有得看了。"},
+      {"call":"得分了！防守這邊要檢討，有人沒做好。","response":"檢討會議今晚應該很長。"},
+      {"call":"跑者踩過本壘，分數更新，場邊歡聲雷動。","response":"也有人在哭，這就是棒球。"},{"when":{"tied":1},"call":"追平了！","response":"{n:awayScore}比{n:homeScore}，一切重來。"},{"when":{"runs":{"min":2}},"call":"一口氣{n:runs}分！","response":"一棒{n:runs}分，投手臉都綠了。"}]},"home_run":{"priority":2,"silence":0,"exchanges":[
+      {"call":"全壘打！這球出去之後，我看再也不會有人找到。","response":"找到也不會還你，撿到的人直接拿去當傳家寶。","alt":["投手你這球是送外賣嗎，直接送到看台上。"]},
+      {"call":"過牆了！球飛得比我的薪水成長還快。","response":"你這個比喻很傷，但我同意。","alt":["這球不用解釋，用眼睛看就知道。"]},
+      {"call":"打出去了——這下你不用看了，直接走一圈。","response":"走一圈的人最舒服，其他人最痛苦。","alt":["一棒定乾坤，這個形容用在這裡剛好。"]},
+      {"call":"全壘打！這棒打得投手魂都飛了。","response":"飛出去的是球，魂還在，只是被嚇傻。","alt":["沒什麼好說的，投手整個被打穿。"]},
+      {"call":"球飛過外野牆，連外野手都懶得追。","response":"追也是白追，直接回家看電視比較實際。"},
+      {"call":"轟出去了！這支全壘打，我要截圖存起來。","response":"你要是真的截圖，我想先看你的手機相簿。"},{"gag":"earlyCall","needs":["earlyCall"],"once":true,"call":"打出去了——全壘打！","response":"明凱，這次你沒喊錯，真的出去了。"},{"when":{"batterHrToday":{"min":2}},"call":"又是他！全壘打！","response":"今天第{n:batterHrToday}支了，投手今晚應該睡不著。"}]},"strikeout":{"priority":1,"silence":0.2,"exchanges":[
+      {"call":"三振！打者揮得那麼用力，可惜只揮到空氣，空氣今天表現比他好。","response":"空氣至少沒有被三振，打者要學習。","alt":["這種三振，打者回去要自己想想人生。"]},
+      {"call":"三振出局！投手今天這球投得連自己都想鼓掌。","response":"鼓掌可以，但不要在投手丘上鼓掌，會被罵。","alt":["投手這球是特地為他準備的。"]},
+      {"call":"被三振了，打者低頭回休息區，那背影有點孤單。","response":"孤單是對的，這時候誰也幫不上忙。"},
+      {"call":"三振！這球太漂亮，漂亮到打者應該不會想看重播。","response":"看了會更生氣，不看比較好。"},
+      {"call":"三振了，打者回去路上走得特別慢。","response":"慢慢走是想讓時間倒流，但球不會。","alt":["每次走這麼慢都沒有用，三個出局數還是三個。"]},
+      {"call":"三振，漂亮的一球，打者站在那邊像是被定住。","response":"定住還好，被嚇到的才可憐。"},{"when":{"batterKToday":{"min":3}},"call":"打者今天第{n:batterKToday}次三振。","response":"帽子戲法了，今天真的不是他的日子。"},{"when":{"batterKToday":2},"call":"又被三振了，今天第二次。","response":"兩次了，回休息區臉色應該不太好看。"},{"when":{"pitcherK":{"min":6}},"call":"投手今天第{n:pitcherK}次三振！","response":"今天他這顆球真的很犀利。"}]},"walk":{"priority":1,"silence":0.4,"exchanges":[
+      {"call":"四壞球！投手今天球路像在畫地圖，到處都是壞球。","response":"地圖畫不好，打者就自己走上一壘了。","alt":["控球差成這樣，還敢說自己是投手。"]},
+      {"call":"保送上壘，打者連棒子都沒動，白賺一個壘包。","response":"這種賺法最划算，打者很會算。","alt":["投手這下要被教練盯了。"]},
+      {"call":"保送！投手投成這樣，球迷已經嘆氣了。","response":"嘆氣也沒用，球投不進去就是投不進去。"},
+      {"call":"四壞球，投手這幾球像在跟好球帶玩躲貓貓。","response":"躲貓貓玩輸了就是免費送上壘。"},
+      {"call":"打者耐心等，投手自己送人情，一個保送。","response":"人情送太多，最後收不回來。"},
+      {"call":"走路上一壘，打者今天拿到最輕鬆的一次上壘。","response":"輕鬆歸輕鬆，後面還有硬仗要打。"},{"when":{"runs":{"min":1}},"call":"球太外了，保送！","response":"擠回來的分數最傷了。"}]},"intentional_walk":{"priority":1,"silence":0.2,"exchanges":[
+      {"call":"故意保送！投手連面對他的勇氣都沒有。","response":"不是沒勇氣，是怕出事，這叫精明。","alt":["嘴上說是戰術，我看就是怕。"]},
+      {"call":"投手不跟他對決，直接送上一壘。","response":"有時候逃避也是一種戰術，我這輩子也逃過不少次。"},
+      {"call":"故意保送，這個決定教練團大概討論了五秒。","response":"五秒應該夠了，這種決定不用想太久。"},
+      {"call":"不打了，直接送他上壘，連球都懶得投好。","response":"懶得投好，好球帶很失望。"},
+      {"call":"故意四壞，大概是想賭下一棒會被解決。","response":"賭贏了叫戰術，賭輸了叫失策，這就是人生。"}]},"hit_by_pitch":{"priority":1,"silence":0.3,"exchanges":[
+      {"call":"觸身球！打者要抱怨了，換我也會。","response":"手滑沒人會當真，打者除了痛也只能認了。","alt":["被打到可以上壘，這個補償金很便宜。"]},
+      {"call":"打到人了，投手舉手道歉，打者揉著手臂，小小插曲。","response":"這種小傷不要演，真的很痛才可以演。"},
+      {"call":"投手手滑了，球直接找上打者的身體。","response":"找上就找上，打者今晚有一個壘包的禮物。"},
+      {"call":"打者被球碰到，免費上一壘，投手今晚太大方。","response":"大方也要有個限度，這種送法不划算。"},
+      {"call":"觸身球！打者的表情我不想形容，大家自己想像。","response":"你想像一下被冰塊敲到的感覺，就是了。"},{"gag":"story","sets":["story"],"call":"觸身球！","response":"這顆很痛喔。我當年被打到，連叫都不敢叫。"}]},"single":{"priority":1,"silence":0.3,"exchanges":[
+      {"call":"安打！這球打得乾淨俐落，投手只能乾瞪眼。","response":"乾瞪眼也沒辦法，球已經在外野了。","alt":["打者找到縫隙，這種打法要拿來教學。"]},
+      {"call":"安打了，守備陣型被打穿一個洞。","response":"洞再補也補不完，這球防守只能認栽。","alt":["投手心裡大概在罵自己，剛剛的球太好打。"]},
+      {"call":"漂亮的安打，打者站上一壘，笑得很得意。","response":"笑是應該的，這種球不是每次都能打到。"},
+      {"call":"打出去了，找到空檔，一支安打。","response":"這球不亂打，專挑沒人守的地方送。"},
+      {"call":"這支安打，投手大概想把它從記錄裡刪掉。","response":"刪不掉，記錄表上明明白白寫著。"},
+      {"call":"安打！打者今天這條線接上了，投手要小心。","response":"接上就好，下一棒可別斷掉。"},{"when":{"batterHits":{"min":3}},"call":"安打，今天第{n:batterHits}支！","response":"猛打賞！今天他說了算。"},{"when":{"hasPrev":1,"batterHits":1},"call":"清脆的安打。","response":"上個打席沒有結果，這次他把球打出去了。"}]},"infield_single":{"priority":1,"silence":0.1,"exchanges":[
+      {"call":"內野安打！這球是用腳打的，不是用棒子。","response":"腳程贏了，守備再強也追不上這速度。","alt":["野手傳得夠快，只是打者更快，沒辦法。"]},
+      {"call":"跑得太快了，內野手傳球時他已經踩上一壘。","response":"這叫腳程出擊，不吃虧。"},
+      {"call":"內野安打，這種運氣好像買彩券，剛好中。","response":"不是運氣，是這個打者跑得拚命。"},
+      {"call":"一路狂奔，球先到還是人先到？人先到，內野安打。","response":"球輸給腳，這是今天最丟臉的畫面之一。"},
+      {"call":"這球沒打好，但跑得好，這支安打算腳賺來的。","response":"腳賺來的也算，記錄上沒有備註。"},
+      {"call":"內野手傳得很用力，可惜還是慢了半拍。","response":"慢半拍就是慢半拍，沒什麼好辯解。"}]},"bunt_single":{"priority":1,"silence":0,"exchanges":[
+      {"call":"短打安打！這球輕輕一點，內野全部傻眼。","response":"傻眼歸傻眼，這球他們早該料到。","alt":["這種短打點得太刁，防守根本沒機會。"]},
+      {"call":"一個小小的短打，變成安全上壘，打者這下撿到便宜。","response":"便宜不是撿的，是算出來的。"},
+      {"call":"短打成功！防守方被擺了一道，投手有點尷尬。","response":"尷尬也沒用，這球就是被他看穿了。"},
+      {"call":"輕輕一點，球滾得不快也不慢，剛好讓打者站上一壘。","response":"剛剛好才是最難的，這種控制力很少見。"},
+      {"call":"短打安打，這種打法我不愛，可是有效。","response":"有效的打法，沒什麼好挑剔。"},
+      {"call":"打者看準了內野防守的空檔，一點，上壘。","response":"這種聰明，我當年也有，只是沒人看見。"}]},"double":{"priority":1,"silence":0.1,"exchanges":[
+      {"call":"二壘安打！打者站在二壘，投手回頭看他的眼神很複雜。","response":"複雜是因為他知道下一棒也不好惹。","alt":["這球打得又遠又準，外野手只能望球興嘆。"]},
+      {"call":"打到外野深處，二壘安打，這球打得很有誠意。","response":"有誠意就是有好處，跑者已經在得點圈了。","alt":["外野手追到一半，球已經掉下去了，沒辦法。"]},
+      {"call":"二壘安打，得點圈有人，投手開始冒汗。","response":"冒汗是必然的，這種場面誰都會緊張。"},
+      {"call":"打得又快又猛，一路跑到二壘，連滑壘都省了。","response":"站著上二壘的人最帥，但他也很累。"},
+      {"call":"二壘安打！這一棒把防守整個拉開。","response":"拉開之後，後面的人就有好球可以打。"},
+      {"call":"這支二壘安打，場邊都有人站起來鼓掌。","response":"鼓掌可以，但別擋到後面的人。"}]},"triple":{"priority":2,"silence":0,"exchanges":[
+      {"call":"三壘安打！這個打者一路跑到底，肺活量我佩服。","response":"佩服歸佩服，他現在可能快暈了。","alt":["三壘安打比全壘打還難得，。"]},
+      {"call":"三壘安打！外野手追球追到想退休。","response":"追球追成這樣，換我也想退休。"},
+      {"call":"這球滾得又遠又怪，打者跑成三壘，防守這邊要慘了。","response":"慘就慘在，球一直滾，人一直追，沒有一個人追到。"},
+      {"call":"三壘安打，這種稀有品要特別珍惜。","response":"珍惜歸珍惜，他現在只想喝水。"},
+      {"call":"一路跑到三壘，滑壘安全，這下離回家只剩一步。","response":"這最後一步，通常最難，要小心。"}]},"groundout":{"priority":0,"silence":0.6,"exchanges":[
+      {"call":"滾地球，處理出局，輕輕鬆鬆，不用大驚小怪。","response":"一個普通的出局數，我都不想多說。","alt":["滾地球打出去，投手就是想看到這個。"]},
+      {"call":"野手撿球傳一壘，出局，一氣呵成。","response":"傳得穩，這種球不能失誤，他有做到。"},
+      {"call":"滾地球出局，打者這一棒打得很普通。","response":"普通就是沒有亮點，亮點通常伴隨運氣。"},
+      {"call":"打到內野去了，野手處理，出局。","response":"這種球太簡單，接不到才要被嫌。"},
+      {"call":"打者把球打在地上，結果被野手從容處理。","response":"打在地上是投手的獎賞。"}]},"flyout":{"priority":0,"silence":0.55,"exchanges":[
+      {"call":"飛球，接殺出局。這球飛得高，結果還是飛進手套。","response":"飛得再高，也得落下來，物理學不會騙人。","alt":["高度很夠，可惜距離不夠，打者要檢討一下。"]},
+      {"call":"高飛球，守備穩穩接住，打者只能嘆氣。","response":"嘆氣有用的話，就不用練球了。"},
+      {"call":"外野手往後退幾步，球剛好落進手套，輕鬆接殺。","response":"輕鬆接殺是最舒服的，連汗都不用流。"},
+      {"call":"打到高飛球，守備幾乎沒移動，球自己飛過去。","response":"這種球太客氣了，客氣得讓人想打哈欠。"},
+      {"call":"被接殺了，打者用力打到球的下緣，結果就這樣。","response":"打到下緣是常有的，不要怪球太軟。"},
+      {"call":"出局！這球守備接得穩，我給他一個讚。","response":"給讚可以，但不要太大聲，旁邊的人要聽比賽。"},{"gag":"earlyCall","sets":["earlyCall"],"once":true,"call":"這球很高、很遠……被接殺了。","response":"明凱，你剛剛是不是又想喊全壘打？"},{"gag":"earlyCall","needs":["earlyCall"],"once":true,"call":"這球——喔，守備接到了。","response":"又喊太早了，今晚第二筆，我幫你記下來。"}]},"lineout":{"priority":0,"silence":0.6,"exchanges":[
+      {"call":"平飛球，被接殺，打得這麼用力，卻剛好打到人。","response":"運氣不好就是運氣不好，球飛得再快也沒用。","alt":["打得夠強，只是剛剛好打到手套裡，沒辦法。"]},
+      {"call":"平飛球被守備直接接下，打者今晚的手氣真差。","response":"手氣差的人，球都會自己飛進手套。"},
+      {"call":"這球打得好，可惜方向太準，剛好是守備的位置。","response":"太準也是一種罪過，這下他回去睡不著。"},
+      {"call":"快速平飛球，被守備一把接住，打者一臉不可置信。","response":"不可置信也沒用，裁判已經喊出局。"},
+      {"call":"平飛被接殺，打者站在原地看了三秒才走回去。","response":"三秒已經很客氣，有人看了十秒還不信。"},
+      {"call":"打得好還是被接殺，這就是棒球。","response":"這就是棒球，今天誰也不能怪誰。"}]},"popout":{"priority":0,"silence":0.8,"exchanges":[
+      {"call":"內野小飛球，出局，打者把球打成了氣球。","response":"氣球都不會這麼容易被接。","alt":["這種球誰接都行，連我都接得到。"]},
+      {"call":"小飛球，滿場觀眾看著它慢慢掉下來，慢慢進手套。","response":"慢得讓人想打哈欠，打者應該更想打。"},
+      {"call":"打得太弱，球只飛到內野，被輕鬆接殺。","response":"輕鬆到野手可以打電話了。"},
+      {"call":"這球飛得不高也不遠，打者一臉尷尬。","response":"尷尬是對的，球太小，連尷尬都有點多餘。"},
+      {"call":"內野飛球，守備站著等球掉下來，沒什麼挑戰。","response":"沒挑戰就是沒亮點，投手今天賺到了。"}]},"double_play":{"priority":2,"silence":0,"exchanges":[
+      {"call":"雙殺打！一球換兩個出局，進攻方這局直接被打包帶走。","response":"打包帶走還附贈外送，守備今天很大方。","alt":["這雙殺漂亮得不像話，可以放進教學影片。"]},
+      {"call":"雙殺！守備一氣呵成，兩個出局數入袋。","response":"投手現在笑得像個小孩，開心到頭頂冒煙。","alt":["打者這下心裡一定不好受，球一打就兩個人出局。"]},
+      {"call":"兩個出局，這球一次吃兩個，進攻方這局算是毀了。","response":"毀了就毀了，這叫雙殺的威力。"},
+      {"call":"守備這個連線，傳得快又準，讓人想起經典雙殺。","response":"經典是經典，但今天這個也不輸。"},
+      {"call":"一球雙殺，這下投手可以鬆一口氣，今晚的救星是守備。","response":"救星要好好感謝，記得請吃宵夜。"},
+      {"call":"雙殺打，打者跑得再快也沒用，球更快。","response":"球比人快，這是棒球的基本道理。"}]},"fielders_choice":{"priority":1,"silence":0.1,"exchanges":[
+      {"call":"野手選擇，守備挑了一個跑者封殺，打者上了一壘。","response":"選得對，抓前面的人比較有價值。","alt":["打者運氣不錯，免費上壘。"]},
+      {"call":"野手選擇，球傳到壘上，跑者出局，打者站上一壘。","response":"跑者這下很吃虧，他是來幫忙的，卻被犧牲。"},
+      {"call":"守備選擇封殺前面的跑者，打者站上一壘，這選擇有道理。","response":"有道理，但是打者要說謝謝。"},
+      {"call":"野手選擇，打者安全上壘，前面的人就沒這麼好運。","response":"運氣是分配不均的，沒辦法。"},
+      {"call":"野手選擇封殺，沒抓到打者，這局還沒結束。","response":"沒結束就是還有麻煩，投手要加油。"}]},"sac_bunt":{"priority":1,"silence":0.3,"exchanges":[
+      {"call":"犧牲短打，用一個出局數換一個壘包，這生意看你怎麼算。","response":"算得精的人才敢這樣做，我欣賞。","alt":["老派到極點，但是有效。"]},
+      {"call":"犧牲短打成功，跑者往前推進，打者自己回休息區。","response":"默默做事的人最偉大，可惜沒人鼓掌。"},
+      {"call":"打者願意當綠葉，把跑者送出去，這種犧牲我給讚。","response":"給讚是客氣話，實際上他應該會被請吃飯。"},
+      {"call":"短打送跑者，簡簡單單，這就是團隊精神。","response":"團隊精神通常用在失敗時安慰人，這次剛好用在成功。"},
+      {"call":"這一個短打，換一個出局，換一個壘包，算盤打得很精。","response":"精是精，但球迷都在嘆氣，沒人喜歡看。"}]},"sac_fly":{"priority":2,"silence":0,"exchanges":[
+      {"call":"犧牲飛球，跑者回來了！打者出局，球隊拿分。","response":"這種出局是賺的，一個出局換一分，穩賺不賠。","alt":["外野手傳球再快也來不及，這分穩了。"]},
+      {"call":"飛球接殺之後，跑者起跑回本壘，分數進帳。","response":"起跑時機抓得準，這才叫跑壘。"},
+      {"call":"犧牲飛球！打者這個出局，是用來換分數的。","response":"換得太值，我也想要這種出局。"},
+      {"call":"外野手接殺，三壘跑者踩壘就跑，這分漂亮。","response":"漂亮是漂亮，但外野手那顆傳球也不差，差在慢了一點。"},
+      {"call":"這球飛得夠遠，足夠讓跑者回家，出局也值得。","response":"值得的出局，棒球裡最甜的那種。"}]},"error":{"priority":1,"silence":0.1,"exchanges":[
+      {"call":"失誤！這球守備明明可以處理，結果手套開了天窗。","response":"手套是拿來裝飾的嗎？","alt":["這種球小學生都能接，今晚是怎麼回事。"]},
+      {"call":"守備出錯了，打者白白上壘，這禮物送得有夠大方。","response":"大方到我都想鼓掌，但是不行，要保持專業。","alt":["投手心裡的OS，我不方便講出來。"]},
+      {"call":"失誤！球從手套旁邊溜走，連旁邊的觀眾都看傻。","response":"看傻也是對的，這個失誤需要被看見。"},
+      {"call":"這個失誤，連球迷都想衝下去幫他接。","response":"球迷接得比他好，這個我敢保證。"},
+      {"call":"守備在這時候失誤，投手的臉色比紙還白。","response":"白了也沒辦法，球已經掉了。"},
+      {"call":"這球處理得真糟，教練在休息區應該快氣炸了。","response":"氣炸沒用，下次練習多接幾顆就好了。"}]},"pitching_change":{"priority":2,"silence":0,"exchanges":[
+      {"call":"換投手了，教練從休息區走出來，投手低頭離場。","response":"低頭是對的，今天這場他沒什麼好抬頭的。","alt":["換投手是教練的決定，不過我猜是球迷的聲音也有份。"]},
+      {"call":"教練決定換人，這一棒投手要交給下一個接。","response":"下一個接的人壓力不小，前面已經挖了一個洞。"},
+      {"call":"換投手！教練終於醒了，我還以為他要等到天亮。","response":"教練有他的考量，不要亂酸。"},
+      {"call":"牛棚有人要上場了，前一位投手回休息區喝水，應該很想罵人。","response":"罵人不能罵出聲，只能在心裡罵。"},
+      {"call":"換人，新投手上來，不知道他準備好了沒有。","response":"準備好不好，投個兩球就知道了。"},
+      {"call":"教練叫停換投，這個決定來得有點晚，也許剛剛好。","response":"剛剛好就是最好的，有人晚了還要被罵。"}]},"fan_decision":{"priority":1,"silence":0.2,"exchanges":[
+      {"call":"球迷決定了，教練團聽到了，照辦。","response":"球迷的聲音，教練不敢不聽。","alt":["民意最大，這個我認同。"]},
+      {"call":"場邊的球迷已經表態，換人，這是大家的決定。","response":"大家的決定，輸了也有人一起扛，這樣好像不錯。","alt":["球迷要換，教練就換，這種聽話的教練我愛。"]},
+      {"call":"全場球迷有話要說，教練團這次選擇傾聽。","response":"傾聽是美德，但贏球是目的。"},
+      {"call":"看台的聲音很大，教練團下了決定，大家看著辦。","response":"大家看著辦，這句話通常代表沒人想負責。"},
+      {"call":"球迷喊的聲音太響，教練不照辦，大概會被丟水瓶。","response":"丟水瓶不好，不要鼓勵。"}]},"half_end":{"priority":1,"silence":0.1,"exchanges":[
+      {"call":"這半局結束，攻守交換，雙方休息一下。","response":"休息可以，但別睡著，下一局還要打。","alt":["休息時間，周哥你去上個廁所吧。"]},
+      {"call":"三個出局，這半局打完，換邊。","response":"換邊了，剛剛被虐的那一邊，現在輪到他們出氣。"},
+      {"call":"攻守交換，防守方鬆口氣，進攻方該上場了。","response":"鬆口氣的人要小心，下一局沒有這麼輕鬆。"},
+      {"call":"這半局到此為止，場邊有人在買飲料，有人在檢討。","response":"買飲料的人最幸福，什麼都不用檢討。"},
+      {"call":"換邊了，兩隊都得好好想想，下一局怎麼打。","response":"想不出辦法的，就乖乖看教練的手勢。"},
+      {"call":"這半局終於打完了，比賽節奏稍微慢下來。","response":"慢是慢，但是慢才有時間喝杯水。"},{"when":{"halfRuns":{"min":1}},"call":"{inning}局{half}結束，{team}這局拿下{n:halfRuns}分，現在比數{n:awayScore}比{n:homeScore}。","response":"有拿到分就好，這局沒有白打。"},{"when":{"inning":{"min":7},"tied":1},"call":"{inning}局{half}打完，{n:awayScore}比{n:homeScore}，還是平手。","response":"接下來每一分都要命。"},{"when":{"inning":{"min":7},"margin":{"min":1,"max":2}},"gag":"bet","needs":["bet"],"once":true,"call":"{inning}局{half}結束，{leadTeam}領先{n:margin}分。","response":"差這一點點，鹹酥雞誰請還很難講。"},{"when":{"inning":{"min":7},"margin":{"min":1,"max":2}},"call":"{inning}局{half}結束，{leadTeam}領先{n:margin}分。","response":"一支長打就追上來的距離。"},{"when":{"inning":{"min":7},"margin":{"min":5}},"call":"{inning}局{half}結束，{leadTeam}領先{n:margin}分。","response":"分數拉開了，落後的那邊要靠一個大局。"}]},"walkoff":{"priority":2,"silence":0,"exchanges":[
+      {"call":"再見！再見比賽！客隊可以收行李了，回家路上慢慢檢討。","response":"主隊的人現在應該興奮到睡不著。","alt":["這結局，今晚可以講到明天。"]},
+      {"call":"比賽結束，主隊以再見之姿拿下勝利，全場沸騰！","response":"沸騰的是球迷，球員也一樣，這種比賽看一次少一次。","alt":["客隊今晚只能默默搭車回家。"]},
+      {"call":"再見比賽！就是這一球，主隊把勝利帶回家。","response":"客隊投手現在應該很想找個洞鑽進去。"},
+      {"call":"最後一刻，主隊拿到勝利，客隊的臉比鍋底還黑。","response":"黑歸黑，輸球就是這麼殘酷。"},
+      {"call":"再見！這結局有夠戲劇化，編劇都不敢這樣寫。","response":"編劇可能還沒想到這種橋段，棒球先替他寫好了。"},
+      {"call":"全場起立鼓掌，再見比賽，主隊今晚太爽了。","response":"爽的是主隊，苦的是客隊，沒辦法。"}]},"game_end":{"priority":2,"silence":0,"exchanges":[
+      {"call":"比賽結束，{leadTeam}贏了，另一邊的人今晚回家可能要睡不著。","response":"睡不著就對了，輸球就要有輸球的覺悟。","alt":["輸的那邊，晚點請把怒氣留在球場。","贏球的人今晚好睡，輸的人好好反省。"],"when":{"tied":0}},
+      {"call":"終場，{leadTeam}以{n:margin}分差收下勝利，乾淨俐落。","response":"乾淨俐落得讓對手連藉口都找不到。","alt":["贏就是贏，沒什麼好狡辯的。","分差擺在那裡，誰強誰弱，一目了然。"],"when":{"tied":0}},
+      {"call":"比賽結束，{leadTeam}帶著笑容離場，輸的那邊低著頭。","response":"低頭是應該的，回去好好看錄影帶。","alt":["贏的人笑得很開心，輸的人今晚多半睡不好。"],"when":{"tied":0}},
+      {"call":"終場哨響，{n:awayScore}比{n:homeScore}，雙方握手言和。","response":"平手就是平手，誰都別說自己吃虧。","alt":["打成這樣，兩邊都沒資格說自己不甘心。","不分高下，球迷也算看到了兩邊的真功夫。"],"when":{"tied":1}},
+      {"call":"比賽結束，平手收場，誰也沒贏，誰也沒輸，大概只有裁判最開心。","response":"裁判開心是因為可以回家了。","alt":["平手最尷尬，贏了不爽輸了也不甘心。"],"when":{"tied":1}},{"gag":"bet","needs":["bet"],"when":{"tied":0},"call":"比賽結束，{leadTeam}以{n:margin}分之差拿下勝利。","response":"謝謝大家收看。明凱，鹹酥雞的帳，我們下了節目再算。"},{"gag":"bet","needs":["bet"],"when":{"tied":1},"call":"比賽結束，雙方{n:awayScore}比{n:homeScore}握手言和。","response":"打這麼久沒分勝負，鹹酥雞各付各的。"},{"when":{"tied":0},"call":"比賽結束，{leadTeam}以{n:margin}分之差拿下勝利。","response":"謝謝大家收看，我們下一場見。"},{"when":{"tied":1},"call":"比賽結束，雙方{n:awayScore}比{n:homeScore}握手言和。","response":"打這麼久沒有勝負，大家早點回家休息。"}]},"wild_pitch":{"priority":1,"silence":0,"exchanges":[
+      {"call":"暴投！這球差點飛到隔壁球場，捕手伸長了手也只能目送。","response":"隔壁球場可能還有人在打，這下要被他們打斷。","alt":["投手這球偏得太離譜，我都不好意思說。"]},
+      {"call":"球投歪了，滾到後面，跑者趁機推進。","response":"投手一失手，跑者就賺到，今晚他們很會算。"},
+      {"call":"暴投！捕手一直在追球，結果球越滾越遠。","response":"追球追成這樣，不如一起去跑馬拉松。"},
+      {"call":"投手手滑了，這球飛得很奇怪，捕手根本接不到。","response":"接不到不怪捕手，怪投手太亂來。"},
+      {"call":"暴投，跑者趁亂前進，防守方這下手忙腳亂。","response":"手忙腳亂，是失誤的前兆，要小心。"},
+      {"call":"這球偏得太離譜，打者都不用閃，因為它根本沒進好球帶。","response":"沒進好球帶，卻害防守丟了壘包，這個代價太大。"}]},"passed_ball":{"priority":1,"silence":0,"exchanges":[
+      {"call":"捕逸！球從捕手手套邊溜過去，跑者白白推進。","response":"這球不算難接，捕手要自己檢討。","alt":["手套是拿來擋球的，不是拿來歡送的。"]},
+      {"call":"捕手漏接，球滾到後面，跑者往前多跑一個壘包。","response":"漏接就漏接，沒什麼好辯解的，這個失誤不輕。"},
+      {"call":"捕逸！球就這樣從身邊擦過，捕手回頭找球，一臉困惑。","response":"困惑可以，但球不會自己回來。"},
+      {"call":"漏接的人現在大概在想，剛剛為什麼不蹲低一點。","response":"蹲低一點是基本，這個我當年就教過。"},
+      {"call":"這個捕逸，對投手來說不公平，他投得不錯，捕手漏了。","response":"投手心裡明白，只是不好意思講。"}]},"balk":{"priority":2,"silence":0,"exchanges":[
+      {"call":"投手犯規！跑者全部送一個壘包，這下賺到了。","response":"犯規就是犯規，裁判不會手軟。","alt":["投手動作做一半，裁判一眼就看穿了。"]},
+      {"call":"投手犯規，壘上跑者白白推進一個壘包，這個失誤很貴。","response":"很貴，貴在沒有人想承認是自己的錯。"},
+      {"call":"裁判吹了投手犯規，投手一臉無辜，可惜沒用。","response":"無辜歸無辜，規則就是規則。"},
+      {"call":"犯規！投手的動作不連貫，被裁判抓個正著。","response":"抓得好，這種小動作不能放過。"},
+      {"call":"投手犯規，跑者每人晉一個壘包，防守方今晚太慷慨。","response":"慷慨不是美德，在棒球場上尤其不是。"}]},"pickoff_safe":{"priority":0,"silence":0.7,"exchanges":[
+      {"call":"牽制球！跑者一個滑壘回去，安全。","response":"跑者的反應太快，投手這球白投了。","alt":["跑者腳程好，硬是在最後一刻救回去。"]},
+      {"call":"投手回頭牽制，跑者及時回壘，場邊鬆了一口氣。","response":"鬆口氣的是進攻方，投手有點不甘心。"},
+      {"call":"牽制球傳一壘，跑者滑壘安全，投手一臉不服。","response":"不服也沒用，裁判都說安全了。"},
+      {"call":"投手試著抓人，結果沒抓到，球再度回到手上。","response":"沒抓到就是沒抓到，不要硬撐。"},
+      {"call":"牽制，跑者驚險回壘，這下他膽子小了一點。","response":"膽子小是好事，起碼不會亂跑。"}]},"catcher_visit":{"priority":0,"silence":0.2,"exchanges":[
+      {"call":"捕手跑上投手丘，兩個人聊了幾句，大概是在講什麼秘密。","response":"秘密就是，你怎麼投得這麼爛。","alt":["有時候一句話就能讓投手冷靜下來，這就是捕手的價值。"]},
+      {"call":"暫停，捕手上丘，給投手打打氣。","response":"打氣有用嗎？有時候有用，有時候只是浪費時間。"},
+      {"call":"捕手摘下面罩，慢慢走向投手，這畫面有點嚴肅。","response":"嚴肅的場合，通常沒什麼好事。"},
+      {"call":"捕手上丘，投手低頭聽，像被老師訓話的小孩。","response":"小孩子沒有這麼緊張，他比小孩還慘。"},
+      {"call":"捕手跟投手講話，講完走回去，投手一副如釋重負。","response":"如釋重負是好事，希望下一球能投好。"}]}},"guests":{"pheasants":{"nick":"房貸哥","name":"黃建宏","cast":"fan"},"owls":{"nick":"爆肝仔","name":"陳昱辰","cast":"fan"},"macaques":{"nick":"煞氣伯","name":"蔡文雄","cast":"fan"},"muntjacs":{"nick":"宿醉妹","name":"張詩涵","cast":"fan_f"}},"fan":[{"on":["game_start"],"side":"any","guest":"pheasants","once":true,"lines":[["pbp","今晚來賓席上，是主隊的老球迷。"],["fan","大家好！門票錢我都算進房貸裡了，我們今天一定要贏。"],["color","這筆帳我不幫你算喔。"]]},{"on":["game_start"],"side":"any","guest":"owls","once":true,"lines":[["pbp","今晚來賓席上，是主隊的鐵粉。"],["fan","大家好！我剛下班，直接衝過來的。"],["color","你這是剛下班，還是根本沒睡？"]]},{"on":["game_start"],"side":"any","guest":"macaques","once":true,"lines":[["pbp","今晚來賓席上，是主隊的老球迷。"],["fan","大家好！我們今天給我打出氣勢來！"],["color","麥克風在你面前，不用那麼大聲。"]]},{"on":["game_start"],"side":"any","guest":"muntjacs","once":true,"lines":[["pbp","今晚來賓席上，是主隊的球迷。"],["fan","嗨……大家好。我今天會小聲一點。"],["color","你小聲的時候，都比明凱大聲。"]]},{"on":["strikeout","groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"down","lines":[["fan","唉——怎麼又這樣啦！"],["color","你這口氣嘆得比我還長。"]]},{"on":["strikeout","groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"down","lines":[["fan","可惡，差一點點而已啦！"],["color","差一點？好啦，你說了算。"]]},{"on":["strikeout","groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"down","when":{"inning":{"max":4}},"lines":[["fan","沒關係沒關係，我們是慢熱型的啦。"]]},{"on":["strikeout","groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"down","lines":[["fan","這個投手今天是吃了什麼？"],["color","吃得比你營養啦。"]]},{"on":["strikeout"],"side":"down","lines":[["fan","裁判！那球你有看清楚嗎？"],["pbp","主審站得比我們近多了。"]]},{"on":["double_play"],"side":"down","lines":[["fan","雙殺？不要啦——"],["color","一棒兩個出局，換我也想哭。"]]},{"on":["strikeout","groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"down","when":{"outs":3},"lines":[["fan","……"],["pbp","你還好嗎？"],["fan","我沒事，我只是需要安靜一下。"]]},{"on":["strikeout","groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"up","lines":[["fan","漂亮！帥啦！"]]},{"on":["strikeout","groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"up","lines":[["fan","你給我回去坐好！"],["color","客氣一點，人家也是辛苦在打。"]]},{"on":["strikeout"],"side":"up","lines":[["fan","三振啦！再來一個！"]]},{"on":["groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"up","lines":[["fan","守得好！我們的守備就是這樣！"]]},{"on":["double_play"],"side":"up","lines":[["fan","雙殺！一次兩個！"],["pbp","你差點把桌上的水打翻。"]]},{"on":["strikeout","groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"up","when":{"outs":3},"lines":[["fan","這局收工！"],["color","收工是你在說的，教練還沒說。"]]},{"on":["single","infield_single","bunt_single","double","triple"],"side":"up","lines":[["fan","好球！就是這樣！"]]},{"on":["single","infield_single","bunt_single","double","triple"],"side":"up","lines":[["fan","來了來了，我們要來了！"],["pbp","先坐好，比賽還在打。"]]},{"on":["double","triple"],"side":"up","lines":[["fan","長打啦！就是這樣打！"],["color","這球確實打得扎實，我同意你一次。"]]},{"on":["walk"],"side":"up","lines":[["fan","選得好！眼睛很利！"]]},{"on":["intentional_walk"],"side":"up","lines":[["fan","不敢跟他對決喔？"],["color","人家怕他，這是尊重。"]]},{"on":["hit_by_pitch"],"side":"up","lines":[["fan","欸！打到人了啦！"],["color","這種球沒人故意投的啦。"]]},{"on":["error"],"side":"up","lines":[["fan","謝啦！謝謝你們喔！"],["color","人家失誤，你不要笑得那麼開心。"]]},{"on":["single","double","triple"],"side":"down","lines":[["fan","蛤——怎麼讓他打出去啦？"]]},{"on":["single","infield_single","bunt_single"],"side":"down","lines":[["fan","運氣啦，那是運氣球。"],["color","安打就是安打，記錄上不會寫運氣。"]]},{"on":["double","triple"],"side":"down","lines":[["fan","外野在幹嘛啦！"],["color","那球打得好，不要怪外野。"]]},{"on":["walk"],"side":"down","lines":[["fan","投好球啦！不要怕他！"]]},{"on":["intentional_walk"],"side":"down","lines":[["fan","直接保送？教練在想什麼啦。"],["color","這是戰術，我站教練這邊。"]]},{"on":["hit_by_pitch"],"side":"down","lines":[["fan","哎呀，手滑而已啦。"],["color","被打到的人可不覺得是「而已」。"]]},{"on":["error"],"side":"down","lines":[["fan","那球怎麼沒接到啦——"],["pbp","記錄上是失誤沒錯。"]]},{"on":["run_scores","home_run"],"side":"up","lines":[["fan","得分啦——！得分啦！"],["color","冷靜一點，你旁邊坐的是我。"]]},{"on":["run_scores","home_run"],"side":"up","lines":[["fan","就是這樣打！再來再來！"]]},{"on":["home_run"],"side":"up","lines":[["fan","出去了啦——！我的天啊！"],["pbp","你差點把我的耳機叫掉。"]]},{"on":["home_run"],"side":"up","lines":[["fan","我愛你啦！"],["color","他聽不到啦，但我聽得很清楚。"]]},{"on":["run_scores"],"side":"up","when":{"tied":1},"lines":[["fan","追平了！我就知道！"]]},{"on":["run_scores","home_run"],"side":"down","lines":[["fan","不會吧……"],["color","會喔，分數都上去了。"]]},{"on":["run_scores","home_run"],"side":"down","lines":[["fan","這分我不承認啦。"],["pbp","記分板承認喔。比數{n:awayScore}比{n:homeScore}。"]]},{"on":["home_run"],"side":"down","lines":[["fan","那球……那球是風啦。"],["color","風沒那麼大方，是他打得好。"]]},{"on":["run_scores","home_run"],"side":"down","lines":[["fan","你是要嚇死我喔？"]]},{"on":["run_scores"],"side":"down","when":{"runs":{"min":2}},"lines":[["fan","一次{n:runs}分？我要回家了啦。"],["color","你回家，誰幫主隊加油？"]]},{"on":["half_end"],"side":"up","when":{"halfRuns":{"min":1}},"lines":[["fan","這局有拿分，舒服！"]]},{"on":["half_end"],"side":"up","when":{"halfRuns":0},"lines":[["fan","掛零！守得好啦！"],["color","你拍手拍到手都紅了。"]]},{"on":["half_end"],"side":"down","when":{"halfRuns":0,"inning":{"max":8}},"lines":[["fan","又掛零……醒醒啊。"],["pbp","還有機會啦。"]]},{"on":["half_end"],"side":"down","when":{"halfRuns":{"min":1}},"lines":[["fan","這局被拿了{n:halfRuns}分，心好痛。"]]},{"on":["pitching_change"],"side":"down","lines":[["fan","換掉了喔？我覺得他還可以投啊。"],["color","教練每天看他牛棚，看得比你清楚啦。"]]},{"on":["pitching_change"],"side":"up","lines":[["fan","把他打下去了啦！"],["color","這叫換投，不叫打下去。好啦，也差不多。"]]},{"on":["pitching_change"],"side":"up","when":{"inning":{"min":7},"margin":{"max":2}},"once":true,"lines":[["fan","教練出手了。"],["color","每個教練都有自己的考量，慢慢看。"]]},{"on":["half_end"],"side":"any","when":{"inning":{"max":3}},"once":true,"lines":[["fan","主審，我今天會盯著你的好球帶喔。"],["color","主審有自己的好球帶，你就當作沒看到吧。"]]},{"on":["game_end","walkoff"],"side":"up","lines":[["fan","贏啦——！我們贏啦！"],["color","恭喜，今晚可以好好睡了。"]]},{"on":["walkoff"],"side":"up","lines":[["fan","再見啦——！"],["pbp","你可以把我的手放開了。"]]},{"on":["game_end"],"side":"down","lines":[["fan","……我不想講話。"],["color","輸球而已，下一場再來。"]]},{"on":["game_end"],"side":"down","lines":[["fan","都是裁判啦！"],["pbp","最後比數是{n:awayScore}比{n:homeScore}。"]]},{"on":["game_end"],"side":"any","when":{"tied":1},"lines":[["fan","打這麼久，沒有輸贏喔？"],["color","至少沒輸嘛。"]]},{"on":["run_scores","home_run"],"side":"up","guest":"pheasants","once":true,"lines":[["fan","這一分，值一期房貸！"],["color","你房貸到底幾期？"],["fan","三十年啦，不要問。"]]},{"on":["strikeout"],"side":"down","guest":"pheasants","lines":[["fan","又被三振，我的心跟房貸一樣重。"]]},{"on":["run_scores","home_run"],"side":"down","guest":"pheasants","lines":[["fan","失分就像利息，一直往上加。"]]},{"on":["pitching_change"],"side":"down","guest":"pheasants","lines":[["fan","換投？這筆投資我不看好。"],["color","這是棒球，不是理財。"]]},{"on":["single","infield_single","bunt_single","double","triple"],"side":"up","guest":"pheasants","lines":[["fan","這支安打，回本了！"]]},{"on":["strikeout","groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"down","guest":"owls","lines":[["fan","看這個，比我加班還累……"]]},{"on":["run_scores","home_run"],"side":"up","guest":"owls","lines":[["fan","值得了！今天加班到半夜也值得了！"]]},{"on":["half_end"],"side":"down","guest":"owls","when":{"halfRuns":0},"lines":[["fan","又掛零，我明天上班要怎麼跟同事講。"]]},{"on":["strikeout"],"side":"up","guest":"owls","once":true,"lines":[["fan","三振！比我主管講話還乾脆！"],["color","這句我們不會剪掉喔。"]]},{"on":["half_end"],"side":"any","guest":"owls","when":{"inning":{"min":7,"max":8}},"once":true,"lines":[["fan","好睏……不行，比賽還在打，我不能睡。"],["pbp","撐住。"]]},{"on":["single","infield_single","bunt_single","double","triple"],"side":"up","guest":"macaques","lines":[["fan","打得好！這才叫煞氣！"]]},{"on":["groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"down","guest":"macaques","lines":[["fan","年輕人，揮棒要有氣勢啦！"]]},{"on":["run_scores","home_run"],"side":"down","guest":"macaques","once":true,"lines":[["fan","我年輕的時候啊，這種球……"],["pbp","你也要跟周哥比「我當年」喔？"]]},{"on":["pitching_change"],"side":"down","guest":"macaques","lines":[["fan","換什麼換！讓他投完！"],["color","教練有他的考量啦。"]]},{"on":["run_scores","home_run"],"side":"up","guest":"macaques","lines":[["fan","有夠煞氣！"]]},{"on":["run_scores","home_run"],"side":"up","guest":"muntjacs","once":true,"lines":[["fan","這一分我要記起來，晚上講給客人聽！"],["pbp","記得講比數，{n:awayScore}比{n:homeScore}。"]]},{"on":["strikeout","groundout","flyout","lineout","popout","double_play","fielders_choice"],"side":"down","guest":"muntjacs","lines":[["fan","頭好痛……不是宿醉，是看球看的。"]]},{"on":["run_scores","home_run"],"side":"down","guest":"muntjacs","lines":[["fan","這比昨天那杯還難吞。"]]},{"on":["strikeout"],"side":"up","guest":"muntjacs","lines":[["fan","三振！乾杯！"],["color","你手上那杯是水吧？"]]},{"on":["single","infield_single","bunt_single","double","triple"],"side":"up","guest":"muntjacs","lines":[["fan","醒了醒了，我們醒了！"]]}]}
