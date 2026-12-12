@@ -205,15 +205,16 @@ const outerMat=!PARK_SHADERS?new THREE.MeshStandardMaterial({color:LC(0x1a2018),
   m.colorNode=color(LC(0x1a2018)).mul(tc(k,.5,1.6));return m})();
 const outer=new THREE.Mesh(new THREE.PlaneGeometry(500,500),outerMat);outer.rotation.x=-Math.PI/2;outer.position.set(0,-.03,-55);scene.add(outer);
 const AD_DARK_TEXT_LUM=.5,PAD_PER_BOARD=5,PAD_SCUFFS=900,PAD_BOARDS=6,AD_REPEAT=4,PAD_EDGE=.1,PAD_TOP=.06,PAD_BULGE=3;
-const adC=document.createElement('canvas');adC.width=2048;adC.height=96;function drawAds(pad){const g=adC.getContext('2d');/* league boards plus one board per team (name on the team colour; dark text on a light colour) */
+let ADS=null;const adC=document.createElement('canvas');adC.width=2048;adC.height=96;function drawAds(pad,parkId){const g=adC.getContext('2d');/* league boards plus one board per team (name on the team colour; dark text on a light colour) */
   const teamAd=T=>{const c=parseInt(T.css.slice(1),16),lum=(.2126*(c>>16)+.7152*(c>>8&255)+.0722*(c&255))/255;return[T.name,T.css,lum>AD_DARK_TEXT_LUM?'#06231f':'#ffffff']};
-  const ads=[['雲端職棒',pad,'#f2c230'],...TEAMS.slice(0,2).map(teamAd),['CLOUD BASEBALL',pad,'#ffffff'],...TEAMS.slice(2,4).map(teamAd)];
+  /* #1570: six boards per park, three fictional sponsors seeded by the park id (render/ads.js); until it loads the old league + team boards */
+  const ads=ADS?ADS.boardsFor(parkId,TEAMS,pad,AD_DARK_TEXT_LUM).map(b=>[b.text,b.bg,b.fg]):[['雲端職棒',pad,'#f2c230'],...TEAMS.slice(0,2).map(teamAd),['雲端職棒',pad,'#ffffff'],...TEAMS.slice(2,4).map(teamAd)];
   ads.forEach(([t,bg,fg],i)=>{const w=2048/ads.length;g.fillStyle=bg;g.fillRect(i*w,0,w,96);g.fillStyle=fg;g.textAlign='center';g.textBaseline='middle';let fs=54;do{g.font=`700 ${fs}px "Noto Sans TC",sans-serif`;fs-=2}while(g.measureText(t).width>w-40&&fs>20);g.fillText(t,i*w+w/2,50);g.fillStyle='rgba(0,0,0,.35)';g.fillRect(i*w+w-3,0,3,96)})
   /* #150 padding: PAD_PER_BOARD vinyl pads per board, a seam between pads, the top roll lit and the bottom scuffed by the warning track */
   const pw=2048/(ads.length*PAD_PER_BOARD);for(let x=pw;x<2048;x+=pw){g.fillStyle='rgba(0,0,0,.5)';g.fillRect(Math.round(x)-1,0,2,96);g.fillStyle='rgba(255,255,255,.07)';g.fillRect(Math.round(x)+1,0,1,96)}
   let gr=g.createLinearGradient(0,0,0,96);gr.addColorStop(0,'rgba(255,255,255,.10)');gr.addColorStop(.12,'rgba(0,0,0,0)');gr.addColorStop(.8,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(40,28,16,.45)');g.fillStyle=gr;g.fillRect(0,0,2048,96);
   let r=777;for(let i=0;i<PAD_SCUFFS;i++){r=(r*1103515245+12345)&0x7fffffff;const x=r%2048;r=(r*1103515245+12345)&0x7fffffff;const y=96-(r%30),a=.08+(r%7)/60;g.fillStyle=`rgba(70,52,34,${a})`;g.fillRect(x,y,3+(r%9),2+(r%4))}}
-drawAds('#1d4d2a');
+drawAds('#1d4d2a','');
 const adTex=new THREE.CanvasTexture(adC);adTex.colorSpace=THREE.SRGBColorSpace;adTex.wrapS=THREE.RepeatWrapping;adTex.repeat.set(-4,1);
 const fence=new THREE.Mesh(new THREE.CylinderGeometry(110,110,3,96,1,true,Math.PI*.75,Math.PI/2),new THREE.MeshStandardMaterial({map:adTex,side:THREE.DoubleSide,roughness:.7,emissive:0xffffff,emissiveMap:adTex,emissiveIntensity:.25}));fence.name='old:wall';fence.position.y=1.5;scene.add(fence);
 {const bt=adTex.clone();bt.repeat.set(4,1);bt.needsUpdate=true;const fm=fence.material.clone();fm.map=bt;fm.emissiveMap=bt;fm.side=THREE.FrontSide;fence.material.side=THREE.BackSide;const fb=new THREE.Mesh(fence.geometry,fm);fb.position.y=1.5;scene.add(fb)}/* A second, unmirrored ad on the back of the wall, so text reads correctly from the outfield stands */
@@ -524,6 +525,9 @@ function setupPost(){try{const {int,pass,mrt,output,normalView,velocity,screenUV
   const d=length(screenUV.sub(.5));c=vec4(c.rgb.mul(mix(float(1),float(.7),smoothstep(.3,.85,d))),1);
   pp.outputColorTransform=false;pp.outputNode=mx?renderOutput(c):FX.fxaa(renderOutput(c));pp.scenePass=sp;pp.max=gfxMax;pp.fx=key;return pp}catch(e){console.error('post',e);if(gfxMax)setTimeout(()=>maxDrop('post: '+(e&&e.message||e)),0);return null}}
 let gfxLow=false;try{gfxLow=localStorage.getItem('zu_gfx')==='low'}catch(e){}
+/* #1569: the quality HUD's post switch (render/postpref.js): off = no post pass on any tier; phones start off. Without the module: on, as before */
+const POSTP=window.POSTPREF||null;let postOn=true;try{if(POSTP)postOn=POSTP.want(localStorage.getItem(POSTP.KEY),IS_MOBILE_TURF)}catch(e){}
+const postWant=()=>POSTP?POSTP.build({on:postOn,low:gfxLow,off:OFF.has('post')||probeNoPost,tier:gfxTier}):!(gfxTier>=2||gfxLow||OFF.has('post')||probeNoPost);
 /* ---------- max tier (#211): the owner's desktop, above tier 0 ----------
    Dev site only: ?q=max (or the 畫面 button's 最高 step) turns it on and zu_max remembers it; ?q=<anything else> turns it off. WebGPU backend
    only: on the WebGL fallback the wish is kept but nothing changes (🐞 tier=0(max-gl)). While on: tier 0 at the screen's native pixel ratio,
@@ -537,7 +541,7 @@ const MAX_SHADOW_MAP=4096,MAX_SHADOW_RADIUS=2.5,TIER_SHADOW_RADIUS=1,MAX_AO_RES=
 /* #236 (owner 2026-12-02): until max is proven on a real GPU it is never auto-selected: only an explicit ?q=max (or the 畫面 button) turns it on;
    the old remembered choice (zu_max) is cleared, it had parked the owner's own desktop on a black max picture */
 let maxWish=false;try{if(IS_DEV){const q=new URLSearchParams(location.search).get('q');localStorage.removeItem('zu_max');maxWish=window.MAXGUARD?MAXGUARD.wish(q):q==='max'}}catch(e){}
-let gfxMax=maxWish&&IS_GPU&&HQ&&!gfxLow&&!OFF.has('post');
+let gfxMax=maxWish&&IS_GPU&&HQ&&!gfxLow&&postOn&&!OFF.has('post');
 if(window.PL&&PL.setCleats&&OFF.has('cleat'))PL.setCleats(false);/* #1421 part 10: ?off=cleat = shoes all dark (before) */
 if(window.PL&&PL.setBeltLoops&&OFF.has('beltloops'))PL.setBeltLoops(false);if(window.PL&&PL.setFigCull&&OFF.has('figcull'))PL.setFigCull(false);if(window.PL&&PL.setTrimSock&&OFF.has('trimsock'))PL.setTrimSock(false);if(window.PL&&PL.setSlotPairs&&OFF.has('slotpair'))PL.setSlotPairs(false);if(window.PL&&PL.setJerseyPants&&OFF.has('jerseypants'))PL.setJerseyPants(false);if(window.PL&&PL.setSoleJoin&&OFF.has('solejoin'))PL.setSoleJoin(false);if(window.PL&&PL.setSkinHair&&OFF.has('skinhair'))PL.setSkinHair(false);/* #1465 D1(b) step 5: ?off=skinhair = hair as its own draw (before) *//* #1465 D1(b) step 4: ?off=solejoin = shoe sole as its own draw (before) *//* #1465 D1(b) step 3: ?off=jerseypants = jersey and pants as two draws (before) *//* #1465 D1(b) step 2: ?off=slotpair = shoe/belt and eye white/iris as separate draws (before) *//* #1465 D1(b): ?off=trimsock = trim and socks as two draws (before) *//* #1516: ?off=figcull = bodies drawn even off screen (before) *//* #1421 part 17: ?off=beltloops = belt without loops (before) */
 if(window.PL&&PL.SKIN)PL.SKIN.on=()=>gfxMax;/* #207: the real skin maps follow max (players.js polls it; nothing extra loads while max is off) */
@@ -552,7 +556,7 @@ function skyEnv(){if(skyEnvRT){skyEnvRT.dispose();skyEnvRT=null}scene.environmen
   try{const sc=new THREE.Scene();sc.add(new THREE.Mesh(sky.geometry,sky.material));const g=new THREE.PMREMGenerator(renderer);/* #236 part 15: no scene-pass MRT on the PMREM target (a warm-up hold left it on: empty WGSL OutputType) */skyEnvRT=WARMHOLD.bare(renderer,()=>g.fromScene(sc,0,1,SKY_ENV_FAR));g.dispose();
     scene.environment=skyEnvRT.texture;scene.environmentIntensity=MAX_IBL_I}catch(e){console.warn('sky env failed',e);scene.environment=null}}
 window.skyEnv=skyEnv;
-PP=gfxLow?null:setupPost();
+PP=gfxLow||!postOn?null:setupPost();
 /* #236: the boot warm-up waits for these modules (see warmUp() at the end): compiling tier 0 first and then everything again for max (run 2)
    made two full compiles on the owner's GPU, and the start button waited for the second one */
 const maxBoot=gfxMax?Promise.all([maxLoad(),PARK_LATE.ready().then(k=>BOOT_MARK(k==='in'?'pk':'pkT'))]).then(()=>{if(gfxMax&&typeof setTier==='function')setTier(0)}):null;/* part 18: and for the late park */
@@ -565,10 +569,10 @@ if(window.MAXGUARD)MAXGUARD.watch(console,()=>gfxMax,maxDrop);
 const gfxText=()=>{$('gfx').innerHTML=(gfxLow?'畫面：順暢':gfxMax?'畫面：最高':'畫面：精緻')+'<small>卡卡的就選順暢</small>'};gfxText();
 $('gfx').onclick=()=>{
   /* dev: 精緻 -> 最高 (WebGPU only) -> 順暢 -> 精緻; production keeps the two steps */
-  if(IS_DEV&&IS_GPU&&HQ&&!gfxLow&&!gfxMax){gfxMax=true;maxSave(true);gfxText();note('畫面最高：原生解析度、柔和陰影、不自動降畫質（給桌機）');
+  if(IS_DEV&&IS_GPU&&HQ&&!gfxLow&&!gfxMax&&postOn){gfxMax=true;maxSave(true);gfxText();note('畫面最高：原生解析度、柔和陰影、不自動降畫質（給桌機）');
     maxLoad().then(()=>{if(gfxMax){setTier(0);tierT0=performance.now()}});return}
   if(gfxMax){gfxMax=false;maxSave(false)}
-  gfxLow=!gfxLow;try{localStorage.setItem('zu_gfx',gfxLow?'low':'high')}catch(e){}PP=gfxLow?null:(PP||setupPost());if(typeof setTier==='function'){setTier(gfxLow?2:(IS_MOBILE?1:0));tierT0=performance.now()}gfxText();note(gfxLow?'畫面順暢：簡化光影，比較不卡':'畫面精緻：開啟完整光影')};
+  gfxLow=!gfxLow;try{localStorage.setItem('zu_gfx',gfxLow?'low':'high')}catch(e){}PP=gfxLow||!postOn?null:(PP||setupPost());if(typeof setTier==='function'){setTier(gfxLow?2:(IS_MOBILE?1:0));tierT0=performance.now()}gfxText();note(gfxLow?'畫面順暢：簡化光影，比較不卡':'畫面精緻：開啟完整光影')};
 {const on=(()=>{try{return localStorage.getItem('zu_gl')==='1'}catch(e){return false}})();$('compat').setAttribute('aria-pressed',on);$('compat').textContent=on?'已切換相容畫面（點一下換回來）':'畫面怪怪的？點這裡';
  $('compat').onclick=()=>{try{localStorage.setItem('zu_gl',on?'0':'1')}catch(e){}note(on?'換回一般畫面，重新載入…':'改用相容畫面，重新載入…');setTimeout(()=>location.reload(),800)}}
 /* ---------- Team logos: the owner's own team marks, assets/logos/<team id>_<px>.webp (see assets/SOURCES.md), found by team id.
@@ -818,8 +822,9 @@ function drawParkLogo(id){const g=parkLogoC.getContext('2d');g.clearRect(0,0,PAR
   if(im&&im.complete&&im.naturalWidth)g.drawImage(im,0,0,PARK_LOGO_PX,PARK_LOGO_PX);parkLogoTex.needsUpdate=true}
 function applyPark(){const T=TEAMS.find(t=>t.id===PARK_Q)||TEAMS[game&&game.teams?game.teams[1]:1]||{};if(parkCur&&parkCur.id===T.id)return;
   const P=PARKS[T.id]||PARK_DEFAULT,c=new THREE.Color(P.trim);parkCur={id:T.id,home:T.short||'',trimCss:'#'+c.getHexString()};
-  const S=SKIES[P.sky]||SKIES.night;applySky(S);applyBackdrop(P,S);applyUpper(P);applyLinks(P);applyTurf(P);drawAds(P.pad);adTex.needsUpdate=true;yellowPaint.color.copy(c);yellowPaint.emissive.copy(c);for(const m of deckRings||[])m.color.copy(c);drawParkLogo(T.id);sbKey=''}
+  const S=SKIES[P.sky]||SKIES.night;applySky(S);applyBackdrop(P,S);applyUpper(P);applyLinks(P);applyTurf(P);drawAds(P.pad,T.id);adTex.needsUpdate=true;yellowPaint.color.copy(c);yellowPaint.emissive.copy(c);for(const m of deckRings||[])m.color.copy(c);drawParkLogo(T.id);sbKey=''}
 parkHook=applyPark;applyPark();
+import(new URL('ads.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{ADS=M;if(parkCur){drawAds((PARKS[parkCur.id]||PARK_DEFAULT).pad,parkCur.id);adTex.needsUpdate=true}}).catch(err=>console.warn('ad boards default',err));
 
 /* ---------- figures ---------- */
 const GEO={torso:new THREE.CylinderGeometry(.24,.19,.62,12),hips:new THREE.CylinderGeometry(.2,.22,.28,12),head:new THREE.SphereGeometry(.12,16,12),cap:new THREE.SphereGeometry(.13,16,8,0,Math.PI*2,0,Math.PI/2),brim:new THREE.BoxGeometry(.2,.02,.14),
@@ -2235,7 +2240,7 @@ function setDots(el,n){el.querySelectorAll('i').forEach((d,i)=>d.classList.toggl
 const dotRows=document.querySelectorAll('.sit .dots');
 const {bugPlace,applyLayout,editing:isEditing}=window.UILAYOUT({$,clamp,note});/* #4: ui/layout.js */
 
-let bugKey='';
+let bugKey='',bugPrev=null;/* #1571: bugPrev = last drawn {sc,inn,half}; null after a seek (nothing animates) */
 function hudBug(e,u,s,c){const P=e.k==='P'&&e.r!=='ibb'&&e.r!=='bk'&&!e.po,np=P?(u>=ARRIVE?e.pc:e.pc-1):'',sh=P&&u>=RELEASE+.05&&u<ARRIVE+4,k=[s.sc,s.inn,s.half,s.outs,s.b.map(Boolean),c,P?e.t:'',np,sh,e.k==='END'].join('|');if(k===bugKey)return;bugKey=k;
   const dot=(n,t,cl)=>{let h='';for(let i=0;i<t;i++)h+=`<span style="color:${i<n?cl:'rgba(255,255,255,.28)'}">●</span>`;return h};
   let bp='',bb='';
@@ -2246,6 +2251,8 @@ function hudBug(e,u,s,c){const P=e.k==='P'&&e.r!=='ibb'&&e.r!=='bk'&&!e.po,np=P?
   for(let t=0;t<2;t++)$('bt'+t).style.background=`linear-gradient(180deg,${tm(t).css},${tm(t).css}aa)`,$('bt'+t).innerHTML=`${logoOf(tmi(t))?`<span class="lg">${logoOf(tmi(t))}</span>`:''}<span class="tn">${tm(t).short}</span><span class="sc">${s.sc[t]}</span>`;
   $('bin').textContent=e.k==='END'?'終':`${s.half?'▼':'▲'}${s.inn}`;$('bs').innerHTML=dia;
   $('bso').innerHTML=`<div><b>B</b>${dot(c[0],3,'#4cd964')}</div><div><b>S</b>${dot(c[1],2,'#ffd24d')}</div><div><b>O</b>${dot(Math.min(s.outs,2)+(s.outs>=3?1:0),2,'#ff5a5a')}</div>`;
+  {const BA=window.BUGANIM,cur={sc:s.sc.slice(),inn:s.inn,half:s.half},pl=BA?BA.plan(bugPrev,cur,matchMedia('(prefers-reduced-motion:reduce)').matches):null;bugPrev=cur;/* #1571 */
+   if(pl){pl.roll.forEach((r,i)=>{if(r)$('bt'+i).querySelector('.sc').classList.add('roll')});if(pl.wipe){const b=$('bug');b.classList.remove('wipe');void b.offsetWidth;b.classList.add('wipe');setTimeout(()=>b.classList.remove('wipe'),BA.WIPE_MS+50)}}}
   if(P){const bc=tm(e.bat[0]).css,pc=tm(e.pit[0]).css;$('bb').style.borderLeft=`6px solid ${bc}`;$('bb').style.background=`linear-gradient(90deg,${bc}40,transparent 65%)`;$('bp').style.borderLeft=`6px solid ${pc}`;$('bp').style.background=`linear-gradient(90deg,${pc}40,transparent 65%)`}
   $('bp').innerHTML=bp;$('bb').innerHTML=bb;$('bp').style.display=bp?'':'none';$('bb').style.display=bb?'':'none';bugPlace()}
 function hud(e,u,s){
@@ -2465,7 +2472,7 @@ function plCurve(){const g=game;plDots=[];$('plCurve').innerHTML='';$('plDots').
 function plNear(T){const a=plStarts;let lo=0,hi=a.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(a[m]<=T)lo=m;else hi=m-1}return lo<a.length-1&&a[lo+1]-T<T-a[lo]?lo+1:lo}
 const plSnap=T=>plStarts[plNear(clamp(T,0,game.dur))];
 /* floorEv (highlights, #118): land exactly on T, not on a play start, and say only lines bound to event floorEv or later */
-function seekTo(T,floorEv){const from=replayT,t=floorEv==null?plSnap(T):clamp(T,0,game.dur);replayT=t;plFresh=true;lastIdx=-1;cues.clear();bugKey=hudKey=feedKey='';
+function seekTo(T,floorEv){const from=replayT,t=floorEv==null?plSnap(T):clamp(T,0,game.dur);replayT=t;plFresh=true;lastIdx=-1;cues.clear();bugKey=hudKey=feedKey='';bugPrev=null;
   VOICE.stop();hello=null;const ei=floorEv==null?findIdx(t):floorEv,st=game.stream||[];let j=0;while(j<st.length&&st[j].f<ei)j++;seekFloor=j;seekGame=game;
   if(booth&&boothFor===game)booth.due(t-SEEK_EPS);
   dispatchEvent(new CustomEvent('cloudball:seek',{detail:{from,to:t}}))}
@@ -2729,9 +2736,14 @@ function tierHudInit(){if(!IS_DEV||tierHud!==null)return;tierHud=false;let on=tr
   try{const q=new URLSearchParams(location.search).get('hud');if(q!==null)localStorage.setItem('zu_hud',q==='0'?'0':'1');on=localStorage.getItem('zu_hud')!=='0'}catch(e){}if(!on)return;
   const el=document.createElement('div');el.id='tierTag';el.className='dev-only';el.style.cssText=TIER_HUD_CSS;
   el.onclick=ev=>{ev.stopPropagation();el.remove();tierHud=false;try{localStorage.setItem('zu_hud','0')}catch(e){}note('畫質標籤收起來了（網址加 ?hud=1 叫回來）')};
-  ($('tag')||document.body).appendChild(el);tierHud=el}
+  const tx=document.createElement('span'),sw=document.createElement('span');sw.id='postSw';sw.style.cssText=POST_SW_CSS;sw.onclick=ev=>{ev.stopPropagation();postSet(!postOn)};
+  el.append(tx,sw);($('tag')||document.body).appendChild(el);tierHud=el}
+/* #1569: the HUD's post switch; setTier(.., true) rebuilds or drops the pass and leaves the frame guard's floor and steps alone */
+const POST_SW_CSS='margin-left:6px;text-decoration:underline;cursor:pointer';
+function postSet(v){postOn=!!v;try{if(POSTP)localStorage.setItem(POSTP.KEY,POSTP.save(postOn))}catch(e){}if(!postOn&&gfxMax){gfxMax=false;maxSave(false);gfxText()}
+  setTier(gfxTier,true);tierT0=performance.now();note(postOn?'後製開：光暈、抗鋸齒、調色':'後製關：不做全畫面後製，比較省')}
 function tierHudText(){if(tierHud===null)tierHudInit();if(!tierHud)return;
-  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}${gScale<1?`・解析度 ${Math.round(gScale*100)}%`:''}${gPxCapped&&!gfxMax?'・像素上限':''}${gCounts<1?`・草/觀眾 ${Math.round(gCounts*100)}%`:''}${gNoShadow?'・陰影關':''}${fGuard&&fGuard.last>0?`・${fGuard.last} ms`:''}${fGuard&&fGuard.lastCpu>0?`（JS ${fGuard.lastCpu}）`:''}`;tierHud.textContent=t;
+  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}${gScale<1?`・解析度 ${Math.round(gScale*100)}%`:''}${gPxCapped&&!gfxMax?'・像素上限':''}${gCounts<1?`・草/觀眾 ${Math.round(gCounts*100)}%`:''}${gNoShadow?'・陰影關':''}${fGuard&&fGuard.last>0?`・${fGuard.last} ms`:''}${fGuard&&fGuard.lastCpu>0?`（JS ${fGuard.lastCpu}）`:''}`;tierHud.firstChild.textContent=t;tierHud.lastChild.textContent=postOn?'・後製 開':'・後製 關';
   tierHud.title=`${gfxMax?`max: ${PP?PP.fx||'-':'no post'} (t TRAA, g SSGI, r SSR, d DoF, m motion blur; - = off)`:`${maxFail?`max failed: ${maxFail}・`:''}0 = 最好、${TIER_MAX} = 最省`}・點一下收起來`}
 var pxCap=null,gPxCapped=false;/* #1465 B item 3: render/pxcap.js caps the tier's ratio by pixel count (about 1440p), max excluded; ?off=pxcap = old */
 if(!OFF.has('pxcap'))import(new URL('pxcap.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{pxCap=M.capRatio;tierRatio()}).catch(err=>console.warn('pixel cap off',err));
@@ -2741,7 +2753,7 @@ function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTie
   if(!auto){tierAutoFloor=gfxTier;gScale=gCounts=1;gNoShadow=false;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
   tierRatio();
   {const sm=gfxMax?MAX_SHADOW_MAP:gfxTier?1024:2048;key.shadow.mapSize.set(sm,sm);key.shadow.radius=gfxMax?MAX_SHADOW_RADIUS:TIER_SHADOW_RADIUS}/* radius is a uniform: no rebuild *//* the shadow node resizes its map from mapSize every frame: a size change needs no rebuild */
-  PP=gfxTier>=2||gfxLow||OFF.has('post')||probeNoPost?null:(PP&&PP.max===gfxMax&&PP.fx===fxKey()?PP:setupPost());if(!!scene.environment!==gfxMax)skyEnv();
+  PP=!postWant()?null:(PP&&PP.max===gfxMax&&PP.fx===fxKey()?PP:setupPost());if(!!scene.environment!==gfxMax)skyEnv();
   const sh=gfxTier<3&&!OFF.has('shadowmap')&&!gNoShadow;renderer.shadowMap.enabled=sh;/* #1465 part 5: the guard's CPU cut */key.castShadow=sh;if(impCrowd)impCrowd.c.mesh.castShadow=impCrowd.shadow(gfxTier,sh);/* #1565 part 2: crowd cards throw the key shadow on tier 0 */
   envOn=gfxTier<2;cloudSet();dampSet();bugs.pts.visible=envOn;setCrowdDensity(CROWD_DENSITY[gfxTier]*(gCounts||1));if(!envOn)blades.im.visible=false;
   /* #133: only shadows on/off and post on/off change the shaders. A drop that changes neither (0->1: resolution, map size, crowd) used to
