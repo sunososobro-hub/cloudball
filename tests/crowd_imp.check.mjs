@@ -2,7 +2,7 @@
  * in front of a fan sees view 0, behind it view IMP_VIEWS/2, and views step evenly around; variants are fixed per fan; the crowd mostly
  * never changes pose at rest (part 14, owner 12-08: sway, no jumping), stands ~IMP_STAND_HOT when excited, eased over ~IMP_EASE s, waves
  * are part of standing, more excitement never sits anyone down, the view is held near a boundary, and the render-target v runs down. static.mjs runs this file. Usage: node tests/crowd_imp.check.mjs */
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_EX, IMP_STAND_HOT, IMP_EASE, IMP_SWAY, IMP_VIEW_HOLD, atlasSize, atlasCell, viewIndex, viewHold, fanVariant, fanPose, easeExcite, fanSway, rtV, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx, fanWeight, crowdOrder, FAN_NEAR, FAN_FAR, FAN_FAR_W } from '../render/park_looks/crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_EX, IMP_STAND_HOT, IMP_EASE, IMP_SWAY, IMP_VIEW_HOLD, atlasSize, atlasCell, viewIndex, viewHold, fanVariant, fanPose, easeExcite, fanSway, rtV, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx, fanWeight, crowdOrder, FAN_NEAR, FAN_FAR, FAN_FAR_W, CARD_CUT, crowdCastsShadow } from '../render/park_looks/crowd_imp.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 const near = (a, c, e = 1e-9) => Math.abs(a - c) < e;
@@ -110,5 +110,10 @@ let farKeep = 0;
     if (!(nr > f * 1.5)) b(`density ${k}: near kept ${nr.toFixed(2)}, far ${f.toFixed(2)}`); if (k === .35) farKeep = f; }
   const all = new Float32Array(N * 2).fill(10), u = crowdOrder(all, rnd); if (new Set(u).size !== N) b('crowdOrder near-only not a permutation');
 }
+/* #1565 part 2: crowd cards cast the key shadow on desktop tier 0 only, never when the shadow pass is off; the cut is a real alpha cut */
+if (!crowdCastsShadow(0, true)) b('tier 0 crowd casts no shadow');
+for (const t of [1, 2, 3]) if (crowdCastsShadow(t, true)) b(`tier ${t} crowd casts a shadow`);
+for (const t of [0, 1, 2, 3]) if (crowdCastsShadow(t, false)) b(`tier ${t} crowd casts with the shadow pass off`);
+if (!(CARD_CUT > 0 && CARD_CUT < 1)) b(`CARD_CUT ${CARD_CUT}`);
 if (bad.length) { console.error('crowd_imp.check FAILED:\n' + bad.join('\n')); process.exit(1); }
 console.log(`crowd_imp.check ok: atlas ${A.w}x${A.h}, phone gutter ${bleedPx(IMP_CELL_PHONE).toFixed(1)} px, stand ${(100 * q).toFixed(1)}% quiet / ${(100 * h).toFixed(1)}% excited, no change at rest, ${(100 * front / N).toFixed(0)}% fronts at home, far stands keep ${(100 * farKeep).toFixed(0)}% at density .35`);

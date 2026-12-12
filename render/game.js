@@ -380,7 +380,7 @@ const CROWD_DENSITY=[1,.6,.45,.35];let crowdN=people.length;
 let impCrowd=null;const impGain=TSL.uniform(1);
 const impReady=OFF.has('imp')?Promise.resolve():Promise.all(['park_looks/crowd_cards.js','park_looks/crowd_imp.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([C,I])=>{
   const fp=OFF.has('crowdfar')?people:I.crowdOrder(Float32Array.from(people.flatMap(f=>[f.wx,f.wz]))).map(i=>people[i]),{A,hex}=I.gameFans(fp),c=C.cardCrowd(/* #1465 B item 4: the tier / guard prefix thins the far stands first (crowd_imp.js crowdOrder); ?off=crowdfar = uniform */A,IS_MOBILE_TURF,{hex,gain:impGain});c.setAtlas(C.bakeAtlas(renderer,IS_MOBILE_TURF,OFF.has('impbody')));/* #1421 part 9: ?off=impbody = box figures */c.setCount(crowdN);
-  c.mesh.name='old:crowd:cards';scene.add(c.mesh);crowd.visible=crowdUp.visible=heads.visible=accMesh.visible=false;impCrowd={c,gain:I.cardGain};if(skyCur)impGain.value=I.cardGain(skyCur)}).catch(err=>console.warn('crowd cards off, capsules',err));
+  c.mesh.name='old:crowd:cards';scene.add(c.mesh);crowd.visible=crowdUp.visible=heads.visible=accMesh.visible=false;impCrowd={c,gain:I.cardGain,shadow:I.crowdCastsShadow};c.mesh.castShadow=I.crowdCastsShadow(gfxTier,renderer.shadowMap.enabled);if(skyCur)impGain.value=I.cardGain(skyCur)}).catch(err=>console.warn('crowd cards off, capsules',err));
 function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads.count=accMesh.count=crowdN;let c=0;while(c<cheerers.length&&cheerers[c].pi<crowdN)c++;crowdUp.count=c;if(impCrowd)impCrowd.c.setCount(crowdN)}
 function updateCrowd(now,ex,batTeam,live){
   if(impCrowd){impCrowd.c.update(camera.position.x,camera.position.z,now/1000,ex);return}
@@ -2742,7 +2742,7 @@ function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTie
   tierRatio();
   {const sm=gfxMax?MAX_SHADOW_MAP:gfxTier?1024:2048;key.shadow.mapSize.set(sm,sm);key.shadow.radius=gfxMax?MAX_SHADOW_RADIUS:TIER_SHADOW_RADIUS}/* radius is a uniform: no rebuild *//* the shadow node resizes its map from mapSize every frame: a size change needs no rebuild */
   PP=gfxTier>=2||gfxLow||OFF.has('post')||probeNoPost?null:(PP&&PP.max===gfxMax&&PP.fx===fxKey()?PP:setupPost());if(!!scene.environment!==gfxMax)skyEnv();
-  const sh=gfxTier<3&&!OFF.has('shadowmap')&&!gNoShadow;renderer.shadowMap.enabled=sh;/* #1465 part 5: the guard's CPU cut */key.castShadow=sh;
+  const sh=gfxTier<3&&!OFF.has('shadowmap')&&!gNoShadow;renderer.shadowMap.enabled=sh;/* #1465 part 5: the guard's CPU cut */key.castShadow=sh;if(impCrowd)impCrowd.c.mesh.castShadow=impCrowd.shadow(gfxTier,sh);/* #1565 part 2: crowd cards throw the key shadow on tier 0 */
   envOn=gfxTier<2;cloudSet();dampSet();bugs.pts.visible=envOn;setCrowdDensity(CROWD_DENSITY[gfxTier]*(gCounts||1));if(!envOn)blades.im.visible=false;
   /* #133: only shadows on/off and post on/off change the shaders. A drop that changes neither (0->1: resolution, map size, crowd) used to
      rebuild every material and freeze the picture for the whole warm-up, right after the click on a first visit; now it costs nothing. */
