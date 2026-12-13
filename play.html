@@ -355,6 +355,9 @@ window.ENTRY_GATE=!tq?Promise.resolve(null):(async()=>{try{
 <script type="module">
 /* #133: every load starts at once (they used to wait for each other); each finished stage moves the bar (BOOT.N stages counted). */
 const B=window.BOOT,st=(k,p)=>p.then(v=>{B.mark(k);B.step();return v},e=>{B.mark(k+'!');B.step();throw e});/* k = the stage name in BOOT.t (! = failed) */
+/* #1632 part 8: a 熱身賽 night that is not over yet (t=, waiting card) plays nothing here, so nothing 3D starts: no three.js, no GPU init, no park
+   compile behind the card (its links open other pages). Only t= links wait for the gate; every other link boots at once as before. */
+if(new URLSearchParams(location.search).get('t')){const g=await window.ENTRY_GATE;if(g&&(await import('./ui/entry_wait.js')).waiting(g)){B.mark('wait');await new Promise(()=>{})}}
 const pThree=st('three',import('three/webgpu')),pTsl=st('tsl',import('three/tsl')),
   pFx=st('fx',Promise.all([import('three/addons/tsl/display/BloomNode.js'),import('three/addons/tsl/display/GTAONode.js'),import('three/addons/tsl/display/FXAANode.js')])),
   pEngine=st('engine',import('./engine/index.js')),
