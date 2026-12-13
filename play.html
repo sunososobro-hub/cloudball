@@ -400,6 +400,11 @@ if(FROZEN&&window.OPENING===FROZEN&&!window.FRIENDLY){try{const W=await import('
     line=W.demoLine(FROZEN,id=>(by(id)||{}).name||id),gate=await window.ENTRY_GATE,wait=!!(gate&&(gate.state==='tonight'||gate.state==='later'));
   if(line)for(const id of wait?['gameTag','gameTagBr']:['introGame','gameTag','gameTagBr']){const el=document.getElementById(id);if(id!=='gameTagBr')el.textContent=line;el.hidden=false}
   {const t=FROZEN.teams||[],A=by(t[0]),H=by(t[1]);if(!wait&&A&&H&&window.POSTER)window.POSTER(A,H)}/* the poster names the demo too, not the replay that failed */}catch(e){console.warn('demo label off',e)}}
+/* #1632: a 二軍 replay (?f=) names its own game: date (season.json start + the record's night) and teams on the entry card, the in-game tag and the poster (ui/entry_wait.js farmLine). */
+if(window.FARM&&window.OPENING!==FROZEN){try{const W=await import('./ui/entry_wait.js'),{TEAMS:LT}=await import('./league/teams.js'),f=await fetch('league/site/season.json',{signal:AbortSignal.timeout(6000)}).then(r=>r.ok?r.json():null),
+    line=W.farmLine(window.FARM,f&&f.start,LT.map(T=>T.id),id=>(LT.find(T=>T.id===id)||{}).name||id);
+  if(line)for(const id of ['introGame','gameTag','gameTagBr']){const el=document.getElementById(id);if(id!=='gameTagBr')el.textContent=line;el.hidden=false}
+  {const t=window.FARM.teams||[],A=LT[t[0]],H=LT[t[1]];if(A&&H&&window.POSTER)window.POSTER(A,H)}}catch(e){console.warn('farm label off',e)}}
 window.COMMENTARY=await pComm.catch(halt);window.COMMENTARY_BANK=await pBank;window.HIGHLIGHTS=await pHl;
 await load('render/game.js').catch(halt);B.mark('game');
 /* #125: the park is compiled and drawn behind the poster before the buttons wake up, so pressing enter never lands on a frozen tab */
