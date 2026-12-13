@@ -315,8 +315,9 @@ export function fieldKind(x, z) {
  *   Q on grass          -> the turf top (seen from the grass side it hides a strip of clay);
  *   Q on clay, P on grass -> the cut face of the turf (dark soil and thatch; only seen from the clay side);
  *   both on clay        -> the clay floor: a dark contact seam right under the turf, then a lighter dry ridge.
- * Only the eye moves the line, no noise: the edge stays a tidy mown line (owner 2026-12-07). Infield shapes only (dirtIn); the warning
- * track is a later part. ground_vary.js fieldCrisp mirrors this in TSL; `?off=lip` = the flat edge. */
+ * Only the eye moves the line, no noise: the edge stays a tidy mown line (owner 2026-12-07). Clay = fieldDirt: the infield shapes and,
+ * since part 3, the warning track (its grass edge at TRACK_R and along the foul lines; the wall hides the face at WALL_R). The edge tufts
+ * (RIM) still follow the infield only. ground_vary.js fieldCrisp mirrors this in TSL; `?off=lip` = the flat edge. */
 export const LIP = {
   H: .03,                      /* turf top above the clay, m */
   EYE_MIN: .5, SHIFT_MAX: .35, /* eye height floor (m) and the longest shift (m): a ground-level eye must not slide the edge by metres */
@@ -338,7 +339,7 @@ export function lipShift(x, z, eye) {
 /* 'grass' (turf top) | 'wall' (cut face) | 'clay' (floor) at ground point (x, z) seen from eye */
 export function lipKind(x, z, eye) {
   const [sx, sz] = lipShift(x, z, eye);
-  return dirtIn(x + sx, z + sz) <= 0 ? 'grass' : dirtIn(x, z) > 0 ? 'clay' : 'wall';
+  return fieldDirt(x + sx, z + sz) <= 0 ? 'grass' : fieldDirt(x, z) > 0 ? 'clay' : 'wall';
 }
 /* clay floor colour factor d metres from the turf (d >= 0); fw = metres of ground under one screen pixel */
 export function lipFloor(d, fw = 0) {

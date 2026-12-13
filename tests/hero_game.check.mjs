@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { combine, render } from '../ui/site-data.js';
 import { heroGame, heroHref, entryGate, HERO_SLOT } from '../league/hero_game.js';
-import { waitCard, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
+import { waitCard, gameLine, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
 import { parseTrial, trialRecord } from '../league/trial_games.js';
 import { TEAMS } from '../league/teams.js';
 
@@ -65,6 +65,10 @@ const later = entryGate(made, '3-1', dateAt(made.start, 1));
 if (later.state !== 'later' || later.last !== '0-0' || later.away !== ids[0] || !waitCard(later) || waitCard(later).line.includes('今晚')) bad(`entryGate: a night after tonight is 'later' and its card does not say 今晚 (got ${JSON.stringify(later)})`);
 if (waitCard(entryGate(made, '0-0', dateAt(made.start, 2))) || waitCard({ state: 'unknown' }) || waitCard(null)) bad('waitCard: only a night that is not over gets the waiting card');
 
+/* #1632: the line naming the game on the entry card and in the in-game tag */
+const pg = entryGate(made, '0-0', dateAt(made.start, 2)), gl = gameLine(pg, nameOf);
+if (gl !== `12/10 ${nameOf(ids[0])} VS ${nameOf(ids[1])}` || gameLine({ state: 'unknown' }, nameOf) !== '' || gameLine(null) !== '') bad(`gameLine: date + teams for a known game, '' otherwise (got ${JSON.stringify(gl)})`);
+
 /* the published file: every night's ticket and link agree, and the link's game is in trial_games.json with the same teams */
 const read = f => JSON.parse(readFileSync(path.join(ROOT, f), 'utf8'));
 const pub = read('league/site/season.json'), pubGames = read('league/site/trial_games.json');
@@ -80,7 +84,7 @@ if (!nights) bad('season.json: no night checked');
 
 /* the page holds the waiting card and asks the gate before loading a t= replay */
 const html = readFileSync(path.join(ROOT, 'play.html'), 'utf8');
-if (!/<div id="introWait" hidden>/.test(html) || !html.includes('window.ENTRY_GATE') || !html.includes('entryGate(file,tq,')) bad('play.html lost the #introWait card or the ENTRY_GATE wiring (#1632)');
+if (!/<div id="introWait" hidden>/.test(html) || !html.includes('window.ENTRY_GATE') || !html.includes('entryGate(file,tq,') || !html.includes('id="introGame"') || !html.includes('id="gameTag"') || !html.includes('W.gameLine(')) bad('play.html lost the #introWait card or the ENTRY_GATE wiring (#1632)');
 
 if (problems.length) { console.error('hero_game.check FAILED\n - ' + problems.join('\n - ')); process.exit(1); }
 console.log(`hero_game.check OK: ticket, 進球場 and the play.html entry name the same game on 4 made-up nights and ${nights} published nights`);

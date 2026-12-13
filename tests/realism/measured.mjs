@@ -6,6 +6,7 @@
  *   HARD CAP: REALISM_MAX_RULES measured rules (owner: this must not grow into a pipeline). To add one see tests/realism/HANDOFF.md.
  * Part 2: walk_on_off = the walks of a pitching change, a mound visit and a pinch runner (visit.js, chgwalk.js, subjog.js).
  * Part 3: walk_on_off also follows the defensive replacement (subjog.js dsJog) and the catcher's mound visit (catchervisit.js).
+ * Part 4: foot_slide = how far the planted foot skates over one step of game.js animate's run cycle (stepSlide), per runner leg and fielder run.
  * Measured here is what a pure module draws today. A fly ball in the air is still drawn inside game.js (`flyPath`), so its frames are
  * not sampled until #1621 (d2) moves the ball path into a module.
  * tests/realism_measured.check.mjs imports this file (static.mjs runs it). Usage: node tests/realism/measured.mjs */
@@ -21,8 +22,10 @@ import { onDirt } from '../../render/dust.js';
 import { seatCrowd } from '../../render/park_looks/crowd_seats.js';
 import { visitPlan, visitAt } from '../../render/visit.js';
 import { oldAt, newAt, bullpenGate, bullpenExit } from '../../render/chgwalk.js';
-import { prJog, dsJog } from '../../render/subjog.js';
+import { prJog, dsJog, dsDoor } from '../../render/subjog.js';
 import { catcherVisitPlan, catcherVisitAt } from '../../render/catchervisit.js';
+import { RUN_PH_PER_M, RUN_LEG } from '../../render/gait.js';
+import { LEG_LEN } from '../../render/rest.js';
 
 export const REALISM_MAX_RULES = 10;
 export const STUDIO_SEEDS = 40;          /* render/game.js STUDIO_SEEDS: the action studio's seed bank */
@@ -41,6 +44,9 @@ export const DUGOUT = [26, -6];          /* game.js dugout(team): [+-INTRO_X, IN
 export const WALK_DOOR_M = 1.5;          /* a man may appear or be gone only within this of a door (dugout point, bullpen gate): the walks keep a lane up to 1 m beside the door line */
 export const WALK_POST_M = .05;          /* m: "on his spot" (rubber, lead spot), where the frames before / after draw him */
 export const WALK_SPEED_MAX = 9.5;       /* m/s; nobody coming on or going off outruns a sprinter (same source as RUNNER_SPEED_MAX) */
+export const FOOT_SLIDE_M = .1;          /* m per step a planted foot may skate: a third of a shoe (~30 cm); a real planted spike does not move */
+export const ANIM_SPEED_CAP = 9;         /* game.js animate: sp = min(s, 9) */
+export const ANIM_FULL_SWING = 6;        /* game.js animate: leg swing grows with speed up to full at 6 m/s (min(1, sp / 6)) */
 
 /* name: printed; unit: what one sample is; min: share of passing samples the rule needs (1 = every sample); blocking: fails CI when true */
 export const MEASURED = [
@@ -51,6 +57,7 @@ export const MEASURED = [
   { name: 'runner_speed', unit: 'legs', min: 1, blocking: false },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
   { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: false },   /* locked game: fans facing the live ball */
   { name: 'walk_on_off', unit: 'walks', min: 1, blocking: false },          /* every man coming on / going off walks door <-> spot, no pop-in */
+  { name: 'foot_slide', unit: 'runs', min: 1, blocking: false },            /* planted foot skates <= FOOT_SLIDE_M per step at the run's speed */
 ];
 
 const tally = new Map(MEASURED.map(r => [r.name, { pass: 0, fail: 0, worst: '' }]));
@@ -95,9 +102,9 @@ export function drawnWalks(e, pos) {
   if (e.k === 'SUB' && e.role === 'defensive') {   /* game.js dsFielders: the new man jogs dugout -> position, the old one position -> dugout */
     const spot = pos && fielderStart(pos, e.s0.b, e.s0.outs), d = dug(1 - e.s0.half);
     if (Array.isArray(spot)) {
-      const J = u => dsJog(spot, d, u, e.d);
-      W.push({ who: `replaced ${pos}`, door: d, post: spot, from: 'post', to: 'door', at: u => xz(J(u).out) });
-      W.push({ who: `new ${pos}`, door: d, post: spot, from: 'door', to: 'post', at: u => xz(J(u).in) });
+      const J = u => dsJog(spot, d, u, e.d), door = dsDoor(spot, d, e.d);
+      W.push({ who: `replaced ${pos}`, door, post: spot, from: 'post', to: 'door', at: u => xz(J(u).out) });
+      W.push({ who: `new ${pos}`, door, post: spot, from: 'door', to: 'post', at: u => xz(J(u).in) });
     }
   }
   if (e.k === 'CVIS') {   /* game.js cvisitOf: plate spot -> mound -> plate spot, always drawn (no door); a frame too short has no visit */
@@ -126,6 +133,15 @@ export function walkFault(w, d) {
     prev = p; pu = u;
   }
   return end(prev, w.to, 'when the frame ends');
+}
+
+/* Metres the planted foot skates over one step of game.js animate at ground speed v (m/s) for gait g ({ cadence, leg }; render/gait.js).
+ * animate swings both legs from the hip by theta = A sin(ph), A = min(1, v / ANIM_FULL_SWING) * RUN_LEG * g.leg, while ph advances
+ * RUN_PH_PER_M * g.cadence rad per metre: over one step (half a cycle, pi / (RUN_PH_PER_M * cadence) m of ground) the foot under the body
+ * sweeps 2 LEG_LEN sin(A) back relative to the hip. The difference is the skate (rig at scale 1). */
+export function stepSlide(v, g = { cadence: 1, leg: 1 }) {
+  const sp = Math.min(Math.max(0, v), ANIM_SPEED_CAP), A = Math.min(1, sp / ANIM_FULL_SWING) * RUN_LEG * g.leg;
+  return Math.abs(2 * LEG_LEN * Math.sin(A) - Math.PI / (RUN_PH_PER_M * g.cadence));
 }
 
 const fans = seatCrowd(), DEG = 180 / Math.PI;
@@ -158,12 +174,14 @@ function measure(ev, tag, withFans, stream) {
       if (Array.isArray(PL.start) && PL.fielderAt > 0) {
         const v = Math.hypot(PL.stand[0] - PL.start[0], PL.stand[1] - PL.start[1]) / PL.fielderAt;
         mark('fielder_speed', v <= FIELDER_SPEED_MAX, () => `${at()}: ${PL.fielder} averages ${v.toFixed(1)} m/s to the ball`);
+        const sl = stepSlide(v); mark('foot_slide', sl <= FOOT_SLIDE_M, () => `${at()}: ${PL.fielder} at ${v.toFixed(1)} m/s skates ${sl.toFixed(2)} m per step`);
       }
     }
     for (const [from, to, who, tl] of e.moves || []) {
       if (!tl || !Number.isFinite(tl.spd)) continue;
       const dt = tl.arriveT - tl.st0, avg = Number.isFinite(dt) && dt > 0 ? (to - from) * BASE_PATH / dt : 0, v = Math.max(tl.spd, avg);
       mark('runner_speed', v <= RUNNER_SPEED_MAX, () => `${at()}: ${who} ${from}->${to} runs ${v.toFixed(1)} m/s`);
+      const sl = stepSlide(tl.spd); mark('foot_slide', sl <= FOOT_SLIDE_M, () => `${at()}: ${who} ${from}->${to} at ${tl.spd.toFixed(1)} m/s skates ${sl.toFixed(2)} m per step`);
     }
   }
 }
@@ -177,6 +195,8 @@ const broken = [];
 const POP = { who: 'pop', door: null, post: [0, 0], from: 'post', to: 'post', at: u => [u > 1 && u < 2 ? 5 : 0, 0] };
 const LATE = { who: 'late', door: [26, -6], post: [0, 0], from: 'door', to: 'post', at: u => [26 - u, -6] };
 if (!/jumps/.test(walkFault(POP, 3) || '') || !/not on his spot/.test(walkFault(LATE, 3) || '')) broken.push('walkFault passes a broken walk');
+/* the slide ruler must see a jog skate and pass a full-speed stride of the unit gait (2 * .86 * sin(.9) = 1.35 m vs pi / 2.4 = 1.31 m) */
+if (!(stepSlide(2) > FOOT_SLIDE_M) || !(stepSlide(8) <= FOOT_SLIDE_M)) broken.push('stepSlide misjudges a jog or a sprint');
 if (MEASURED.length > REALISM_MAX_RULES) broken.push(`${MEASURED.length} rules: the cap is ${REALISM_MAX_RULES} (#1622)`);
 if (new Set(MEASURED.map(r => r.name)).size !== MEASURED.length) broken.push('two rules share a name');
 let nPass = 0, nFail = 0;
