@@ -82,7 +82,10 @@ const rollBar = n => `<span class="bar" role="img" aria-label="${n} / ${ROLL_EVE
 /* #1307 part 4b: off a team (`offTeam`, ui/site/shared.js mergeCreated) a 覺醒 crossing is skipped, not banked: a lock icon before the bar */
 export const ROLL_LOCK = ['🔒', '沒有球團，這段不抽覺醒'];
 const rollLock = p => (p.offTeam === true ? `<span class="roll-lock" role="img" aria-label="${ROLL_LOCK[1]}" title="${ROLL_LOCK[1]}">${ROLL_LOCK[0]}</span> ` : '');
-export const rollRow = p => Number.isFinite(p.effort) && p.effort >= 0 && p.age < ROLL_LAST_AGE ? `<dt>覺醒</dt><dd>${rollLock(p)}${rollBar(Math.floor(p.effort) % ROLL_EVERY)} ${esc(Math.floor(p.effort) % ROLL_EVERY)} / ${ROLL_EVERY}</dd>` : '';
+/* #1093 part 6: link from the 覺醒 row to the public odds page (odds.html, #1209), where the roll odds are published */
+export const ODDS_LINK = ['機率怎麼算', 'odds.html'];
+const oddsLink = () => ` <a class="roll-odds" href="${ODDS_LINK[1]}">${ODDS_LINK[0]}</a>`;
+export const rollRow = p => Number.isFinite(p.effort) && p.effort >= 0 && p.age < ROLL_LAST_AGE ? `<dt>覺醒</dt><dd>${rollLock(p)}${rollBar(Math.floor(p.effort) % ROLL_EVERY)} ${esc(Math.floor(p.effort) % ROLL_EVERY)} / ${ROLL_EVERY}${oddsLink()}</dd>` : '';
 /* #1093 part 3: 最多還剩 N 抽 (league/training.js rollsLeft); shown honestly as 0 from ROLL_LAST_AGE, only for a player with effort */
 export const leftRow = p => Number.isFinite(p.effort) && p.effort >= 0 && rollsLeft(p.age) !== null ? `<dt>剩餘</dt><dd>剩 ${esc(rollsLeft(p.age))} 抽</dd>` : '';
 /* #1093 part 4: the 覺醒 reveal, shown once. A win reads 「長打覺醒 +3」 (the ability the split named it after; a label only), the jackpot 「大覺醒 +19」; a win without a name 「覺醒！+N」.
