@@ -10,11 +10,11 @@
 import { simGame, fielderStart } from '../engine/index.js';
 import { onDirt } from '../render/dust.js';
 import { ballPlan, ballAt } from '../render/ball_path.js';
-import { tryPlan, tryAt, TRY_KEYS, TRY_REACH_M, TRY_HIGH_M, TRY_REACT, TRY_SPEED, TRY_SHORT_M, TRY_CLEAR_M, TRY_MIN_STEP, TRY_STEP_T, TRY_WATCH_T, TRY_BACK_SPEED } from '../render/infield_try.js';
+import { tryPlan, tryAt, TRY_KEYS, TRY_REACH_M, TRY_HIGH_M, TRY_REACT, TRY_SPEED, TRY_SHORT_M, TRY_CLEAR_M, TRY_MIN_STEP, TRY_STEP_T, TRY_WATCH_T, TRY_BACK_SPEED, watchAt, WATCH_GLOVE_M } from '../render/infield_try.js';
 const bad = [], ok = (c, m) => { if (!c && bad.length < 20) bad.push(m) };
 const DT = 1 / 60, EPS = 1e-6;
 const arcAt = (p0, p1, peak, T) => t => { const k = t / T; return [p0[0] + (p1[0] - p0[0]) * k, p0[1] + (p1[1] - p0[1]) * k + peak * 4 * k * (1 - k), p0[2] + (p1[2] - p0[2]) * k] };
-const S = { balls: 0, men: 0, plans: 0, stepped: 0, close: 0, fast: 0, goMax: 0, goSum: 0, vMax: 0, doneMax: 0 };
+const S = { busy: 0, busyIn: 0, busyReach: 0, balls: 0, men: 0, plans: 0, stepped: 0, close: 0, fast: 0, goMax: 0, goSum: 0, vMax: 0, doneMax: 0 };
 let owner = null;
 for (const seed of [704, ...Array.from({ length: 40 }, (_, i) => i + 1)]) {
   let firstHit = seed === 1;
@@ -29,7 +29,19 @@ for (const seed of [704, ...Array.from({ length: 40 }, (_, i) => i + 1)]) {
     const at = t => ballAt(B, t), busy = [p.fielder, PL.CV && PL.CV.key, PL.PV, PL.ldTp && PL.ldTp.key];
     S.balls++;
     for (const k of TRY_KEYS) {
-      if (busy.includes(k)) continue;
+      if (busy.includes(k)) {
+        /* #1671 part 2: the cover / pivot man / second cover keep the engine run; watchAt only turns him and puts the glove out */
+        if (k === p.fielder || !k) continue;
+        const sp = fielderStart(k, e.s0.b, e.s0.outs); S.busy++;
+        let seen = false, gl = false;
+        for (let t = DT; t < B.until; t += DT) { const b = at(t); if (!b) continue; const dd = Math.hypot(b[0] - sp[0], b[2] - sp[1]), w = watchAt(dd, b[1], true);
+          ok(w.look >= 0 && w.look <= 1 && w.reach >= 0 && w.reach <= 1, `watch ${k}: out of 0..1`);
+          if (dd > TRY_REACH_M || b[1] > TRY_HIGH_M) ok(w.look === 0 && w.reach === 0, `watch ${k}: reacts to a ball ${dd.toFixed(1)} m / ${b[1].toFixed(1)} m high`);
+          if (dd < TRY_SHORT_M) ok(w.reach === 0, `watch ${k}: glove out ${dd.toFixed(2)} m from the ball`);
+          if (w.look > 0) seen = true; if (w.reach > .5) gl = true }
+        if (seen) S.busyIn++; if (gl) S.busyReach++;
+        continue;
+      }
       const spot = fielderStart(k, e.s0.b, e.s0.outs), tag = `seed ${seed} t ${e.t.toFixed(1)} ${p.type} ${p.res} ${p.fielder} / ${k}`;
       S.men++;
       /* the ball's nearest low pass of his spot, measured here on its own (60 Hz) */
@@ -62,12 +74,15 @@ for (const seed of [704, ...Array.from({ length: 40 }, (_, i) => i + 1)]) {
     }
   }
 }
+ok(watchAt(1, 1, false).look === 0 && watchAt(TRY_SHORT_M + .2, 1, true).reach > .5 && watchAt(WATCH_GLOVE_M + .1, 1, true).reach === 0 && watchAt(TRY_REACH_M + .5, 1, true).look === 0 && watchAt(2, TRY_HIGH_M + 1, true).look === 0, 'watchAt: basic cases');
+ok(S.busy === 0 || S.busyIn > 0, 'watchAt: no cover / pivot man ever turns to a ball');
 ok(owner, 'seed 1, first single: the third baseman has no play on the ball (owner frame of #1671)');
 if (owner) {
   const { P } = owner, o = tryAt(P, P.tN);
   ok(P.d < 2 && P.go >= TRY_MIN_STEP - .01 && o.reach === 1, `owner frame: pass ${P.d.toFixed(2)} m, moved ${P.go.toFixed(2)} m, glove ${o.reach}`);
   console.log(`owner frame (seed 1, 1B#1, ${owner.p.type} to ${owner.p.fielder}): the ball passes ${P.d.toFixed(2)} m from the 3B ${P.tN.toFixed(2)} s after contact | before: 0 m, faces the plate | after: first step at ${TRY_REACT} s, ${P.go.toFixed(2)} m toward the path, glove out at the pass (${TRY_SHORT_M} m short), watches the ball ${TRY_WATCH_T} s, back on his spot ${(P.done - P.tN).toFixed(2)} s after the pass`);
 }
+console.log(`cover / pivot / second cover: ${S.busy} men, ${S.busyIn} turn to the ball, ${S.busyReach} put the glove out`);
 console.log(`infield_try: ${S.balls} balls fielded, ${S.men} free infielders, ${S.plans} with the ball inside ${TRY_REACH_M} m | by the pass: ${S.stepped} moved >= ${TRY_MIN_STEP} m, ${S.close} as close as allowed, ${S.fast} beaten before ${TRY_STEP_T.toFixed(2)} s | move mean ${(S.goSum / Math.max(1, S.plans)).toFixed(2)} m, max ${S.goMax.toFixed(2)} m, max speed ${S.vMax.toFixed(1)} m/s, back within ${S.doneMax.toFixed(2)} s`);
 if (bad.length) { console.error('infield_try check FAILED:\n  ' + bad.join('\n  ')); process.exit(1) }
 console.log('infield_try check OK');
