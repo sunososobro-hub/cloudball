@@ -7,12 +7,13 @@
  * Part 2: walk_on_off = the walks of a pitching change, a mound visit and a pinch runner (visit.js, chgwalk.js, subjog.js).
  * Part 3: walk_on_off also follows the defensive replacement (subjog.js dsJog) and the catcher's mound visit (catchervisit.js).
  * Part 4: foot_slide = how far the planted foot skates over one step of game.js animate's run cycle (stepSlide), per runner leg and fielder run.
+ * Part 6: walk_on_off also follows the half-inning jogs (BRK frame, render/brkjog.js brkJog as game.js brkSwap draws it).
  * Part 5: ball_in_body = at every catch / pickup the drawn ball is outside the fielder's torso cylinder (BODY_R, BODY_H).
  * Measured here is what a pure module draws today. A fly ball in the air is still drawn inside game.js (`flyPath`), so its frames are
  * not sampled until #1621 (d2) moves the ball path into a module.
  * tests/realism_measured.check.mjs imports this file (static.mjs runs it). Usage: node tests/realism/measured.mjs */
 import { readFileSync } from 'node:fs';
-import { simGame, BASE_PATH, BASES, leadAt, fielderStart, ARRIVE } from '../../engine/index.js';
+import { simGame, BASE_PATH, BASES, leadAt, fielderStart, ARRIVE, FIELDER_KEYS, FIELD_HOME } from '../../engine/index.js';
 import { attentionAt, gazeYaw, ATTN_ROLE } from '../../render/attention.js';
 import { parseRecording } from '../../league/recording.js';
 import { gbPlan, gbPath, gbGlove, GB_GROUND_Y } from '../../render/gb_path.js';
@@ -25,6 +26,7 @@ import { visitPlan, visitAt } from '../../render/visit.js';
 import { oldAt, newAt, bullpenGate, bullpenExit } from '../../render/chgwalk.js';
 import { prJog, dsJog, dsDoor } from '../../render/subjog.js';
 import { catcherVisitPlan, catcherVisitAt } from '../../render/catchervisit.js';
+import { brkEnds, brkJog, BRK_JOG_GAP, BRK_OFF_AT, BRK_ON_AT } from '../../render/brkjog.js';
 import { RUN_PH_PER_M, RUN_LEG } from '../../render/gait.js';
 import { LEG_LEN } from '../../render/rest.js';
 
@@ -86,7 +88,8 @@ export function drawnBall(e) {
  * [{ who, at(u) -> [x, z] | null (not drawn), door, post, from, to }]. `from` / `to` say where he has to be when the frame starts /
  * ends: 'post' = on his spot (the frames around draw him there), 'door' = out of sight. `pos` = the position a defensive replacement
  * takes (the frame does not carry it: the stream's `substitution` event of that frame does, see defSubPos). */
-export function drawnWalks(e, pos) {
+const JOG_ORDER = FIELDER_KEYS.slice().sort((a, b) => Math.hypot(...FIELD_HOME[b]) - Math.hypot(...FIELD_HOME[a]));   /* game.js jogRank */
+export function drawnWalks(e, pos, ev, i) {
   const dug = t => [(t === 0 ? 1 : -1) * DUGOUT[0], DUGOUT[1]], xz = p => p && [p[0], p[1]], W = [];
   if (e.k === 'CHG' || e.k === 'VIS') {
     const d = dug(e.def !== undefined ? e.def : 1 - e.s0.half), m = fielderStart('P', e.s0.b, e.s0.outs), V = visitPlan(d, m, e.d);
@@ -114,6 +117,14 @@ export function drawnWalks(e, pos) {
   if (e.k === 'CVIS') {   /* game.js cvisitOf: plate spot -> mound -> plate spot, always drawn (no door); a frame too short has no visit */
     const c0 = fielderStart('C', e.s0.b, e.s0.outs), V = catcherVisitPlan(c0, fielderStart('P', e.s0.b, e.s0.outs), e.d);
     if (V) W.push({ who: 'catcher', door: null, post: c0, from: 'post', to: 'post', at: u => { const a = catcherVisitAt(V, u); return [a.x, a.z]; } });
+  }
+  if (e.k === 'BRK' && ev) {   /* game.js brkSwap: the old side jogs spot -> its dugout from BRK_OFF_AT, the new side dugout -> spot from BRK_ON_AT */
+    const off = e.s0.half, dOld = dug(1 - off), dNew = dug(off);
+    for (const k of FIELDER_KEYS) {
+      const be = brkEnds(ev, i, k, fielderStart), r = JOG_ORDER.indexOf(k) * BRK_JOG_GAP, tOff = BRK_OFF_AT + r, tOn = BRK_ON_AT + r;
+      W.push({ who: `old ${k}`, door: dOld, post: be.from, from: 'post', to: 'door', at: u => { if (u >= BRK_ON_AT) return null; const J = brkJog(false, be.from, dOld, tOff, u); return J.visible ? [J.x, J.z] : null; } });
+      W.push({ who: `new ${k}`, door: dNew, post: be.to, from: 'door', to: 'post', at: u => { if (u < BRK_ON_AT) return null; const J = brkJog(true, dNew, be.to, tOn, u); return J.visible ? [J.x, J.z] : null; } });
+    }
   }
   return W;
 }
@@ -152,7 +163,7 @@ const fans = seatCrowd(), DEG = 180 / Math.PI;
 function measure(ev, tag, withFans, stream) {
   const subPos = defSubPos(stream);
   for (const [i, e] of ev.entries()) {
-    for (const w of drawnWalks(e, subPos.get(i))) { const f = walkFault(w, e.d); mark('walk_on_off', !f, () => `${tag} t ${Number(e.t).toFixed(1)} ${e.k} (${e.d} s) ${w.who}: ${f}`); }
+    for (const w of drawnWalks(e, subPos.get(i), ev, i)) { const f = walkFault(w, e.d); mark('walk_on_off', !f, () => `${tag} t ${Number(e.t).toFixed(1)} ${e.k} (${e.d} s) ${w.who}: ${f}`); }
     if (e.k !== 'P' || e.r !== 'inplay' || !e.play || !e.plan) continue;
     const p = e.play, PL = e.plan, at = () => `${tag} t ${Number(e.t).toFixed(1)} ${p.type} ${p.res}`, B = drawnBall(e);
     if (B) {
