@@ -165,6 +165,7 @@ const isGrassAt=(x,z)=>{const F=FIELD_PIX;if(!F)return false;const px=Math.round
 const turfU={grass:TSL.uniform(new THREE.Vector3(1,1,1)),dirt:TSL.uniform(new THREE.Vector3(1,1,1)),even:TSL.uniform(0)};
 /* #1420 part 9: groundLodU = lodDist(1, camera.fov) per frame (placeCamera); groundN keeps the nodes the ground variation (park_looks/ground_vary.js) multiplies in */
 const groundLodU=TSL.uniform(1);let groundN=null;
+let STILE_M=null;/* #1617: park_looks/ground_stile.js once loaded (groundStileReady) */
 let GREL=null;/* #1566: {M: park_looks/ground_relief.js, dirt, cast: pbr.js relief maps} once loaded (groundReliefReady) */
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {texture,positionWorld,mx_fractal_noise_float:fn,vec2,vec3,float,clamp:tc,mix,smoothstep,uv,dot,normalMap}=TSL;
   const map=fieldTex(),m=new THREE.MeshStandardNodeMaterial({roughness:.95,metalness:0});const base=texture(map,uv()),w=positionWorld.xz;
@@ -176,10 +177,10 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const fp=TSL.max(TSL.min(TSL.length(TSL.dFdx(w)),TSL.length(TSL.dFdy(w))),float(1e-5));/* the finer screen axis: on the grazing broadcast view the depth axis is many times coarser and scaling by it smeared the tile into streaks; anisotropic filtering covers that axis */
   const zs=T0=>{const L=tc(TSL.log2(fp.mul(GROUND_ZOOM_TEXEL*1024/T0)),0,ZOOMCAP?GROUND_ZOOM_LCAP:GROUND_ZOOM_LMAX),lf=TSL.floor(L),t=TSL.fract(L),
       lvl=n=>w.div(TSL.exp2(n).mul(T0)).add(TSL.fract(vec2(n.mul(.37),n.mul(.71)))),u0=lvl(lf),u1=lvl(lf.add(1));
-    return (name,srgb)=>mix(texture(tex(name,srgb),u0),texture(tex(name,srgb),u1),t)};
+    /* #1617: with stochastic tiling on (stileN taps) each level is read through ground_stile.js; the gradients are those of the level's own unshifted UV */
+    const sm=[[u0,lf],[u1,lf.add(1)]].map(([u,n])=>{let S=null;return tx=>stileN?(S||(S=STILE_M.stileSampler(TSL,u,...[TSL.dFdx(w),TSL.dFdy(w)].map(d=>d.div(TSL.exp2(n).mul(T0))))))(tx):texture(tx,u)});
+    return (name,srgb)=>mix(sm[0](tex(name,srgb)),sm[1](tex(name,srgb)),t)};
   const zG=ZOOMTEX&&zs(2.6),zD=ZOOMTEX&&zs(3.2);
-  const gC=zG?zG('grass_c',1):mix(texture(tex('grass_c',1),gUV),texture(tex('grass_c',1),gUV2),.35),dC=zD?zD('dirt_c',1):mix(texture(tex('dirt_c',1),dUV),texture(tex('dirt_c',1),dUV2),.35);
-  const gK=dot(gC.rgb,LUM).div(GR_MEAN),dK=dot(dC.rgb,LUM).div(DR_MEAN);
   const big=fn(vec3(w.mul(.045),0),3,2,.5).mul(.12);
   /* #132 item 3: the fine albedo and normal detail fades with distance from the eye (turf.js GAME_GROUND_FADE near..far m), so the 8 deg look-down
      from centre field is not carpet; the mowing check (diagonal squares, GROUND_CHECK_K) is seen from any side and survives that shot. */
@@ -187,7 +188,9 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const cu=w.x.add(w.y).div(GROUND_CHECK_M),cv=w.x.sub(w.y).div(GROUND_CHECK_M),chk=TSL.sin(cu.mul(Math.PI)).mul(TSL.sin(cv.mul(Math.PI))).sign().mul(GROUND_CHECK_K);
   /* #1420 part 10: build(colour, isGrass, tone) sets the ground's nodes; at load the field map's own colour and mask, then (ground_vary.js loaded)
      the crisp analytic layout and the part 4 variation */
-  let lastG=null;const build=(rgb,isGrass,tone,lipTilt)=>{lastG=[rgb,isGrass,tone,lipTilt];
+  let lastG=null,stileN=0;const build=(rgb,isGrass,tone,lipTilt)=>{lastG=[rgb,isGrass,tone,lipTilt];stileN=STILE_M&&zG?STILE_M.stileTaps(gfxTier,IS_MOBILE_TURF):0;/* #1617: taps of this build (0 until the module is in: the first build runs before gfxTier exists) */
+    const gC=zG?zG('grass_c',1):mix(texture(tex('grass_c',1),gUV),texture(tex('grass_c',1),gUV2),.35),dC=zD?zD('dirt_c',1):mix(texture(tex('dirt_c',1),dUV),texture(tex('dirt_c',1),dUV2),.35);
+    const gK=dot(gC.rgb,LUM).div(GR_MEAN),dK=dot(dC.rgb,LUM).div(DR_MEAN);
     const kRaw=mix(dK.add(big),mix(gK.add(big),float(1),turfU.even),isGrass);
     const k=tc(mix(kRaw,float(1).add(big),fade).add(chk.mul(isGrass)),.45,1.7);
     m.colorNode=rgb.mul(k).mul(mix(dC.rgb.div(vec3(.20,.14,.08)).mul(.25).add(.75),vec3(1),isGrass)).mul(mix(turfU.dirt,turfU.grass,isGrass)).mul(tone);
@@ -199,7 +202,7 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
     /* #1566: comb sheen and tilt on the stripes, pbr.js dirt grain, dirt rougher than grass (park_looks/ground_relief.js, once loaded) */
     if(GREL){const R=GREL.M.groundRelief(TSL,{w,isGrass,maps:GREL.dirt});m.colorNode=m.colorNode.mul(R.sheen);
       m.normalNode=TSL.normalize(m.normalNode.add(TSL.cameraViewMatrix.mul(TSL.vec4(R.tilt,0)).xyz));m.roughnessNode=R.rough(m.roughnessNode)}};
-  build(base.rgb,isGrassMap,float(1));groundN={m,w,base,build,again:()=>{build(...lastG);m.needsUpdate=true}};return m})());ground.name='old:field';ground.rotation.x=-Math.PI/2;ground.position.z=-55;ground.receiveShadow=true;scene.add(ground);
+  build(base.rgb,isGrassMap,float(1));groundN={m,w,base,build,again:()=>{build(...lastG);m.needsUpdate=true},taps:()=>stileN};return m})());ground.name='old:field';ground.rotation.x=-Math.PI/2;ground.position.z=-55;ground.receiveShadow=true;scene.add(ground);
 /* #150: code-generated surface detail (no download). genTex(size, w, h, fn) fills a canvas pixel by pixel: fn(u, v) -> [r, g, b] in 0..1.
    srgb = colour map; otherwise data (normal / roughness). Cached by key. */
 /* #162: PARK_SHADERS = the shader side of #150 (noise on the outer ground and the stand concrete, painted-steel maps, pillowed pad normals).
@@ -497,6 +500,9 @@ const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_loo
 const groundReliefReady=OFF.has('relief')?Promise.resolve():Promise.all(['park_looks/ground_relief.js','pbr.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([M,P])=>{
   GREL={M,dirt:P.reliefMaps('dirt'),cast:P.reliefMaps('cast')};if(groundN)groundN.again();
   const S=M.standRelief(TSL,{maps:GREL.cast});standMat.normalNode=S.normal;standMat.roughnessNode=S.rough(standMat.roughnessNode);standMat.needsUpdate=true}).catch(err=>console.warn('ground relief off',err));
+/* #1617: stochastic (hex) tiling of the ground tiles on the non-max tiers, taps by tier (park_looks/ground_stile.js stileTaps; touch screens off); `?off=stile` = the plain repeat */
+const groundStileReady=OFF.has('stile')?Promise.resolve():import(new URL('park_looks/ground_stile.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{STILE_M=M;stileSync()}).catch(err=>console.warn('ground stochastic tiling off',err));
+function stileSync(){if(STILE_M&&groundN&&groundN.taps()!==(ZOOMTEX?STILE_M.stileTaps(gfxTier,IS_MOBILE_TURF):0))groundN.again()}/* the tap count follows the tier: rebuild the ground material only when it changes */
 const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
   if(!groundN)return;M.fieldPaint(!CLAYTONE);/* #1618: ?off=claytone = the paint before it */const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb,!OFF.has('lip')),isG=F?F.isGrass:TSL.smoothstep(MAP_GRASS_LO,MAP_GRASS_HI,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
   build(F?F.rgb:base.rgb,isG,TSL.mix(v.dirt,v.grass,isG),F&&F.tilt);m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
@@ -2788,7 +2794,7 @@ var pxCap=null,gPxCapped=false;/* #1465 B item 3: render/pxcap.js caps the tier'
 if(!OFF.has('pxcap'))import(new URL('pxcap.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{pxCap=M.capRatio;tierRatio()}).catch(err=>console.warn('pixel cap off',err));
 function tierRatio(){const want=Math.min(devicePixelRatio,[2,IS_MOBILE?2:1.25,1,1][gfxTier]),r=pxCap&&!gfxMax?pxCap(want,innerWidth,innerHeight):want;gPxCapped=r<want;
   renderer.setPixelRatio(gfxMax?devicePixelRatio:r*(gScale||1));renderer.setSize(innerWidth,innerHeight)}
-function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}@${tierBuild()}`)}catch(e){}
+function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);stileSync();if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}@${tierBuild()}`)}catch(e){}
   if(!auto){tierAutoFloor=gfxTier;gScale=gCounts=1;gNoShadow=false;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
   tierRatio();
   {const sm=gfxMax?MAX_SHADOW_MAP:gfxTier?1024:2048;key.shadow.mapSize.set(sm,sm);key.shadow.radius=gfxMax?MAX_SHADOW_RADIUS:TIER_SHADOW_RADIUS}/* radius is a uniform: no rebuild *//* the shadow node resizes its map from mapSize every frame: a size change needs no rebuild */
@@ -2845,7 +2851,7 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
   const prog=ev=>{if(run!==warmRun)return;nObj=ev.total;serF=ev.total?ev.loaded/ev.total:1;setF()};
   if(run===1)BOOT_MARK('w0');
   /* #1420 part 7: the real-grass tufts are compiled with the rest (shown for the compile when this tier draws them; updateRealGrass re-sets them after) */
-  await Promise.race([Promise.all([realGrassReady,groundVaryReady,groundReliefReady]),new Promise(r=>setTimeout(r,REAL_GRASS_WAIT_MS))]);if(run!==warmRun)return;
+  await Promise.race([Promise.all([realGrassReady,groundVaryReady,groundReliefReady,groundStileReady]),new Promise(r=>setTimeout(r,REAL_GRASS_WAIT_MS))]);if(run!==warmRun)return;
   if(realGrass&&realGrass.M.gameTurfNear(gfxTier,IS_MOBILE_TURF)>0){realGrass.G.group.visible=true;realGrass.n=-1}
   const wq=WQ.enter();if(await wq.ready==='timeout')entryNote('wq');if(run!==warmRun){wq.leave();return}/* #236 part 16: one warm-up compiles at a time; a newer one took over while this waited */
   /* #162: time each compiled object of the first warm-up: from getForRenderAsync to its new pipelines done (or to the pipeline lookup when nothing
