@@ -512,8 +512,14 @@ export const autofill = guarded(async ({ db, agent }) => {
 
 /* GET /api/guilds/export[?after=<guild id>]: every guild with its members and saved settings for the nightly Node run (#809 part 2), one page at a time.
  * Public data only (the shape league/guild_night.js reads): no agent id, no member ref. Keyset paging by guild id, EXPORT_PAGE guilds a page; `next` is the
- * last id of a full page (pass it as ?after=), null on the last one. Two reads per page, no write. `settings` stays null until the settings store exists (#795). `sp` = the guild's saved starter slot (#918 part 10). */
+ * last id of a full page (pass it as ?after=), null on the last one. `settings` stays null until the settings store exists (#795). `sp` = the guild's saved starter slot (#918 part 10).
+ * #1635 part 4: before a guild's rows are read, followGuild brings every member's stored overall to his card, so a guild nobody opened that day plays
+ * at the number on the cards. The site reads for that (standings.json + one line shard per member) are shared by the whole page (one memo) and capped at
+ * EXPORT_READS: a guild starts only while 1 + GUILD_SEATS more reads still fit, otherwise the page ends early and `next` is its last guild. Writes only
+ * the small guarded column follows (never the player JSON); a failed follow leaves the stored numbers and the export still answers. */
 export const EXPORT_PAGE = 50;
+/* Cloudflare Workers free plan: 50 subrequests per request (developers.cloudflare.com/workers/platform/limits); 10 kept for anything else on the page */
+export const EXPORT_READS = 40;
 export const EXPORT_DAY_MS = 86400000;
 /* #978: `idleDays` = whole days since any fan member made a keyed call (agent_seen); a fan with no row counts from the day he joined. Absent for a 系統工會 (never dormant)
  * and for a guild with no fan member, so guild_schedule.isDormant (needs a finite number) skips neither. */
@@ -525,7 +531,8 @@ export const idleOf = (g, mem, today) => {
 export const exportPage = guarded(async ({ request, db }) => {
   const after = new URL(request.url).searchParams.get('after') || '';
   if (after && !/^([0-9a-f]{12}|sys-[a-z]+)$/.test(after)) return fail(400, 'invalid', { reasons: ['after is a guild id'] });
-  const gs = (await db.prepare('SELECT g.id, g.name, g.base, g.leader, g.coach, g.rest, l.batting, l.sp FROM guilds g LEFT JOIN guild_lineups l ON l.guild_id = g.id WHERE g.id > ?1 ORDER BY g.id LIMIT ?2').bind(after, EXPORT_PAGE).all()).results;
+  const all = (await db.prepare('SELECT g.id, g.name, g.base, g.leader, g.coach, g.rest, l.batting, l.sp FROM guilds g LEFT JOIN guild_lineups l ON l.guild_id = g.id WHERE g.id > ?1 ORDER BY g.id LIMIT ?2').bind(after, EXPORT_PAGE).all()).results;
+  const gs = await followPage(db, all, siteGetter(request));
   const mem = gs.length ? (await db.prepare(`SELECT m.guild_id, m.agent_id, m.joined_at, p.pid, p.name, p.kind, p.ovr, p.player, s.agentset, s.preds, a.day AS seen FROM guild_members m LEFT JOIN players p ON p.agent_id = m.agent_id
     LEFT JOIN guild_saves s ON s.agent_id = m.agent_id LEFT JOIN agent_seen a ON a.agent_id = m.agent_id WHERE m.guild_id IN (${gs.map((_, i) => '?' + (i + 1)).join(',')}) ORDER BY m.guild_id, m.joined_at, m.agent_id`).bind(...gs.map(g => g.id)).all()).results : [];
   const ms = Date.now(), today = Math.floor(ms / EXPORT_DAY_MS), night = exportNightAt(ms);
@@ -540,8 +547,20 @@ export const exportPage = guarded(async ({ request, db }) => {
       return { leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos, ...npc, joined: Math.floor(r.joined_at / EXPORT_DAY_MS), ...tactics } : null };
     }) }));
   const free = after ? [] : await freeRows(db);   /* #1307 part 3a: guildless players ride on the first page only, once per export */
-  return json(200, { ok: true, guilds, preds: predsOf([...mem, ...free]), ...(after ? {} : { free: freeOf(free) }), next: gs.length === EXPORT_PAGE ? gs[gs.length - 1].id : null });
+  return json(200, { ok: true, guilds, preds: predsOf([...mem, ...free]), ...(after ? {} : { free: freeOf(free) }), next: gs.length < all.length || all.length === EXPORT_PAGE ? gs[gs.length - 1].id : null });
 });
+/* #1635 part 4: followGuild for the guilds of one export page, in id order, under one memo of site reads (EXPORT_READS). Returns the guilds the page keeps:
+ * the first one always (a page never stalls), then each next one while 1 + GUILD_SEATS more reads fit. */
+export const followPage = async (db, gs, getJson, now = Date.now()) => {
+  const memo = new Map(), get = u => memo.has(u) ? memo.get(u) : (memo.set(u, Promise.resolve().then(() => getJson(u))), memo.get(u));
+  const kept = [];
+  for (const g of gs) {
+    if (kept.length && memo.size + 1 + GUILD_SEATS > EXPORT_READS) break;
+    kept.push(g);
+    try { await followGuild(db, g.id, get, now); } catch (e) { /* the stored numbers stay; the nightly run still gets its export */ }
+  }
+  return kept;
+};
 /* #1307 part 3a: a guildless player (自由市場: a fan's own player, agent not 'sys:' / 'free:', no guild_members row) who has 預測 locks plays his 友誼賽 as
  * the one-member 球團 'free-<pid>' (league/friendly_free.js). The nightly recompute (league/tools/pred_hits.mjs guildsOf) finds that 球團 in the page-level
  * `free` list and his locks in `preds` with guild 'free-<pid>'. Only players with locks: nobody else's game is rebuilt. Rows carry guild_id = 'free-<pid>'. */
