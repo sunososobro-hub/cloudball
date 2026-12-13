@@ -2,7 +2,7 @@
 ## Done
 - `rules.mjs` + `check.mjs` (#1597, shim `tests/realism.check.mjs`): baseball logic of the engine plan, one line per rule, blocking.
 - `measured.mjs` (#1622 part 1, shim `tests/realism_measured.check.mjs`): measured rules of the picture over the locked game (seed 704) and
-  studio seeds 1-40, report-only. Ten rules (cap reached): ball_above_ground, ball_no_jump, glove_to_ball, fielder_speed, runner_speed, fans_face_ball,
+  studio seeds 1-40, report-only. Ten rules (cap reached; part 10: the seven with a clean baseline are blocking, walk_on_off / ball_in_body / foot_slide still report): ball_above_ground, ball_no_jump, glove_to_ball, fielder_speed, runner_speed, fans_face_ball,
   walk_on_off (`drawnWalks`: half-inning jogs (`brkJog`, part 7), manager, old pitcher, reliever, pinch runner, defensive replacement (`defSubPos`), catcher visit; `walkFault`),
   ball_in_body (part 5: ball vs the fielder's torso cylinder `BODY_R` / `BODY_H` at every catch / pickup; 38.7% on dev, the glove ball ends 0.15 m from his feet), watchers_in_reach (part 6: non-acting fielders + 4 umpires at rest, `gazeWant(...).within` of the live ball; 100% on dev, fielder reach is head 1.2 + torso pi so it only fails on a bug), foot_slide (`stepSlide`: game.js animate's leg swing vs ground per step, unit gait; 82% on dev: runs under ~6 m/s skate, swing shrinks, phase does not).
 ## Add a measured rule (hard cap REALISM_MAX_RULES = 10, owner #1622)
