@@ -39,6 +39,7 @@ import { LOG_KEY, LAST_KEY, readLog, keepGame, cardOf, rowText, resultCard, logL
 import { friendlyResultAt } from '../league/friendly_result.js';
 import { engineUrl, localHost, isServedCommit } from '../league/replay.js';
 import { FRIENDLY_ANCHOR } from './friendly_cta.js';   /* #1449 F1: 打友誼賽 lands on guild.html#friendly; the block is first on the page */   /* #1307 part 3b: a guildless player's 友誼賽 */
+import { GUILD_COPY_KEY, PLAYER_ID_KEY, copyStep } from './guild_copy.js';   /* #1633 part 4: guild.html keeps the 球團 copy the 首頁 summary reads */
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
 const WHY = { [PREVIEW_WHY]: PREVIEW_NOTE, already: '你已經有一支球團了。', name: '這個團名已經有人用了，換一個。', full: '這支球團的位置滿了。', none: '找不到這支球團。', leader: '領隊不能離團。', coach: '只有總教練能排打序。', member: '找不到這位隊員。', taken: '他已經在別的球團了。', notsys: '這位球員不能直接簽下，請用複製邀請。', limit: '今天換太多次了，明天再試。', autolimit: '今天自動招募的建團名額已用完，明天再試，或改選手動招募。', invalid: '團名或球隊有誤，請重新選。', role: '一個帳號只能當領隊或球員，不能兩個都當。', key: '帳號有問題，請回自創球員頁重新開始。', unknown: '找不到你的帳號，請先到自創球員頁。' };
@@ -65,6 +66,11 @@ async function register() {
 
 /* #1141 part 3: on the GitHub Pages mirror every /api call answers from ui/sample-api.js (a sample guild, writes refused) and never leaves the browser */
 const isMirror = () => !!sampleOr(globalThis.SITE, '/api/guild', {});
+/* #1633 part 4: a real answer settles the browser copy of his 球團 (the mirror's sample is never kept); create / join answers carry the guild too */
+function keepGuildCopy(body) {
+  if (isMirror()) return;
+  try { const step = copyStep(body, localStorage.getItem(PLAYER_ID_KEY) || ''); if (step && step.save) localStorage.setItem(GUILD_COPY_KEY, step.save); else if (step && step.drop) localStorage.removeItem(GUILD_COPY_KEY); } catch (e) { /* storage blocked */ }
+}
 async function api(method, body, path = '') {
   const sample = sampleOr(globalThis.SITE, '/api/guild' + path, { method }); if (sample) return sample;
   try {
@@ -557,7 +563,7 @@ function buildMaker(nameMax, system = [], market = null, hasPlayer = false, free
   go.onclick = async () => {
     const name = input.value.trim(); if (!name) { say('先取一個團名。', true); return; }
     go.disabled = true; const r = await api('POST', { name, recruit });
-    if (r.body && r.body.ok) { const g = r.body.guild, n = r.body.seats || GUILD_SEATS; say(recruit === RECRUIT_AUTO ? `球團成立，已用系統球員補到 ${countText(g, n)} 人。` : ''); showGuild(g, n); return; }
+    if (r.body && r.body.ok) { keepGuildCopy(r.body); const g = r.body.guild, n = r.body.seats || GUILD_SEATS; say(recruit === RECRUIT_AUTO ? `球團成立，已用系統球員補到 ${countText(g, n)} 人。` : ''); showGuild(g, n); return; }
     go.disabled = false; say(isClosed(r) ? '還沒開放。' : (WHY[r.body.why] || '創團失敗，等一下再試。'), true);
   };
   m.appendChild(go); if (system.length) m.append(...systemPicker(system)); m.prepend(...marketBox(market)); m.hidden = false;
@@ -569,7 +575,7 @@ function buildJoin(inv) {
   const go = el('button', 'btn', '加入'); go.type = 'button';
   go.onclick = async () => {
     go.disabled = true; const r = await api('POST', { guild: inv.id }, '/join');
-    if (r.body && r.body.ok) { say(''); history.replaceState(null, '', location.pathname); showGuild(r.body.guild); return; }
+    if (r.body && r.body.ok) { keepGuildCopy(r.body); say(''); history.replaceState(null, '', location.pathname); showGuild(r.body.guild); return; }
     go.disabled = false; fail(r);
   };
   m.appendChild(go); m.hidden = false;
@@ -582,6 +588,7 @@ async function start() {
   const r = await api('GET', null, code ? `?join=${code}` : sample);
   if (isClosed(r)) { say('還沒開放。'); return; }
   if (!r.body.ok) { say(WHY[r.body.why] || '讀不到你的球團，等一下再試。', true); return; }
+  keepGuildCopy(r.body);
   palette = Array.isArray(r.body.colors) ? r.body.colors : []; say('');
   /* #1449: a player (member or guildless) never sees a page titled 創團 */
   if (r.body.hasPlayer === true) { const h = document.querySelector('header.top h1'), t = r.body.guild ? '我的球團' : '友誼賽'; if (h) h.textContent = t; document.title = `${t}・雲端職棒`; }
