@@ -108,9 +108,10 @@ export function cardCrowd(A, phone, opts = {}) {
     },
     /* draw only the first k fans (play.html quality tiers draw a prefix of its shuffled fan list) */
     setCount(k) { count = Math.max(0, Math.min(n, k)); geo.setDrawRange(0, count * 6); last = -1e9; },
-    update(cx, cz, t, ex = 0) {
+    /* face (#1620): optional (x, z, yaw) -> the yaw the fan shows now (render/attention.js gazeYaw: turned toward the play inside the seat limit); none = the seat's own yaw */
+    update(cx, cz, t, ex = 0, face = null) {
       if (t - last < CELL_DT) return; exS = last < -1e8 ? easeExcite(exS, ex, 0) : easeExcite(exS, ex, Math.min(t - last, 1)); last = t;
-      for (let i = 0; i < count; i++) { const [u0, v0, vw] = fanCell(V[i], A[i * 6], A[i * 6 + 2], A[i * 6 + 3], cx, cz, exS, views[i]); views[i] = vw; for (let k = 0; k < 4; k++) cell.set([u0, v0], i * 8 + k * 2); }
+      for (let i = 0; i < count; i++) { const [u0, v0, vw] = fanCell(V[i], A[i * 6], A[i * 6 + 2], face ? face(A[i * 6], A[i * 6 + 2], A[i * 6 + 3]) : A[i * 6 + 3], cx, cz, exS, views[i]); views[i] = vw; for (let k = 0; k < 4; k++) cell.set([u0, v0], i * 8 + k * 2); }
       cellAttr.needsUpdate = true;
     }
   };

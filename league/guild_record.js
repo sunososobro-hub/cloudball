@@ -47,6 +47,16 @@ export function lastNightText(night, lock, id) {
   return `${head}${name[id] || id} ${mine} : ${theirs} ${sideName(name, opp)}，${mine > theirs ? '贏了' : '輸了'}${g.replays ? `（延長重賽 ${g.replays} 次）` : ''}。`;
 }
 
+/* #1636 part 2: which game of that night was the guild's, as the night page's row index k (`play.html?ng=<date>-<k>`, league/night_game.js).
+ * The night page plays the lock's `pairs` when it has them, else the night file's games (league/night_replay.js), so k counts in that list.
+ *   lastNightGameIndex(night, lock, id)    k, or -1 (no night file, no scored game for the guild, the guild not in the played list) */
+export function lastNightGameIndex(night, lock, id) {
+  if (!night || typeof night !== 'object' || !Array.isArray(night.games)) return -1;
+  if (!night.games.some(x => x && (x.home === id || x.away === id) && Array.isArray(x.score) && x.score.length === 2)) return -1;
+  const list = lock && Array.isArray(lock.pairs) ? lock.pairs : night.games;
+  return list.findIndex(x => x && (x.home === id || x.away === id));
+}
+
 export function standingsRows(st, lock, id, max = STANDINGS_ROWS) {
   if (!st || !Array.isArray(st.rank)) return [];
   const name = namesOf(lock), rows = st.rank.map((r, i) => ({ place: i + 1, name: name[r.id] || r.id, w: whole(r.w) ? r.w : 0, l: whole(r.l) ? r.l : 0, me: r.id === id }));

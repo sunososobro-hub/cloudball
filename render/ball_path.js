@@ -1,9 +1,12 @@
-/* #1621 part 1: one ball path, and the acting fielder's run read from it. Pure: no three.js, no DOM, no clock (tests/ball_path.check.mjs).
+/* #1621 parts 1-2: one ball path, and the acting fielder's run read from it. Pure: no three.js, no DOM, no clock (tests/ball_path.check.mjs).
  * Nothing here changes a result or a time (rules 10, 12): the engine's land point, pickup spot (plan.stand / plan.target) and catchT stay.
  *   ballPlan(spec) / ballAt(B, t): the batted ball from contact (t = 0, seconds since contact) until someone holds it, built from the
  *   existing pieces (gb_path.js hops, roll.js base-hit roll, grd_path.js ground-rule bounce; the fly arc, the bunt roll and the dropped
  *   fly are handed in as functions because game.js owns their tables). The ball mesh, the fielder's glove and his heading read this one
  *   function, so they cannot disagree. Valid for 0 < t < B.until; later the ball is in a hand or thrown (game.js).
+ *   part 2: throwArc(rel, to, TT, t) is the one formula of a throw (a gravity parabola over its flight time TT, peak above the chord g*TT^2/8,
+ *   #647); a plan may carry legs [{ t0, TT, rel, to }] (seconds since contact; rel = release point, which game.js reads off the thrower's
+ *   hand) and ballAt then returns the thrown ball during each leg. Holds in a hand stay with game.js (the rig owns the hand).
  *   chasePlan / chaseShare: the fielder's run from his pitch spot to the engine's stand point, there at armT. game.js capped the speed
  *   at CH_VMAX after a fixed reaction and acceleration, so on short hard grounders he was still up to ~2 m away at the catch and the ball
  *   jumped into his hand; now the reaction, then the acceleration, shorten first, and the speed is whatever still gets him there.
@@ -28,10 +31,22 @@ export function ballPlan(s) {
   const grd = s.grd && !s.hr ? grdPlan(s.land) : null;
   return { ...s, gb, roll, grd, until: s.hr ? s.T : grd ? Infinity : s.catchT };
 }
+/* a throw: rel / to [x, y, z], flight time TT, t seconds after the release; clamped to the flight */
+export const throwPeak = TT => BP_G * TT * TT / 8;
+export function throwArc(rel, to, TT, t) {
+  const k = Math.max(0, Math.min(1, t / TT)), pk = throwPeak(TT) * 4 * k * (1 - k);
+  return [rel[0] + (to[0] - rel[0]) * k, rel[1] + (to[1] - rel[1]) * k + pk, rel[2] + (to[2] - rel[2]) * k];
+}
+export function legAt(legs, t) {
+  if (legs) for (const L of legs) if (t >= L.t0 && t < L.t0 + L.TT) return throwArc(L.rel, L.to, L.TT, t - L.t0);
+  return null;
+}
 export function ballAt(B, t) {
   if (!(t > 0)) return null;
   if (t < B.T) return B.pre ? B.pre(t) : gbPath(B.p0, B.land, B.T, t, false, B.gb);
   if (B.hr) return null;
+  const th = t >= B.catchT ? legAt(B.legs, t) : null;
+  if (th) return th;
   if (B.drop) { const q = B.drop(t); if (q) return q }
   if (B.grd) return grdAt(B.grd, t - B.T);
   if (B.hit) return t < B.T + B.roll.dur ? rollAt(B.roll, B.land, B.rollEnd, t - B.T) : [B.rollEnd[0], B.rollEnd[1], B.rollEnd[2]];

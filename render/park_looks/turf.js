@@ -401,16 +401,37 @@ export function edgeWeight(x, z) {
   const strip = z < 0 && z > INF_C[1] ? taper(Math.abs(x), STRIP_HALF) : 0;
   return Math.max(taper(dm, HERO_BAND), taper(dh, HERO_BAND), strip);
 }
-export function placeEdge(n, seed = 14211) {
+/* ---- the edge tufts stand on the step and hang over it (#1619 part 2) ----
+ * placeEdge thinned its tufts over FRINGE before every dirt edge and pulled the edge in by up to EDGE_WOBBLE, so the last 5 cm of turf
+ * before the clay held 0.1 tufts per metre of line: the step of part 1 met bare ground colour. With `rim` (the game, while the lip draws):
+ * - on the infield clay edges (dirtIn, the lip's shapes) nothing thins and nothing wobbles: the roots stop on the mown line itself
+ *   (tidy, owner 2026-12-07) at full height; chalk and the park's outer grass edge keep the FRINGE thinning (rimKeep);
+ * - RIM.SHARE of the tufts within RIM.REACH of the clay move straight to the last RIM.W m before it (rimPull), so the line carries a
+ *   solid fringe whose blades lean out over the clay. Every tuft is still an independent draw: any prefix is an even thinning.
+ * turf_mesh.js raises the layer by LIP.H, so the roots sit on the turf top the ground shader draws and the cut face shows under them.
+ * rim = false (look B1, `?off=lip`) = the scatter of part 11, value for value. */
+export const RIM = { W: .05, SHARE: .3, REACH: .8 };
+const otherDist = (x, z) => Math.min(areaIn(x, z), -chalkIn(x, z));   /* metres to the nearest grass edge that is not infield clay */
+export const rimKeep = (x, z) => grassDist(x, z) > 0 ? smooth(0, FRINGE, otherDist(x, z) - edgeWobble(x, z)) : 0;
+/* the point u metres short of the infield clay on the shortest way there from grass point (x, z); null when the clay is not within
+ * RIM.REACH or the walk does not end on the rim (a corner between two shapes) */
+export function rimPull(x, z, u) {
+  const d = -dirtIn(x, z); if (!(d > 0 && d < RIM.REACH)) return null;
+  const e = LIP.EPS, gx = dirtIn(x + e, z) - dirtIn(x - e, z), gz = dirtIn(x, z + e) - dirtIn(x, z - e), l = Math.hypot(gx, gz); if (!(l > 0)) return null;
+  const nx = x + gx / l * (d - u), nz = z + gz / l * (d - u), nd = -dirtIn(nx, nz);
+  return nd > 0 && nd <= RIM.W ? [nx, nz] : null;
+}
+export function placeEdge(n, seed = 14211, rim = false) {
   const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [h0, h1] = EDGE.h, [bx0, bx1, bz0, bz1] = HERO_BOX;
   let k = 0;
   const pass = (want, zone, pick) => {
     for (let guard = 0; k < want && guard < want * 60; guard++) {
-      const [x, z] = pick();
-      if (edgeZone(x, z) !== zone || rnd() >= edgeKeep(x, z) * edgeWeight(x, z)) continue;
+      let [x, z] = pick();
+      if (edgeZone(x, z) !== zone || rnd() >= (rim ? rimKeep(x, z) : edgeKeep(x, z)) * edgeWeight(x, z)) continue;
       const clump = fbm(x * CLUMP_SCALE, z * CLUMP_SCALE, 2);
       if (rnd() > .55 + clump * .8) continue;   /* lighter clumping than NEAR: the band should read as a solid fringe */
-      const q = rnd(), fringe = smooth(0, FRINGE, grassDist(x, z));
+      if (rim && rnd() < RIM.SHARE) { const p = rimPull(x, z, RIM.W * rnd()); if (p && edgeZone(p[0], p[1]) === zone && rnd() < rimKeep(p[0], p[1])) [x, z] = p; }
+      const q = rnd(), fringe = smooth(0, FRINGE, rim ? otherDist(x, z) : grassDist(x, z));
       out.set([x, z, rnd() * 2 * Math.PI, (h0 + (h1 - h0) * q * q) * (.7 + .6 * clump) * (.5 + .5 * fringe),
         .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd()), tuftGround(x, z)], k * TUFT_FLOATS);
       k++;
