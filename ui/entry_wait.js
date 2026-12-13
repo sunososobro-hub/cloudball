@@ -1,4 +1,5 @@
 /* play.html entry card for a 熱身賽 night that is not over yet (#1632). Pure: gate in, texts and links out (the page fills the DOM).
+ *   waiting(gate)   the night is not over: the card shows and play.html loads no 3D (three.js, GPU, park compile).
  *   waitCard(gate)  null unless gate.state is 'tonight' / 'later' (league/hero_game.js entryGate), else
  *     { line, links: [{ href, text, go }] }   line = whose night and when its replay opens (Taipei); links = last night's replay
  *                                             (only when a night has been played) and the demo game under its own name. */
@@ -10,8 +11,11 @@ export const DEMO_HREF = 'play.html', DEMO_TEXT = '看示範賽', LAST_TEXT = '�
 export const DEMO_DATE = '11-21', DEMO_LABEL = '示範賽';
 const md = s => String(s).replace('-', '/');
 
+/* #1632 part 8: true when the night is not over yet (the waiting card shows, nothing plays): play.html then skips the 3D boot */
+export const waiting = gate => !!gate && (gate.state === 'tonight' || gate.state === 'later');
+
 export function waitCard(gate) {
-  if (!gate || (gate.state !== 'tonight' && gate.state !== 'later')) return null;
+  if (!waiting(gate)) return null;
   const last = parseTrial(gate.last), links = [];
   if (last) links.push({ href: trialUrl(last.day, last.slot), text: LAST_TEXT, go: true });
   links.push({ href: DEMO_HREF, text: DEMO_TEXT, go: !last });
