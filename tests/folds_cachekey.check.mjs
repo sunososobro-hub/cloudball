@@ -12,7 +12,8 @@ globalThis.__THREE_STUB=stub();
 let src=readFileSync(path.join(ROOT,'render/folds_tsl.js'),'utf8');const n0=src.length;
 src=src.replace(/^import \* as THREE from 'three\/webgpu';.*$/m,'const THREE=globalThis.__THREE_STUB;')
   .replace(/from '\.\/folds\.js'/,`from '${pathToFileURL(path.join(ROOT,'render/folds.js')).href}'`)
-  .replace(/from '\.\/cloth_folds\.js'/,`from '${pathToFileURL(path.join(ROOT,'render/cloth_folds.js')).href}'`);
+  .replace(/from '\.\/cloth_folds\.js'/,`from '${pathToFileURL(path.join(ROOT,'render/cloth_folds.js')).href}'`)
+  .replace(/from '\.\/kit_ao\.js'/,`from '${pathToFileURL(path.join(ROOT,'render/kit_ao.js')).href}'`);   /* #1678 */
 if(src.length===n0||!src.includes('__THREE_STUB'))bad.push('could not stub the three import of render/folds_tsl.js (import line changed?)');
 const dir=mkdtempSync(path.join(tmpdir(),'foldkey-')),file=path.join(dir,'folds_tsl_stub.mjs');let M=null;
 try{writeFileSync(file,src);M=await import(pathToFileURL(file).href)}
@@ -35,6 +36,13 @@ if(M){
   const late=pants.clone();   /* a clone of a folded material keeps its kind's key until it is folded itself */
   if(late.customProgramCacheKey()!==kp)bad.push('a clone of the folded pants lost the pants key');
   if(typeof M.foldCacheKey!=='function'||M.foldCacheKey('a','pants')===M.foldCacheKey('a','jersey'))bad.push('foldCacheKey ignores the kind');
+  /* #1678 part 1: the baked occlusion joins the key too (a material with aoNode must not share a program with one without), once, and leaves a foreign aoNode alone */
+  const plain=new Mat(),ao=new Mat(),own=new Mat();own.aoNode={mine:1};
+  if(!M.applyKitAO(ao)||!ao.aoNode||!ao.needsUpdate)bad.push('applyKitAO did not set aoNode / needsUpdate');
+  if(ao.customProgramCacheKey()===plain.customProgramCacheKey()||!ao.customProgramCacheKey().startsWith('base-1'))bad.push(`occluded material key ${ao.customProgramCacheKey()} must extend the plain key`);
+  const k1=ao.customProgramCacheKey();if(M.applyKitAO(ao)||ao.customProgramCacheKey()!==k1)bad.push('a second applyKitAO changed the material');
+  if(M.applyKitAO(own)||own.aoNode.mine!==1||own.customProgramCacheKey()!==plain.customProgramCacheKey())bad.push('applyKitAO must leave a material with its own aoNode alone');
+  const kj2=jersey.customProgramCacheKey();if(!M.applyKitAO(jersey)||jersey.customProgramCacheKey()===kj2||!jersey.customProgramCacheKey().includes('|folds:jersey'))bad.push('folds + occlusion on one material must keep both key parts');
 }
 if(bad.length){console.error('FAIL folds_cachekey:\n - '+bad.join('\n - '));process.exit(1)}
 console.log('folds_cachekey ok: jersey and pants compile their own fold programs');

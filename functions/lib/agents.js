@@ -286,7 +286,14 @@ const FREE = pid => 'free:' + pid;        /* players.agent_id of a released play
  * on each read) and the guild row of one player were two numbers. followOf = the small write that brings the columns to the grown view whenever a read
  * finds them behind and no checkpoint is due; guarded on the old value, so a concurrent reader writes nothing. A row read without `ovr` writes nothing. */
 const followOf = (r, view) => (Number.isFinite(r.ovr) && view.ratings.ovr !== r.ovr ? { pid: r.pid, ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: r.ovr, follow: true } : null);
+/* #1635 part 3: guildPlayed answers this frozen {} when the site's files could not be read at all (a thrown fetch, not a 404 = no nights yet). It grows like
+ * plain training, but the read writes nothing: a checkpoint or follow write made without his 比賽經驗 would store a lower overall than his card. */
+export const PLAYED_UNKNOWN = Object.freeze({});
 const grow = (r, now, played = null) => {
+  const g = growNow(r, now, played);
+  return played === PLAYED_UNKNOWN && g.save && !g.save.mint ? { ...g, save: null } : g;
+};
+const growNow = (r, now, played) => {
   const player = JSON.parse(r.player), ratings = JSON.parse(r.ratings);
   const days = Math.max(0, Math.floor((now - r.created_at) / DAY_MS));
   if (player.system && !player.train) return { player: { ...player, age: npcAgeAt(player.age, days) }, ratings, save: null };   /* #1035: no split to train: ages only */
@@ -402,7 +409,7 @@ export const guildPlayed = async (guildId, r, getJson) => {
     if (!st || !Number.isInteger(st.season) || st.season < 1) return {};
     const key = memberKey(guildId, r.name), shard = await getJson(shardUrl(st.season, key));
     return playedByGrowthDay(shard, key, JSON.parse(r.player).role ? 'pit' : 'bat', r.created_at, dateOfStandings(st, st.season));
-  } catch (e) { return {}; }
+  } catch (e) { return PLAYED_UNKNOWN; }
 };
 const siteJson = request => async url => { const x = await fetch(new URL('/' + url, request.url)); return x.ok ? x.json() : null; };
 /* #1061 part 8: the same map for a page of rows (list / free agents). One read of each file per request (memo); a row of a guild member gets his own map, the rest stay null.

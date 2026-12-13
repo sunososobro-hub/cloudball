@@ -11,6 +11,7 @@
  *   seasonLine(stats, id, season, idx) tally of the id's rows of that season on nights before idx, or null when there is none
  *   rate(x)                           '.275' / '1.000' / '—'
  *   pitchLine / pitchText / inningsText   the same for pitchers (#804 part 2; PCOLS rows under `pitchers`)
+ *   pitchingFromStream(stream)        one game's pitching rows per DEFENDING side: [{ <pitcher name>: [bf, outs, k, bb, r] }, { ... }] (PCOLS without season, day)
  *   lineText(line)                    '12 場　打席 40　打擊率 .275　上壘率 .350　長打率 .450　全壘打 2' */
 export const COLS = ['season', 'day', 'pa', 'ab', 'h', 'd', 't', 'hr', 'bb', 'hbp', 'sf'];
 const I = Object.fromEntries(COLS.map((c, i) => [c, i]));
@@ -48,6 +49,19 @@ export function pitchLine(stats, id, season, idx) {
   const rows = stats && stats.trial === true && stats.pitchers && Array.isArray(stats.pitchers[id]) ? stats.pitchers[id] : [];
   const mine = rows.filter(r => okPRow(r) && r[PI.season] === season && r[PI.day] < idx);
   return mine.length ? pitchTally(mine) : null;
+}
+/* one game's pitching rows: { <pitcher name>: [bf, outs, k, bb, r] } per side (side = the DEFENDING team). Runs and outs go to the pitcher on the mound. */
+export function pitchingFromStream(stream) {
+  const out = [{}, {}], on = [null, null], row = (side, n) => out[side][n] || (out[side][n] = [0, 0, 0, 0, 0]);
+  for (const x of stream) {
+    const d = x.team == null ? null : 1 - x.team;
+    if (x.type === 'game_start') x.starters.forEach((n, side) => { on[side] = n; row(side, n); });
+    else if (x.type === 'substitution' && x.role === 'pitcher') { on[x.team] = x.in; row(x.team, x.in); }
+    else if (x.type === 'pa_end') { const r = row(d, x.pitcher); on[d] = x.pitcher; r[0]++; if (x.result === 'strikeout') r[2]++; if (x.result === 'walk' || x.result === 'intentional_walk') r[3]++; }
+    else if (x.type === 'out' && on[d]) row(d, on[d])[1]++;
+    else if (x.type === 'run_scored' && on[d]) row(d, on[d])[4]++;
+  }
+  return out;
 }
 export const inningsText = outs => `${Math.floor(outs / 3)}${outs % 3 ? `.${outs % 3}` : ''}`;
 export const dec = x => (x == null ? '—' : x.toFixed(2));

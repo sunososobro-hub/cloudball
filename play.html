@@ -113,6 +113,7 @@ button:focus-visible{outline:2px solid #f2c230;outline-offset:2px}
 #tag{position:fixed;right:max(12px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 54px);font-size:12px;color:var(--muted);text-align:right;max-width:46vw}
 #note{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);padding:8px 14px;display:none;max-width:90vw;text-align:center}
 /* #1207 part 5: the 預測 end line of a guild 友誼賽 (ui/pick_end.js), shown once the scorebug says 終 */
+#endCard{position:fixed;left:50%;bottom:max(72px,calc(env(safe-area-inset-bottom) + 56px));transform:translateX(-50%);padding:10px 14px;width:min(92vw,420px);max-height:60vh;overflow:auto;z-index:21;font-size:14px}#endCard .fr-card{display:grid;gap:4px}#endCard p{margin:0}#endCard .fr-title{color:var(--muted);font-size:13px}#endCard .fr-score{display:flex;align-items:baseline;gap:10px}#endCard .fr-num{font:700 30px/1.1 'Barlow Condensed',sans-serif}#endCard .fr-verdict{font-weight:900;font-size:20px;color:#f2c230}#endCard .fr-replay{display:inline-flex;align-items:center;min-height:44px;color:#f2c230;font-weight:700}
 #pickEnd{position:fixed;left:50%;bottom:max(72px,calc(env(safe-area-inset-bottom) + 56px));transform:translateX(-50%);padding:8px 14px;max-width:min(90vw,520px);text-align:center;z-index:20}
 /* #1299 part c: 「看他的精華」 on a 友誼賽 once the scorebug says 終, only when the link names the visitor's own player and he has a play (render/pa_start.js clipSearch).
    #1449 part 4: id hlMine (it shared id hlEnd with the highlights end card's buttons, so game.js showed this link instead of 再看一次 / 看整場) */
@@ -158,7 +159,7 @@ body.studio #bug,body.studio #feed{display:none}#studio.fold .srow.x{display:non
 [hidden]{display:none!important}
 /* Development tools: shown on the dev site and localhost only (ui/site.js sets data-site; tests/site.check.mjs guards the list). */
 html[data-site="production"] .dev-only{display:none!important}
-body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,#pickEnd,#hlMine){visibility:hidden!important}
+body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,#pickEnd,#endCard,#hlMine){visibility:hidden!important}
 @media(max-width:700px){#vote{bottom:146px}#sb{flex-direction:column;gap:6px;right:max(12px,env(safe-area-inset-right))}.sit{border-left:0;padding-left:0;grid-template-columns:auto auto auto auto;grid-auto-flow:column}.sit .inn{grid-column:auto;grid-row:auto}.bases{grid-row:auto;grid-column:auto;width:38px;height:38px;transform:scale(.85)}
 #who{top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:auto;max-width:56vw;padding:6px 10px}#matchup{display:none}#pinfo{top:calc(max(12px,env(safe-area-inset-top)) + 214px);max-width:64vw}#feed{bottom:208px;max-width:calc(100vw - 24px);font-size:13px}#vr:disabled{display:none}#feed li:nth-child(n+3){display:none}#tag{display:none}button{font-size:14px;padding:0 10px}}
 #land{position:fixed;top:max(12px,env(safe-area-inset-top));right:calc(max(12px,env(safe-area-inset-right)) + 196px);z-index:6;display:none}
@@ -210,6 +211,7 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
 <div id="big"></div>
 <div id="note" class="panel"></div>
 <div id="pickEnd" class="panel" hidden></div>
+<div id="endCard" class="panel" hidden></div>
 <a id="hlMine" class="panel" hidden><span aria-hidden="true">▶</span>看他的精華</a>
 <div id="vote" class="panel" hidden></div>
 <button id="bugTag" aria-label="顯示記分板" hidden></button>
@@ -302,6 +304,17 @@ if(q.get('x')&&q.get('pk')){const M=await import('./ui/pick_end.js'),pick=M.pars
     if(line&&bin&&box){box.textContent=line;let kept=false,hlDone=false;const look=()=>{box.hidden=!M.resultShown(bin.textContent,hlDone);if(!kept&&!box.hidden){kept=true;try{localStorage.setItem(M.LAST_PICK_KEY,JSON.stringify(M.lastRecord(pick,score)))}catch(e){}}};new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});
       /* #1449 part 4 (F4): the highlights' end card also shows the result; any jump (再看一次, 看整場, the bar) hides it again until 終 */
       addEventListener('cloudball:hlend',()=>{hlDone=true;look()});addEventListener('cloudball:seek',()=>{hlDone=false;look()});look()}}}
+/* #1634 part 4: a guild 友誼賽 (`x=` + `m=`) ends in the same result card the guild page draws on return (ui/friendly_end.js, ui/friendly_log.js
+   resultCard; data = league/friendly_result.js friendlyResultAt(link) on the engine this page plays). It replaces the one #pickEnd line.
+   Shown at 終 or at the highlights' end card, hidden again by any jump (as #pickEnd). Display only (rule 10). */
+if(q.get('x')&&q.get('m')&&window.READY){await window.READY;const bin=document.getElementById('bin'),box=document.getElementById('endCard');
+  if(bin&&box&&window.FRIENDLY&&window.ENGINE){try{const [E,L,R,PL,D]=await Promise.all([import('./ui/friendly_end.js'),import('./ui/friendly_log.js'),import('./league/friendly_result.js'),import('./league/players.js'),import('./ui/day_key.js')]);
+    const stored=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(L.LOG_KEY))stored.push(localStorage.getItem(k))}}catch(e){}
+    const entry=E.endEntry(location.search,stored),a=entry&&await R.friendlyResultAt(location.search,{load:async()=>window.ENGINE,base:PL.ROSTERS});
+    if(a&&a.status==='ok'){box.replaceChildren(L.resultCard(document,E.endCard(entry,a.result,{today:D.dayKey()}),'play.html'+location.search));
+      if(entry.known){try{localStorage.setItem(L.LAST_KEY,JSON.stringify(L.lastFriendly(entry,a.result)))}catch(e){}}
+      let hlDone=false;const P=await import('./ui/pick_end.js'),look=()=>{const on=P.resultShown(bin.textContent,hlDone);box.hidden=!on;const pe=document.getElementById('pickEnd');if(on&&pe)pe.hidden=true};
+      new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});addEventListener('cloudball:hlend',()=>{hlDone=true;look()});addEventListener('cloudball:seek',()=>{hlDone=false;look()});look()}}catch(e){console.warn('result card off',e)}}}
 /* #1299 part c: the result card's 「看他的精華」. A 友誼賽 (`x=`) not already in a clip whose link names the visitor's own player (`o=` his own
    player, id `own`; a guild game: `me=` his member place, league/practice_guild.js memberSeatId): at 終 a link to the same page + `hl=<id>`
    (his plate appearances / batters faced, skip button). Hidden when he has no play in the game. Display only (rule 10). */
@@ -322,7 +335,7 @@ const poster=(A,B)=>{for(const [id,T] of [['sideA',A],['sideB',B]]){
   const img=new Image();img.alt=T.name;img.draggable=false;
   img.onerror=()=>{img.remove();side.classList.add('nologo');mark.textContent=T.short};
   img.src=`assets/logos/${T.id}_512.webp`;mark.replaceChildren(img)}};
-poster(teamA,teamB);
+poster(teamA,teamB);window.POSTER=poster;/* #1632: the demo label block below repaints it when a replay falls back to the demo */
 /* #1632: a 熱身賽 link (t=<day>-<slot>, the 首頁 ticket's 進球場) names its own teams on the poster. A night that is not over yet gets no replay
    (no spoiler): the card says when it opens and offers last night's replay and the demo game (league/hero_game.js entryGate, ui/entry_wait.js).
    window.ENTRY_GATE resolves to the gate (null without t= or when season.json does not load: the replay loader does as before). */
@@ -361,7 +374,7 @@ window.THREE=THREE;window.TSL=TSL;window.FX={bloom,ao,fxaa};
 const R=new THREE.WebGPURenderer({antialias:true,forceWebGL:!!window.FORCE_GL||(()=>{try{return localStorage.getItem("zu_gl")==="1"}catch(e){return false}})()});try{await st('gpu',R.init())}catch(e){console.error(e)}window.RENDERER=R;
 /* The engine (pure game logic) and the commentary booth are ES modules; the 3D/UI code (render/game.js) is a classic script that reads them from window. */
 const load=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('failed to load '+src));document.body.appendChild(s)});
-window.PL=await pPl;window.FIELDTEX=await pFt.catch(halt);window.ENGINE=await pEngine.catch(halt);window.OPENING=await pOpening;
+window.PL=await pPl;window.FIELDTEX=await pFt.catch(halt);window.ENGINE=await pEngine.catch(halt);window.OPENING=await pOpening;const FROZEN=window.OPENING;/* #1632: the demo game, to label it when nothing replaced it */
 /* #600: play.html?f=<id> replays a 二軍 game (league/site/farm_games.json) with the engine of its own commit, in place of the frozen game. Failure: a note, then the frozen game as usual.
    #668: the whole load (list + engine from jsDelivr) is given up after BOOTWAIT.OPTIONAL_MS, so a CDN that never answers cannot keep the entry asleep. */
 const WAIT=window.BOOTWAIT,inTime=(p,what)=>WAIT?WAIT.deadline(p,WAIT.OPTIONAL_MS,what):p;
@@ -381,6 +394,12 @@ const WAIT=window.BOOTWAIT,inTime=(p,what)=>WAIT?WAIT.deadline(p,WAIT.OPTIONAL_M
 /* #1299 part c: `&hl=<player id>` (anything but 1) plays only his clip, his plate appearances or the batters he faced (render/pa_start.js paClipSegments,
    at most HL_MAX_SEC), with a skip button. Rosters: the record's own (二軍 / 一軍 試跑 / ledger) or, on a 友誼賽, the page's ROSTERS the arrangement set. Not in the game: no clip, the replay starts as usual. */
 {const hid=new URLSearchParams(location.search).get('hl'),rec=window.TRIAL_GAME||window.FARM||window.LEDGER_GAME||window.NIGHT_GAME,fr=window.FRIENDLY;if(hid&&hid!=='1'&&window.OPENING){try{const M=await import('./render/pa_start.js'),ros=rec?rec.opts&&rec.opts.rosters:fr?window.ENGINE.ROSTERS:null,tm=rec?rec.teams:fr?[fr.away,fr.home]:null,segs=ros?M.paClipSegments(window.OPENING.game,ros,hid,tm):[];if(segs.length)window.HL_CLIP=segs}catch(e){console.warn('他的精華 off',e)}}}
+/* #1632: the frozen demo is what plays (a bare play.html, or a replay link whose load failed and fell back): the poster, the entry card and the
+   in-game tag name it under its own label (ui/entry_wait.js demoLine). A night still waiting keeps its card line and poster; only the in-game tag changes. */
+if(FROZEN&&window.OPENING===FROZEN&&!window.FRIENDLY){try{const W=await import('./ui/entry_wait.js'),{TEAMS:LT}=await import('./league/teams.js'),by=id=>LT.find(T=>T.id===id),
+    line=W.demoLine(FROZEN,id=>(by(id)||{}).name||id),gate=await window.ENTRY_GATE,wait=!!(gate&&(gate.state==='tonight'||gate.state==='later'));
+  if(line)for(const id of wait?['gameTag','gameTagBr']:['introGame','gameTag','gameTagBr']){const el=document.getElementById(id);if(id!=='gameTagBr')el.textContent=line;el.hidden=false}
+  {const t=FROZEN.teams||[],A=by(t[0]),H=by(t[1]);if(!wait&&A&&H&&window.POSTER)window.POSTER(A,H)}/* the poster names the demo too, not the replay that failed */}catch(e){console.warn('demo label off',e)}}
 window.COMMENTARY=await pComm.catch(halt);window.COMMENTARY_BANK=await pBank;window.HIGHLIGHTS=await pHl;
 await load('render/game.js').catch(halt);B.mark('game');
 /* #125: the park is compiled and drawn behind the poster before the buttons wake up, so pressing enter never lands on a frozen tab */

@@ -15,6 +15,7 @@ import { DELAYED_LABEL } from '../league/beacon.js';
 import { replayFromLock } from '../league/night_replay.js';
 import { makeNightPlay } from '../league/night_play.js';
 import { newestRoundLock, nightView, ownLine, NONE_NOTE } from '../league/night_view.js';
+import { pitchingFromStream, inningsText } from '../league/player_stats.js';
 
 const problems = [], bad = m => problems.push(m);
 const players = JSON.parse(readFileSync(fileURLToPath(new URL('../league/site/players.json', import.meta.url)), 'utf8'));
@@ -75,6 +76,31 @@ if (nightView(null, null).note !== NONE_NOTE) bad('no lock note');
     if (ownLine(box, '沒有這個人') !== null) bad('an unknown name must give null');
   }
   if (!seen) bad('no batter in any night game');
+  /* #1636 part 5: a pitcher's line, from the real stream of every night game: every pitcher who faced a batter gets his innings and runs, the box outs
+   * of the batting side add up to his side's pitchers' outs, and a pitcher who also batted keeps his batting line in front */
+  let pits = 0;
+  for (const g of res.games) {
+    const stream = engine.simGame(g.r.rec.seed, {}, g.r.rec.opts).stream, box = engine.boxFromStream(stream), pit = pitchingFromStream(stream);
+    for (const side of [0, 1]) {
+      let outs = 0, runs = 0;
+      for (const [nm, r] of Object.entries(pit[side])) {
+        outs += r[1]; runs += r[4];
+        const line = ownLine(box, nm, pit);
+        if (!r[0]) { if (line && line.includes('投')) bad(`a pitcher who faced nobody has a pitching line: ${line}`); continue; }
+        pits++;
+        const want = `投${inningsText(r[1])}局 失${r[4]}分`;
+        if (!line || !line.startsWith(`${nm} `) || !line.includes(want)) bad(`pitching line ${nm}: ${line} (want ${want})`);
+        if (r[2] && !line.includes(`${r[2]}三振`)) bad(`pitching line ${nm} drops k: ${line}`);
+        const st = box.players[side][nm];
+        if (st && st.pa > 0 && !line.startsWith(`${nm} ${st.ab}打數`)) bad(`a pitcher who batted lost his batting line: ${line}`);
+        if (!(st && st.pa > 0) && ownLine(box, nm) !== null) bad(`${nm} has a line without the pitching rows`);
+      }
+      if (outs !== box.outs[1 - side] || runs !== box.score[1 - side]) bad(`side ${side} pitchers: ${outs} outs / ${runs} runs, box says ${box.outs[1 - side]} / ${box.score[1 - side]}`);
+    }
+  }
+  if (!pits) bad('no pitcher in any night game');
+  if (ownLine(null, 'a', [{ a: [3, 4, 0, 0, 0] }, {}]) !== 'a 投1.1局 失0分') bad(`pitching text: ${ownLine(null, 'a', [{ a: [3, 4, 0, 0, 0] }, {}])}`);
+  if (ownLine({ players: [{ a: { pa: 4, ab: 3, h: 1, hr: 0, rbi: 0, bb: 1, k: 0 } }, {}] }, 'a', [{ a: [24, 18, 7, 1, 2] }, {}]) !== 'a 3打數 1安打 1保送　投6局 失2分 7三振 1保送') bad('a two-way line');
   if (ownLine(null, 'x') !== null || ownLine({ players: [{}, {}] }, '') !== null || ownLine({ players: [{ a: { pa: 0 } }, {}] }, 'a') !== null) bad('ownLine: no box, no name or no plate appearance must give null'); }
 /* #1308 part 2b: a computer team side shows its league name + 🖥, never the raw `cpu:<team>` id */
 { const v = nightView({ state: 'ok', games: [{ home: 'vaaaaaaaaaaa', away: 'cpu:owls', score: [2, 5] }] }, lock);

@@ -3,6 +3,7 @@
    outside its fixed LCGs (same park every load). Frame: home plate at (0,0), x to first base on the right, centre field at -z, metres.
    `drawFieldTex(doc)` -> {c,g,X,Y,S}: the 4096 px (3584 on touch) canvas, its 2D context and the metre -> pixel maps; game.js wraps it in a texture. */
 export const FIELD_X0=-130,FIELD_Z0=-150,FIELD_W=260,FIELD_H=190,FIELD_PX=(()=>{try{return matchMedia('(pointer:coarse)').matches?3584:4096}catch(e){return 4096}})();/* sharper field map (was 3072): 3584 on touch screens to keep phone memory in check */
+export const FOUL_FROM=.9;/* #1668: |x| = -z where a foul line leaves the batter's box (its front line, z -.9); turf.js FOUL_START / sqrt 2 */
 export const CHALK_SCUFFS=420,FIELD_WEAR_R=30,BOX_SCUFFS=160,BASE_DUST=60,DIRT_RGB='122,88,58';
 export function drawFieldTex(doc){
   const X0=FIELD_X0,Z0=FIELD_Z0,W=FIELD_W,H=FIELD_H,S=FIELD_PX/W,c=doc.createElement('canvas');c.width=FIELD_PX;c.height=Math.round(H*S);
@@ -15,7 +16,7 @@ export function drawFieldTex(doc){
   g.fillStyle='#2f6a15';g.beginPath();g.moveTo(X(0),Y(-3.2));g.lineTo(X(16.2),Y(-19.4));g.lineTo(X(0),Y(-35.6));g.lineTo(X(-16.2),Y(-19.4));g.closePath();g.fill();
   g.fillStyle='#825c35';for(const [x,z,r] of [[0,-18.4,2.7],[0,0,4],[19.4,-19.4,2.2],[0,-38.8,2.2],[-19.4,-19.4,2.2]]){g.beginPath();g.arc(X(x),Y(z),r*S,0,7);g.fill()}
   g.strokeStyle='#fff';g.lineWidth=.12*S;
-  for(const s of [-1,1]){g.beginPath();g.moveTo(X(0),Y(0));g.lineTo(X(s*Math.sin(Math.PI/4)*110),Y(-Math.cos(Math.PI/4)*110));g.stroke();g.strokeRect(X(s>0?.6:-1.5),Y(-.9),.9*S,1.8*S)}
+  for(const s of [-1,1]){g.beginPath();g.moveTo(X(s*FOUL_FROM),Y(-FOUL_FROM));/* #1668: the foul line starts on the box's front line, not at the plate (turf.js FOUL_START) */g.lineTo(X(s*Math.sin(Math.PI/4)*110),Y(-Math.cos(Math.PI/4)*110));g.stroke();g.strokeRect(X(s>0?.6:-1.5),Y(-.9),.9*S,1.8*S)}
   g.fillStyle='#fff';for(const [x,z] of [[19.4,-19.4],[0,-38.8],[-19.4,-19.4]]){g.save();g.translate(X(x),Y(z));g.rotate(Math.PI/4);g.fillRect(-.22*S,-.22*S,.44*S,.44*S);g.restore()}
   g.beginPath();g.moveTo(X(-.22),Y(-.22));g.lineTo(X(.22),Y(-.22));g.lineTo(X(.22),Y(0));g.lineTo(X(0),Y(.22));g.lineTo(X(-.22),Y(0));g.closePath();g.fill();
   g.fillRect(X(-.3),Y(-18.5),.6*S,.15*S);

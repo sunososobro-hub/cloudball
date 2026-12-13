@@ -134,6 +134,19 @@ for (const f of SET.filter(x => !x.leave)) {
   const ex = (await exportAll()).flatMap(p => p.guilds.flatMap(x => x.members)).filter(m => m.player && m.player.name === before.name);
   if (ex.length !== 1 || ex[0].player.ovr !== card) bad(`teammate: the export carries ${JSON.stringify(ex.map(x => x.player.ovr))}, his card shows ${card}`);
 }
+/* #1635 part 3: a read that could not reach the site's files (fetch throws) has no 比賽經驗 map: it must write neither a checkpoint nor the follow column,
+ * or it would store a lower overall than the card shows once the files are back. A 404 (no nights yet) is a real empty map and writes as before. */
+{
+  const U = await fan(BAT, CKPT_EVERY + 6), plain = globalThis.fetch, before = sql.prepare('SELECT ovr, player FROM players WHERE agent_id = ?').get(U.id);
+  globalThis.fetch = async () => { throw new Error('site unreachable'); };
+  is('unreachable: card', await call(agents.mine, { method: 'GET', k: U.k }), 200); is('unreachable: guild', await call(guild.mine, { method: 'GET', k: U.k }), 200);
+  globalThis.fetch = plain;
+  if (JSON.stringify(sql.prepare('SELECT ovr, player FROM players WHERE agent_id = ?').get(U.id)) !== JSON.stringify(before)) bad('unreachable site: a read wrote a checkpoint or column without the 比賽經驗 map');
+  is('reachable: card', await call(agents.mine, { method: 'GET', k: U.k }), 200);
+  const after = col(U), card = (await call(agents.mine, { method: 'GET', k: U.k })).body.player.ovr;
+  if (after.ovr !== card) bad(`unreachable site: after the site is back the stored overall is ${after.ovr}, the card shows ${card}`);
+  if (sql.prepare('SELECT player FROM players WHERE agent_id = ?').get(U.id).player === before.player) bad('unreachable site: the checkpoint was never written once the site was back');
+}
 if (grown < 3) bad(`only ${grown} of ${SET.length} players grew: the check proves nothing`);
 if (!second) bad('no 二軍 player in the set');
 if (!pits) bad('no pitcher in the set');
