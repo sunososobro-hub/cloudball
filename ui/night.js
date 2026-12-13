@@ -3,6 +3,7 @@
 import { replayFromLock } from '../league/night_replay.js';
 import { makeNightPlay } from '../league/night_play.js';
 import { newestRoundLock, nightView } from '../league/night_view.js';
+import { nightGameUrl } from '../league/night_game.js';
 
 const $ = id => document.getElementById(id);
 const say = text => { const s = $('status'); s.textContent = text; s.hidden = !text; };
@@ -27,7 +28,12 @@ async function run() {
   if (v.state === 'delayed') { const d = $('delayed'); d.textContent = `${v.label}：還拿不到開賽亂數（${v.note}）。`; d.hidden = false; $('again').hidden = false; }
   else if (v.note) { const d = $('delayed'); d.textContent = v.note; d.hidden = false; }
   if (v.state === 'ok' && !v.rows.length) say(`${date} 的對戰還沒排出來。`);
-  for (const r of v.rows) { const li = document.createElement('li'); li.textContent = r.text; $('games').appendChild(li); }
+  /* #1636: each line opens that game in play.html (?ng=<date>-<k>, league/night_game.js), plus its highlights (&hl=1) */
+  v.rows.forEach((r, k) => {
+    const li = document.createElement('li'), a = document.createElement('a'), hl = document.createElement('a'), url = nightGameUrl(date, k);
+    a.href = url; a.textContent = r.text; hl.href = `${url}&hl=1`; hl.textContent = '看精華';
+    li.append(a, ' ', hl); $('games').appendChild(li);
+  });
 }
 $('again').addEventListener('click', run);
 run();
