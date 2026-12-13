@@ -4,7 +4,7 @@
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
 import { EDGE, EDGE_BAND, HERO_N, HERO_BAND, STRIP_HALF, edgeZone, placeEdge, gameTurf, GAME_TURF, edgeFor, gameGroundFade, GAME_GROUND_FADE, smooth, fieldKind, fieldDirt, fieldChalk, STRIPE_M, STRIPE_Z0, groundZoom, GROUND_ZOOM, GROUND_ZOOM_UNCAPPED, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, FIG_BIN, FIG_HIDDEN, figCell, binFigs, figShadeBinned, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS, tuftGround, lumHex, FIELD_COL, GROUND_LD } from '../render/park_looks/turf.js';
-import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
+import { groundAt, INF_C, HOME_R, MOUND_C, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 let zonesD = ''; const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
 let agree = 0;
@@ -18,7 +18,7 @@ for (const [x, z, s] of [[0, 0, -1], [0, -18.4, -1], [19.4, -19.4, -1], [0, -38.
   if (Math.sign(grassDist(x, z)) !== s) b(`grassDist(${x}, ${z}) sign ${Math.sign(grassDist(x, z))}, want ${s}`);
 /* distance is metric near the edges that matter for the hero shot: exact around the mound, never past the home circle (the
    infield square's tip is nearer there) */
-for (const r of [MOUND_R + .3, HOME_R + .3]) { const c = r > HOME_R ? [0, 0] : INF_C;
+for (const r of [MOUND_R + .3, HOME_R + .3]) { const c = r > HOME_R ? [0, 0] : MOUND_C;
   for (let a = 0; a < 6.28; a += .5) { const x = c[0] + Math.cos(a) * r, z = c[1] + Math.sin(a) * r, d = grassDist(x, z);
     if (groundAt(x, z) === 'grass' && (r > HOME_R ? d > .32 : Math.abs(d - .3) > .02)) b(`edge distance off at (${x.toFixed(2)}, ${z.toFixed(2)}): ${d.toFixed(3)}`); } }
 /* 2. tufts: on grass only, inside their reach, deterministic, heights bounded */
@@ -30,9 +30,9 @@ for (const L of [NEAR, FAR]) {
   for (let i = 0; i < k; i++) {
     const [x, z, , h, tint, dry] = T.subarray(i * TUFT_FLOATS, (i + 1) * TUFT_FLOATS), d = grassDist(x, z);
     if (!(d > 0) || groundAt(x, z) !== 'grass') b(`${L.name} tuft ${i} off the grass at (${x.toFixed(2)}, ${z.toFixed(2)}), d ${d.toFixed(3)}`);
-    if (Math.hypot(x, z) < HOME_R || Math.hypot(x - INF_C[0], z - INF_C[1]) < MOUND_R || BAGS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < BAG_R)) b(`${L.name} tuft ${i} on plate / mound / base dirt`);
+    if (Math.hypot(x, z) < HOME_R || Math.hypot(x - MOUND_C[0], z - MOUND_C[1]) < MOUND_R || BAGS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < BAG_R)) b(`${L.name} tuft ${i} on plate / mound / base dirt`);
     if (Math.hypot(x - L.centre[0], z - L.centre[1]) > L.reach + 1e-3) b(`${L.name} tuft ${i} outside its reach`);
-    if (!(h > 0 && h <= L.h[1] * 1.45 + 1e-6) || !(tint >= .72 && tint <= 1.22) || !(dry >= 0 && dry <= 1)) b(`${L.name} tuft ${i} attrs h ${h} tint ${tint} dry ${dry}`);
+    if (!(h > 0 && h <= L.h[1] + 1e-6) || !(tint >= .72 && tint <= 1.22) || !(dry >= 0 && dry <= 1)) b(`${L.name} tuft ${i} attrs h ${h} tint ${tint} dry ${dry}`);
     if (d < FRINGE) fr++; else if (d < 4 * FRINGE) inner++;
     if (i < k / 2) nearHalf += Math.hypot(x - L.centre[0], z - L.centre[1]) < L.reach / 2;
   }
@@ -77,7 +77,7 @@ if (placeLayer(NEAR, TUFT_COUNT.desktop.near[2]).length !== TUFT_COUNT.desktop.n
     if (Math.abs((-z - Math.abs(x)) * Math.SQRT1_2) < CHALK_HALF + r && Math.abs(x) - z > 0) b(`pebble ${i} on a foul line`);
     if ((Math.abs(x) < 1.5 && Math.abs(z) < 1.5) || Math.hypot(x - INF_C[0], z - INF_C[1]) < .5 || BAGS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < .4)) b(`pebble ${i} on the plate, rubber or a base`);
     if (!(s >= PEBBLE.size[0] && s <= PEBBLE.size[1] && st >= 1 && st <= 2 && v >= PEBBLE.shade[0] && v <= PEBBLE.shade[1])) b(`pebble ${i} attrs s ${s} st ${st} v ${v}`);
-    if (Math.hypot(x, z) < HOME_R) zones.home++; else if (Math.hypot(x - INF_C[0], z - INF_C[1]) < MOUND_R) zones.mound++; else zones.skin++;
+    if (Math.hypot(x, z) < HOME_R) zones.home++; else if (Math.hypot(x - MOUND_C[0], z - MOUND_C[1]) < MOUND_R) zones.mound++; else zones.skin++;
   }
   if (!(zones.home > 20 && zones.mound > 5 && zones.skin > n / 2)) b(`pebbles not spread: ${JSON.stringify(zones)}`);
 }
@@ -170,7 +170,7 @@ if (gameTurfNear(0, true) >= gameTurfNear(0, false)) b('phone game tufts not few
   if (fieldKind(0, -108) !== 'track' || fieldKind(80, 5) === 'track' || fieldKind(0, -18.4) !== 'dirt' || fieldKind(0, -10) !== 'diamond') b('crisp layout landmarks');
   if (fieldKind(30, -30.05) !== 'chalk' || fieldKind(30, -30.2) === 'chalk' || fieldKind(80, -80) === 'chalk' || fieldKind(1, 0) !== 'dirt') b('crisp chalk lines');
   for (let i = 0; i < 20; i++) { const z = STRIPE_Z0 + (i + .5) * STRIPE_M; if (z > -10) break; if (-z >= 106) continue; if (fieldKind(0, z) !== 'stripe' + (i % 2) && fieldKind(0, z) !== 'diamond' && fieldKind(0, z) !== 'dirt' && fieldKind(0, z) !== 'track') b(`mowing band ${i} at z ${z}`); }
-  for (const [x, z] of [[0, -18.4 + 2.7], [0, -106]]) if (!(fieldDirt(x, z - .005) * fieldDirt(x, z + .005) < 0)) b(`dirt edge not sharp at ${x},${z}`); }
+  for (const [x, z] of [[0, MOUND_C[1] + MOUND_R], [0, -106]]) if (!(fieldDirt(x, z - .005) * fieldDirt(x, z + .005) < 0)) b(`dirt edge not sharp at ${x},${z}`); }
 // 12. #1420 part 12 (a): zoom-aware ground tile. For every pixel footprint from 0.5 mm to 40 cm (close-up to phone broadcast) the texel
 // covers GROUND_ZOOM.texel..2x screen pixels (never minified to mush, never more than 2x magnified) while the level is unclamped, the
 // finer level's tile repeat is never narrower than texel x tilePx / 2 pixels (the coarser one is 2x that, offset), and the scale is continuous across level changes.
@@ -213,13 +213,13 @@ let edgeD = '';
   for (let i = 0; i < k; i++) { const x = T[i * TUFT_FLOATS], z = T[i * TUFT_FLOATS + 1], h = T[i * TUFT_FLOATS + 3], zn = edgeZone(x, z);
     if (!(grassDist(x, z) > 0) || groundAt(x, z) !== 'grass') { b(`edge tuft ${i} off the grass at ${x.toFixed(2)},${z.toFixed(2)}`); break; }
     if (zn !== (i < HERO_N ? 2 : 1)) { b(`edge tuft ${i} in zone ${zn}`); break; }
-    if (!(h > 0 && h <= EDGE.h[1] * 1.3 + 1e-6)) { b(`edge tuft ${i} height ${h}`); break; } }
+    if (!(h > 0 && h <= EDGE.h[1] + 1e-6)) { b(`edge tuft ${i} height ${h}`); break; } }
   let hero = 0, band = 0; const s = .1;
   for (let x = -40; x < 40; x += s) for (let z = -52; z < 12; z += s) { const zn = edgeZone(x, z); hero += zn === 2; band += zn === 1; }
   const dH = HERO_N / (hero * s * s), dB = (n - HERO_N) / (band * s * s); edgeD = `hero ${dH.toFixed(0)}/m2, band ${dB.toFixed(0)}/m2`;
   if (!(dH >= 100)) b(`hero zone density ${dH.toFixed(0)} per m2`);
   if (!(dB >= 80)) b(`edge band density ${dB.toFixed(0)} per m2`);
-  if (edgeZone(0, -10) !== 2 || edgeZone(0, -18.4 + 2.7 + .5) !== 2 || edgeZone(0, -4.5) !== 2 || edgeZone(0, -18.4) !== 0 || edgeZone(0, -60) !== 0) b('edge zone landmarks');
+  if (edgeZone(0, -10) !== 2 || edgeZone(0, MOUND_C[1] + MOUND_R + .5) !== 2 || edgeZone(0, -4.5) !== 2 || edgeZone(0, -18.4) !== 0 || edgeZone(0, -60) !== 0) b('edge zone landmarks');
   if (edgeZone(10, -60) !== 0 || edgeZone(0, -47.8) !== 1 || edgeZone(0, -35.2) !== 1) b('edge band landmarks');
   for (const ph of [false, true]) { const old = TUFT_COUNT[ph ? 'phone' : 'desktop'];
     for (const [tier, nOld] of [[0, 1], [1, 0]]) { const c = gameTurf(tier, ph), budget = old.near[nOld] + farFor(old.near[nOld], old);

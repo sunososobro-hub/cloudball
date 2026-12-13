@@ -6,8 +6,10 @@ import { movesFrom, freeLeavers } from '../league/npc_leave.js';
 import { growRoster } from '../league/roster_growth.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
 import { SEEN_KEY, lastRoll, RELEASE_ASK } from './site/me.js';
+import { GUILD_COPY_KEY, packGuild, readGuild, TIER_SEEN_KEY, packTier } from './site/me_summary.js';
 import { LAST_PICK_KEY, stampBase } from './pick_end.js';
 import { CLIPS_KEY, readBook } from './roll_clip.js';
+import { LAST_KEY as LAST_FRIENDLY_KEY, readLast } from './friendly_log.js';
 import { NEWEST_FILE, newestRows } from './site/newest.js';
 import { sampleOr, mirrorMyId, PREVIEW_NOTE } from './sample-api.js';
 const $ = id => document.getElementById(id);
@@ -26,12 +28,17 @@ function draw() {
   const tab = tabOf();
   $('tabs').innerHTML = TABS.map(([k, label]) => `<a role="tab" href="#${k}" aria-selected="${k === tab}">${label}</a>`).join('');
   if (tab === 'me') { loadGuild(); loadMine(); }
-  const mine = data.players[myId], onMe = tab === 'me' && mine && !parts()[1], seenK = Number(store.load(SEEN_KEY + myId));   /* #1093 part 4: 覺醒 wins show once per browser: draw them, then remember the newest roll */
+  const mine = data.players[myId], onMe = tab === 'me' && mine && !parts()[1], onHome = tab === 'home' && mine, seenK = Number(store.load(SEEN_KEY + myId));   /* #1093 part 4: 覺醒 wins show once per browser: draw them, then remember the newest roll */
   if (onMe) data.rollSeen = Number.isFinite(seenK) ? seenK : 0;
-  if (onMe) { try { data.lastPick = JSON.parse(store.load(LAST_PICK_KEY) || 'null'); } catch (e) { data.lastPick = null; } }   /* #1449 part 2 (F3) */
+  /* #1633 part 2: the 首頁 draws his 今晚 / 上一場 / 成長 tiles too: the 球團 is the copy 我的 kept in this browser (no Functions call here), the last 友誼賽 is read only */
+  if (mine && !data.myGuild) { const g = readGuild(store.load(GUILD_COPY_KEY), myId); if (g) data.myGuild = g; }
+  if (onMe || onHome) { try { data.lastPick = JSON.parse(store.load(LAST_PICK_KEY) || 'null'); } catch (e) { data.lastPick = null; } }   /* #1449 part 2 (F3) */
   if (onMe) { const s = stampBase(data.lastPick, mine, myId); if (s) { data.lastPick = s; store.save(LAST_PICK_KEY, JSON.stringify(s)); } }   /* #1449 part 9: his numbers at the first visit after the game */
+  if (onMe) data.lastFriendly = readLast(store.load(LAST_FRIENDLY_KEY));   /* #1634 part 5: the newest 友誼賽 read back, for 上一場 */
   if (onMe) data.rollClips = readBook(store.load(CLIPS_KEY + myId));   /* #1299 part d2: this browser's kept 友誼賽 clips, for 看覺醒 */
+  if (onMe || onHome) data.tierSeen = store.load(TIER_SEEN_KEY);   /* #1633 part 3: promoted / sent down shows once, against the tier last shown here */
   $('view').innerHTML = render(tab, data, myId, ...parts().slice(1));
+  if (onMe || onHome) { const t = packTier(mine, myId); if (t) store.save(TIER_SEEN_KEY, t); }
   if (onMe && lastRoll(mine) > (data.rollSeen || 0)) { data.rollSeen = lastRoll(mine); store.save(SEEN_KEY + myId, String(data.rollSeen)); }
   $('season').innerHTML = seasonLabel(data);
   const root = $('train-root'); /* #me/train (#429) */
@@ -39,7 +46,9 @@ function draw() {
 }
 /* #1303 part 1: the account's guild for the 我的球員 doors (one role per account): GET /api/guild once, only when the 我的球員 tab is first drawn and the
  * browser holds a key. `data.myGuild` = { id, name, lead }; no key, no guild or no answer = absent (the doors stay as for a new account). */
-let guildAsked = false;
+let guildAsked = false, guildLive = false;   /* guildLive = `data.myGuild` is the server's answer of this load, not the copy */
+const dropGuildCopy = () => { try { localStorage.removeItem(GUILD_COPY_KEY); } catch (e) { /* storage blocked */ } };
+const keepGuildCopy = () => { const t = guildLive ? packGuild(data.myGuild, myId) : ''; if (t) store.save(GUILD_COPY_KEY, t); };
 async function loadGuild() {
   if (guildAsked) return; guildAsked = true;
   let key = null; try { key = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage blocked */ }
@@ -47,8 +56,10 @@ async function loadGuild() {
   let b = s ? (s.status === 200 ? s.body : null) : null;
   if (!s) { if (!key) return; try { const res = await fetch('/api/guild', { headers: { authorization: `Bearer ${key}` }, cache: 'no-store' }); b = res.ok ? await res.json() : null; } catch (e) { b = null; } }
   const g = b && b.ok && b.guild;
-  if (!g || !g.name) return;
+  /* #1633 part 2: a real answer settles the browser copy the 首頁 reads: kept with the 球團, dropped when the account has none (the mirror's sample is never kept) */
+  if (!g || !g.name) { if (!s && b && b.ok === true) { delete data.myGuild; dropGuildCopy(); if (tabOf() === 'me') draw(); } return; }
   data.myGuild = { id: g.id, name: g.name, lead: Array.isArray(g.members) && g.members.some(m => m && m.me && m.leader) };
+  guildLive = !s; keepGuildCopy();
   if (tabOf() === 'me') draw();
 }
 /* #1398 E2: the site data holds only the newest page of created players, so an older player's remembered id is missing. Once per load, on the
@@ -62,7 +73,7 @@ async function loadMine() {
   let b = null; try { const res = await fetch('/api/player', { headers: { authorization: `Bearer ${key}` }, cache: 'no-store' }); b = res.ok ? await res.json() : null; } catch (e) { b = null; }
   if (!b || b.ok !== true) return;
   const row = b.player, id = row && (row.id ?? (row.player && row.player.id));
-  if (row && id != null && id !== '') { data = mergeCreated(data, [row]); if (!data.players[id]) return; myId = String(id); store.save(MY_PLAYER_KEY, myId); }
+  if (row && id != null && id !== '') { data = mergeCreated(data, [row]); if (!data.players[id]) return; myId = String(id); store.save(MY_PLAYER_KEY, myId); keepGuildCopy(); }
   else if (!row) { myId = ''; try { localStorage.removeItem(MY_PLAYER_KEY); } catch (e) { /* storage blocked */ } }
   else return;
   if (tabOf() === 'me') draw();
@@ -82,7 +93,7 @@ async function releaseMine(act, msg) {
     const old = JSON.parse(localStorage.getItem(RELEASED_KEY) || '[]'); localStorage.setItem(RELEASED_KEY, JSON.stringify([...old.filter(x => x !== r.b.released), r.b.released].slice(-20)));
     localStorage.removeItem(MY_PLAYER_KEY);
   } catch (e) { /* storage blocked: no 取回 button later */ }
-  myId = '';
+  myId = ''; dropGuildCopy();
   if (act === 'switch') location.href = 'agent.html'; else draw();
 }
 /* #438: move the created player between 二軍 and 自由市場 (one POST; only the place changes, then the tab is drawn again) */

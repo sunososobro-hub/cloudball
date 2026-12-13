@@ -2,18 +2,21 @@
  * plus the action studio's seed bank (render/game.js STUDIO_SEEDS: seeds 1..40) go through the pure render-side modules (no GPU, no
  * three.js, no DOM), and every rule counts the samples that pass and fail. (Sibling list: rules.mjs = baseball logic of the engine plan.)
  *   Output: one line per rule `name PASS|FAIL pass <n> fail <n>`, then `total: <pass> pass / <fail> fail / <total> rules`.
- *   REPORT-ONLY: a failing rule prints, it does not fail CI. A rule turns blocking (`blocking: true`) once its baseline is clean.
+ *   Blocking rules (`blocking: true`) fail CI; the rest are REPORT-ONLY (they print) until their baseline is clean, then they turn blocking.
  *   HARD CAP: REALISM_MAX_RULES measured rules (owner: this must not grow into a pipeline). To add one see tests/realism/HANDOFF.md.
  * Part 2: walk_on_off = the walks of a pitching change, a mound visit and a pinch runner (visit.js, chgwalk.js, subjog.js).
  * Part 3: walk_on_off also follows the defensive replacement (subjog.js dsJog) and the catcher's mound visit (catchervisit.js).
  * Part 4: foot_slide = how far the planted foot skates over one step of game.js animate's run cycle (stepSlide), per runner leg and fielder run.
+ * Part 7: walk_on_off also follows the half-inning jogs (BRK frame, render/brkjog.js brkJog as game.js brkSwap draws it).
+ * Part 8: walk_on_off also follows the opening jog (PRE frame, brkJog as game.js's PRE branch now draws it).
  * Part 5: ball_in_body = at every catch / pickup the drawn ball is outside the fielder's torso cylinder (BODY_R, BODY_H).
+ * Part 6: watchers_in_reach = the fielders not in the play and the four umpires, at rest, have the live ball inside their head + torso reach (gazeWant).
  * Measured here is what a pure module draws today. A fly ball in the air is still drawn inside game.js (`flyPath`), so its frames are
  * not sampled until #1621 (d2) moves the ball path into a module.
  * tests/realism_measured.check.mjs imports this file (static.mjs runs it). Usage: node tests/realism/measured.mjs */
 import { readFileSync } from 'node:fs';
-import { simGame, BASE_PATH, BASES, leadAt, fielderStart, ARRIVE } from '../../engine/index.js';
-import { attentionAt, gazeYaw, ATTN_ROLE } from '../../render/attention.js';
+import { simGame, BASE_PATH, BASES, leadAt, fielderStart, ARRIVE, FIELD_HOME, FIELDER_KEYS } from '../../engine/index.js';
+import { attentionAt, gazeYaw, gazeWant, ATTN_ROLE } from '../../render/attention.js';
 import { parseRecording } from '../../league/recording.js';
 import { gbPlan, gbPath, gbGlove, GB_GROUND_Y } from '../../render/gb_path.js';
 import { rollPlan, rollAt, ROLL_Y, ROLL_G, ROLL_VIN_MAX } from '../../render/roll.js';
@@ -25,7 +28,8 @@ import { visitPlan, visitAt } from '../../render/visit.js';
 import { oldAt, newAt, bullpenGate, bullpenExit } from '../../render/chgwalk.js';
 import { prJog, dsJog, dsDoor } from '../../render/subjog.js';
 import { catcherVisitPlan, catcherVisitAt } from '../../render/catchervisit.js';
-import { RUN_PH_PER_M, RUN_LEG } from '../../render/gait.js';
+import { brkEnds, brkJog, BRK_JOG_GAP, BRK_OFF_AT, BRK_ON_AT } from '../../render/brkjog.js';
+import { legSwing, phasePerM } from '../../render/gait.js';
 import { LEG_LEN } from '../../render/rest.js';
 
 export const REALISM_MAX_RULES = 10;
@@ -39,6 +43,7 @@ export const FIELDER_SPEED_MAX = 9.5;    /* m/s; elite sprint speed in baseball 
 export const RUNNER_SPEED_MAX = 9.5;     /* m/s; same cap for a runner */
 export const FAN_FACE_DEG = 30;          /* a seated fan reads as watching a point when his facing is within this angle of it */
 export const FAN_SHARE_MIN = .9;         /* share of (fan, moment) pairs that must be watching the live ball */
+export const WATCH_SHARE_MIN = .9;       /* share of (non-acting fielder / umpire, moment) pairs that must be able to watch the live ball */
 export const FAN_STEP = 16;              /* every 16th seat is measured */
 export const FAN_HZ = 10;                /* moments per second of live ball the fans are measured at */
 export const DUGOUT = [26, -6];          /* game.js dugout(team): [+-INTRO_X, INTRO_Z], team 0 on +x; where a man is in or out of sight */
@@ -49,19 +54,19 @@ export const FOOT_SLIDE_M = .1;          /* m per step a planted foot may skate:
 export const BODY_R = .2;                /* m: a fielder's torso half-width (shoulders ~40 cm across); a ball closer than this to his axis, below BODY_H, is inside him */
 export const BODY_H = 1.9;               /* m: standing height of the rig (render/rest.js LEG_LEN rig, tall end of a fielder); above it the ball clears his head */
 export const ANIM_SPEED_CAP = 9;         /* game.js animate: sp = min(s, 9) */
-export const ANIM_FULL_SWING = 6;        /* game.js animate: leg swing grows with speed up to full at 6 m/s (min(1, sp / 6)) */
 
 /* name: printed; unit: what one sample is; min: share of passing samples the rule needs (1 = every sample); blocking: fails CI when true */
 export const MEASURED = [
-  { name: 'ball_above_ground', unit: 'frames', min: 1, blocking: false },   /* drawn ball centre never lower than its radius */
-  { name: 'ball_no_jump', unit: 'frames', min: 1, blocking: false },        /* frame-to-frame ball speed <= BALL_SPEED_MAX */
-  { name: 'glove_to_ball', unit: 'catches', min: 1, blocking: false },      /* fielder within GLOVE_REACH_M of the ball at every catch / pickup */
-  { name: 'fielder_speed', unit: 'runs', min: 1, blocking: false },         /* start -> catch spot never faster than FIELDER_SPEED_MAX */
-  { name: 'runner_speed', unit: 'legs', min: 1, blocking: false },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
-  { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: false },   /* locked game: fans facing the live ball */
+  { name: 'ball_above_ground', unit: 'frames', min: 1, blocking: true },   /* drawn ball centre never lower than its radius */
+  { name: 'ball_no_jump', unit: 'frames', min: 1, blocking: true },        /* frame-to-frame ball speed <= BALL_SPEED_MAX */
+  { name: 'glove_to_ball', unit: 'catches', min: 1, blocking: true },      /* fielder within GLOVE_REACH_M of the ball at every catch / pickup */
+  { name: 'fielder_speed', unit: 'runs', min: 1, blocking: true },         /* start -> catch spot never faster than FIELDER_SPEED_MAX */
+  { name: 'runner_speed', unit: 'legs', min: 1, blocking: true },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
+  { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: true },   /* locked game: fans facing the live ball */
   { name: 'walk_on_off', unit: 'walks', min: 1, blocking: false },          /* every man coming on / going off walks door <-> spot, no pop-in */
   { name: 'ball_in_body', unit: 'catches', min: 1, blocking: false },      /* at a catch / pickup the ball is outside the fielder's torso cylinder (BODY_R, BODY_H) */
-  { name: 'foot_slide', unit: 'runs', min: 1, blocking: false },            /* planted foot skates <= FOOT_SLIDE_M per step at the run's speed */
+  { name: 'foot_slide', unit: 'runs', min: 1, blocking: true },            /* planted foot skates <= FOOT_SLIDE_M per step at the run's speed */
+  { name: 'watchers_in_reach', unit: 'figure-moments', min: WATCH_SHARE_MIN, blocking: true },   /* non-acting fielders + umpires: the live ball is inside their gaze reach */
 ];
 
 const tally = new Map(MEASURED.map(r => [r.name, { pass: 0, fail: 0, worst: '' }]));
@@ -86,7 +91,8 @@ export function drawnBall(e) {
  * [{ who, at(u) -> [x, z] | null (not drawn), door, post, from, to }]. `from` / `to` say where he has to be when the frame starts /
  * ends: 'post' = on his spot (the frames around draw him there), 'door' = out of sight. `pos` = the position a defensive replacement
  * takes (the frame does not carry it: the stream's `substitution` event of that frame does, see defSubPos). */
-export function drawnWalks(e, pos) {
+const JOG_ORDER = FIELDER_KEYS.slice().sort((a, b) => Math.hypot(...FIELD_HOME[b]) - Math.hypot(...FIELD_HOME[a]));   /* game.js jogRank */
+export function drawnWalks(e, pos, ev, i) {
   const dug = t => [(t === 0 ? 1 : -1) * DUGOUT[0], DUGOUT[1]], xz = p => p && [p[0], p[1]], W = [];
   if (e.k === 'CHG' || e.k === 'VIS') {
     const d = dug(e.def !== undefined ? e.def : 1 - e.s0.half), m = fielderStart('P', e.s0.b, e.s0.outs), V = visitPlan(d, m, e.d);
@@ -115,6 +121,21 @@ export function drawnWalks(e, pos) {
     const c0 = fielderStart('C', e.s0.b, e.s0.outs), V = catcherVisitPlan(c0, fielderStart('P', e.s0.b, e.s0.outs), e.d);
     if (V) W.push({ who: 'catcher', door: null, post: c0, from: 'post', to: 'post', at: u => { const a = catcherVisitAt(V, u); return [a.x, a.z]; } });
   }
+  if (e.k === 'BRK' && ev) {   /* game.js brkSwap: the old side jogs spot -> its dugout from BRK_OFF_AT, the new side dugout -> spot from BRK_ON_AT */
+    const off = e.s0.half, dOld = dug(1 - off), dNew = dug(off);
+    for (const k of FIELDER_KEYS) {
+      const be = brkEnds(ev, i, k, fielderStart), r = JOG_ORDER.indexOf(k) * BRK_JOG_GAP, tOff = BRK_OFF_AT + r, tOn = BRK_ON_AT + r;
+      W.push({ who: `old ${k}`, door: dOld, post: be.from, from: 'post', to: 'door', at: u => { if (u >= BRK_ON_AT) return null; const J = brkJog(false, be.from, dOld, tOff, u); return J.visible ? [J.x, J.z] : null; } });
+      W.push({ who: `new ${k}`, door: dNew, post: be.to, from: 'door', to: 'post', at: u => { if (u < BRK_ON_AT) return null; const J = brkJog(true, dNew, be.to, tOn, u); return J.visible ? [J.x, J.z] : null; } });
+    }
+  }
+  if (e.k === 'PRE' && ev) {   /* game.js PRE branch: the fielding side jogs its dugout -> the spot the first pitch poses it on, from jogRank * JOG_GAP */
+    const d = dug(1 - e.s0.half), nx = ev[i + 1] && ev[i + 1].s0;
+    for (const k of FIELDER_KEYS) {
+      const post = nx ? brkEnds(ev, i, k, fielderStart).to : FIELD_HOME[k], t0 = JOG_ORDER.indexOf(k) * BRK_JOG_GAP;
+      W.push({ who: `opening ${k}`, door: d, post, from: 'door', to: 'post', at: u => { const J = brkJog(true, d, post, t0, u); return J.visible ? [J.x, J.z] : null; } });
+    }
+  }
   return W;
 }
 /* frame index -> position key of the defensive replacement made in that frame (stream `substitution`, role 'defensive', `f`, `pos`) */
@@ -140,19 +161,22 @@ export function walkFault(w, d) {
 }
 
 /* Metres the planted foot skates over one step of game.js animate at ground speed v (m/s) for gait g ({ cadence, leg }; render/gait.js).
- * animate swings both legs from the hip by theta = A sin(ph), A = min(1, v / ANIM_FULL_SWING) * RUN_LEG * g.leg, while ph advances
- * RUN_PH_PER_M * g.cadence rad per metre: over one step (half a cycle, pi / (RUN_PH_PER_M * cadence) m of ground) the foot under the body
- * sweeps 2 LEG_LEN sin(A) back relative to the hip. The difference is the skate (rig at scale 1). */
+ * animate swings both legs from the hip by theta = swing sin(ph), swing = legSwing(sp, g), while ph advances phasePerM(sp, g) rad per metre:
+ * over one step (half a cycle, pi / phasePerM m of ground) the foot under the body sweeps 2 LEG_LEN sin(swing) back relative to the hip.
+ * The difference is the skate (rig at scale 1). #1681: both functions are render/gait.js's, the ones animate calls. */
 export function stepSlide(v, g = { cadence: 1, leg: 1 }) {
-  const sp = Math.min(Math.max(0, v), ANIM_SPEED_CAP), A = Math.min(1, sp / ANIM_FULL_SWING) * RUN_LEG * g.leg;
-  return Math.abs(2 * LEG_LEN * Math.sin(A) - Math.PI / (RUN_PH_PER_M * g.cadence));
+  const sp = Math.min(Math.max(0, v), ANIM_SPEED_CAP);
+  return Math.abs(2 * LEG_LEN * Math.sin(legSwing(sp, g)) - Math.PI / phasePerM(sp, g));
 }
 
 const fans = seatCrowd(), DEG = 180 / Math.PI;
+/* figures at rest that watch the play: the nine fielders facing home, the four umpires facing the plate (tests/attention.check.mjs spots) */
+const toHome = (x, z) => Math.atan2(-x, -z);
+const WATCHERS = [...FIELDER_KEYS.map(k => [k, 'fielder', FIELD_HOME[k][0], FIELD_HOME[k][1]]), ...[[0, 1.6], [21.5, -23.5], [-2.5, -47], [-21.5, -23.5]].map(([x, z], i) => ['umpire' + i, 'umpire', x, z])];
 function measure(ev, tag, withFans, stream) {
   const subPos = defSubPos(stream);
   for (const [i, e] of ev.entries()) {
-    for (const w of drawnWalks(e, subPos.get(i))) { const f = walkFault(w, e.d); mark('walk_on_off', !f, () => `${tag} t ${Number(e.t).toFixed(1)} ${e.k} (${e.d} s) ${w.who}: ${f}`); }
+    for (const w of drawnWalks(e, subPos.get(i), ev, i)) { const f = walkFault(w, e.d); mark('walk_on_off', !f, () => `${tag} t ${Number(e.t).toFixed(1)} ${e.k} (${e.d} s) ${w.who}: ${f}`); }
     if (e.k !== 'P' || e.r !== 'inplay' || !e.play || !e.plan) continue;
     const p = e.play, PL = e.plan, at = () => `${tag} t ${Number(e.t).toFixed(1)} ${p.type} ${p.res}`, B = drawnBall(e);
     if (B) {
@@ -162,6 +186,10 @@ function measure(ev, tag, withFans, stream) {
         mark('ball_above_ground', q[1] >= BALL_R - 1e-9, () => `${at()}: y ${q[1].toFixed(3)} m at ${t.toFixed(2)} s`);
         if (t > pt) { const v = Math.hypot(q[0] - prev[0], q[1] - prev[1], q[2] - prev[2]) / (t - pt); mark('ball_no_jump', v <= BALL_SPEED_MAX, () => `${at()}: ${v.toFixed(1)} m/s at ${t.toFixed(2)} s`); }
         prev = q; pt = t;
+        if (i % Math.round(FPS / FAN_HZ) === 0) {
+          const acting = new Set([PL.fielder, ...(PL.actions || []).flatMap(a => [a.f, a.to])]), P = attentionAt(e, ARRIVE + t - ATTN_ROLE.fielder.delay).p;
+          for (const [k, role, x, z] of WATCHERS) if (!acting.has(k)) mark('watchers_in_reach', gazeWant(role, x, z, toHome(x, z), P).within, () => `${at()}: ${k} cannot turn to the ball at ${t.toFixed(2)} s`);
+        }
         if (withFans && i % Math.round(FPS / FAN_HZ) === 0) for (let k = 0; k < fans.length; k += 6 * FAN_STEP) {
           /* a fan faces (sin yaw, cos yaw): the row normal toward the field, turned toward the park's attention point as the crowd cards show it
            * (#1620: render/attention.js gazeYaw, the fan's reaction delay and seat limit included); the angle is still measured against the drawn ball */
@@ -201,11 +229,15 @@ const POP = { who: 'pop', door: null, post: [0, 0], from: 'post', to: 'post', at
 const LATE = { who: 'late', door: [26, -6], post: [0, 0], from: 'door', to: 'post', at: u => [26 - u, -6] };
 if (!/jumps/.test(walkFault(POP, 3) || '') || !/not on his spot/.test(walkFault(LATE, 3) || '')) broken.push('walkFault passes a broken walk');
 /* the slide ruler must see a jog skate and pass a full-speed stride of the unit gait (2 * .86 * sin(.9) = 1.35 m vs pi / 2.4 = 1.31 m) */
-if (!(stepSlide(2) > FOOT_SLIDE_M) || !(stepSlide(8) <= FOOT_SLIDE_M)) broken.push('stepSlide misjudges a jog or a sprint');
+/* the judge itself: the pre-#1681 law (swing min(1, v / 6) RUN_LEG, 2.4 rad per metre) skated at a jog; the shipped one does not, at any speed or gait */
+const legacySlide = v => Math.abs(2 * LEG_LEN * Math.sin(Math.min(1, v / 6) * .9) - Math.PI / 2.4);
+if (!(legacySlide(2) > FOOT_SLIDE_M) || !(legacySlide(8) <= FOOT_SLIDE_M)) broken.push('the slide judge misses the old jog skate');
+for (let v = 0; v <= ANIM_SPEED_CAP; v += .1) for (const g of [{ cadence: 1, leg: 1 }, { cadence: .8, leg: 1.2 }, { cadence: 1.2, leg: .75 }])
+  if (stepSlide(v, g) > FOOT_SLIDE_M) { broken.push(`stepSlide ${stepSlide(v, g).toFixed(2)} m at ${v.toFixed(1)} m/s, gait ${JSON.stringify(g)}`); break; }
 if (MEASURED.length > REALISM_MAX_RULES) broken.push(`${MEASURED.length} rules: the cap is ${REALISM_MAX_RULES} (#1622)`);
 if (new Set(MEASURED.map(r => r.name)).size !== MEASURED.length) broken.push('two rules share a name');
 let nPass = 0, nFail = 0;
-console.log(`realism_measured (report-only): locked game seed ${rec.seed} + studio seeds 1-${STUDIO_SEEDS}`);
+console.log(`realism_measured (blocking rules fail CI, the rest report): locked game seed ${rec.seed} + studio seeds 1-${STUDIO_SEEDS}`);
 for (const r of MEASURED) {
   const t = tally.get(r.name), n = t.pass + t.fail, ok = n > 0 && t.pass / n >= r.min;
   if (!n) broken.push(`rule ${r.name} measured nothing`);

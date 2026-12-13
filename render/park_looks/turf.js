@@ -8,7 +8,7 @@
  *   Every sample is an independent draw, so any prefix is an even thinning (the frame-time budget only shortens the draw range).
  * - `lodDist(d, fovDeg)`: camera distance scaled by the zoom, so the telephoto centre-field pitch camera (fov 5.5 at 113 m) sees
  *   the mound-to-plate grass as near grass. Fades and widening run on this distance. */
-import { WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R, FOUL_GRASS, BACK_Z } from './tour.js';
+import { WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_C, MOUND_R, BAG_R, FOUL_GRASS, BACK_Z } from './tour.js';
 import { mulberry32 } from '../../engine/rng.js';
 
 const S2 = Math.SQRT1_2;
@@ -25,8 +25,17 @@ export const WIDEN = .035;                          /* blade width grows 3.5 % p
 
 /* Layers. fade: [outStart, outEnd, inStart, inEnd] lod metres (visible = (1 - smooth(out)) * smooth(in)); centre / reach: where
  * the layer is scattered (metres, field frame); h: tuft height range, m; blades / segs: the tuft mesh. */
-export const NEAR = { name: 'near', blades: 3, segs: 2, width: .13, h: [.035, .13], fade: [34, 48, -2, -1], centre: [0, -16], reach: 42 };
-export const FAR = { name: 'far', blades: 3, segs: 1, width: .28, h: [.08, .24], fade: [400, 500, 24, 40], centre: [0, -40], reach: 120 };
+/* #1669 (owner 2026-12-13: 「好像草不會長這麼高 ?」): the turf is mown. A pro infield is cut to about 2.5-3.5 cm with an even top; the layers
+ * stood 2-18 cm (near), 4-32 cm (far) and 3-19 cm (edge), and single tufts read as weeds on a lawn. Now every tuft of every layer ends
+ * inside its `h` range (tuftH: no multiplier on top of it), no range passes MOW.CAP or is wider than MOW.VAR, and the edge tufts are no
+ * taller than the step they stand on (EDGE.h[1] <= LIP.H). The tuft mesh scales with its height in every axis (turf_mesh.js), so the
+ * footprint that kept the grass readable is given back sideways: `width` = the old mean blade width in metres / the new mean height
+ * (near 9 mm, far 38 mm, edge 10 mm, as before), `foot` = the lean and the spread of the blades. `?off=mow` (dev site) = the tall grass. */
+export const MOW = { CAP: .04, VAR: .01 };   /* m: the tallest tuft of any layer; the widest height range of one layer */
+export const MOWN = !(typeof window !== 'undefined' && window.SITE && window.SITE.dev && /[?&]off=[^&]*\bmow\b/.test(location.search));
+const mown = (L, was) => MOWN ? L : { ...L, ...was, foot: 1, tall: true };
+export const NEAR = mown({ name: 'near', blades: 3, segs: 2, width: .3, foot: 1.5, h: [.025, .035], fade: [34, 48, -2, -1], centre: [0, -16], reach: 42 }, { width: .13, h: [.035, .13] });
+export const FAR = mown({ name: 'far', blades: 3, segs: 1, width: 1.1, foot: 2, h: [.03, .04], fade: [400, 500, 24, 40], centre: [0, -40], reach: 120 }, { width: .28, h: [.08, .24] });
 export const LAYERS = [NEAR, FAR];
 
 /* ---- signed distance to the grass edge ---- */
@@ -41,14 +50,19 @@ function areaIn(x, z) {
 function dirtIn(x, z) {
   const sq = (DIAMOND_R - (Math.abs(x) + Math.abs(z - DIAMOND_Z))) * S2;
   let d = Math.min(circleIn(x, z, INF_C[0], INF_C[1], INF_R), -sq);
-  d = Math.max(d, circleIn(x, z, 0, 0, HOME_R), circleIn(x, z, INF_C[0], INF_C[1], MOUND_R));
+  d = Math.max(d, circleIn(x, z, 0, 0, HOME_R), circleIn(x, z, MOUND_C[0], MOUND_C[1], MOUND_R));
   for (const [bx, bz] of BAGS) d = Math.max(d, circleIn(x, z, bx, bz, BAG_R));
   return d;
 }
-/* on a chalk foul line (they run from home out to the wall at 45 deg) */
+/* #1668: the batter's boxes (field_tex.js strokeRect, ground_vary.js MARK): centre |x|, half width, half length along z, half stroke. A foul
+ * line is not chalked through a box or between the plate and the box: it starts on the box's front line, where the 45 deg line leaves the box
+ * (FOUL_START metres along the line from home; the square line end lies inside the front line's stroke, so nothing sticks out of the corner). */
+export const BOX_MARK = { cx: 1.05, hx: .45, hz: .9, half: .06 };
+export const FOUL_START = Math.min(BOX_MARK.cx + BOX_MARK.hx, BOX_MARK.hz) * Math.SQRT2;
+/* on a chalk foul line (they run from the batter's box out to the wall at 45 deg) */
 function chalkIn(x, z) {
   const off = (-z - Math.abs(x)) * S2, along = (Math.abs(x) - z) * S2;
-  return along < 0 ? -1 : CHALK_HALF - Math.abs(off);
+  return along < FOUL_START ? -1 : CHALK_HALF - Math.abs(off);
 }
 export function grassDist(x, z) { return Math.min(areaIn(x, z), -dirtIn(x, z), -chalkIn(x, z)); }
 
@@ -76,9 +90,14 @@ export const edgeWobble = (x, z) => EDGE_WOBBLE * vnoise(x * WOBBLE_SCALE + 31, 
 export const edgeKeep = (x, z) => smooth(0, FRINGE, grassDist(x, z) - edgeWobble(x, z));
 
 /* ---- scatter ---- */
+/* one tuft's height, m (#1669): q = its own draw, clump = the clump noise, both 0..1, mixed inside the layer's range; the last FRINGE m
+ * before an edge still taper to half. `tall` (`?off=mow`) = the old product: (h0..h1 by q^2) x (amp[0] + amp[1] x clump). */
+export const TALL_AMP = { near: [.55, .9], edge: [.7, .6] };
+export const tuftH = (L, q, clump, fringe, amp) => { const [h0, h1] = L.h;
+  return (L.tall ? (h0 + (h1 - h0) * q * q) * (amp[0] + amp[1] * clump) : h0 + (h1 - h0) * Math.min(1, Math.max(0, (q * q + clump) / 2))) * (.5 + .5 * fringe); };
 export const TUFT_FLOATS = 7;   /* x, z, yaw, height, tint, dry, ground (part 13: tuftGround) */
 export function placeLayer(layer, n, seed = 1420) {
-  const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [cx, cz] = layer.centre, R = layer.reach, [h0, h1] = layer.h;
+  const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [cx, cz] = layer.centre, R = layer.reach;
   let k = 0;
   for (let guard = 0; k < n && guard < n * 40; guard++) {
     const r = R * Math.sqrt(rnd()), a = rnd() * 2 * Math.PI, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
@@ -86,7 +105,7 @@ export function placeLayer(layer, n, seed = 1420) {
     const clump = fbm(x * CLUMP_SCALE, z * CLUMP_SCALE, 2);
     if (rnd() > .2 + clump * 1.2) continue;
     const q = rnd(), fringe = smooth(0, FRINGE, grassDist(x, z));
-    out.set([x, z, rnd() * 2 * Math.PI, (h0 + (h1 - h0) * q * q) * (.55 + .9 * clump) * (.5 + .5 * fringe),
+    out.set([x, z, rnd() * 2 * Math.PI, tuftH(layer, q, clump, fringe, TALL_AMP.near),
       .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd()), tuftGround(x, z)], k * TUFT_FLOATS);
     k++;
   }
@@ -104,10 +123,10 @@ export const bladeWiden = ld => 1 + WIDEN * ld;
  * tip, colour and wind), idx: Uint16Array }. Normals are all straight up (the blades are lit like the ground). */
 export const BLADE_H = [1, .78, .6], BLADE_LEAN = [.22, .16], BLADE_SPREAD = .09;
 export function tuftGeometry(layer) {
-  const pos = [], t = [], idx = [], w = layer.width;
+  const pos = [], t = [], idx = [], w = layer.width, f = layer.foot || 1;
   for (let b = 0; b < layer.blades; b++) {
-    const yaw = b * 2.1 + .4, hh = BLADE_H[b % BLADE_H.length], lean = BLADE_LEAN[0] + BLADE_LEAN[1] * b, c = Math.cos(yaw), s = Math.sin(yaw);
-    const ox = Math.cos(yaw * 1.7) * BLADE_SPREAD, oz = Math.sin(yaw * 1.7) * BLADE_SPREAD, base = pos.length / 3;
+    const yaw = b * 2.1 + .4, hh = BLADE_H[b % BLADE_H.length], lean = (BLADE_LEAN[0] + BLADE_LEAN[1] * b) * f, c = Math.cos(yaw), s = Math.sin(yaw);
+    const ox = Math.cos(yaw * 1.7) * BLADE_SPREAD * f, oz = Math.sin(yaw * 1.7) * BLADE_SPREAD * f, base = pos.length / 3;
     const push = (x, v) => { const z = lean * v * v; pos.push(x * c - z * s + ox, v * hh, x * s + z * c + oz); t.push(v); };
     if (layer.segs === 1) { push(-w / 2, 0); push(w / 2, 0); push(0, 1); idx.push(base, base + 1, base + 2); }
     else { push(-w / 2, 0); push(w / 2, 0); push(-w * .36, .5); push(w * .36, .5); push(0, 1); idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4); }
@@ -297,7 +316,7 @@ export const FIELD_COL = { stripe: ['#276211', '#1f520c'], foul: '#234f0f', diam
 export const STRIPE_M = 6, STRIPE_Z0 = -150;      /* field_tex.js mowing bands: 6 m along z from z = -150 */
 export const fieldTrack = (x, z) => Math.min(Math.hypot(x, z) - TRACK_R, WALL_R - Math.hypot(x, z), (-z - Math.abs(x)) * S2);
 export const fieldDirt = (x, z) => Math.max(dirtIn(x, z), fieldTrack(x, z));
-export const fieldChalk = (x, z) => Math.min(CHALK_HALF - Math.abs((-z - Math.abs(x)) * S2), WALL_R - (Math.abs(x) - z) * S2, (Math.abs(x) - z) * S2);
+export const fieldChalk = (x, z) => Math.min(CHALK_HALF - Math.abs((-z - Math.abs(x)) * S2), WALL_R - (Math.abs(x) - z) * S2, (Math.abs(x) - z) * S2 - FOUL_START);   /* #1668: from the box's front line, not from the plate */
 export const fieldDiamond = (x, z) => (DIAMOND_R - (Math.abs(x) + Math.abs(z - DIAMOND_Z))) * S2;
 /* 'chalk' | 'track' | 'dirt' | 'diamond' | 'stripe0' | 'stripe1' | 'foul' */
 export function fieldKind(x, z) {
@@ -382,17 +401,17 @@ export function groundZoom(fp, tileM, Z = GROUND_ZOOM) {
  * dirt/grass edge (base cut-outs, the infield arc, the grass square's corners). Same fine 3-blade tuft as NEAR, a little taller,
  * fading out later (the high home shot sees the mound at about 57 lod m). Order: the first HERO_N tufts are the hero zone, so any
  * count >= HERO_N keeps it at full density and phones drawing only HERO_N get just it. Same thinning over FRINGE at the dirt edge. */
-export const EDGE = { name: 'edge', blades: 3, segs: 2, width: .12, h: [.05, .15], fade: [70, 95, -2, -1], centre: INF_C, reach: INF_R + 4 };
+export const EDGE = mown({ name: 'edge', blades: 3, segs: 2, width: .4, foot: 2.4, h: [.02, .03], fade: [70, 95, -2, -1], centre: INF_C, reach: INF_R + 4 }, { width: .12, h: [.05, .15] });
 export const EDGE_BAND = .8;      /* m of grass along a dirt edge (~270 m2: ~100 per m2 at the desktop tier 0 count) */
 export const HERO_BAND = 1.4;     /* m of grass round the mound and the home circle */
 export const STRIP_HALF = .9;     /* half width of the mound-to-plate strip, m */
 export const HERO_N = 6000;       /* hero-zone tufts, placed first (about 110 per m2 over its ~55 m2) */
-export const HERO_BOX = [-HOME_R - HERO_BAND, HOME_R + HERO_BAND, INF_C[1] - MOUND_R - HERO_BAND, HOME_R + HERO_BAND];   /* x0, x1, z0, z1 */
+export const HERO_BOX = [-HOME_R - HERO_BAND, HOME_R + HERO_BAND, MOUND_C[1] - MOUND_R - HERO_BAND, HOME_R + HERO_BAND];   /* x0, x1, z0, z1 */
 /* 2 = hero zone, 1 = other edge band, 0 = elsewhere (grass only; dirt and chalk are 0) */
 export function edgeZone(x, z) {
   const d = grassDist(x, z);
   if (!(d > 0)) return 0;
-  const dm = Math.hypot(x - INF_C[0], z - INF_C[1]) - MOUND_R, dh = Math.hypot(x, z) - HOME_R;
+  const dm = Math.hypot(x - MOUND_C[0], z - MOUND_C[1]) - MOUND_R, dh = Math.hypot(x, z) - HOME_R;
   if (dm < HERO_BAND || dh < HERO_BAND || (Math.abs(x) < STRIP_HALF && z < 0 && z > INF_C[1])) return 2;
   return d < EDGE_BAND ? 1 : 0;
 }
@@ -403,7 +422,7 @@ export function edgeWeight(x, z) {
   const zn = edgeZone(x, z); if (!zn) return 0;
   const taper = (v, w) => 1 - smooth(w * (1 - EDGE_SOFT), w, v);
   if (zn === 1) return taper(grassDist(x, z), EDGE_BAND);
-  const dm = Math.hypot(x - INF_C[0], z - INF_C[1]) - MOUND_R, dh = Math.hypot(x, z) - HOME_R;
+  const dm = Math.hypot(x - MOUND_C[0], z - MOUND_C[1]) - MOUND_R, dh = Math.hypot(x, z) - HOME_R;
   const strip = z < 0 && z > INF_C[1] ? taper(Math.abs(x), STRIP_HALF) : 0;
   return Math.max(taper(dm, HERO_BAND), taper(dh, HERO_BAND), strip);
 }
@@ -425,10 +444,10 @@ export function rimPull(x, z, u) {
   const d = -dirtIn(x, z); if (!(d > 0 && d < RIM.REACH)) return null;
   const e = LIP.EPS, gx = dirtIn(x + e, z) - dirtIn(x - e, z), gz = dirtIn(x, z + e) - dirtIn(x, z - e), l = Math.hypot(gx, gz); if (!(l > 0)) return null;
   const nx = x + gx / l * (d - u), nz = z + gz / l * (d - u), nd = -dirtIn(nx, nz);
-  return nd > 0 && nd <= RIM.W ? [nx, nz] : null;
+  return nd > 0 && nd <= RIM.W + 1e-9 ? [nx, nz] : null;   /* + 1e-9: u = RIM.W lands on the rim up to rounding */
 }
 export function placeEdge(n, seed = 14211, rim = false) {
-  const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [h0, h1] = EDGE.h, [bx0, bx1, bz0, bz1] = HERO_BOX;
+  const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [bx0, bx1, bz0, bz1] = HERO_BOX;
   let k = 0;
   const pass = (want, zone, pick) => {
     for (let guard = 0; k < want && guard < want * 60; guard++) {
@@ -438,7 +457,7 @@ export function placeEdge(n, seed = 14211, rim = false) {
       if (rnd() > .55 + clump * .8) continue;   /* lighter clumping than NEAR: the band should read as a solid fringe */
       if (rim && rnd() < RIM.SHARE) { const p = rimPull(x, z, RIM.W * rnd()); if (p && edgeZone(p[0], p[1]) === zone && rnd() < rimKeep(p[0], p[1])) [x, z] = p; }
       const q = rnd(), fringe = smooth(0, FRINGE, rim ? otherDist(x, z) : grassDist(x, z));
-      out.set([x, z, rnd() * 2 * Math.PI, (h0 + (h1 - h0) * q * q) * (.7 + .6 * clump) * (.5 + .5 * fringe),
+      out.set([x, z, rnd() * 2 * Math.PI, tuftH(EDGE, q, clump, fringe, TALL_AMP.edge),
         .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd()), tuftGround(x, z)], k * TUFT_FLOATS);
       k++;
     }
