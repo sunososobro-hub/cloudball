@@ -5,7 +5,7 @@
  * Timing mirrors engine/constants.js: CW_SIGNAL = RELIEF_SIGNAL_DUR (the manager signals the bullpen), CW_JOG = BULLPEN_JOG_M / RELIEF_JOG_SPEED
  * (the reliever's jog in); tests/chgwalk.check.mjs fails when they drift apart.
  *   oldAt(mound, dug, u, d) -> [x, z, faceX, faceZ] | null (null = in the dugout)
- *   newAt(mound, gate, u)   -> [x, z, faceX, faceZ] | null (null = still behind the bullpen gate)
+ *   newAt(mound, gate, u, exit, d) -> [x, z, faceX, faceZ] | null (null = still behind the bullpen gate; d = frame length, relTimes)
  * mound = [x, z] of the rubber spot, dug = the fielding team's dugout [x, z], gate = bullpenGate(dug). */
 export const CW_SIGNAL = 14;     /* s into the frame when the reliever leaves the bullpen gate */
 export const CW_JOG = 25;        /* s from the gate to the rubber */
@@ -17,6 +17,19 @@ export const CW_LANE = 1;        /* m the old pitcher keeps beside the manager's
 export const CW_LANE_IN = 3;     /* m from the mound over which that side step grows */
 export const CW_GATE_S = 75;     /* m from home along the foul line: the bullpen gate (render/props/bullpens.js strip, BP.S0..S1) */
 export const CW_GATE_D = 12;     /* m outside that line (BP.LANES) */
+
+/* #611 part 7: a CHG frame shorter than CW_SIGNAL + CW_JOG + CW_END_GAP (the locked opening game, seed 704, was recorded by an older engine with
+ * 14 s CHG frames) squeezes the walk-in instead of drawing nobody: the signal comes later than CW_SHORT_SIG only as far as the frame allows, and the
+ * reliever is on the rubber CW_END_GAP s before the frame ends, so the next frame never pops him in. Frames of CW_SIGNAL + CW_JOG + CW_END_GAP s
+ * or longer (every CHANGE_DUR frame of the current engine) keep the times above unchanged. */
+export const CW_END_GAP = 1;     /* s before the frame end when the reliever is on the rubber at the latest */
+export const CW_SHORT_SIG = 3;   /* s the pen reliever keeps for his stroll from the pen mound to the gate (pen.js) when the frame is short */
+/* relTimes(d) -> { sig: s into the frame when he leaves the gate, jog: s from the gate to the rubber }; d missing = a full-length frame */
+export function relTimes(d) {
+  if (!(d < CW_SIGNAL + CW_JOG + CW_END_GAP)) return { sig: CW_SIGNAL, jog: CW_JOG };
+  const sig = Math.min(CW_SIGNAL, Math.max(CW_SHORT_SIG, d - CW_END_GAP - CW_JOG));
+  return { sig, jog: Math.max(CW_END_GAP, Math.min(CW_JOG, d - CW_END_GAP - sig)) };
+}
 
 export const CW_EXIT_S = 61.5;   /* #611 part 6: m from home where he leaves the pen, past the strip's home end (BP.S0 62.6), in front of the bench */
 export const CW_EXIT_D = 11.4;   /* m off the line: the aisle between the two lanes (BP.LANES 9.9 / 12.9), so he never crosses a lane's mound or plate */
@@ -39,9 +52,10 @@ export function oldAt(mound, dug, u, d) {
 
 /* #611 part 6: with `exit` (bullpenExit) he jogs inside the pen first: gate -> along the aisle between the lanes to the exit -> over foul ground to the
  * rubber; the pace is even over the whole route and he is on the rubber at the same time as before (CW_SIGNAL + CW_JOG). No exit -> the old straight line. */
-export function newAt(mound, gate, u, exit) {
-  if (!(u >= CW_SIGNAL)) return null;
-  const k = sat((u - CW_SIGNAL) / CW_JOG);
+export function newAt(mound, gate, u, exit, d) {
+  const { sig, jog } = relTimes(d);   /* #611 part 7: d = the frame length (missing = full length) */
+  if (!(u >= sig)) return null;
+  const k = sat((u - sig) / jog);
   if (k >= 1) return [mound[0], mound[1], -mound[0], -mound[1]];/* on the rubber, facing home */
   const pts = exit ? [gate, exit, mound] : [gate, mound], seg = [];
   let L = 0;
@@ -58,10 +72,10 @@ export function newAt(mound, gate, u, exit) {
 
 /* #611 part 4: who holds the ball on a CHG frame (pure). The old pitcher gives it to the manager at CW_OLD_GO; the manager holds it until the
  * reliever is on the rubber (CW_SIGNAL + CW_JOG), hands it over in CW_HAND s, and the reliever keeps it to the frame end (his warm-up pitches follow in #610).
- *   holdAt(hasManager, u) -> null (old pitcher still has it) | {who: 'mgr'} | {who: 'move', k: 0..1 manager -> reliever} | {who: 'P'}
+ *   holdAt(hasManager, u, d) -> null (old pitcher still has it) | {who: 'mgr'} | {who: 'move', k: 0..1 manager -> reliever} | {who: 'P'}
  * No manager walk in this frame (too short) -> the ball is not shown until the reliever has it. */
-export function holdAt(hasManager, u) {
-  const t = CW_SIGNAL + CW_JOG;
+export function holdAt(hasManager, u, d) {
+  const { sig, jog } = relTimes(d), t = sig + jog;   /* #611 part 7: the hand-over follows the reliever on a short frame too */
   if (u >= t + CW_HAND) return { who: 'P' };
   if (!hasManager || !(u >= CW_OLD_GO)) return null;
   if (u < t) return { who: 'mgr' };

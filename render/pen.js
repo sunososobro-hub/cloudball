@@ -3,10 +3,10 @@
  * fielding team) one reliever warms up: he walks from the bench to the rubber PEN_WALK s into the vote window (it opens VOTE_WINDOW s before the
  * frame, as findVote in game.js), then throws a loop to the catcher crouched behind the plate. A `stay` result: he throws PEN_STAY_HOLD s past the
  * vote frame and walks back to the bench. A `change` result: he keeps throwing until the CHG frame starts, then strolls to the bullpen gate by
- * CW_SIGNAL (chgwalk.js), where the reliever who jogs in (part 3) takes over. Renderer only (rules 12, 10): events are read, nothing is written.
+ * the signal (chgwalk.js relTimes: CW_SIGNAL, earlier on a short frame), where the reliever who jogs in (part 3) takes over. Renderer only (rules 12, 10): events are read, nothing is written.
  * Frame of one pen as props/bullpens.js: s = m from home along its foul line, d = m off the line (away from fair ground); side +1 = road pen
  * (first base, team 0), -1 = home pen (third base, team 1). world(side, s, d) gives the world x, z. Arm targets as rail.js (right hand; left mirrors x). */
-import { CW_SIGNAL, CW_GATE_S, CW_GATE_D } from './chgwalk.js';
+import { CW_GATE_S, CW_GATE_D, relTimes } from './chgwalk.js';
 export const PEN_WARM_LEAD = 15;          /* s before the vote frame when the warm-up starts (engine VOTE_WINDOW) */
 export const PEN_WALK = 3;                /* s from the bench to the rubber and back */
 export const PEN_STAY_HOLD = 4;           /* s he keeps throwing after a `stay` vote frame ends */
@@ -24,7 +24,7 @@ export function penDir(side, ds, dd) { const [x, z] = penWorld(side, ds, dd); re
 export const sideOf = team => team === 0 ? 1 : -1;
 const sat = x => x < 0 ? 0 : x > 1 ? 1 : x, sm = x => { const t = sat(x); return t * t * (3 - 2 * t); }, mixV = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
 
-/* the warm-up windows of an event list: [{team, who (0 | 1), start, throwEnd, end, change, chgT}] sorted by start (cached per list) */
+/* the warm-up windows of an event list: [{team, who (0 | 1), start, throwEnd, end, change, chgT, sig (s into the CHG frame of the signal)}] sorted by start (cached per list) */
 const cache = new WeakMap();
 export function windows(ev) {
   if (!ev) return [];
@@ -33,10 +33,10 @@ export function windows(ev) {
   for (let i = 0; i < ev.length; i++) {
     const v = ev[i]; if (!v || v.k !== 'VOTE' || v.kind !== 'P') continue;
     const change = v.pick === 'change', voteEnd = v.t + v.d, who = (parseInt(String(v.id).replace(/\D+/g, ''), 10) || 0) % 2;
-    let chgT = null;
-    if (change) for (let j = i + 1; j < ev.length && j < i + 4; j++) if (ev[j].k === 'CHG' && ev[j].def === v.team) { chgT = ev[j].t; break; }
+    let chgT = null, sig = relTimes().sig;
+    if (change) for (let j = i + 1; j < ev.length && j < i + 4; j++) if (ev[j].k === 'CHG' && ev[j].def === v.team) { chgT = ev[j].t; sig = relTimes(ev[j].d).sig; break; }   /* #611 part 7: a short CHG frame signals earlier */
     const throwEnd = change && chgT !== null ? chgT : voteEnd + PEN_STAY_HOLD;
-    out.push({ team: v.team, who, start: v.t - PEN_WARM_LEAD, throwEnd, end: change && chgT !== null ? chgT + CW_SIGNAL : throwEnd + PEN_WALK, change: change && chgT !== null, chgT });
+    out.push({ team: v.team, who, start: v.t - PEN_WARM_LEAD, throwEnd, end: change && chgT !== null ? chgT + sig : throwEnd + PEN_WALK, change: change && chgT !== null, chgT, sig });
   }
   cache.set(ev, out); return out;
 }
@@ -46,7 +46,7 @@ export function warmAt(ev, team, who, T) {
     if (w.team !== team || w.who !== who || T < w.start || T > w.end) continue;
     if (T < w.start + PEN_WALK) return { k: 'out', f: sm((T - w.start) / PEN_WALK), tt: 0 };
     if (T <= w.throwEnd) return { k: 'throw', f: 1, tt: T - w.start - PEN_WALK };
-    if (w.change) return { k: 'gate', f: sat((T - w.throwEnd) / CW_SIGNAL), tt: 0, over: T >= w.end };
+    if (w.change) return { k: 'gate', f: sat((T - w.throwEnd) / w.sig), tt: 0, over: T >= w.end };
     return { k: 'back', f: sm((T - w.throwEnd) / PEN_WALK), tt: 0 };
   }
   return null;

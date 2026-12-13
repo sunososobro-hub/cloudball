@@ -6,11 +6,13 @@
  *   - every CHG frame of 60 simulated games is CHANGE_DUR long and unchanged by drafting the walk (rule 10); same input = same output
  *   - #611 part 5: CW_WARM_N / CW_WARM_GAP equal the engine's RELIEF_WARMUP_PITCHES / WARMUP_PITCH_GAP; all of them fit the frame after the
  *     hand-over; the ball goes hand -> mitt -> glove without a jump; the release matches the pen.js wind-up (throwHands at CW_WARM_REL = THROW_OUT)
+ *   - #611 part 7: a short CHG frame (the locked game's 14 s ones): the reliever leaves the gate no earlier than CW_SHORT_SIG, is on the rubber
+ *     CW_END_GAP s before the frame ends, never faster than SHORT_MAX_V; full-length frames keep CW_SIGNAL / CW_JOG; the ball hand-over follows him
  * static.mjs runs this file. Usage: node tests/chgwalk.check.mjs */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
-import { oldAt, newAt, bullpenGate, holdAt, bullpenExit, CW_EXIT_S, CW_EXIT_D, CW_SIGNAL, CW_JOG, CW_OLD_END_GAP, CW_OLD_GO, CW_HAND, warmAt, warmBall, warmStart, warmEnd, CW_WARM_N, CW_WARM_GAP, CW_WARM_REL } from '../render/chgwalk.js';
+import { oldAt, newAt, bullpenGate, holdAt, bullpenExit, relTimes, CW_END_GAP, CW_SHORT_SIG, CW_EXIT_S, CW_EXIT_D, CW_SIGNAL, CW_JOG, CW_OLD_END_GAP, CW_OLD_GO, CW_HAND, warmAt, warmBall, warmStart, warmEnd, CW_WARM_N, CW_WARM_GAP, CW_WARM_REL } from '../render/chgwalk.js';
 import { throwHands, THROW_OUT } from '../render/pen.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), bad = [];
 const E = await import(pathToFileURL(path.join(ROOT, 'engine/index.js')));
@@ -116,5 +118,19 @@ for (let seed = 1; seed <= 60; seed++) {
   }
 }
 if (!frames) bad.push('no CHG frame in 60 games');
+/* #611 part 7: short frames squeeze the walk-in (the locked game seed 704 has 14 s CHG frames); a sprinter's top speed caps the jog (realism WALK_SPEED_MAX) */
+const SHORT_MAX_V = 9.5, FULL = relTimes(CHANGE_DUR), NONE = relTimes();
+if (FULL.sig !== CW_SIGNAL || FULL.jog !== CW_JOG || NONE.sig !== CW_SIGNAL || NONE.jog !== CW_JOG) bad.push(`relTimes changes a full-length frame: ${JSON.stringify(FULL)} ${JSON.stringify(NONE)}`);
+for (const d of [14, 20, 30, CW_SIGNAL + CW_JOG + CW_END_GAP - .01]) for (const side of [1, -1]) {
+  const dug = [side * IX, IZ], gate = bullpenGate(dug), ex = bullpenExit(dug), { sig, jog } = relTimes(d), tag = `short frame ${d.toFixed(2)} s, dugout ${side}`;
+  if (!(sig >= CW_SHORT_SIG) || !(sig + jog <= d - CW_END_GAP + 1e-9)) bad.push(`${tag}: signal ${sig} / on the rubber ${sig + jog} outside [${CW_SHORT_SIG}, ${d - CW_END_GAP}]`);
+  if (newAt(mound, gate, sig - 1e-6, ex, d)) bad.push(`${tag}: reliever drawn before the signal`);
+  const n0 = newAt(mound, gate, sig, ex, d), n1 = newAt(mound, gate, d - CW_END_GAP, ex, d);
+  if (!n0 || dist(n0, gate) > 1e-6) bad.push(`${tag}: reliever does not start at the gate`);
+  if (!n1 || dist(n1, mound) > 1e-6) bad.push(`${tag}: reliever not on the rubber ${CW_END_GAP} s before the frame ends`);
+  let p = null;
+  for (let u = sig; u <= d; u += DT) { const n = newAt(mound, gate, u, ex, d); if (p && n && dist(p, n) > SHORT_MAX_V * DT + 1e-9) { bad.push(`${tag}: reliever at ${(dist(p, n) / DT).toFixed(1)} m/s at ${u.toFixed(2)} s`); break; } p = n; }
+  if (!holdAt(false, sig + jog + CW_HAND, d) || holdAt(false, sig + jog + CW_HAND, CHANGE_DUR)) bad.push(`${tag}: the ball hand-over does not follow the short walk-in`);
+}
 if (bad.length) { console.error('chgwalk check FAILED:\n' + bad.slice(0, 30).join('\n')); process.exit(1); }
 console.log(`chgwalk check OK (${frames} CHG frames, both dugouts)`);

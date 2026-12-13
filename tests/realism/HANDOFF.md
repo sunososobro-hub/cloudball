@@ -24,5 +24,5 @@
 - Unmeasured from #1622: bat boy / loose bat vs a body (blocking in `tests/batboy.check.mjs`); 0 slots left: a new rule replaces one; ball_in_body samples the catch moment only, not the frames before. foot_slide copies game.js animate's literals (2.4, .9, 6, 9): change both; walks not sampled.
 ## Traps
 - fans_face_ball reads the facing the crowd cards show (`render/attention.js` gazeYaw, #1620 part 1): 67.1% -> 99.8%. It measures the card's yaw against the drawn ball, not a GPU frame; `?off=attn` is the old row-front crowd.
-- walk_on_off fails 8 on dev: the locked game's CHG frames are 14 s (old engine), `newAt` starts at 14 s, so the reliever pops onto the rubber (#611). Outfield replacements would fail too (CF 93 m in `DS_DUR` 8 s).
+- walk_on_off is blocking since #611 part 7: the locked game's 14 s CHG frames squeeze the walk-in (`chgwalk.js relTimes`). Outfield replacements would fail (CF 93 m in `DS_DUR` 8 s).
 - Only pure modules are measured; anything composed inside `render/game.js` (fly arc, fielder facing) is invisible here until it moves out.
