@@ -1386,6 +1386,23 @@ function u2Watch(f,e,u){if(!u2wM)return;const w=u2wM.watchWeight(bcCalls(e),1,u,
 const u2End=(ev,i)=>{const q=u2Plan(ev,i);return q&&q.pl?q.pl.go+q.pl.t:0};/* cpEvents: he moves until here */
 /* #612 part 8 (render/umpout.js): U1 / U3 run out toward a deep fly ball on their side, hold for the out call, walk back within the event. Off with ?off=umpout. */
 let attnM=null;import(new URL('attention.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{attnM=M}).catch(err=>console.warn('attention off',err));/* #1620: the one attention point (crowd first; figures in later parts) */
+/* #1620 part 2: the jointed figures who are not acting watch the same point, by the one rule of attention.js (gazeWeight + gazeFigure): head first, then the
+   torso (a twist above the hips, the feet for the rest), after the role's reaction delay, no faster than the role turns. Runs after the poses and animate() of
+   the frame, on top of the facing they left (every figure here is reset and faced again each frame, so nothing piles up). Acting = his pose holds his arms or
+   his body (armsHeld / auto off: glove, throw, tag, signal, habit; noAnim is no sign, rest.js sets it on every man who stands), he is on the move, or the point is on him: his own clip wins and the turn is given back. The rail men
+   never turn their feet: head, and a twist only while the hands are off the rail. Battery, plate umpire, batter, runners, on-deck batter: their own poses.
+   `?off=gaze` = figures as before (the crowd keeps watching); `?off=attn` = nobody watches. */
+function gazeOne(f,role,e,u,dt,jump,busy,feet,pts){if(!f.g.visible||!f.rig||!f.rig.hg){f.gz=null;f.gzx=undefined;return}
+  const R=f.rig,P=f.g.position,pt=pts[role]||(pts[role]=attnM.attentionAt(e,u-attnM.ATTN_ROLE[role].delay).p);
+  const v=jump||f.gzx===undefined?0:Math.hypot(P.x-f.gzx,P.z-f.gzz)/Math.max(dt,1e-3),sp=Math.min(v,f.gzv||0);f.gzx=P.x;f.gzz=P.z;f.gzv=v;/* two frames in a row: a new frame's start spot is not a run */
+  const g=f.gz=attnM.gazeFigure(jump?null:f.gz,role,P.x,P.z,f.g.rotation.y,pt,jump?1e3:dt,busy?0:attnM.gazeWeight(P.x,P.z,pt,sp,R.up.rotation.y),feet);
+  const sg=(f.mirrored?-1:1)*(f.g.scale.x<0?-1:1);/* players.js: the rig sits under the inner mirror (and a left-hander's g.scale.x), where a yaw runs the other way */
+  R.hg.rotation.y+=sg*g.head;if(feet||!f.armsHeld)R.up.rotation.y+=sg*g.twist;f.g.rotation.y+=g.feet}
+function gazeTick(e,u,dt,jump){if(!attnM||!attnM.gazeFigure||!e||OFF.has('attn')||OFF.has('gaze'))return;const pts={},held=f=>f.armsHeld||!f.auto;
+  for(const k of FIELDER_KEYS)if(k!=='P'&&k!=='C'){const f=fielders[k];gazeOne(f,'fielder',e,u,dt,jump,held(f),true,pts)}
+  for(const f of umpB)gazeOne(f,'umpire',e,u,dt,jump,held(f),true,pts);
+  for(const f of coaches)gazeOne(f,'coach',e,u,dt,jump,held(f),true,pts);
+  for(const t of railFigs)for(const f of t)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts)}
 let uoM=null;import(new URL('umpout.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{uoM=M}).catch(err=>console.warn('ump out off',err));
 const uoCache=new WeakMap();
 /* part 9: U2 goes out on a deep fly to centre too, from his current spot, only in an event where he does not jog (ev, ei given) */
@@ -3080,8 +3097,10 @@ renderer.setAnimationLoop(()=>{
   wearTick(i);curEvent=e;curU=u;dustTick(e,u);if(e.k==='VOTE'&&e.pending&&mode!=='replay'&&mode!=='studio'&&mode!=='opening')resolveVote(e);
   voteEv=mode==='studio'?null:findVote(Math.max(0,T));if(voteEv&&sayOn&&!cues.has(voteEv.id+'open')&&mode!=='replay'){cues.add(voteEv.id+'open');say(0,`${tm(voteEv.team).short}教練團請球迷幫忙決定。${voteEv.q}`,true)}
   const s=poseScene(e,u,dt,i);staffGiveWay();/* #42: staff step off their posts for runners and fielders */
+  const gzJump=plFresh||scrubbing;/* #1620 part 2: after a jump the watchers are already turned */
   if(plFresh||scrubbing){plFresh=false;for(const f of [...Object.values(fielders),...runners,ump,...umpB,...coaches,mgr]){f.px=f.g.position.x;f.pz=f.g.position.z;f.restW=undefined}}/* a jump is not a stride */
   for(const k of FIELDER_KEYS)if(!fielders[k].noAnim)animate(fielders[k],dt);runners.forEach(r=>{if(!r.noAnim)animate(r,dt)});[odNext,odDeck,...umpB,...coaches,mgr].forEach(f=>{if(f.g.visible){const sp=animate(f,dt);if(f.restKey)staffStand(f,sp,dt)}});welF.forEach(f=>{if(f.g.visible&&!f.noAnim)animate(f,dt)});if(!ump.noAnim)animate(ump,dt);pmFieldApply();/* #274: after animate, so its key holds */
+  gazeTick(e,u,dt,gzJump);
   hud(e,u,s);if(mode!=='studio'&&!scrubbing)commentary(T);renderVote(voteEv,T);plUpdate();
   {const iv=!$('intro').hidden;if(iv!==introVis){introVis=iv;$('bug').style.visibility=iv?'hidden':''}}/* Hide the scorebug on the intro screen */
   const st=statusText(),sk=st.txt+st.sub;if(sk!==stKey){stKey=sk;$('status').textContent=st.txt;$('status').className=st.cls;$('sched').textContent=st.sub;
