@@ -21,7 +21,8 @@ function bodyFigure(fig, p, mask, mats) {
   const q = bodyPose(fig, p), shirt = mats.shirt ??= new THREE.MeshStandardMaterial({ color: MAT_C.shirt, roughness: .9 });
   const f = makePlayer({ build: q.build, head: q.head, throws: 'L', jersey: shirt, pants: MAT_C.pants[fig], sock: MAT_C.pants[fig], skin: SKIN_C[[0, 2, 1, 3][fig]], hair: MAT_C.hair[fig] });
   f.legs.forEach(l => { l.rotation.x = q.leg[0]; l.scale.y = q.leg[1]; });
-  f.arms.forEach((a, i) => { a.rotation.x = q.arms[i][0]; a.scale.y = q.arms[i][1]; });
+  f.arms.forEach((a, i) => { a.rotation.x = q.arms[i][0]; a.scale.y = q.arms[i][1]; a.rotation.z = q.arms[i][2] || 0; });
+  if (f.rig && (q.trunk || q.neck)) { f.rig.up.rotation.x = q.trunk; f.rig.hg.rotation.x = q.neck; }   /* #1709: the second seated poses lean (crowd_imp.js SIT2_BODY) */
   f.g.position.y = -q.drop * q.k;
   if (mask) {
     const W = mats.w ??= new THREE.MeshBasicMaterial({ color: 0xffffff }), K = mats.k ??= new THREE.MeshBasicMaterial({ color: 0x000000 });

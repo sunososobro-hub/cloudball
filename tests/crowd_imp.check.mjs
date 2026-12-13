@@ -2,7 +2,7 @@
  * in front of a fan sees view 0, behind it view IMP_VIEWS/2, and views step evenly around; variants are fixed per fan; the crowd mostly
  * never changes pose at rest (part 14, owner 12-08: sway, no jumping), stands ~IMP_STAND_HOT when excited, eased over ~IMP_EASE s, waves
  * are part of standing, more excitement never sits anyone down, the view is held near a boundary, and the render-target v runs down. static.mjs runs this file. Usage: node tests/crowd_imp.check.mjs */
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_EX, IMP_STAND_HOT, IMP_EASE, IMP_SWAY, IMP_VIEW_HOLD, atlasSize, atlasCell, viewIndex, viewHold, fanVariant, fanPose, easeExcite, fanSway, rtV, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx, fanWeight, crowdOrder, FAN_NEAR, FAN_FAR, FAN_FAR_W, CARD_CUT, crowdCastsShadow } from '../render/park_looks/crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_EX, IMP_STAND_HOT, IMP_EASE, IMP_SWAY, IMP_VIEW_HOLD, atlasSize, atlasCell, viewIndex, viewHold, fanVariant, fanPose, easeExcite, fanSway, rtV, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx, fanWeight, crowdOrder, FAN_NEAR, FAN_FAR, FAN_FAR_W, CARD_CUT, crowdCastsShadow , IMP_SIT2, IMP_SIT2_SHARE, IMP_SIT2_ROW, SIT2_BODY, seatSit2, seatedPose, fanRow } from '../render/park_looks/crowd_imp.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 const near = (a, c, e = 1e-9) => Math.abs(a - c) < e;
@@ -77,7 +77,34 @@ for (let f = 0; f < IMP_FIGS; f++) {
   });
   if (!(top(T[0]) < top(T[1]) && top(T[1]) < top(T[2]))) b(`figure ${f} heights sit ${top(T[0])} stand ${top(T[1])} wave ${top(T[2])}`);
 }
-{ const v = fanVariant(7), c = fanCell(v, 3, -40, 0, 3, 0, .7), e = atlasCell(v.fig, fanPose(v, .7), viewIndex(3, -40, 0, 3, 0)); if (c[0] !== e[0] || c[1] !== e[1]) b('fanCell disagrees with atlasCell'); }
+for (const [i, x, z, ex] of [[7, 3, -40, .7], [7, 3, -40, 0], [11, -20.5, -61.2, 0], [12, 44, 9.3, 1]]) { const v = fanVariant(i), c = fanCell(v, x, z, 0, x, 0, ex), e = atlasCell(v.fig, fanRow(v, x, z, ex), viewIndex(x, z, 0, x, 0)); if (c[0] !== e[0] || c[1] !== e[1]) b(`fanCell disagrees with atlasCell (fan ${i})`); }
+/* #1709 (#1674 item 3): seated poses by seat hash. A stand section of SECTION neighbouring seats shows at least POSES_MIN seated poses and
+ * no pose takes more than POSE_MAX_SHARE of it; the pose is the seat's (not the list index's), fixed, and standing / waving is untouched. */
+let poseStat = '';
+{ const SECTION = 200, POSES_MIN = 4, POSE_MAX_SHARE = .65;
+  if (IMP_SIT2.length !== IMP_FIGS || new Set(IMP_SIT2).size < 3 || IMP_SIT2.some(n => !SIT2_BODY[n] || n === IMP_POSES[0])) b(`IMP_SIT2 ${IMP_SIT2}`);
+  if (IMP_POSES[IMP_SIT2_ROW] !== 'sit2' || IMP_POSES.indexOf('stand') !== 1 || IMP_POSES.indexOf('wave') !== 2) b(`IMP_POSES ${IMP_POSES}: fanPose's stand / wave rows moved`);
+  let alt = 0, worstN = 99, worstShare = 0; const all = new Set();
+  for (let s0 = 0; s0 + SECTION <= N; s0 += SECTION) { const cnt = {};
+    for (let i = s0; i < s0 + SECTION; i++) { const x = S[i * 6], z = S[i * 6 + 2], v = fanVariant(i), nm = seatedPose(v, x, z); cnt[nm] = (cnt[nm] || 0) + 1; all.add(nm);
+      const row = fanRow(v, x, z, 0); if (row !== (seatSit2(x, z) ? IMP_SIT2_ROW : 0)) b(`fan ${i} at rest shows row ${row}`); if (row) alt++;
+      if (seatedPose(v, x, z) !== nm || fanRow(fanVariant(i + 1), x, z, 0) !== row) b(`fan ${i}: the seated pose is not the seat's own`);
+      for (const ex of [.5, .8, 1]) { const p = fanPose(v, ex); if (p && fanRow(v, x, z, ex) !== p) b(`fan ${i} standing at ex ${ex} shows row ${fanRow(v, x, z, ex)}`); } }
+    const k = Object.keys(cnt).length, top1 = Math.max(...Object.values(cnt)) / SECTION; worstN = Math.min(worstN, k); worstShare = Math.max(worstShare, top1);
+    if (k < POSES_MIN) b(`section at seat ${s0}: ${k} seated poses (${Object.keys(cnt)}), want >= ${POSES_MIN}`);
+    if (top1 > POSE_MAX_SHARE) b(`section at seat ${s0}: one pose takes ${(100 * top1).toFixed(0)}% (> ${100 * POSE_MAX_SHARE})`); }
+  const full = Math.floor(N / SECTION) * SECTION;
+  if (Math.abs(alt / full - IMP_SIT2_SHARE) > .03) b(`second seated pose on ${(100 * alt / full).toFixed(1)}% of seats, want ~${100 * IMP_SIT2_SHARE}`);
+  if (all.size !== new Set(IMP_SIT2).size + 1) b(`park shows ${all.size} seated poses`);
+  /* the bodies: a second pose is seated (same chair, soles on the floor), lower than standing, really a different pose, hands inside the half card */
+  for (let f = 0; f < IMP_FIGS; f++) { const s0 = bodyPose(f, 0), s2 = bodyPose(f, IMP_SIT2_ROW), st = bodyPose(f, 1);
+    if (s2.drop !== s0.drop || s2.leg[0] !== s0.leg[0] || s2.leg[1] !== s0.leg[1]) b(`figure ${f}: second seated pose is not on the chair`);
+    if (!(bodyTop(f, IMP_SIT2_ROW) < bodyTop(f, 1))) b(`figure ${f}: second seated pose as tall as standing`);
+    if (JSON.stringify(s2.arms) === JSON.stringify(s0.arms) && s2.trunk === s0.trunk) b(`figure ${f}: second seated pose equals the first`);
+    if (st.trunk !== 0 || st.neck !== 0 || s0.trunk !== 0) b(`figure ${f}: sit / stand lean`);
+    if (!(Math.abs(s2.trunk) <= .6) || s2.arms.some(a => !(a[1] > .3 && a[1] <= 1) || !(Math.abs(a[2] || 0) <= .9))) b(`figure ${f}: second seated pose out of range`);
+    if (JSON.stringify(figureParts(f, IMP_SIT2_ROW)) === JSON.stringify(figureParts(f, 0))) b(`box figure ${f}: second seated pose equals the first`); }
+  poseStat = `, seated poses per ${SECTION}-seat section >= ${worstN} (top pose <= ${(100 * worstShare).toFixed(0)}%)`; }
 /* part 8: play.html's fan list -> card layout in the same order (a tier prefix of people = a prefix of cards); sky gain */
 { const ppl = [{ wx: 1, wy: 2, wz: -30, ry: .5, k: 1.04, shirt: 0xc8102e }, { wx: -4, wy: 6.5, wz: -41, ry: -2, k: .97, shirt: 0xffffff }], { A: GA, hex } = gameFans(ppl);
   if (GA.length !== 12 || hex.length !== 2) b(`gameFans sizes ${GA.length} / ${hex.length}`);
@@ -116,4 +143,4 @@ for (const t of [1, 2, 3]) if (crowdCastsShadow(t, true)) b(`tier ${t} crowd cas
 for (const t of [0, 1, 2, 3]) if (crowdCastsShadow(t, false)) b(`tier ${t} crowd casts with the shadow pass off`);
 if (!(CARD_CUT > 0 && CARD_CUT < 1)) b(`CARD_CUT ${CARD_CUT}`);
 if (bad.length) { console.error('crowd_imp.check FAILED:\n' + bad.join('\n')); process.exit(1); }
-console.log(`crowd_imp.check ok: atlas ${A.w}x${A.h}, phone gutter ${bleedPx(IMP_CELL_PHONE).toFixed(1)} px, stand ${(100 * q).toFixed(1)}% quiet / ${(100 * h).toFixed(1)}% excited, no change at rest, ${(100 * front / N).toFixed(0)}% fronts at home, far stands keep ${(100 * farKeep).toFixed(0)}% at density .35`);
+console.log(`crowd_imp.check ok: atlas ${A.w}x${A.h}, phone gutter ${bleedPx(IMP_CELL_PHONE).toFixed(1)} px, stand ${(100 * q).toFixed(1)}% quiet / ${(100 * h).toFixed(1)}% excited, no change at rest, ${(100 * front / N).toFixed(0)}% fronts at home, far stands keep ${(100 * farKeep).toFixed(0)}% at density .35${poseStat}`);

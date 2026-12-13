@@ -1,3 +1,4 @@
+import { seatHash } from '../crowd_look.js';
 /* render/park_looks/crowd_imp.js: the plan for the impostor crowd (#1421 D). Pure (no three.js, no DOM), so a check can run it.
  * A few seated figures in plain clothes are baked (at load, from the same body as the players) into one atlas: a column per view
  * angle around the fan, a row per figure and pose. Each fan in crowd_seats.js becomes one camera-facing card that reads its cell.
@@ -5,7 +6,7 @@
  * This file: atlas layout, which view a camera sees, a fan's fixed variant and its pose for an excitement. Wiring into look_b1.js is the next part. */
 export const IMP_VIEWS = 8;                         /* views around the fan; view 0 = seen from straight in front */
 export const IMP_FIGS = 4;                          /* figure variants (build, clothes cut) */
-export const IMP_POSES = ['sit', 'stand', 'wave'];
+export const IMP_POSES = ['sit', 'stand', 'wave', 'sit2'];   /* atlas rows per figure; 'sit2' (#1709) = that figure's second seated pose, IMP_SIT2 */
 export const IMP_CELL = [64, 112], IMP_CELL_PHONE = [32, 56];  /* cell size in px (w, h); the phone step halves it; aspect = cardSpan() */
 /* Part 14 (owner 12-08 08:48: 「他們可以晃動但不要跳來跳去」): at rest nobody changes pose; fans only sway (crowd_cards.js shader,
  * IMP_SWAY m at the head, period IMP_SWAY_T s, own phase). Standing / waving follows excitement only: a fan stands while the eased
@@ -15,6 +16,17 @@ export const IMP_CELL = [64, 112], IMP_CELL_PHONE = [32, 56];  /* cell size in p
  * view step past the boundary (a drifting or shaking camera no longer flips cards back and forth). */
 export const IMP_STAND_EX = .3, IMP_STAND_HOT = .35, IMP_WAVE_SHARE = .4, IMP_EASE = 1, IMP_VIEW_HOLD = .2;
 export const IMP_SWAY = .04, IMP_SWAY_T = [3, 6];
+/* #1709 (#1674 item 3, owner 12-13: every fan sat upright with his hands on his lap): each figure has a second seated pose, and
+ * IMP_SIT2_SHARE of the seats use it, picked by the seat's world position (crowd_look.js seatHash: same park, same crowd, no Math.random).
+ * With the 4 figures that is 5 seated poses in a stand ('sit' + IMP_SIT2) and 8 seated silhouettes. One more atlas row per figure (16 rows,
+ * 1792 px of the 2048 cap); no per-frame cost: the row is picked with the cell, as before. Standing / waving on excitement is unchanged. */
+export const IMP_SIT2 = ['chin', 'lean', 'cross', 'back'];   /* per figure: hand to the mouth, leaning forward on the knees, arms crossed, slouched back */
+export const IMP_SIT2_SHARE = .5, IMP_SIT2_ROW = 3, SIT2_HASH_K = 31;
+export function seatSit2(x, z) { return seatHash(x, z, SIT2_HASH_K) < IMP_SIT2_SHARE; }
+/* name of the seated pose of fan variant v on the seat at (x, z) */
+export function seatedPose(v, x, z) { return seatSit2(x, z) ? IMP_SIT2[v.fig] : IMP_POSES[0]; }
+/* atlas row pose (index into IMP_POSES) the fan shows: fanPose's stand / wave, else his own seated pose */
+export function fanRow(v, x, z, ex = 0) { const p = fanPose(v, ex); return p === 0 && seatSit2(x, z) ? IMP_SIT2_ROW : p; }
 const TAU = Math.PI * 2;
 const hash = (i, s) => { let h = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(s, 0xc2b2ae35); h = Math.imul(h ^ h >>> 13, 0x27d4eb2f); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
 const wrap = a => a - TAU * Math.floor((a + Math.PI) / TAU);
@@ -79,18 +91,20 @@ export function bleedPx(cell = IMP_CELL) {
   let top = 0; for (let f = 0; f < IMP_FIGS; f++) for (let p = 0; p < IMP_POSES.length; p++) top = Math.max(top, bodyTop(f, p));
   return (IMP_FOOT + IMP_CARD[1] - top) * cell[1] / cardSpan()[1];
 }
+const BOX_LEAN = .4, BOX_BACK = .22;                 /* box figures: torso tilt (rad) of the 'lean' and 'back' seated poses */
 const SEAT_Y = .35, SKIN_I = [0, 2, 1, 3];          /* seat surface above the row floor (the capsule crowd's torso bottom was .31) */
 /* Plain-clothes figure fig in pose p as boxes and balls in the fan's local frame (front = +z, metres, y up from the seat plane).
  * Part: { k: 'box' | 'ball', m: 'shirt' | 'pants' | 'skin' | 'hair' | 'shoe', c: [x, y, z], s: [w, h, d] (ball: s[0] = r), rx: x tilt rad }.
  * The baker turns each into a mesh; 'shirt' is drawn white and also marks the shirt mask (the card tints it per fan). */
 export function figureParts(fig, p) {
   const wide = [1, 1.12, .92, 1.25][fig], cap = fig === 1, long = fig === 2, out = [], P = (k, m, c, s, rx = 0) => out.push({ k, m, c, s, rx });
-  const sit = p === 0, hipY = sit ? SEAT_Y + .08 : .86, tw = .34 * wide, td = .2 * wide, th = .5, neck = hipY + th;
-  P('box', 'shirt', [0, hipY + th / 2, sit ? -.02 : 0], [tw, th, td], sit ? -.08 : 0);                 /* torso */
-  P('ball', 'skin', [0, neck + .14, sit ? .01 : 0], [.105]);                                           /* head */
-  P('ball', 'hair', [0, neck + .18, sit ? -.01 : -.02], [.1]);                                         /* hair cap (behind / over the face) */
-  if (cap) P('box', 'shirt', [0, neck + .25, .05], [.2, .05, .22]);                                    /* ball cap, in the shirt colour */
-  if (long) P('box', 'hair', [0, neck + .06, -.07], [.2, .2, .06]);                                    /* long hair down the back */
+  const sit = p === 0 || p === IMP_SIT2_ROW, alt = p === IMP_SIT2_ROW ? IMP_SIT2[fig] : '', hipY = sit ? SEAT_Y + .08 : .86, tw = .34 * wide, td = .2 * wide, th = .5;
+  const tilt = alt === 'lean' ? BOX_LEAN : alt === 'back' ? -BOX_BACK : sit ? -.08 : 0, hz = Math.sin(tilt) * th, neck = hipY + Math.cos(tilt) * th;   /* #1709: the torso tips about the hip; head and shoulders go with it */
+  P('box', 'shirt', [0, hipY + Math.cos(tilt) * th / 2, hz / 2 + (sit && !alt ? -.02 : 0)], [tw, th, td], tilt);   /* torso */
+  P('ball', 'skin', [0, neck + .14, hz + (sit ? .01 : 0)], [.105]);                                    /* head */
+  P('ball', 'hair', [0, neck + .18, hz + (sit ? -.01 : -.02)], [.1]);                                  /* hair cap (behind / over the face) */
+  if (cap) P('box', 'shirt', [0, neck + .25, hz + .05], [.2, .05, .22]);                               /* ball cap, in the shirt colour */
+  if (long) P('box', 'hair', [0, neck + .06, hz - .07], [.2, .2, .06]);                                /* long hair down the back */
   for (const s of [-1, 1]) {
     const lx = s * .1 * wide;
     if (sit) {
@@ -103,6 +117,9 @@ export function figureParts(fig, p) {
     }
     const shX = s * (tw / 2 + .05), wave = p === 2 && s > 0;     /* wave: the right arm up */
     if (wave) { P('box', 'shirt', [shX, neck + .12, 0], [.1, .26, .1]); P('box', 'skin', [shX + s * .02, neck + .38, 0], [.08, .26, .08]); }
+    else if (alt === 'cross') { P('box', 'shirt', [shX, neck - .14, 0], [.1, .26, .1]); P('box', 'skin', [s * .04, neck - .24 - s * .03, td / 2 + .05], [tw * .8, .08, .08]); }   /* forearms across the chest */
+    else if (alt === 'chin' && s > 0) { P('box', 'shirt', [shX, neck - .14, .04], [.1, .26, .1]); P('box', 'skin', [shX * .5, neck - .04, .12], [.08, .24, .08]); }       /* one forearm up, hand at the mouth */
+    else if (alt === 'lean') { P('box', 'shirt', [shX, neck - .14, hz], [.1, .26, .1]); P('box', 'skin', [shX * .8, SEAT_Y + .12, .3], [.08, .08, .2]); }                 /* forearms on the knees */
     else if (sit) { P('box', 'shirt', [shX, neck - .14, 0], [.1, .26, .1]); P('box', 'skin', [shX * .8, SEAT_Y + .16, .14], [.08, .08, .26]); }
     else { P('box', 'shirt', [shX, neck - .14, 0], [.1, .26, .1]); P('box', 'skin', [shX, neck - .4, 0], [.08, .28, .08]); }
   }
@@ -112,7 +129,7 @@ export function figureParts(fig, p) {
 /* The atlas cell a fan shows: view from the camera (held, viewHold), row from its variant and pose. Returns [u0, v0, view]
  * (cell size = 1 / atlasSize cols, rows); pass the view back as prev next time. */
 export function fanCell(v, x, z, yaw, cx, cz, ex, prev = -1) {
-  const view = viewHold(prev, x, z, yaw, cx, cz), c = atlasCell(v.fig, fanPose(v, ex), view);
+  const view = viewHold(prev, x, z, yaw, cx, cz), c = atlasCell(v.fig, fanRow(v, x, z, ex), view);
   return [c[0], c[1], view];
 }
 /* Part 14 (owner 12-08: the crowd was upside down): three r186 samples a render-target texture with v = 0 at the top of the rendered
@@ -165,13 +182,22 @@ export const BODY = { REF_H: 1.86, HIP_Y: .86, THIGH: .40, SHIN: .38, LEG_LEN: .
 export const IMP_BUILDS = ['normal', 'power', 'slim', 'heavy'], IMP_BUILD_H = { normal: 1.82, power: 1.88, slim: 1.78, heavy: 1.85 };
 export const IMP_HEADS = ['none', 'cap', 'none', 'none'];   /* figure 1 wears a ball cap (shirt colour), as the box figure */
 export const SIT_ARM = [-.6, .8], STAND_ARM = [0, 1], WAVE_ARM = [-2.6, .95];   /* [rotation.x, scale.y] */
+/* #1709: the second seated poses on the players' body. arms = [-x arm, +x arm], each [rotation.x, scale.y, rotation.z] (z turns the arm across
+ * the body: > 0 brings the -x arm inward, < 0 the +x arm); trunk = forward lean of the upper body (rad, < 0 = back); head = the neck's own
+ * turn about x, so a fan who leans still looks at the field. */
+export const SIT2_BODY = {
+  chin: { arms: [SIT_ARM, [-2, .45, -.7]], trunk: .12, head: -.05 },                      /* one hand up at the mouth, the other on the lap */
+  lean: { arms: [[-.35, .86, .12], [-.35, .86, -.12]], trunk: .5, head: -.4 },             /* forward, forearms toward the knees */
+  cross: { arms: [[-.62, .72, .7], [-.8, .74, -.66]], trunk: -.04, head: 0 },              /* arms folded over the chest, one a little above the other */
+  back: { arms: [[-.5, .85, .14], [-.5, .85, -.14]], trunk: -.2, head: .14 },              /* slouched back, hands on the thighs */
+};
 export function bodyPose(fig, p) {
-  const B = BODY, build = IMP_BUILDS[fig], k = IMP_BUILD_H[build] / B.REF_H, sit = p === 0;
+  const B = BODY, build = IMP_BUILDS[fig], k = IMP_BUILD_H[build] / B.REF_H, alt = p === IMP_SIT2_ROW ? SIT2_BODY[IMP_SIT2[fig]] : null, sit = p === 0 || !!alt;
   const ankle = Math.hypot(B.THIGH, B.SHIN);
   const leg = sit ? [-Math.atan2(B.THIGH, B.SHIN), (ankle + B.FOOT_H) / B.LEG_LEN] : [0, 1];
   const drop = sit ? B.HIP_Y - B.SHIN - B.FOOT_H : 0;      /* body units; the baker moves the figure down by drop * k */
-  const arms = [sit ? SIT_ARM : STAND_ARM, p === 2 ? WAVE_ARM : sit ? SIT_ARM : STAND_ARM];
-  return { build, head: IMP_HEADS[fig], k, leg, arms, drop };
+  const arms = alt ? alt.arms : [sit ? SIT_ARM : STAND_ARM, p === 2 ? WAVE_ARM : sit ? SIT_ARM : STAND_ARM];
+  return { build, head: IMP_HEADS[fig], k, leg, arms, drop, trunk: alt ? alt.trunk : 0, neck: alt ? alt.head : 0 };
 }
 /* Highest point of a posed body (m above the row floor): head top, or the raised hand's tip (arm length x scale.y along the arm line). */
 export function bodyTop(fig, p) {
