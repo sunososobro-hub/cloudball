@@ -10,12 +10,9 @@
 - Set `blocking: true` only when the rule's baseline on dev is clean (fail 0, or share >= min); never loosen a limit to get there.
 ## Next
 - #1621 (d2) one ball path module: sample fly-ball frames too (today only grounders, rolls, ground-rule and dropped-fly balls are pure).
-- #1620 (d1) attention point: fans_face_ball reads the blended facing; add the non-acting fielder / umpire share against their limits.
 - walk_on_off: inning-break / opening jogs need `game.js brkSwap` (path, `JOG_SPEED`, `BRK_ON_AT`) moved into `render/brkjog.js` first.
 - Still unmeasured from #1622: feet sliding per step, ball inside a body (bat boy trip: blocking in `tests/batboy.check.mjs`). Three rule slots left.
 - #1620 (d1) attention point: add the non-acting fielder / umpire share against their limits (`gazeWant(...).within`).
-- walk_on_off: add the defensive replacement (`dsJog`, needs the lineup's position), bat boy, catcher visit, inning-break jogs (`brkjog`).
-- Still unmeasured from #1622: feet sliding per step, ball inside a body. Three rule slots are left under the cap.
 ## Traps
 - fans_face_ball reads the facing the crowd cards show (`render/attention.js` gazeYaw, #1620 part 1): 67.1% -> 99.8%. It measures the card's yaw against the drawn ball, not a GPU frame; `?off=attn` is the old row-front crowd.
 - walk_on_off fails 8 on dev: the locked game's CHG frames are 14 s (old engine), `newAt` starts at 14 s, so the reliever pops onto the rubber (#611).
