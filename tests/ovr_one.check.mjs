@@ -5,6 +5,7 @@
  *   - his own row in GET /api/guild (member list / batting order) shows another overall than his card, or the 友誼賽 member text carries another one;
  *   - GET /api/guilds/export (what the nightly games and the 預測 rebuild read) carries another one, or a guildless player's `free` entry does;
  *   - the stored column or an ability sort column (a_<key>) is not the card's number, or a second read writes again / changes the number;
+ *   - a guild page read writes the player JSON (a checkpoint belongs to the card read; tests that move the clock by hand rely on it);
  *   - nobody in the set has grown (the check would prove nothing), no 二軍 player or no pitcher is in the set, or the checkpoint path (> CKPT_EVERY
  *     days) and the plain follow path (< CKPT_EVERY days) are not both walked.
  * Usage: node tests/ovr_one.check.mjs */
@@ -59,13 +60,15 @@ const exportAll = async () => {
   return pages;
 };
 
-const SET = [await fan(BAT, 20), await fan(PIT, 12), await fan(BAT, CKPT_EVERY + 15), await fan(BAT, 0), await fan(BAT, 17, true), await fan(PIT, 9)];
+/* even index = the card is read first, odd = the guild page first; one player past a checkpoint on each side */
+const SET = [await fan(BAT, 20), await fan(PIT, 12), await fan(BAT, CKPT_EVERY + 15), await fan(BAT, CKPT_EVERY + 4), await fan(BAT, 17, true), await fan(PIT, 9), await fan(BAT, 0)];
 let grown = 0, second = 0, pits = 0, followed = 0, ckpts = 0;
 for (const [i, f] of SET.entries()) {
   const before = col(f), tag = `${before.name} (${before.kind}, ${f.days} days${f.leave ? ', no guild' : ''})`;
   /* odd ones open the guild page first, even ones the card first: either way every reader must end on the card's number */
   const first = i % 2 ? await call(guild.mine, { method: 'GET', k: f.k }) : await call(agents.mine, { method: 'GET', k: f.k });
   is(`${tag}: first read`, first, 200);
+  if (i % 2 && sql.prepare('SELECT player FROM players WHERE agent_id = ?').get(f.id).player !== before.player) bad(`${tag}: GET /api/guild wrote the player JSON`);
   const card = await call(agents.mine, { method: 'GET', k: f.k }), g = await call(guild.mine, { method: 'GET', k: f.k });
   is(`${tag}: card`, card, 200); is(`${tag}: guild`, g, 200);
   const ovr = card.body && card.body.player && card.body.player.ovr;
@@ -74,7 +77,7 @@ for (const [i, f] of SET.entries()) {
   if (ovr !== before.ovr) grown++;
   if (card.body.player.player.place === DEFAULT_PLACE && DEFAULT_PLACE === 'second') second++;
   if (before.kind === 'pit') pits++;
-  if (f.days > CKPT_EVERY) ckpts++; else if (ovr !== before.ovr) followed++;
+  if (f.days > CKPT_EVERY) ckpts += i % 2 ? 10 : 1; else if (ovr !== before.ovr) followed++;
   const now = col(f);
   if (now.ovr !== ovr) bad(`${tag}: stored overall ${now.ovr}, the card shows ${ovr} (was ${before.ovr})`);
   const sortCol = before.kind === 'pit' ? ['a_stuff', 'stuff'] : ['a_con', 'con'];
@@ -107,7 +110,7 @@ if (grown < 3) bad(`only ${grown} of ${SET.length} players grew: the check prove
 if (!second) bad('no 二軍 player in the set');
 if (!pits) bad('no pitcher in the set');
 if (!followed) bad(`no player under ${CKPT_EVERY} days moved his overall: the follow write was not walked`);
-if (!ckpts) bad('no player past a checkpoint in the set');
+if (ckpts < 11) bad('the set needs a player past a checkpoint read card-first and one read guild-first');
 
 if (problems.length) { console.error(`ovr_one check FAILED: ${problems.length} problem(s)\n- ${problems.join('\n- ')}`); process.exit(1); }
-console.log(`ovr_one ok: ${SET.length} players (${grown} grown, ${second} 二軍, ${pits} pitchers, ${followed} by the follow write, ${ckpts} past a checkpoint): card = guild list = 友誼賽 text = export = stored column`);
+console.log(`ovr_one ok: ${SET.length} players (${grown} grown, ${second} 二軍, ${pits} pitchers, ${followed} by the follow write, ${ckpts % 10 + Math.floor(ckpts / 10)} past a checkpoint): card = guild list = 友誼賽 text = export = stored column`);

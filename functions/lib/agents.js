@@ -318,15 +318,18 @@ const publicRow = (r, now = Date.now(), saves = [], played = null) => {
   return { id: r.pid, name: r.name, kind: r.kind, ovr: g.ratings.ovr, player: g.player, ratings: g.ratings, created: r.created_at, free: !!r.free, ...(r.seated ? { seated: true } : {}) };   /* #1040: seated = a 系統 filler already signed by a guild */
 };
 
-/* #1635: bring one fan's stored overall to what his card shows right now (the same publicRow read as GET /api/player, the same 比賽經驗 map), before a
+/* #1635: bring one fan's stored overall to what his card shows right now (the same growth read as GET /api/player, the same 比賽經驗 map), before a
  * reader of the column answers him: GET /api/guild calls it for the viewer, so his row in the member list, the batting order and the 友誼賽 link carry the
- * number on his card. One row read; a write only on the day his overall moved. Returns that overall (null: no player). */
+ * number on his card. One row read; one small column write only on the day his overall moved. It never writes the player JSON: a checkpoint that is due
+ * stays for his next card read, and a row still without its roll secret (#1092) is left alone (the secret this read would mint is thrown away, so its
+ * number is not his). Returns the overall now stored (null: no player). */
 export const followOvr = async (db, agentId, guildId, getJson, now = Date.now()) => {
   const r = await db.prepare('SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id = ?1').bind(agentId).first();
   if (!r) return null;
-  const saves = [], row = publicRow(r, now, saves, guildId ? await guildPlayed(guildId, r, getJson) : null);
-  if (saves.length) await db.batch(saves.map(x => saveStep(db, x)));
-  return row.ovr;
+  const s = grow(r, now, guildId ? await guildPlayed(guildId, r, getJson) : null).save;
+  if (!s || s.mint || s.ovr === r.ovr) return r.ovr;
+  await saveStep(db, { pid: r.pid, ovr: s.ovr, abils: s.abils, was: r.ovr, follow: true }).run();
+  return s.ovr;
 };
 
 /* #628 part 2 / #807: the daily sweep of inactive fans. Every fan player whose agent made no keyed call for INACTIVE_DAYS (no row in agent_seen:
