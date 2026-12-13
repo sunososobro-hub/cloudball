@@ -4,10 +4,13 @@
  *   - the card of a game kept at 開始 (stored, read back, never watched) is not the card of the same game played to the end: score, verdict, his line,
  *     the pick's verdict, the growth number (a hit's oddsOf(pay(p)), a miss +0.0, no pick NO_PICK_GAIN), or two reads give other bytes,
  *   - a game that did not count shows a growth number, the turns line is drawn for another day or is not the caller's number,
- *   - a playerless 領隊 is shown growth, or the card / rows do not link the game.
+ *   - a playerless 領隊 is shown growth, or the card / rows do not link the game,
+ *   - (#1634 part 5) the last-friendly record of a game with no pick, or one never watched, does not give 我的's 上一場 tile the card's score,
+ *     opponent and his line, does not survive storage, keeps bad text, or loses to an older 球團 night / to the older finished pick.
  * Usage: node tests/friendly_log.check.mjs */
 import * as engine from '../engine/index.js';
-import { LOG_KEY, LOG_KEEP, readLog, keepGame, batText, pitText, cardOf, rowText, resultCard, logList } from '../ui/friendly_log.js';
+import { LOG_KEY, LOG_KEEP, LAST_KEY, readLog, keepGame, batText, pitText, cardOf, rowText, resultCard, logList, lastFriendly, readLast } from '../ui/friendly_log.js';
+import { summaryOf, summaryHtml, SUM_LABEL } from '../ui/site/me_summary.js';
 import { friendlyResultAt } from '../league/friendly_result.js';
 import { friendlyLink } from '../league/friendly_link.js';
 import { freeGuildId, freeView } from '../league/friendly_free.js';
@@ -121,6 +124,32 @@ if (!hits || !misses || none !== 10) fail(`too few judged cards: ${hits} hit, ${
   if (all(resultCard(doc, { ...card, gain: '', turns: '' }, s.link)).some(n => n.tag === 'p' && n.textContent === '' && !n.kids.length)) fail('an empty line is drawn');
   const ul = logList(doc, [{ text: 'a', href: s.link }, { text: 'b', href: p.link }]);
   if (ul.kids.length !== 2 || ul.kids[1].kids[0].attrs.href !== p.link || !ul.kids[0].textContent.startsWith('a')) fail('the rows do not link their games');
+}
+
+/* 5. 我的 上一場 (#1634 part 5): any 友誼賽 read back, no pick and never watched included, is his last game */
+{
+  const me = { name: '測試員', role: 'B', pos: 'SS', age: 20, overall: 65, tier: 2, team: null, place: 'second', lift: 0 }, players = { me };
+  for (const [i, pk] of [[3, null], [4, { id: 'win', p: 0.5, label: '勝' }]]) {
+    const s = started('bat', 'SS', i, pk), entry = keepGame([], { link: s.link, opp: s.opp, label: pk ? pk.label : '', day: DAY, n: 1, of: OF })[0];
+    const r = await read(entry.link), card = cardOf(entry, r, { today: DAY }), rec = readLast(JSON.stringify(lastFriendly(entry, r)));
+    if (!rec) { fail(`${s.link}: no last-friendly record`); continue; }
+    const last = summaryOf({ players, today: DAY, nights: [], lastFriendly: rec }, 'me').last;
+    if (!last || last.kind !== 'friendly' || `${last.mine} : ${last.theirs}` !== card.score || last.opp !== s.opp || `${s.name}　${last.line}` !== card.line || last.date !== '12/13') fail(`${s.link}: 上一場 ${JSON.stringify(last)} is not the card ${card.score} / ${card.line}`);
+    const h = summaryHtml({ players }, summaryOf({ players, today: DAY, lastFriendly: rec }, 'me'));
+    if (h.includes(SUM_LABEL.noGame) || !h.includes(card.score) || !h.includes(SUM_LABEL.friendly) || !h.includes(s.opp)) fail(`${s.link}: the tile still says ${SUM_LABEL.noGame} or misses the score / opponent`);
+    const older = { id: 'win', hit: true, mine: 99, theirs: 0 };
+    if (summaryOf({ players, today: DAY, lastFriendly: rec, lastPick: older }, 'me').last.mine === 99) fail('an older finished pick beats the newest 友誼賽 read back');
+    const G = { id: 'gx', name: '球團' }, nights = d => [{ date: d, games: [{ home: 'gx', away: 'gy', score: [1, 2] }] }];
+    if (summaryOf({ players, myGuild: G, today: DAY, nights: nights('2026-12-12'), lastFriendly: rec }, 'me').last.kind !== 'friendly') fail('a 友誼賽 today loses to yesterday\'s 球團 night');
+    if (summaryOf({ players, myGuild: G, today: DAY, nights: nights(DAY), lastFriendly: rec }, 'me').last.kind !== 'guild') fail('the same day\'s 球團 night must stay the last game');
+  }
+  const ok = { link: 'play.html?x=0-1-0-0-1&m=1~b.SS.70.A', mine: 3, theirs: 2, day: DAY, opp: '熊', line: '' };
+  for (const t of [null, '', '{', JSON.stringify({ ...ok, link: 'javascript:alert(1)' }), JSON.stringify({ ...ok, mine: -1 }), JSON.stringify({ ...ok, theirs: 'x' })]) if (readLast(t)) fail(`bad last-friendly text was kept: ${t}`);
+  const odd = readLast(JSON.stringify({ ...ok, day: 'today', opp: 'x'.repeat(99), line: 'y'.repeat(999) }));
+  if (!odd || odd.day !== '' || odd.opp.length > 24 || odd.line.length > 80) fail(`odd last-friendly fields were not cleaned: ${JSON.stringify(odd)}`);
+  if (!LAST_KEY.startsWith('cloudball.') || LAST_KEY.startsWith(LOG_KEY)) fail('LAST_KEY must be under cloudball. and outside the per-guild list keys');
+  const esc = summaryHtml({ players }, summaryOf({ players, today: DAY, lastFriendly: readLast(JSON.stringify({ ...ok, opp: '<b>x</b>', line: '<i>y</i>' })) }, 'me'));
+  if (esc.includes('<b>x</b>') || esc.includes('<i>y</i>')) fail('the opponent / line of the last 友誼賽 are not escaped');
 }
 
 if (bad) { console.error(`friendly_log.check: ${bad} failure(s)`); process.exit(1); }

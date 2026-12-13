@@ -21,6 +21,9 @@ import { ROSTERS } from '../league/players.js';
 /* #1421 part 17: belt loops (render/belt_loops.js, pure layout); ?off=beltloops or setBeltLoops(false) = plain belt as before */
 let LOOPS = null, beltLoopsOn = true; import('./belt_loops.js').then(M => { LOOPS = M }).catch(err => console.warn('belt loops off', err));
 export function setBeltLoops(on) { beltLoopsOn = !!on }
+/* #1678 part 3: six-panel cap crown (render/cap_panels.js); ?off=cappanels or setCapPanels(false) = the smooth dome as before. Set before players are built. */
+let CAPP = null, capPanelsOn = true; import('./cap_panels.js').then(M => { CAPP = M; capGeoCache.clear() }).catch(err => console.warn('cap panels off', err));
+export function setCapPanels(on) { capPanelsOn = !!on; capGeoCache.clear() }
 /* #1516: a skinned body is frustum culled against a sphere that follows its root + pelvis bones (FIG_CULL_R covers a dive or a raised
    bat hand); before, every body drew every pass even off screen (11 material groups = 11 draws each). ?off=figcull or setFigCull(false) = before */
 const FIG_CULL_R = 1.6; let figCullOn = true;
@@ -479,7 +482,7 @@ const CAP_TOP_TAPER = .01;               /* Maximum shrink per layer going up */
 const BRIM_LEN = .07, BRIM_SPAN = 1.02, BRIM_DROP = .26, BRIM_CURVE = .045, BRIM_TH = .006;  /* Visor length, spread angle (rad), downward tilt, side droop, thickness */
 const HELMET_GAP = .02, HELMET_BRIM = .04, HELMET_EAR_DROP = .075;
 const REAL_SH_REACH = .14;               /* Maximum shoulder push toward the target when the hand cannot reach (the far hand on a two-handed bat grip) */
-const CAP_SEG = 40;                      /* Cap shell segments around (segment 0 = straight ahead) */
+const CAP_SEG = 48;                      /* Cap shell segments around (segment 0 = straight ahead; a multiple of 6 so every panel seam is a vertex column) */
 const R_SLOTS = ['jersey', 'pants', 'skin', 'dark', 'sock', 'hair', 'eyeWhite', 'iris', 'trim', 'belt', 'sole'];
 /* #1421 part 10 (B, cleats): the shoe's bottom band (dark triangles whose centre is below CLEAT.soleY, about the outsole and spike plate) is its own
  * slot in a light rubber colour, so from the broadcast shot the shoe reads as a cleat with a pale sole, not a black lump. One shared material;
@@ -1183,7 +1186,7 @@ function fitCapGeometry(A, kind) {
   for (let r = 0; r <= RING; r++) {
     const h = Math.sin(r / RING * Math.PI / 2) * .985;
     for (let j = 0; j < SEG; j++) {
-      const th = j / SEG * 2 * Math.PI, [u, v] = rAt(th, h), k = growAt(th, h), b = band(th);
+      const th = j / SEG * 2 * Math.PI, [u, v] = rAt(th, h), k = growAt(th, h) * (1 + (CAPP && capPanelsOn && !helmet ? CAPP.capPanelPuff(th, h) : 0)), b = band(th);
       pos.push(cx + u * k - N[0], b + (topY - b) * h - N[1], cz + v * k - N[2]);
     }
   }
