@@ -2321,7 +2321,7 @@ function poseScene(e,u,dt,ei){
         else if(tp&&u2<touch3){f.noAnim=u2>=touch3-.15;gloveTo(f,1,null)}/* #775: runs to third with the ball in the glove */
         else throwPose(f,tp?u2-touch3:u2-catchT,TH.xfer,tgtF)}}
     const BK=FREACT&&FREACT.backupKey&&!solo&&CV.key&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)?FREACT.backupKey(CV.base):null;/* #1621 part 7: the outfielder behind the base thrown to backs the throw up (display only, added on top of the walk to the next spot) */
-    if(BK&&!busyK(BK)&&fielders[BK].pos&&!fielders[BK].armsHeld){const g=fielders[BK],o=FREACT.backupAt(FREACT.backupPlan(g.pos,PL.stand,CV.spot,FIELD_REACT,a1,e.d-ARRIVE),u2);
+    if(BK&&!busyK(BK)&&fielders[BK].pos&&!fielders[BK].armsHeld){const g=fielders[BK],o=FREACT.backupAt(FREACT.backupPlan(g.pos,PL.stand,CV.spot,FIELD_REACT,a1,e.d-ARRIVE,FREACT.BACKUP_BEHIND[CV.base]),u2);
       if(o){g.g.position.x+=o.dx;g.g.position.z+=o.dz;if(Math.hypot(o.dx,o.dz)>.05)face(g,o.face[0],o.face[1])}}
     function busyK(k){return [p.fielder,CV.key,PV,LT&&LT.key].includes(k)}
     if(FREACT&&u2>0&&u2<catchT&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)){/* #1621 part 2: bystanders (not the fielder, the cover, the pivot man, the second cover): one rule table, display only, back on the spot at catchT */
