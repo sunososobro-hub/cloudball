@@ -5,9 +5,10 @@
  *   shardUrl(season, key)           'league/site/guilds/lines/<season>/<NNN>.json' of that key
  *   memberLine(shard, key)          player_stats tally of his rows (batters), or null when there is none or the shard is bad
  *   pitchLine(shard, key)           pitchTally of his pitching rows (#804 part 5: [night, ...PIT_COLS]), or null
- *   memberText(shard, key)          his line as text (pitching rows first, else batting), or GUILD_NONE */
+ *   memberText(shard, key)          his line as text (pitching rows first, else batting), or GUILD_NONE
+ *   nightLineText(shard, key, night) #1633 part 5: his line of ONE night as text (pitching row first, then batting, joined by a full-width space), '' when he has no row that night */
 import { LINE_COLS, PIT_COLS, GUILD_DIR, shardOf } from './guild_night.js';
-import { tally, lineText, pitchTally, pitchText } from './player_stats.js';
+import { tally, lineText, pitchTally, pitchText, batGameText, pitGameText } from './player_stats.js';
 
 export const GUILD_NONE = '球團賽：還沒出賽。';
 export const memberKey = (guildId, name) => `${guildId}:${name}`;
@@ -25,3 +26,10 @@ export function pitchLine(shard, key) {
   return ok.length ? pitchTally(ok.map(r => [0, ...r])) : null;
 }
 export const memberText = (shard, key) => { const p = pitchLine(shard, key); if (p) return pitchText(p); const l = memberLine(shard, key); return l ? lineText(l) : GUILD_NONE; };
+export function nightLineText(shard, key, night) {
+  const rows = shard && typeof shard === 'object' && Array.isArray(shard[key]) ? shard[key] : [];
+  const mine = rows.filter(r => Array.isArray(r) && r[0] === night && r.every(Number.isInteger));
+  const pit = mine.find(r => r.length === PIT_COLS.length + 1), bat = mine.find(r => r.length === LINE_COLS.length + 1);
+  /* a shard row is [night, ...cols]; the player_stats texts read [season, day, ...cols] */
+  return [pit && pitGameText([0, ...pit]), bat && batGameText([0, ...bat])].filter(Boolean).join('　');
+}
