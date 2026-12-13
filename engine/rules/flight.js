@@ -94,3 +94,15 @@ export function flightAt(fl, t) {
   const mix = A => A[i] + (A[j] - A[i]) * u, h = mix(H);
   return { x: fl.sinS * h + 0, y: mix(Y), z: 0 - fl.cosS * h, h, vh: mix(VH), vy: mix(VY) };
 }
+
+/* #1625 part 2: the launch for a wanted carry. The exit speed that makes the ball first touch the ground `carry` m from home at
+ * launch angle `la` and backspin `spin` (bisection on FLIGHT_EV_LO..FLIGHT_EV_HI, FLIGHT_SOLVE_STEPS halvings: no draw, same input =
+ * same answer); then, if the ball would not clear the wall (a flat or short one), the speed goes up by FLIGHT_EV_NUDGE until it does,
+ * at most FLIGHT_NUDGE_MAX times. Returns the flight of that launch. */
+export function flightForCarry({ la, spin = K.FLIGHT_BACKSPIN_RPM, spray = 0, carry }) {
+  let lo = K.FLIGHT_EV_LO, hi = K.FLIGHT_EV_HI;
+  for (let i = 0; i < K.FLIGHT_SOLVE_STEPS; i++) { const mid = (lo + hi) / 2; if (flightOf({ ev: mid, la, spray, spin }).carry < carry) lo = mid; else hi = mid; }
+  let ev = hi, fl = flightOf({ ev, la, spray, spin });
+  for (let n = 0; n < K.FLIGHT_NUDGE_MAX && !fl.over; n++) { ev += K.FLIGHT_EV_NUDGE; fl = flightOf({ ev, la, spray, spin }); }
+  return fl;
+}

@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.48';
+export const ENGINE_VERSION = '0.4.49';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -706,3 +706,17 @@ export const FAIR_DEG = 45;               /* the foul lines, degrees either side
 export const FLIGHT_WALL_H = 3;
 export const FLIGHT_WALL_E = 0.3;
 export const FLIGHT_MAX_T = 40;           /* s: the integration stops here whatever happens (a ball is at rest long before) */
+
+/* #1625 part 2: a home run is one launch. Its carry is the same draw and pow rule as before (FB_HR_DIST, #1100); the launch angle and
+ * the backspin come from the two draws that used to give hang and apex (the same number of draws, so R keeps its sequence and every
+ * result is unchanged), and `flightForCarry` finds the exit speed; hang, apex and distance are then what that flight gives.
+ * Launch angle of a home run 22 to 34 deg (Statcast: home runs average about 28 deg, 20 to 40 deg), backspin 1500 to 2500 rpm (the
+ * range of estimates for a fly ball, see FLIGHT_BACKSPIN_RPM); both are estimates. The speed bounds are 30 to 55 m/s (67 to 123 mph);
+ * the fastest batted balls are about 120 mph. */
+export const HR_LAUNCH_LA = [22, 12];
+export const HR_LAUNCH_SPIN = [1500, 1000];
+export const FLIGHT_EV_LO = 30;
+export const FLIGHT_EV_HI = 55;
+export const FLIGHT_SOLVE_STEPS = 14;
+export const FLIGHT_EV_NUDGE = 0.5;
+export const FLIGHT_NUDGE_MAX = 20;

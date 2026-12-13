@@ -24,3 +24,13 @@
 .obar,.abar{display:block;height:12px;background:var(--track);border-radius:3px;overflow:hidden}.abar{height:8px;background:var(--track2)}.obar i,.abar i{display:block;height:100%;background:var(--field);border-radius:3px}
 .bc-abil{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}.bc-abil li{display:grid;grid-template-columns:3em 1fr 2.2em;align-items:center;gap:10px;font:500 var(--t5)/1 var(--sans);color:var(--soft-ink)}.bc-abil b{font:700 var(--t4)/1 var(--cond);text-align:right;color:var(--ink)}
 .me .more{margin:12px 0}.me .more>summary{min-height:44px;display:flex;align-items:center;font:700 var(--t4)/1 var(--sans);color:var(--field);cursor:pointer;border-top:2px dashed var(--rule)}
+/* #1633 part 1: 今晚 / 上一場 / 成長 on layer one (ui/site/me_summary.js). Three tiles side by side from 560 px, stacked rows below. Tokens only. */
+.me-sum{display:grid;grid-template-columns:1fr;gap:8px;margin:12px 0}
+.ms-tile{display:grid;grid-template-columns:3.2em auto 1fr;align-items:center;gap:4px 10px;background:var(--panel);border:1.5px solid var(--rule);border-radius:var(--r);padding:10px 12px;min-height:44px}
+.ms-tile h3{margin:0;font:700 var(--t5)/1.2 var(--sans);color:var(--soft-ink)}.ms-tile>span,.ms-tile>small{font:500 var(--t5)/1.35 var(--sans);color:var(--ink);min-width:0;overflow-wrap:anywhere}.ms-tile>small{grid-column:2/-1;color:var(--soft-ink)}.ms-tile i{font-style:normal;color:var(--soft-ink)}
+.ms-big{font:700 var(--t2)/1 var(--cond);color:var(--ink)}.ms-off .ms-big{color:var(--soft-ink)}.ms-tile>.ms-big+span{grid-column:3}
+.ms-tile em{font:700 var(--t5)/1 var(--sans);font-style:normal;padding:3px 6px;border-radius:6px;border:1px solid var(--rule);color:var(--soft-ink);justify-self:start}.ms-tile em+span{grid-column:2/-1}
+.ms-res.win{background:var(--field);border-color:var(--field);color:var(--paper)}.ms-res.loss{border-color:var(--err);color:var(--err)}
+.ms-rows{grid-column:2/-1;list-style:none;margin:0;padding:0;display:grid;gap:6px}.ms-rows li{display:grid;grid-template-columns:3.4em 1fr 2.4em;align-items:center;gap:8px;font:500 var(--t5)/1 var(--sans);color:var(--soft-ink)}.ms-rows b{font:700 var(--t4)/1 var(--cond);text-align:right;color:var(--ink)}
+.ms-bar{position:relative;display:block;height:10px;background:var(--track);border-radius:3px}.ms-bar i{display:block;height:100%;background:var(--field);border-radius:3px}.ms-bar u{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--stub);text-decoration:none}
+@media (min-width:560px){.me-sum{grid-template-columns:repeat(3,1fr)}.ms-tile{grid-template-columns:1fr auto;align-content:start}.ms-tile h3{grid-column:1/-1}.ms-tile>span,.ms-tile>small,.ms-tile em+span,.ms-tile>.ms-big+span,.ms-rows{grid-column:1/-1}}

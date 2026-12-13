@@ -1,6 +1,7 @@
 /* 「我的」 tab (was 我的球員; #1392: renamed, the empty state is the create menu 創球員 / 創領隊; MVP: the 創教練 door is hidden (owner 2026-12-06), DOOR_COACH + guild.html#coach stay for later; 創團 = the 創領隊 door -> guild.html) (#335, split in #344): the visitor's own player, looked up by the id the browser remembers. Pure: `view(data, myId)`. */
 import { esc, empty, teamName, pos, abilityText, TIER_LABEL, ABILITY_LABEL, leagueOveralls, badgeOf } from './shared.js';
 import { trainShell, callupText } from './train.js';
+import { OVR_LO, OVR_HI, summaryOf, summaryHtml } from './me_summary.js';
 import { ctaHtml } from '../friendly_cta.js';
 import { lastText } from '../pick_end.js';
 import { PLACE_TEXT, lacksHtml } from '../place_text.js';
@@ -112,7 +113,8 @@ export const lightsRow = p => { if (p.system === true || !('place' in p)) return
 /* #1449 part 2 (F3): the last finished pick, kept by play.html (ui/pick_end.js LAST_PICK_KEY), under the 打友誼賽 button */
 const lastBox = (d, p, id) => { const t = lastText(d.lastPick, p, ABILITY_LABEL, id); return t ? `<p class="last-pick" role="status">${esc(t)}</p>` : ''; };
 /* #1450 part 3: the ball card. 綜合 is one bar on the page scale OVR_LO..OVR_HI (the same 40-80 scale as the 二軍 rows, #1455); each ability is a bar on 1-100. */
-export const OVR_LO = 40, OVR_HI = 80, MORE_LABEL = '細節';
+export { OVR_LO, OVR_HI };   /* the scale lives in me_summary.js (#1633: the 一軍 line bar draws on it too) */
+export const MORE_LABEL = '細節';
 const pctOf = (v, lo, hi) => Math.max(0, Math.min(100, Math.round(100 * (Number(v) - lo) / (hi - lo)))) || 0;
 const abilBars = p => { const e = Object.entries(p.abilities || {}).filter(([k, v]) => Number.isFinite(Number(v)) && k !== 'pot'); return e.length ? `<ul class="bc-abil">${e.map(([k, v]) => `<li><span>${esc(ABILITY_LABEL[k] || k)}</span><span class="abar" role="img" aria-label="${esc(ABILITY_LABEL[k] || k)} ${esc(v)}"><i style="width:${pctOf(v, 0, 100)}%"></i></span><b class="num">${esc(v)}</b></li>`).join('')}</ul>` : ''; };
 const ballCard = (d, p, where) => `<div class="ballcard"><div class="bc-head"><h2>${esc(p.name)}${titleBadge(d, p)}</h2><span class="bc-tag">${pos(p)}　${where}</span></div><div class="bc-ovr"><span>綜合</span><span class="obar" role="img" aria-label="綜合 ${esc(p.overall)}"><i style="width:${pctOf(p.overall, OVR_LO, OVR_HI)}%"></i></span><b class="num">${esc(p.overall)}</b></div>${abilBars(p)}</div>`;
@@ -125,7 +127,8 @@ export function view(d, id, sub) {
   const where = p.team == null ? TIER_LABEL[p.tier === 2 ? 2 : 3] : p.tier === 3 ? TIER_LABEL[3] : `${esc(teamName(d, p.team))}　${esc(TIER_LABEL[p.tier] || '')}`;
   /* #1449 F1 / F2: the first thing under the name is 「打友誼賽」 (the growth path, owner 12-02); the old 訓練 (九宮格) link is gone, #me/train still draws */
   /* #1450 part 3: the ball card is layer one (name, 綜合 drawn on one 40-80 scale, his abilities as bars on 1-100); the numbers table, stats, report and
-   * switch live in layer two (<details>, closed). 打友誼賽 stays right under the card, before the first <dl> (#1449 F1). */
+   * switch live in layer two (<details>, closed). 打友誼賽 stays right under the card, before the first <dl> (#1449 F1).
+   * #1633 part 1: three tiles (今晚 / 上一場 / 成長, ui/site/me_summary.js) close layer one, right under the button and above 細節. */
   const layer2 = `<details class="more"><summary>${MORE_LABEL}</summary><dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd>${lightsRow(p)}<dt aria-label="狀態">🚩</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p, d.rollClips)}${placeBox(p)}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}</details>`;
-  return `<section class="me">${ballCard(d, p, where)}${ctaHtml()}${lastBox(d, p, id)}${revealBox(p, d.rollSeen, d.rollClips)}${layer2}${agentEntry('管理球員')}${guildCard(d.myGuild)}</section>`;
+  return `<section class="me">${ballCard(d, p, where)}${ctaHtml()}${lastBox(d, p, id)}${summaryHtml(d, summaryOf(d, id))}${revealBox(p, d.rollSeen, d.rollClips)}${layer2}${agentEntry('管理球員')}${guildCard(d.myGuild)}</section>`;
 }
