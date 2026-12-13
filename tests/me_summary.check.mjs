@@ -1,0 +1,98 @@
+/* #1633 part 1: the 今晚 / 上一場 / 成長 summary of 「我的」 (ui/site/me_summary.js). Runs `summaryOf` on fixtures and on the published guild night
+ * files, and the real `view` for where the tiles sit. Usage: node tests/me_summary.check.mjs */
+import { readFileSync, readdirSync } from 'node:fs';
+import { summaryOf, summaryHtml, KICKOFF_TEXT, SUM_LABEL, OVR_LO, OVR_HI } from '../ui/site/me_summary.js';
+import { view, MORE_LABEL } from '../ui/site/me.js';
+import { FRIENDLY_HREF } from '../ui/friendly_cta.js';
+import { LIFT_MAX } from '../league/training.js';
+import { weakestAt } from '../league/callup.js';
+
+const problems = [], bad = m => problems.push(m);
+const same = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) bad(`${what}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); };
+const TODAY = '2026-12-13';
+/* 一軍 SS of two teams (the 一軍 line of SS = the weaker one, 68), and the visitor's created SS in 二軍 */
+const players = () => ({
+  s1: { name: '甲', role: 'B', pos: 'SS', age: 27, overall: 68, tier: 1, team: 'pheasants' },
+  s2: { name: '乙', role: 'B', pos: 'SS', age: 28, overall: 74, tier: 1, team: 'owls' },
+  me: { name: '測試員', role: 'B', pos: 'SS', age: 20, overall: 65, tier: 2, team: null, place: 'second', lift: 3, abilities: { con: 60 } },
+});
+const G = { id: 'sys-pheasants', name: '台北房貸帝雉', lead: false };
+const lock = { date: TODAY, guilds: [{ id: 'sys-pheasants', name: '台北房貸帝雉', base: 'pheasants' }, { id: 'abc123abc123', name: '紅雀團', base: 'owls' }], round: 1, pairs: [{ home: 'abc123abc123', away: 'sys-pheasants' }] };
+const night = (date, score) => ({ date, games: [{ home: 'abc123abc123', away: 'sys-pheasants', score }] });
+
+/* state 1: no game yet. A new player with a 球團 seat: tonight at the named kickoff, opponent not guessed; no last game; 汗水 and the line as numbers */
+{ const d = { players: players(), myGuild: G, today: TODAY, nights: [] }, s = summaryOf(d, 'me');
+  same(s.tonight, { kind: 'guild', state: 'wait', time: KICKOFF_TEXT, guild: G.name }, 'no game yet: tonight');
+  same(s.last, null, 'no game yet: last');
+  same(s.growth, { sweat: { n: 3, max: LIFT_MAX }, up: false, line: { pos: 'SS', line: 68, ovr: 65, gap: 3 } }, 'no game yet: growth');
+  if (s.growth.line.line !== weakestAt(d.players, 'SS')) bad('the line is the call-up rule\'s own number');
+  const h = summaryHtml(d, s);
+  for (const t of [SUM_LABEL.tonight, SUM_LABEL.last, SUM_LABEL.growth, KICKOFF_TEXT, G.name, SUM_LABEL.noGame, SUM_LABEL.wait, '+3', '−3']) if (!h.includes(t)) bad(`no game yet: the tiles show ${t}`);
+  if (!h.includes(`style="left:${Math.round(100 * (68 - OVR_LO) / (OVR_HI - OVR_LO))}%"`)) bad('the 一軍 line is a mark on the 綜合 scale'); }
+if (KICKOFF_TEXT !== '20:00') bad(`kickoff reads 20:00 Taipei, got ${KICKOFF_TEXT}`);
+
+/* state 2: played last night (a loss), paired again tonight on the road */
+{ const d = { players: players(), myGuild: G, today: TODAY, lock, nights: [night('2026-12-12', [2, 5])] }, s = summaryOf(d, 'me');
+  same(s.tonight, { kind: 'guild', state: 'set', time: KICKOFF_TEXT, guild: G.name, opp: '紅雀團', home: false }, 'played last night: tonight');
+  same(s.last, { kind: 'guild', mine: 2, theirs: 5, win: false, date: '12/12', opp: '紅雀團' }, 'played last night: last');
+  const h = summaryHtml(d, s);
+  if (!h.includes('2 : 5') || !h.includes(`>${SUM_LABEL.loss}<`) || !h.includes(`${G.name} <i>@</i> 紅雀團`)) bad('played last night: score, 敗 and the road pairing are drawn');
+  /* tonight's game is over: the night file of today */
+  const done = summaryOf({ ...d, nights: [night(TODAY, [4, 3]), ...d.nights] }, 'me');
+  same(done.tonight, { kind: 'guild', state: 'done', time: KICKOFF_TEXT, guild: G.name, opp: '紅雀團', home: false, mine: 4, theirs: 3 }, 'tonight over');
+  same(done.last, { kind: 'guild', mine: 4, theirs: 3, win: true, date: '12/13', opp: '紅雀團' }, 'tonight over: it is the last game');
+  /* the lock pairs others only: his 球團 rests */
+  same(summaryOf({ ...d, lock: { ...lock, pairs: [{ home: 'x', away: 'y' }] } }, 'me').tonight.state, 'rest', 'rest night');
+  /* yesterday's lock says nothing about tonight; a night dated after today is never "last" */
+  same(summaryOf({ ...d, lock: { ...lock, date: '2026-12-12' } }, 'me').tonight.state, 'wait', 'an old lock is not tonight');
+  same(summaryOf({ ...d, nights: [night('2026-12-14', [9, 0])] }, 'me').last, null, 'a later night is not last'); }
+
+/* state 3: promoted (一軍): no line to chase; sent down again: the line is back */
+{ const P = players(); P.me = { ...P.me, tier: 1, overall: 70 };
+  const g = summaryOf({ players: P, myGuild: G, today: TODAY }, 'me').growth;
+  same({ up: g.up, line: g.line }, { up: true, line: null }, 'promoted');
+  if (!summaryHtml({ players: P }, summaryOf({ players: P, myGuild: G, today: TODAY }, 'me')).includes(`>${SUM_LABEL.up}<`)) bad('promoted: the tile says 一軍');
+  P.me = { ...P.me, tier: 2, overall: 68 };
+  same(summaryOf({ players: P, myGuild: G, today: TODAY }, 'me').growth.line, { pos: 'SS', line: 68, ovr: 68, gap: 0 }, 'at the line: gap 0'); }
+
+/* no 球團 seat (自由市場, last game off a team): nothing tonight, said with a lock; the last 友誼賽 of this browser is the last game */
+{ const P = players(); P.me = { ...P.me, tier: 3, place: 'free', offTeam: true };
+  const s = summaryOf({ players: P, today: TODAY, lastPick: { id: 'win', hit: true, mine: 6, theirs: 1 } }, 'me');
+  same(s.tonight, { kind: 'none', why: 'free' }, 'no seat: tonight');
+  same(s.last, { kind: 'friendly', mine: 6, theirs: 1, win: true }, 'no seat: last = the 友誼賽');
+  const h = summaryHtml({ players: P }, s);
+  if (!h.includes(SUM_LABEL.free) || !h.includes(SUM_LABEL.friendly) || !h.includes(`>${SUM_LABEL.win}<`)) bad('no seat: 沒有球團, 友誼賽 and 勝 are drawn'); }
+
+/* a league-roster 一軍 player: his team's pairing tonight and his own newest line with that night's score ([away, home]) */
+{ const trial = { trial: true, seed: 1, start: '2026-12-11', engine: 'x', seasons: 1, nights: [
+    { season: 1, day: 0, phase: 'season', games: [{ home: 'pheasants', away: 'owls', starters: [], score: [1, 3] }] },
+    { season: 1, day: 1, phase: 'season', games: [{ home: 'owls', away: 'pheasants', starters: [], score: [7, 2] }] },
+    { season: 1, day: 2, phase: 'season', games: [{ home: 'pheasants', away: 'owls', starters: [], score: [0, 0] }] }] };
+  const stats = { trial: true, players: { s1: [[1, 0, 4, 4, 1, 0, 0, 0, 0, 0, 0], [1, 1, 5, 4, 2, 0, 0, 1, 1, 0, 0]] }, pitchers: {} };
+  const d = { players: players(), teams: [{ id: 'pheasants', name: '帝雉' }, { id: 'owls', name: '貓頭鷹' }], trial, stats, today: TODAY }, s = summaryOf(d, 's1');
+  same(s.tonight, { kind: 'team', home: 'pheasants', away: 'owls', date: '12-13' }, 'league player: tonight');
+  same(s.last, { kind: 'team', mine: 7, theirs: 2, win: true, date: '12/12', opp: '貓頭鷹', line: '4 打數 2 安打　全壘打 1　保送 1' }, 'league player: last');
+  if (!summaryHtml(d, s).includes('貓頭鷹 <i>@</i> 帝雉')) bad('league player: the pairing is drawn away @ home'); }
+
+/* the published files: every guild of the newest night gets its game and a whole-number score, and the tile draws */
+{ const dir = new URL('../league/site/guilds/', import.meta.url), files = readdirSync(dir).filter(f => /^night-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().reverse();
+  if (files.length) { const nights = files.map(f => JSON.parse(readFileSync(new URL(f, dir), 'utf8'))), n0 = nights[0];
+    let lk = null; try { lk = JSON.parse(readFileSync(new URL(`lock-${n0.date}.json`, dir), 'utf8')); } catch (e) { lk = null; }
+    for (const g of n0.games.filter(x => !String(x.home).startsWith('cpu:')).slice(0, 4)) { const mine = { id: g.home, name: '' };
+      const s = summaryOf({ players: players(), myGuild: mine, today: n0.date, nights, lock: lk }, 'me');
+      if (!s.last || s.last.kind !== 'guild' || s.last.mine !== g.score[1] || s.last.theirs !== g.score[0]) bad(`${n0.date} ${g.home}: last = the home side of the night file`);
+      if (lk && Array.isArray(lk.pairs) && s.tonight.state !== 'done') bad(`${n0.date} ${g.home}: with the lock the night reads done`);
+      if (!summaryHtml({ players: players(), myGuild: mine }, s).includes(`${g.score[1]} : ${g.score[0]}`)) bad(`${n0.date} ${g.home}: the score is drawn`); } } }
+
+/* the page: the tiles are layer one (after 打友誼賽, before 細節), once; unknown id or no id draws none */
+{ const d = { players: players(), myGuild: G, today: TODAY }, h = view(d, 'me'), at = h.indexOf('class="me-sum"');
+  if (h.split('class="me-sum"').length !== 2) bad('view: exactly one summary');
+  if (!(at > h.indexOf(`href="${FRIENDLY_HREF}"`) && at < h.indexOf(`<summary>${MORE_LABEL}</summary>`))) bad('view: the summary sits between 打友誼賽 and 細節');
+  if (view(d, 'nobody').includes('me-sum') || view(d, '').includes('me-sum')) bad('view: no player, no summary');
+  if (summaryOf(d, 'nobody') !== null || summaryHtml(d, null) !== '') bad('no player: null and an empty string'); }
+/* names are escaped */
+{ const d = { players: players(), myGuild: { id: 'g1', name: '<b>x</b>' }, today: TODAY };
+  if (summaryHtml(d, summaryOf(d, 'me')).includes('<b>x</b>')) bad('a guild name is escaped'); }
+
+if (problems.length) { for (const p of problems) console.error('FAIL', p); process.exit(1); }
+console.log('me_summary: ok');

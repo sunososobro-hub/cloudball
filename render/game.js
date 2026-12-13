@@ -401,8 +401,9 @@ const impReady=OFF.has('imp')?Promise.resolve():Promise.all(['park_looks/crowd_c
   const fp=OFF.has('crowdfar')?people:I.crowdOrder(Float32Array.from(people.flatMap(f=>[f.wx,f.wz]))).map(i=>people[i]),{A,hex}=I.gameFans(fp),c=C.cardCrowd(/* #1465 B item 4: the tier / guard prefix thins the far stands first (crowd_imp.js crowdOrder); ?off=crowdfar = uniform */A,IS_MOBILE_TURF,{hex,gain:impGain});c.setAtlas(WARMHOLD.bare(renderer,()=>C.bakeAtlas(renderer,IS_MOBILE_TURF,OFF.has('impbody'))));/* side render into an RT: no scene-pass MRT on it (a warm-up hold left it on: empty WGSL OutputType, a+b / dark+sole / MeshStandardMaterial pipelines failed) *//* #1421 part 9: ?off=impbody = box figures */c.setCount(crowdN);
   c.mesh.name='old:crowd:cards';scene.add(c.mesh);crowd.visible=crowdUp.visible=heads.visible=accMesh.visible=false;impCrowd={c,gain:I.cardGain,shadow:I.crowdCastsShadow};c.mesh.castShadow=I.crowdCastsShadow(gfxTier,renderer.shadowMap.enabled);if(skyCur)impGain.value=I.cardGain(skyCur)}).catch(err=>console.warn('crowd cards off, capsules',err));
 function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads.count=accMesh.count=crowdN;let c=0;while(c<cheerers.length&&cheerers[c].pi<crowdN)c++;crowdUp.count=c;if(impCrowd)impCrowd.c.setCount(crowdN)}
-function updateCrowd(now,ex,batTeam,live){
-  if(impCrowd){impCrowd.c.update(camera.position.x,camera.position.z,now/1000,ex);return}
+function updateCrowd(now,ex,batTeam,live,e,u){
+  if(impCrowd){/* #1620 part 1: every card faces the park's one attention point (render/attention.js) inside the seat limit, after the fan's reaction delay; ?off=attn = the row front */
+    const pt=attnM&&e&&!OFF.has('attn')?attnM.attentionAt(e,u-attnM.ATTN_ROLE.fan.delay).p:null;impCrowd.c.update(camera.position.x,camera.position.z,now/1000,ex,pt?(x,z,y)=>attnM.gazeYaw('fan',x,z,y,pt):null);return}
   const beat=(now/1000)*BPM/60*2,ts=now/1000;
   for(let i=0;i<crowdN;i++){const f=people[i];let up=Math.max(0,Math.sin(now*.008+f.ph))*ex*.5;
     if(live&&f.team===batTeam)up+=Math.max(0,Math.sin(beat*Math.PI))*.1*(i%2?1:.6);
@@ -1348,6 +1349,7 @@ function u2Watch(f,e,u){if(!u2wM)return;const w=u2wM.watchWeight(bcCalls(e),1,u,
   const p=f.g.position,[bx,bz]=BASES[1];f.g.rotation.y=u2wM.turnYaw(f.g.rotation.y,p.x,p.z,bx,bz,u2wM.U2_WATCH.TURN*w)}
 const u2End=(ev,i)=>{const q=u2Plan(ev,i);return q&&q.pl?q.pl.go+q.pl.t:0};/* cpEvents: he moves until here */
 /* #612 part 8 (render/umpout.js): U1 / U3 run out toward a deep fly ball on their side, hold for the out call, walk back within the event. Off with ?off=umpout. */
+let attnM=null;import(new URL('attention.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{attnM=M}).catch(err=>console.warn('attention off',err));/* #1620: the one attention point (crowd first; figures in later parts) */
 let uoM=null;import(new URL('umpout.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{uoM=M}).catch(err=>console.warn('ump out off',err));
 const uoCache=new WeakMap();
 /* part 9: U2 goes out on a deep fly to centre too, from his current spot, only in an event where he does not jog (ev, ei given) */
@@ -1570,6 +1572,8 @@ function pmFieldSet(e,u){pmField=null;const P=fielders.P,c=pitchClip;if(!c||!P.s
   const tP=Math.min(...((e.plan&&e.plan.actions)||[]).filter(a=>a.f==='P').map(a=>a.t)),w=pmFieldW(u,tP);
   if(w>0)pmField={c,t:pmTime(u,c),w,mir:c.release.hand==='right',dz:kf(ARRIVE,PK.dz),tilt:pmTilt(u)}}
 function pmFieldApply(){const m=pmField;if(m)fielders.P.setMocap(m.c,m.t,m.w,m.mir,PM_START,m.dz,null,m.tilt)}
+/* #1621 part 2: a thrown ball = the one throw formula of render/ball_path.js (`?off=ballpath`: the old arc) */
+function thrownAt(rel,to,TT,t0,u){return BPTH?BPTH.throwArc(rel,to,TT,u-t0):arc(rel,to,throwPeak(TT),(u-t0)/TT)}
 function arc(p0,p1,peak,t){return[lerp(p0[0],p1[0],t),lerp(p0[1],p1[1],t)+peak*4*t*(1-t),lerp(p0[2],p1[2],t)]}
 const THROW_G=9.81,throwPeak=TT=>THROW_G*TT*TT/8; /* #647: a throw is a gravity parabola over its flight time TT: peak above the chord = g*TT^2/8 */
 /* #644: pitch break by type. Metres at the plate beyond the old straight-plus-hump line (the fastball look): [vertical, arm-side horizontal]
@@ -2238,13 +2242,13 @@ function poseScene(e,u,dt,ei){
       if(hit&&u2<T+rollDur)bp=rollBall(u2-T);
       else{const fx=f.g.position.x,fz=f.g.position.z,c=CV.key&&fielders[CV.key];
         if(u2<catchT)bp=hit?[rollEnd[0],rollEnd[1],rollEnd[2]]:gbHop?GBP.gbGlove(land,PL.stand,T,catchT,u2):[p.lx,bunt&&BCL?land[1]:.15,p.lz];
-        else if(LT&&u2>=LT.t0){if(u2<LT.arrive)bp=arc(throwRelease({t:e.t+.75},solo?f:c,LTAT,XFER_RUSH,LTX),LTX,throwPeak(LT.TT),(u2-LT.t0)/LT.TT);else if(u2<LT.arrive+3.2){const q=fielders[LT.key].handWorld(u2-LT.arrive<.25?0:1);bp=[q.x,q.y,q.z]}}/* #822: the second throw, then held on the other bag */
+        else if(LT&&u2>=LT.t0){if(u2<LT.arrive)bp=thrownAt(throwRelease({t:e.t+.75},solo?f:c,LTAT,XFER_RUSH,LTX),LTX,LT.TT,LT.t0,u2);else if(u2<LT.arrive+3.2){const q=fielders[LT.key].handWorld(u2-LT.arrive<.25?0:1);bp=[q.x,q.y,q.z]}}/* #822: the second throw, then held on the other bag */
         else if(solo&&u2>=catchT){if(u2<rt+.3){const q=f.handWorld(0);bp=[q.x,q.y,q.z]}}
         else if(u2>=catchT&&u2<t0){const q=f.handWorld((tp?u2-touch3:u2-catchT)<TH.xfer*.45?0:1);bp=[q.x,q.y,q.z]}/* In the glove first, in the throwing hand after the transfer */
-        else if(u2>=t0&&u2<a1){const rel=throwRelease(e,f,tp?B3:[cx,cz],TH.xfer,tgtF);bp=arc(rel,tgtF,throwPeak(TT),(u2-t0)/TT)}
+        else if(u2>=t0&&u2<a1){const rel=throwRelease(e,f,tp?B3:[cx,cz],TH.xfer,tgtF);bp=thrownAt(rel,tgtF,TT,t0,u2)}
         else if(dp&&u2<t1){const q=pv.handWorld(u2-a1<PIVOT_XFER*.45?0:1);bp=[q.x,q.y,q.z]}
-        else if(dp&&u2<arrive){const rel=throwRelease({t:e.t+.5},pv,PVspot,PIVOT_XFER,tgt);bp=arc(rel,tgt,throwPeak(TT2),(u2-t1)/TT2)}
-        else if(RB&&u2>=RB.t0&&u2<RB.arrive){const rel=throwRelease({t:e.t+.5},c,RB.from,RB.xfer,RBX);bp=arc(rel,RBX,throwPeak(RB.TT),(u2-RB.t0)/RB.TT)}/* cutoff man -> pitcher */
+        else if(dp&&u2<arrive){const rel=throwRelease({t:e.t+.5},pv,PVspot,PIVOT_XFER,tgt);bp=thrownAt(rel,tgt,TT2,t1,u2)}
+        else if(RB&&u2>=RB.t0&&u2<RB.arrive){const rel=throwRelease({t:e.t+.5},c,RB.from,RB.xfer,RBX);bp=thrownAt(rel,RBX,RB.TT,RB.t0,u2)}/* cutoff man -> pitcher */
         else if(RB&&u2>=RB.arrive&&u2<RB.arrive+3.2){const q=fielders.P.handWorld(u2-RB.arrive<.25?0:1);bp=[q.x,q.y,q.z]}
         else if(u2<arrive+3.2){if(c){const q=c.handWorld(tg||u2-arrive<.25?0:1);bp=[q.x,q.y,q.z]}else bp=tgt}}}
     if(u2>0&&rd2On(e))bp=rd2Field(e,u2,bp);/* #890 */
@@ -3000,7 +3004,7 @@ renderer.setAnimationLoop(()=>{
   const st=statusText(),sk=st.txt+st.sub;if(sk!==stKey){stKey=sk;$('status').textContent=st.txt;$('status').className=st.cls;$('sched').textContent=st.sub;
     $('introStatus').textContent=!LIVE_ENABLED?'按進場，馬上開一場新的比賽':st.cls==='live'?`現在 ${inningLabel(s)}，${tm(0).short} ${s.sc[0]}：${s.sc[1]} ${tm(1).short}，直播中`:st.txt}
   const playing=e.k==='P'||e.k==='BRK';drumOn=false;excite=Math.max(0,excite-dt*.12);
-  if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden);updateAudio(playing&&$('intro').hidden);placeCamera(dt);flyFrame(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
+  if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden,e,u);updateAudio(playing&&$('intro').hidden);placeCamera(dt);flyFrame(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
   warmBarTick(now);if(warming)return;/* the last drawn picture stays up while the materials compile */
   if(renderer.shadowMap.enabled&&SHADOW_FIGS.length)shadowDiet();WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});const cbEnd=performance.now();cbMs=cbEnd-now;if(probeM)probeTick(dtMs,cbMs);/* #1465 part 5: the whole callback, game + draw submit (CPU) */entryFrame(cbEnd);if(warmFramesLeft>0)warmFramesLeft--;
   if(readyN<READY_FRAMES){++readyN;BOOT_MARK(`f${readyN}`);if(readyN===READY_FRAMES)readyNow()}
