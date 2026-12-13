@@ -34,6 +34,9 @@ import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE, SAMPLE_FREE_Q } from '
 import { freeMine, isFreeGuildId } from '../league/friendly_free.js';
 import { isMemberView, memberTitle, foldMember } from './guild_member.js';   /* #1449 F5: a member's page = team name, 友誼賽, the rest folded */
 import { startControl } from './friendly_start.js';   /* #1634 part 1: 開始 waits for the odds; no 預測 picked = asked once */
+import { LOG_KEY, readLog, keepGame, cardOf, rowText, resultCard, logList } from './friendly_log.js';   /* #1634 part 3: the result card + the last few 友誼賽 */
+import { friendlyResultAt } from '../league/friendly_result.js';
+import { engineUrl, localHost, isServedCommit } from '../league/replay.js';
 import { FRIENDLY_ANCHOR } from './friendly_cta.js';   /* #1449 F1: 打友誼賽 lands on guild.html#friendly; the block is first on the page */   /* #1307 part 3b: a guildless player's 友誼賽 */
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
@@ -383,10 +386,34 @@ async function predictBox(box, before, g, r, pick, ctl) {
   await draw();
 }
 
+/* #1634 part 3: the 友誼賽 this browser started, newest first (ui/friendly_log.js). The card and the rows are read back from each link by
+ * league/friendly_result.js (finished or abandoned: the same game, rule 11) on the engine play.html would load for that link. Display only. */
+const readFriendlies = g => { try { return readLog(localStorage.getItem(LOG_KEY + g.id)); } catch (e) { return []; } };
+const keepFriendly = (g, entry) => { try { localStorage.setItem(LOG_KEY + g.id, JSON.stringify(keepGame(readFriendlies(g), entry))); } catch (e) { /* storage blocked: no card on return */ } };
+let ownEngine = null, stampText = null;
+const linkEngine = async c => {
+  const own = await (ownEngine = ownEngine || import('../engine/index.js'));
+  if (!c || localHost(location.hostname)) return own;
+  const stamp = await (stampText = stampText || fetch('.deploy-stamp', { cache: 'no-store' }).then(r => (r.ok ? r.text() : '')).catch(() => ''));
+  return isServedCommit(c, stamp, ENGINE_PIN, own.ENGINE_VERSION) ? own : import(engineUrl(c));
+};
+async function friendlyResults(card, list, g) {
+  const log = readFriendlies(g), rows = [];
+  for (const [i, e] of log.entries()) {
+    let r = null;
+    try { const a = await friendlyResultAt(e.link, { load: linkEngine, base: ROSTERS }); r = a.status === 'ok' ? a.result : null; } catch (err) { r = null; }   /* a game that cannot be read back is left out */
+    if (r && i === 0) card.replaceChildren(resultCard(document, cardOf(e, r, { today: dayKey(), left: getKey() && !isMirror() ? EFFORT_GAMES_FULL - sweat.n : null }), e.link));
+    else if (r) rows.push({ text: rowText(e, r), href: e.link });
+    await new Promise(done => setTimeout(done, 0));   /* one game a task: the page stays live */
+  }
+  if (rows.length) list.replaceChildren(el('h4', null, '最近的友誼賽'), logList(document, rows));
+}
+
 const friendlySlot = () => { const fr = el('div', 'friendly-first'); fr.id = FRIENDLY_ANCHOR; return fr; };
 async function friendlyBox(parent, g) {
   const box = el('div', 'practice versus'), teamIds = TEAMS.map(t => t.id);
-  parent.append(el('h3', null, '友誼賽'), el('p', 'left fine seats-cpu', EMPTY_SEATS_LINE), box);
+  const lastCard = el('div', 'fr-last'), lastList = el('div', 'fr-list');   /* #1634 part 3: the last game's result above the next game, the few before it under the box */
+  parent.append(el('h3', null, '友誼賽'), lastCard, el('p', 'left fine seats-cpu', EMPTY_SEATS_LINE), box, lastList);
   box.appendChild(el('p', 'left', '抽籤…'));
   lead = leadOnly(g, role.hasPlayer); chosenParam = '';
   const url = lockUrl(await getJson(STANDINGS_URL)), opps = url ? versusOpponents(await getJson(url), g) : [];
@@ -396,6 +423,7 @@ async function friendlyBox(parent, g) {
   const mineBase = g.base ? TEAMS.findIndex(t => t.id === g.base.id) : -1;
   const pool = [...TEAMS.map((t, i) => ({ kind: 'team', id: i })), ...opps.map(o => ({ kind: 'guild', id: o.id }))];
   await loadSweat();
+  friendlyResults(lastCard, lastList, g);   /* not awaited; after loadSweat so the card can say how many counted games are left */
   const pick = opponentForGame({ pool, day: dayKey(), guildId: g.id, exclude: mineBase >= 0 ? [`team:${mineBase}`] : [] }, sweat.n + 1);
   if (!pick) { box.replaceChildren(el('p', 'left', '⚠ 沒對手')); return; }
   const guildOpp = pick.kind === 'guild' ? opps.find(o => o.id === pick.id) : null;
@@ -412,6 +440,7 @@ async function friendlyBox(parent, g) {
     const extra = [...(pk ? [`pk=${pk}`] : []), ...(me >= 0 ? [`me=${me}`] : []), ...(chosenParam ? [`c=${chosenParam}`] : [])].join('&');
     const href = extra ? `${r.link}${r.link.includes('?') ? '&' : '?'}${extra}` : r.link;
     if (counted) keepRollClip(href, me);
+    keepFriendly(g, { link: href, opp: opp.name, label: picked ? picked.label : '', day: dayKey(), n: counted ? sweat.n : 0, of: EFFORT_GAMES_FULL, lead });
     location.href = href;
   };
   /* #1634 part 1: 開始 is off while the odds are computed; a counted game with no 預測 picked asks once (ui/friendly_start.js) */
