@@ -1,0 +1,16 @@
+# tests/realism handoff (max 20 lines)
+## Done
+- `rules.mjs` + `check.mjs` (#1597, shim `tests/realism.check.mjs`): baseball logic of the engine plan, one line per rule, blocking.
+- `measured.mjs` (#1622 part 1, shim `tests/realism_measured.check.mjs`): measured rules of the picture over the locked game (seed 704) and
+  studio seeds 1-40, report-only. Six rules: ball_above_ground, ball_no_jump, glove_to_ball, fielder_speed, runner_speed, fans_face_ball.
+## Add a measured rule (hard cap REALISM_MAX_RULES = 10, owner #1622)
+- One entry in `MEASURED` (`name`, `unit`, `min` share, `blocking: false`), its limit as a named `export const` with the real-world source in
+  the comment, and one `mark('<name>', ok, () => 'where')` per sample inside `measure()`. Put the new table in the PR body.
+- Set `blocking: true` only when the rule's baseline on dev is clean (fail 0, or share >= min); never loosen a limit to get there.
+## Next
+- #1621 (d2) one ball path module: sample fly-ball frames too (today only grounders, rolls, ground-rule and dropped-fly balls are pure).
+- #1620 (d1) attention point: fans_face_ball reads the blended facing; add the non-acting fielder / umpire share against their limits.
+- Still unmeasured from #1622: nobody appears or vanishes on the field, feet sliding per step, ball inside a body.
+## Traps
+- fans_face_ball fails on dev on purpose (67.1%): seats face their row front only. It is the baseline #1620 has to move.
+- Only pure modules are measured; anything composed inside `render/game.js` (fly arc, fielder facing) is invisible here until it moves out.
