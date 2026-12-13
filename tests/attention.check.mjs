@@ -5,11 +5,15 @@
  *   - opt.ball (the renderer's drawn ball) is followed in flight, eased in and out without a jump
  *   - the consumer rule: head first then torso, inside the role limits; gazeStep never turns faster than the role's rate; an acting figure (w 0) goes back to rest
  *   - crowd cards: the view a card shows follows the gazed yaw (crowd_imp.js fanCell), and game.js / crowd_cards.js pass it on
+ *   - jointed figures (part 2: gazeWeight + gazeFigure, what game.js gazeTick calls): played at 60 Hz through the whole game, a standing fielder / base umpire /
+ *     base coach / rail man never turns faster than his role, stays inside his limits, wears the torso turn as twist + feet (no feet for the rail man),
+ *     gives the turn back when he acts, is no watcher while the point is on him or he runs, and follows a ball that crosses straight behind him without
+ *     swinging round the front; reports how often a full watcher is facing the live ball
  *   - reports the share of seated fans / fielders / umpires / base coaches whose reach covers the point (while it is not on the mound)
  * Usage: node tests/attention.check.mjs */
 import { readFileSync } from 'node:fs';
 import { simGame, RELEASE, ARRIVE, FIELD_HOME, FIELDER_KEYS } from '../engine/index.js';
-import { attentionAt, attentionOf, attentionTrack, frameAt, gazeWant, gazeStep, gazeYaw, ATTN_ROLE, ATTN_MOUND, ATTN_PARK_R, ATTN_Y_MAX, ATTN_VMAX, ATTN_TORSO_RATE_K } from '../render/attention.js';
+import { attentionAt, attentionOf, attentionTrack, frameAt, gazeWant, gazeStep, gazeYaw, gazeWeight, gazeFigure, ATTN_NEAR, ATTN_MOVE, ATTN_CLIP_YAW, ATTN_TWIST, ATTN_RELEASE_K, ATTN_ROLE, ATTN_MOUND, ATTN_PARK_R, ATTN_Y_MAX, ATTN_VMAX, ATTN_TORSO_RATE_K } from '../render/attention.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 import { fanCell, fanVariant, IMP_VIEWS } from '../render/park_looks/crowd_imp.js';
 
@@ -108,9 +112,55 @@ for (const role of Object.keys(ATTN_ROLE)) {
   if (!/attnM\.attentionAt\(e,u-attnM\.ATTN_ROLE\.fan\.delay\)/.test(game) || !/OFF\.has\('attn'\)/.test(game)) b('game.js does not feed the crowd cards the attention point (or lost ?off=attn)');
   if (!/face \? face\(/.test(cards)) b('crowd_cards.js update() ignores the face function'); }
 
+/* ---- jointed figures (part 2) ---- */
+const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a)), FACING = .35;   /* rad: "facing the ball" for the report */
+const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role] = [0, 0]); s[0] += ok ? 1 : 0; s[1]++; };
+{ /* the weight: the man the point is on, a man on the move and a man his clip turns are not watchers */
+  const far = [0, 1, 30];
+  if (gazeWeight(0, 0, far) !== 1 || gazeWeight(0, 0, [0, 1, ATTN_NEAR[0]]) !== 0 || gazeWeight(0, 0, [0, 1.2, 0]) !== 0) b('gazeWeight: far is not 1 or the man with the ball is not 0');
+  if (gazeWeight(0, 0, far, ATTN_MOVE[1]) !== 0 || gazeWeight(0, 0, far, ATTN_MOVE[0]) !== 1 || gazeWeight(0, 0, far, 0, ATTN_CLIP_YAW) !== 0 || gazeWeight(0, 0, far, 0, -ATTN_CLIP_YAW) !== 0) b('gazeWeight: a runner or a man his clip turns still watches');
+  let last = 0; for (let d = 0; d <= 6; d += .1) { const w = gazeWeight(0, 0, [d, 1, 0]); if (w < last - 1e-12 || w < 0 || w > 1) b('gazeWeight is not a 0..1 ramp over distance'); last = w; }
+  /* the figures game.js gazeTick turns, at their posts: seven fielders (not the battery), three base umpires, two base coaches, one man at each dugout rail (no feet) */
+  const men = [...FIELDER_KEYS.filter(k => k !== 'P' && k !== 'C').map(k => fig('fielder', FIELD_HOME[k][0], FIELD_HOME[k][1])), ...others.slice(1),
+    ['dugout', 16, 9, Math.atan2(-16, -29), false], ['dugout', -16, 9, Math.atan2(16, -29), false]].map(m => ({ role: m[0], x: m[1], z: m[2], yaw: m[3], feet: m[4] !== false, G: null }));
+  let steps = 0;
+  for (const e of ev) {
+    const span = Math.min(Number.isFinite(e.d) && e.d < 1e6 ? e.d : 5, SPAN), pts = {}, kinds = {};
+    for (let u = 0; u < span; u += DT) {
+      for (const r in ATTN_ROLE) { const a = attentionAt(e, u - ATTN_ROLE[r].delay); pts[r] = a.p; kinds[r] = a.kind; }
+      for (const m of men) { const L = ATTN_ROLE[m.role], p = pts[m.role], w = gazeWeight(m.x, m.z, p), c = m.G || { head: 0, torso: 0 }, g = gazeFigure(m.G, m.role, m.x, m.z, m.yaw, p, DT, w, m.feet), k = w > 0 ? 1 : ATTN_RELEASE_K;
+        steps++;
+        if (Math.abs(g.head - c.head) > L.rate * DT * k + 1e-9 || Math.abs(g.torso - c.torso) > L.rate * ATTN_TORSO_RATE_K * DT * k + 1e-9) b(`${m.role} at ${m.x},${m.z}: turns faster than his rate at t ${(e.t + u).toFixed(2)}`);
+        if (Math.abs(g.head) > L.head + 1e-9 || Math.abs(g.torso) > (m.feet ? L.torso : Math.min(L.torso, ATTN_TWIST)) + 1e-9) b(`${m.role}: outside his limits at t ${(e.t + u).toFixed(2)}`);
+        if (Math.abs(g.twist) > ATTN_TWIST + 1e-9 || Math.abs(g.twist + g.feet - g.torso) > 1e-9 || (!m.feet && g.feet !== 0)) b(`${m.role}: twist + feet is not his torso turn`);
+        if (!(e.k === 'P') && e.k !== undefined && kinds[m.role] !== 'dead') b(`frame ${e.k} has a live point`);
+        m.G = g;
+        if (w === 1 && m.feet && (kinds[m.role] === 'ball' || kinds[m.role] === 'throw')) face(m.role, Math.abs(wrapA(Math.atan2(p[0] - m.x, p[2] - m.z) - (m.yaw + g.head + g.torso))) < FACING); }
+    }
+  }
+  if (steps < 1e5) b('the jointed figures were not played through the game: ' + steps + ' steps');
+  for (const r of ['fielder', 'umpire', 'coach']) if (!facing[r] || !(facing[r][0] / facing[r][1] > .5)) b(`${r}: a full watcher faces the live ball only ${facing[r] ? (100 * facing[r][0] / facing[r][1]).toFixed(1) : 0}% of the time`);
+  /* acting (w 0): the turn is given back, ATTN_RELEASE_K times faster than it was taken */
+  { let G = null; const p = [40, 1, -90]; for (let i = 0; i < 240; i++) G = gazeFigure(G, 'fielder', 0, -40, 0, p, DT, 1); const full = Math.abs(G.head) + Math.abs(G.torso); let n = 0;
+    while (Math.abs(G.head) + Math.abs(G.torso) > 1e-6 && n < 600) { G = gazeFigure(G, 'fielder', 0, -40, 0, p, DT, 0); n++; }
+    const slow = Math.abs(gazeWant('fielder', 0, -40, 0, p).torso) / (ATTN_ROLE.fielder.rate * ATTN_TORSO_RATE_K);
+    if (!(full > 2) || !(n * DT < slow / ATTN_RELEASE_K + .1) || G.feet !== 0 || G.twist !== 0) b(`an acting fielder keeps his turn: ${full.toFixed(2)} rad, back in ${(n * DT).toFixed(2)} s`); }
+  /* a fly that crosses straight behind the second baseman (he faces home): he follows it round the same way, never back through the front */
+  { let G = null, min = Infinity; const at = k => [30 - 60 * k, 20, -80];
+    for (let i = 0; i < 120; i++) G = gazeFigure(G, 'fielder', 0, -40, 0, at(0), DT, 1);
+    for (let i = 0; i <= 180; i++) { const c = G, k = i / 180; G = gazeFigure(G, 'fielder', 0, -40, 0, at(k), DT, 1); min = Math.min(min, G.head + G.torso);
+      if (Math.abs(G.torso - c.torso) > ATTN_ROLE.fielder.rate * ATTN_TORSO_RATE_K * DT + 1e-9) b('behind: turns faster than his rate'); }
+    for (let i = 0; i < 120; i++) G = gazeFigure(G, 'fielder', 0, -40, 0, at(1), DT, 1);
+    const err = Math.abs(wrapA(Math.atan2(at(1)[0], at(1)[2] + 40) - (G.head + G.torso)));
+    if (!(min > 2) || !(err < 1e-6)) b(`behind: swings round the front (least turn ${min.toFixed(2)} rad) or ends off the ball (${err.toFixed(3)} rad)`); }
+  /* game.js wears it: after the poses of the frame, mirrored rigs the other way, ?off=gaze */
+  const game = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
+  if (!/gazeTick\(e,u,dt,gzJump\)/.test(game) || !/OFF\.has\('gaze'\)/.test(game) || !/f\.mirrored\?-1:1/.test(game)) b('game.js does not run gazeTick after the poses (or lost ?off=gaze / the mirror sign)'); }
+
 const src = readFileSync(new URL('../render/attention.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 if (/Math\.random|Date\b|document|window|three/.test(src)) b('attention.js is not pure (Math.random / Date / DOM / three)');
 if (bad.length) { console.error('FAIL attention:\n' + bad.join('\n')); process.exit(1); }
 const pct = r => share[r] ? (100 * share[r][0] / share[r][1]).toFixed(1) + '%' : 'n/a';
 console.log(`ok attention: seed ${SEED}, ${ev.length} frames, ${live} live samples, max ${vmax.toFixed(1)} m/s (cap ${ATTN_VMAX}), frame-boundary gaps > 1 m: ${gaps} (max ${gapMax.toFixed(1)} m); ` +
-  `point within reach: fans ${pct('fan')} (${fans.length} seats), fielders ${pct('fielder')}, umpires ${pct('umpire')}, coaches ${pct('coach')}`);
+  `point within reach: fans ${pct('fan')} (${fans.length} seats), fielders ${pct('fielder')}, umpires ${pct('umpire')}, coaches ${pct('coach')}; ` +
+  `full watchers facing the live ball (within ${FACING} rad): ${['fielder', 'umpire', 'coach'].map(r => (r === 'coach' ? 'coaches' : r + 's') + ' ' + (100 * facing[r][0] / facing[r][1]).toFixed(1) + '%').join(', ')}`);
