@@ -3,7 +3,8 @@
  * CKPT_EVERY days). Real handlers against in-memory SQLite, players back-dated so they have grown. Fails when, after the fan opens his card or his
  * guild page,
  *   - his own row in GET /api/guild (member list / batting order) shows another overall than his card, or the 友誼賽 member text carries another one;
- *   - GET /api/guilds/export (what the nightly games and the 預測 rebuild read) carries another one, or a guildless player's `free` entry does;
+ *   - GET /api/guilds/export (what the nightly games and the 預測 rebuild read) carries another one, or a guildless player's `free` entry does
+ *     (also when he opened nothing since he grew, #1635 part 5);
  *   - the stored column or an ability sort column (a_<key>) is not the card's number, or a second read writes again / changes the number;
  *   - a guild page read writes the player JSON (a checkpoint belongs to the card read; tests that move the clock by hand rely on it);
  *   - nobody in the set has grown (the check would prove nothing), no 二軍 player or no pitcher is in the set, or the checkpoint path (> CKPT_EVERY
@@ -184,6 +185,20 @@ for (const f of SET.filter(x => !x.leave)) {
     if (m.length !== 1 || m[0].player.ovr !== card) bad(`unopened guild: the export carries ${before[i].name} at ${JSON.stringify(m.map(x => x.player.ovr))}, his card shows ${card} (stored ${before[i].ovr} before)`);
   }
   if (!moved) bad('unopened guild: nobody grew in 20 days: the check proves nothing');
+}
+/* #1635 part 5: a guildless player with 預測 locks who opens nothing. The export's page-level `free` list (his one-member 球團 for the nightly 預測
+ * rebuild) must carry his card number, not the stored column; the follow writes only the column (never the player JSON) and a second export writes nothing. */
+{
+  const F = await fan(BAT, 0, true);
+  sql.prepare(`UPDATE players SET player = json_set(player, '$.preds', json('{}')), created_at = created_at - ? WHERE agent_id = ?`).run(20 * DAY, F.id);
+  const before = col(F), first = (await exportAll())[0], entry = (first.free || []).find(x => x.id === freeGuildId(before.pid));
+  const after = col(F), card = (await call(agents.mine, { method: 'GET', k: F.k })).body.player.ovr, p = entry && entry.members && entry.members[0] && entry.members[0].player;
+  if (card === before.ovr) bad(`guildless: ${before.name} did not grow in 20 days: the check proves nothing`);
+  if (!p || p.ovr !== card) bad(`guildless: the export's free entry carries ${p && p.ovr}, his card shows ${card} (stored ${before.ovr} before)`);
+  if (after.ovr !== card) bad(`guildless: stored overall after the export ${after.ovr}, the card shows ${card}`);
+  if (after.player !== before.player) bad('guildless: the export wrote the player JSON');
+  const snap = JSON.stringify(col(F)); await exportAll();
+  if (JSON.stringify(col(F)) !== snap) bad('guildless: a second export wrote the row again');
 }
 if (grown < 3) bad(`only ${grown} of ${SET.length} players grew: the check proves nothing`);
 if (!second) bad('no 二軍 player in the set');
