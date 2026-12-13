@@ -387,7 +387,11 @@ people.forEach((f,i)=>{f.ph=Math.random()*6.28;const home=Math.atan2(-f.wx,-f.wz
   col.setHex(0xc99572);heads.setColorAt(i,col);accMesh.setColorAt(i,col)});
 cheerers.forEach((f,i)=>{f.ui=i;col.setHex(f.shirt);shirtUpA.setXYZ(i,col.r,col.g,col.b)});
 /* #1567: the seeded look per seat (render/crowd_look.js is a module, game.js is a classic script: applied once it loads; until then plain people) */
-import(new URL('crowd_look.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(L=>{
+/* #1674 part 2: team + shirt per seat from the hash (render/crowd_look.js fanShirt), tonight's two team colours; idempotent, so the card bake and this block may run in either order */
+const seatShirts=L=>{const a=TEAMS[tmi(0)].color,h=TEAMS[tmi(1)].color,c=new THREE.Color();people.forEach((f,i)=>{const r=L.fanShirt(f.wx,f.wz,f.side,a,h);f.team=r.team;f.shirt=r.hex;c.setHex(r.hex);shirtA.setXYZ(i,c.r,c.g,c.b)});
+  cheerers.forEach((f,i)=>{c.setHex(f.shirt);shirtUpA.setXYZ(i,c.r,c.g,c.b)});shirtA.needsUpdate=shirtUpA.needsUpdate=true;if(impCrowd&&impFans)impCrowd.c.setSide(impFans.map(f=>f.team))};
+const crowdLookURL=new URL('crowd_look.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href;
+import(crowdLookURL).then(L=>{seatShirts(L);
   people.forEach((f,i)=>{const l=L.fanLook(f.wx,f.wz);col.setHex(l.hair||l.skin);heads.setColorAt(i,col);patA.array[i]=l.pat;if(f.ui!==undefined)patUpA.array[f.ui]=l.pat;
     accMesh.userData.acc.array[i]=l.acc;col.setHex(l.accTint?0xffffff:f.shirt);accMesh.setColorAt(i,col)});
   patA.needsUpdate=patUpA.needsUpdate=accMesh.userData.acc.needsUpdate=true;heads.instanceColor.needsUpdate=accMesh.instanceColor.needsUpdate=true}).catch(err=>console.warn('crowd look off',err));
@@ -399,14 +403,14 @@ const CROWD_DENSITY=[1,.6,.45,.35];let crowdN=people.length;
 /* #1421 D part 8: the look B1 impostor cards (render/park_looks/crowd_cards.js) replace the capsule bodies + sphere heads: the same people list
    (crowd_imp.js gameFans) baked once at load, one camera-facing card per fan, one draw call; the cards stand, sit and wave from `excite`
    instead of the per-fan matrix loop. Unlit cards follow the sky (crowd_imp.js cardGain in applySky). Seats stay. `?off=imp` (dev) = capsules. */
-let impCrowd=null;const impGain=TSL.uniform(1);
-const impReady=OFF.has('imp')?Promise.resolve():Promise.all(['park_looks/crowd_cards.js','park_looks/crowd_imp.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([C,I])=>{
-  const fp=OFF.has('crowdfar')?people:I.crowdOrder(Float32Array.from(people.flatMap(f=>[f.wx,f.wz]))).map(i=>people[i]),{A,hex}=I.gameFans(fp),c=C.cardCrowd(/* #1465 B item 4: the tier / guard prefix thins the far stands first (crowd_imp.js crowdOrder); ?off=crowdfar = uniform */A,IS_MOBILE_TURF,{hex,gain:impGain});c.setAtlas(WARMHOLD.bare(renderer,()=>C.bakeAtlas(renderer,IS_MOBILE_TURF,OFF.has('impbody'))));/* side render into an RT: no scene-pass MRT on it (a warm-up hold left it on: empty WGSL OutputType, a+b / dark+sole / MeshStandardMaterial pipelines failed) *//* #1421 part 9: ?off=impbody = box figures */c.setCount(crowdN);
+let impCrowd=null,reactM=null,impFans=null;const impGain=TSL.uniform(1);
+const impReady=OFF.has('imp')?Promise.resolve():Promise.all(['park_looks/crowd_cards.js','park_looks/crowd_imp.js','crowd_look.js','crowd_react.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([C,I,L,RM])=>{seatShirts(L);reactM=RM;
+  const fp=OFF.has('crowdfar')?people:I.crowdOrder(Float32Array.from(people.flatMap(f=>[f.wx,f.wz]))).map(i=>people[i]),{A,hex,side}=I.gameFans(fp),c=C.cardCrowd(/* #1465 B item 4: the tier / guard prefix thins the far stands first (crowd_imp.js crowdOrder); ?off=crowdfar = uniform */A,IS_MOBILE_TURF,{hex,side,gain:impGain});impFans=fp;c.setAtlas(WARMHOLD.bare(renderer,()=>C.bakeAtlas(renderer,IS_MOBILE_TURF,OFF.has('impbody'))));/* side render into an RT: no scene-pass MRT on it (a warm-up hold left it on: empty WGSL OutputType, a+b / dark+sole / MeshStandardMaterial pipelines failed) *//* #1421 part 9: ?off=impbody = box figures */c.setCount(crowdN);
   c.mesh.name='old:crowd:cards';scene.add(c.mesh);crowd.visible=crowdUp.visible=heads.visible=accMesh.visible=false;impCrowd={c,gain:I.cardGain,shadow:I.crowdCastsShadow};c.mesh.castShadow=I.crowdCastsShadow(gfxTier,renderer.shadowMap.enabled);if(skyCur)impGain.value=I.cardGain(skyCur)}).catch(err=>console.warn('crowd cards off, capsules',err));
 function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads.count=accMesh.count=crowdN;let c=0;while(c<cheerers.length&&cheerers[c].pi<crowdN)c++;crowdUp.count=c;if(impCrowd)impCrowd.c.setCount(crowdN)}
 function updateCrowd(now,ex,batTeam,live,e,u){
   if(impCrowd){/* #1620 part 1: every card faces the park's one attention point (render/attention.js) inside the seat limit, after the fan's reaction delay; ?off=attn = the row front */
-    const pt=attnM&&e&&!OFF.has('attn')?attnM.attentionAt(e,u-attnM.ATTN_ROLE.fan.delay).p:null;impCrowd.c.update(camera.position.x,camera.position.z,now/1000,ex,pt?(x,z,y)=>attnM.gazeYaw('fan',x,z,y,pt):null);return}
+    const pt=attnM&&e&&!OFF.has('attn')?attnM.attentionAt(e,u-attnM.ATTN_ROLE.fan.delay).p:null;impCrowd.c.update(camera.position.x,camera.position.z,now/1000,reactM?exciteSide:ex,pt?(x,z,y)=>attnM.gazeYaw('fan',x,z,y,pt):null);return}
   const beat=(now/1000)*BPM/60*2,ts=now/1000;
   for(let i=0;i<crowdN;i++){const f=people[i];let up=Math.max(0,Math.sin(now*.008+f.ph))*ex*.5;
     if(live&&f.team===batTeam)up+=Math.max(0,Math.sin(beat*Math.PI))*.1*(i%2?1:.6);
@@ -570,6 +574,7 @@ const MAX_SHADOW_MAP=4096,MAX_SHADOW_RADIUS=2.5,TIER_SHADOW_RADIUS=1,MAX_AO_RES=
 let maxWish=false;try{if(IS_DEV){const q=new URLSearchParams(location.search).get('q');localStorage.removeItem('zu_max');maxWish=window.MAXGUARD?MAXGUARD.wish(q):q==='max'}}catch(e){}
 let gfxMax=maxWish&&IS_GPU&&HQ&&!gfxLow&&postOn&&!OFF.has('post');
 if(window.PL&&PL.setCleats&&OFF.has('cleat'))PL.setCleats(false);/* #1421 part 10: ?off=cleat = shoes all dark (before) */
+if(window.PL&&PL.setCapPanels&&OFF.has('cappanels'))PL.setCapPanels(false);/* #1678 part 3: ?off=cappanels = smooth cap dome (before) */
 if(window.PL&&PL.setBeltLoops&&OFF.has('beltloops'))PL.setBeltLoops(false);if(window.PL&&PL.setFigCull&&OFF.has('figcull'))PL.setFigCull(false);if(window.PL&&PL.setTrimSock&&OFF.has('trimsock'))PL.setTrimSock(false);if(window.PL&&PL.setSlotPairs&&OFF.has('slotpair'))PL.setSlotPairs(false);if(window.PL&&PL.setJerseyPants&&OFF.has('jerseypants'))PL.setJerseyPants(false);if(window.PL&&PL.setSoleJoin&&OFF.has('solejoin'))PL.setSoleJoin(false);if(window.PL&&PL.setSkinHair&&OFF.has('skinhair'))PL.setSkinHair(false);/* #1465 D1(b) step 5: ?off=skinhair = hair as its own draw (before) *//* #1465 D1(b) step 4: ?off=solejoin = shoe sole as its own draw (before) *//* #1465 D1(b) step 3: ?off=jerseypants = jersey and pants as two draws (before) *//* #1465 D1(b) step 2: ?off=slotpair = shoe/belt and eye white/iris as separate draws (before) *//* #1465 D1(b): ?off=trimsock = trim and socks as two draws (before) *//* #1516: ?off=figcull = bodies drawn even off screen (before) *//* #1421 part 17: ?off=beltloops = belt without loops (before) */
 if(window.PL&&PL.SKIN)PL.SKIN.on=()=>gfxMax;/* #207: the real skin maps follow max (players.js polls it; nothing extra loads while max is off) */
 const maxSave=v=>{maxWish=v};/* #236: no longer remembered (see maxWish) */
@@ -865,7 +870,7 @@ const GEO={torso:new THREE.CylinderGeometry(.24,.19,.62,12),hips:new THREE.Cylin
 GEO.torso.scale(1,1,.62);GEO.hips.scale(1,1,.7);
 const SM=(h,r=.6)=>new THREE.MeshStandardMaterial({color:LC(h),roughness:r});
 const skin=SM(0xc99572,.7),pants=SM(0xeeeeee,.75),dark=SM(0x1a1a1e,.5),leather=SM(0x8a5a2b,.6),shadowMat=new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.35,depthWrite:false});
-const matDef=SM(0xffffff,.55),matOff=SM(0xffffff,.55),matCo=SM(0xffffff,.55),matMgr=SM(0xffffff,.55),matUmp=SM(0x111318,.7),matBn=[SM(0xffffff,.55),SM(0xffffff,.55)];/* #612: the two benches' kits *//* matCo: base coaches (#42), the batting team's kit; matMgr: the fielding team's manager on a pitching change (#81) */
+const matDef=SM(0xffffff,.55),matOff=SM(0xffffff,.55),matCo=SM(0xffffff,.55),matMgr=SM(0xffffff,.55),matUmp=SM(0x111318,.7),matBn=[SM(0xffffff,.55),SM(0xffffff,.55)],matDm=[SM(0xffffff,.55),SM(0xffffff,.55)];/* matDm: each team's manager standing at his rail (#1676 part 3) *//* #612: the two benches' kits *//* matCo: base coaches (#42), the batting team's kit; matMgr: the fielding team's manager on a pitching change (#81) */
 {const n=tex('fabric_n'),r=tex('fabric_orm');n.repeat.set(5,5);r.repeat.set(5,5);/* Fabric texture is only used for jerseys and pants, so set the repeat directly */
  for(const m of [matDef,matOff,matUmp,pants]){m.normalMap=n;m.normalScale.set(.6,.6);m.roughnessMap=r;m.roughness=1;/* Roughness is in the G channel */}}
 {const c=tex('leather_c',1),n=tex('leather_n');leather.map=c;leather.color.setHex(0xb08060);leather.normalMap=n;leather.roughness=.5}
@@ -888,20 +893,38 @@ function figureBlocky(m,pm=pants,glove=false){
   const [torso,hips,neck,head,cap,brim,l0,l1,a0,a1,nm]=g.children.slice(),up=new THREE.Group();up.position.y=.95;g.add(up);
   for(const o of [torso,a0,a1,nm]){up.add(o);o.position.y-=.95}
   const hg=new THREE.Group();hg.position.y=.7;up.add(hg);for(const o of [neck,head,cap,brim]){hg.add(o);o.position.y-=1.65}
-  hips.scale.set(1.08,1,1.08);f.rig={up,hips,hg,l0,l1,a0,a1};return f}
+  hips.scale.set(1.08,1,1.08);f.rig={up,hips,hg,l0,l1,a0,a1};ALL_FIGS.push(f);return f}
 /* Skinned players: players.js (MakeHuman CC0 bodies + 16 bones) with the same proxy-joint interface as the block figures, so the old keyframes still work.
    role:'batter' skips the inner mirror; everyone else defaults to right-handed (inner mirror, arms[1] is the right hand). On a substitution call setBuild(build, height), and setThrows for pitchers */
 function figure(m,pm=pants,glove=false,o={}){
   if(!window.PL)return figureBlocky(m,pm,glove);
   const f=PL.makePlayer({jersey:m,pants:pm,sock:m,kit:kitOf(m),skin,glove,head:o.head||'cap',role:o.role,throws:'R',parent:scene});
   if(f.glove)f.glove.traverse(x=>{if(x.isMesh)x.material=leather});
-  if(!OFF.has('shadowdiet'))SHADOW_FIGS.push(f);return f}
+  ALL_FIGS.push(f);if(!OFF.has('shadowdiet'))SHADOW_FIGS.push(f);return f}
 /* #1465 D1(a): shadow-pass draw-call diet. The shadow pass draws one call per material group, so a skinned body with 11 groups cost 11
    draws a figure (143 of 213 shadow draws in the pitch shot). Each body casts through a one-group twin instead: same skeleton, same vertex
    buffers, no groups, on SHADOW_LAYER only (the main camera never sees it), so the shadow is the same silhouette for 1 draw. Decal planes
    (numbers, names, logos) lie on the body and add nothing to its shadow, and parts under SHADOW_MIN_R (hair tufts, buttons: a 2048 map
    over the 150 m key-light box is 7 cm a texel) cannot show in it: they stop casting. Builds swap the body geometry (setBuild), so the
    twin follows its source every frame; new gear / caps are picked up by the sweep every SHADOW_SWEEP frames. ?off=shadowdiet = the old pass. */
+/* #1670 part 2 (render/stand.js): every figure made by figure() stands on the drawn mound. The poses keep y 0; the mound height under
+   each one is added just before the draw and taken off right after. The surface is props/mound.js moundY while that mesh is drawn (max),
+   else 0 (the lower tiers paint the mound flat). The ball rolls over it. `?off=stand` = everyone at y 0 as before. */
+const ALL_FIGS=[],STAND_LOOK_MS=1000,STAND_CULL=3.3;let STAND=null,standY=null,standReg=null,standG=null,standLook=0,unStand=null,standC=[0,-18.4],moundLite=null,standMaxReq=false;
+const STAND_BASE=document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/');let standReq=OFF.has('stand');
+/* #1670 part 4: every tier. stand.js and mound_shape.js are small and pure, fetched at once; props/mound.js (three.js, the max mound) only once max is on. */
+function standLoad(){standReq=true;
+  import(new URL('stand.js',STAND_BASE).href).then(M=>{STAND=M;return import(new URL('mound_shape.js',STAND_BASE).href)}).then(S=>{standReg=S.regMoundY;standC=S.MOUND_REG.C}).catch(err=>console.warn('stand off',err))}
+function standMaxLoad(){standMaxReq=true;import(new URL('props/mound.js',STAND_BASE).href).then(M=>{standY=M.moundY}).catch(err=>console.warn('stand max mound off',err))}
+const standShown=o=>{for(;o;o=o.parent)if(!o.visible)return false;return true};
+/* the surface is whichever mound mesh is drawn: the max one (moundY, with its trench and digs) or the cheap one (regMoundY); none drawn = 0 */
+function standSurf(x,z){if(Math.hypot(x-standC[0],z-standC[1])>STAND_CULL)return 0;
+  if(standG&&standY&&standShown(standG))return standY(x,z);if(moundLite&&standReg&&standShown(moundLite))return standReg(x,z);return 0}
+function standOn(now){if(unStand)unStand();/* a frame that threw before its draw: take its lift off first */if(!standReq)standLoad();if(gfxMax&&!standMaxReq&&!OFF.has('stand'))standMaxLoad();if(!STAND||!standReg)return;
+  if(!standG&&gfxMax&&now-standLook>STAND_LOOK_MS){standLook=now;standG=scene.getObjectByName('mound')||null}
+  const undo=STAND.liftFigures(ALL_FIGS,standSurf,scene);let bl=0;
+  if(ball.visible){bl=STAND.ballFloor(ball.position.y,ball.position.x,ball.position.z,BALL_R*ball.scale.y,standSurf);ball.position.y+=bl}
+  unStand=()=>{undo();ball.position.y-=bl;unStand=null}}
 const SHADOW_LAYER=7,SHADOW_SWEEP=30,SHADOW_MIN_R=.04,SHADOW_FIGS=[],SHADOW_TWINS=[],twinGeos=new WeakMap();let shadowSweepN=0;
 key.shadow.camera.layers.enable(SHADOW_LAYER);/* a shadow camera with only layer 0 copies the main camera's mask; with layer 7 too it keeps its own */
 function twinGeo(src){let g=twinGeos.get(src);if(g)return g;g=new THREE.BufferGeometry();g.setIndex(src.index);
@@ -915,7 +938,7 @@ function shadowDiet(){for(const [m,t] of SHADOW_TWINS){if(t.geometry!==twinGeos.
     if(o.isSkinnedMesh&&Array.isArray(o.material)&&o.geometry.groups.length>1&&!o.userData.shadowTwin&&o.skeleton)shadowTwin(o);
     else if(o.castShadow&&o.geometry&&(o.geometry.type==='PlaneGeometry'||tinyPart(o)))o.castShadow=false})}
 function tinyPart(o){const g=o.geometry;if(!g.boundingSphere)g.computeBoundingSphere();const sc=o.scale;return g.boundingSphere.radius*Math.max(Math.abs(sc.x),Math.abs(sc.y),Math.abs(sc.z))<SHADOW_MIN_R}
-const KITS=new Map(),kitOf=m=>window.PL&&PL.makeKit&&(m===matDef||m===matOff||m===matCo||m===matMgr||m===matBn[0]||m===matBn[1])?KITS.get(m)||KITS.set(m,PL.makeKit(m)).get(m):undefined,paintKit=(m,t)=>{const k=window.PL&&kitOf(m);if(k)PL.setKit(k,TEAMS[t],t===1);else m.color.setHex(TEAMS[t].color)};/* #204: side 1 = home (white), side 0 = road */
+const KITS=new Map(),kitOf=m=>window.PL&&PL.makeKit&&(m===matDef||m===matOff||m===matCo||m===matMgr||m===matDm[0]||m===matDm[1]||m===matBn[0]||m===matBn[1])?KITS.get(m)||KITS.set(m,PL.makeKit(m)).get(m):undefined,paintKit=(m,t)=>{const k=window.PL&&kitOf(m);if(k)PL.setKit(k,TEAMS[t],t===1);else m.color.setHex(TEAMS[t].color)};/* #204: side 1 = home (white), side 0 = road */
 const BODY_OF=(team,name)=>{const R=ROSTERS[team];return R.bat.find(x=>x.name===name)||(R.bench||[]).find(x=>x.name===name)||R.pit.find(x=>x.name===name)};
 /* Body-type weights are snapped to .25 steps so the geometry cache is not one entry per player */
 const qBody=b=>{const o={};for(const k in b){const v=Math.round(b[k]*4)/4;if(v)o[k]=v}return o};
@@ -1119,6 +1142,8 @@ import(new URL('grd_path.js',document.currentScript&&document.currentScript.src|
 let IFD=null;/* #739: dropped infield fly ball (render/iffdrop.js dropPlan / dropAt; ?off=iffdrop) */
 import(new URL('iffdrop.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('iffdrop'))IFD=M}).catch(err=>console.warn('iff drop off',err));
 let GBP=null;/* #645: grounder hops (render/gb_path.js gbPath / gbGlove) */
+let TFC=null;/* #1673 part 2: a fielder's turn from the catch to the throw target takes real time (render/throw_face.js); `?off=throwface` = the old snap */
+import(new URL('throw_face.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('throwface'))TFC=M}).catch(err=>console.warn('throw face off',err));
 let BPTH=null;/* #1621 part 1: one ball path (ballAt) for the ball mesh, the glove and the chasing fielder's run and heading (render/ball_path.js); `?off=ballpath` = the old separate formulas */
 import(new URL('ball_path.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('ballpath'))BPTH=M}).catch(err=>console.warn('ball path off',err));
 let FREACT=null;/* #1621 part 2: the fielders who do not make the play lean toward the ball and are back on their spot at the catch (render/fielder_react.js); `?off=freact` = they stand */
@@ -1266,12 +1291,20 @@ function coachSigPose(f,e,u){if(!csigM||OFF.has('coachsig')||!e||e.k!=='P')retur
 function coachBackPose(f,e,u){if(!csigM||OFF.has('coachsig')||!e||e.k!=='P'||!e.po)return;const g=csigM.signalAt(csigM.backSignals(e),u),h=g&&csigM.handsFor(g);if(!h)return;
   f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h.r[0],h.r[1],h.r[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h.l[0],h.l[1],h.l[2])}
 const railFigs=[0,1].map(t=>[0,1,2,3].map(()=>figure(matBn[t],pants,false)));
+/* #1676 part 4 (re-land of part 3, which broke the 300 draw-call smoke budget): one manager per dugout, max tier only like the pen people at the plate end of the rail (rail.js mgrSlot), his STAFF number and name, in his team's kit; he is hidden only while the walking `mgr` below is out on a visit for his team (it starts from the same dugout) */
+const dugMgr=[0,1].map(t=>{const f=figure(matDm[t],pants,false);f.restKey='dugmgr-'+t;return f});
 function poseRail(e,u){const R=railM;for(const t of [0,1]){const n=!R||OFF.has('rail')?0:gfxMax?R.RAIL_N:2,P=ROSTERS[t].bench||[],c=R&&e&&e.s0&&e.s0.half===t?R.clapAt(R.scoreTimes(e),u):{w:0,phase:0};
   if(R)paintKit(matBn[t],t);
   railFigs[t].forEach((f,i)=>{f.g.visible=i<n;if(i>=n)return;const sl=R.railSlot(dugout(t),i),h=R.handsAt(sl,c.w,c.phase),b=P[i];
     resetPose(f);f.noAnim=true;f.g.position.set(sl.x,0,sl.z);face(f,sl.fx,sl.fz);setNum(f,b?b.num:undefined);
     if(h){f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else f.armsHeld=false;
-    if(REST&&!OFF.has('rest'))f.g.position.y=-REST.blendStand(f.rig,1,{key:b?String(b.name):`rail-${t}-${i}`,keepArms:f.armsHeld})*(f.k||1)})}}/* #1421 part 5: weight on one leg at the rail */
+    if(sl.sit){const q=R.sitPose(f.k);f.auto=false;crouch(f,f.rig,1,q.fwd,q.splay,q.lean,q.shrink)}/* #1676 part 5: odd slots sit on the bench (rail.js sitPose: hips on the bench top) */
+    else if(REST&&!OFF.has('rest'))f.g.position.y=-REST.blendStand(f.rig,1,{key:b?String(b.name):`rail-${t}-${i}`,keepArms:f.armsHeld})*(f.k||1);
+    f.g.position.y+=gfxMax?R.FLOOR_MAX:R.FLOOR_LITE});/* on the dugout floor slab, not under it */
+  const m=dugMgr[t],S=staffM&&staffM.STAFF||[],q=S.find(x=>x.id===`${teamIdOf(t)}-manager`);m.g.visible=!!(R&&e&&gfxMax&&!OFF.has('rail'));if(!m.g.visible)continue;
+  const sl=R.mgrSlot(dugout(t)),h=R.handsAt(sl,c.w,c.phase);resetPose(m);m.noAnim=true;m.g.position.set(sl.x,R.FLOOR_MAX,sl.z);face(m,sl.fx,sl.fz);setNum(m,q?q.num:undefined);if(m.setName)m.setName(q&&q.name);paintKit(matDm[t],t);
+  if(h){m.auto=false;m.armsHeld=true;aimArm(m.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(m.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else m.armsHeld=false;
+  if(REST&&!OFF.has('rest'))m.g.position.y=R.FLOOR_MAX-REST.blendStand(m.rig,1,{key:'dugmgr-'+t,keepArms:m.armsHeld})*(m.k||1)}}/* #1421 part 5: weight on one leg at the rail */
 /* #612 part 4 (render/pen.js): two relievers and a bullpen catcher in each pen (max tier only, like the pen props). From a pitching vote (VOTE kind P) one reliever walks to the
    rubber, throws to the crouched catcher until the change or a "stay", then walks back / on to the gate where the reliever of #611 takes over. Off with ?off=pen. */
 let penM=null;import(new URL('pen.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{penM=M}).catch(err=>console.warn('pen people off',err));
@@ -1358,6 +1391,27 @@ function u2Watch(f,e,u){if(!u2wM)return;const w=u2wM.watchWeight(bcCalls(e),1,u,
 const u2End=(ev,i)=>{const q=u2Plan(ev,i);return q&&q.pl?q.pl.go+q.pl.t:0};/* cpEvents: he moves until here */
 /* #612 part 8 (render/umpout.js): U1 / U3 run out toward a deep fly ball on their side, hold for the out call, walk back within the event. Off with ?off=umpout. */
 let attnM=null;import(new URL('attention.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{attnM=M}).catch(err=>console.warn('attention off',err));/* #1620: the one attention point (crowd first; figures in later parts) */
+/* #1620 part 2: the jointed figures who are not acting watch the same point, by the one rule of attention.js (gazeWeight + gazeFigure): head first, then the
+   torso (a twist above the hips, the feet for the rest), after the role's reaction delay, no faster than the role turns. Runs after the poses and animate() of
+   the frame, on top of the facing they left (every figure here is reset and faced again each frame, so nothing piles up). Acting = his pose holds his arms or
+   his body (armsHeld / auto off: glove, throw, tag, signal, habit; noAnim is no sign, rest.js sets it on every man who stands), he is on the move, or the point is on him: his own clip wins and the turn is given back. The rail men
+   never turn their feet: head, and a twist only while the hands are off the rail. Part 3 adds the battery (not in a pitch frame), the plate umpire and the on-deck batter; batter and runners keep their own poses.
+   `?off=gaze` = figures as before (the crowd keeps watching); `?off=attn` = nobody watches. */
+function gazeOne(f,role,e,u,dt,jump,busy,feet,pts){if(!f.g.visible||!f.rig||!f.rig.hg){f.gz=null;f.gzx=undefined;return}
+  const R=f.rig,P=f.g.position,pt=pts[role]||(pts[role]=attnM.attentionAt(e,u-attnM.ATTN_ROLE[role].delay).p);
+  const v=jump||f.gzx===undefined?0:Math.hypot(P.x-f.gzx,P.z-f.gzz)/Math.max(dt,1e-3),sp=Math.min(v,f.gzv||0);f.gzx=P.x;f.gzz=P.z;f.gzv=v;/* two frames in a row: a new frame's start spot is not a run */
+  const g=f.gz=attnM.gazeFigure(jump?null:f.gz,role,P.x,P.z,f.g.rotation.y,pt,jump?1e3:dt,busy?0:attnM.gazeWeight(P.x,P.z,pt,sp,R.up.rotation.y),feet);
+  const sg=(f.mirrored?-1:1)*(f.g.scale.x<0?-1:1);/* players.js: the rig sits under the inner mirror (and a left-hander's g.scale.x), where a yaw runs the other way */
+  R.hg.rotation.y+=sg*g.head;if(feet||!f.armsHeld)R.up.rotation.y+=sg*g.twist;f.g.rotation.y+=g.feet}
+function gazeTick(e,u,dt,jump){if(!attnM||!attnM.gazeFigure||!e||OFF.has('attn')||OFF.has('gaze'))return;const pts={},held=f=>f.armsHeld||!f.auto;
+  for(const k of FIELDER_KEYS)if(k!=='P'&&k!=='C'){const f=fielders[k];gazeOne(f,'fielder',e,u,dt,jump,held(f),true,pts)}
+  if(e.k!=='P'){/* #1620 part 3: after the pitch the battery and the plate umpire watch too; during it their pitch / crouch poses win */
+    for(const k of['P','C']){const f=fielders[k];gazeOne(f,'fielder',e,u,dt,jump,held(f),true,pts)}
+    gazeOne(ump,'umpire',e,u,dt,jump,held(ump),true,pts)}
+  if(odDeck.g.visible)gazeOne(odDeck,'ondeck',e,u,dt,jump,held(odDeck),true,pts);/* the man on the circle: his walk to the plate is the speed term */
+  for(const f of umpB)gazeOne(f,'umpire',e,u,dt,jump,held(f),true,pts);
+  for(const f of coaches)gazeOne(f,'coach',e,u,dt,jump,held(f),true,pts);
+  for(const t of railFigs)for(const f of t)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts)}
 let uoM=null;import(new URL('umpout.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{uoM=M}).catch(err=>console.warn('ump out off',err));
 const uoCache=new WeakMap();
 /* part 9: U2 goes out on a deep fly to centre too, from his current spot, only in an event where he does not jog (ev, ei given) */
@@ -1391,6 +1445,7 @@ function poseStaff(e,u,ei){const crew=crewNums(seedCur);setNum(ump,crew?crew.pla
     setNum(f,p?p.num:undefined);if(f.setName)f.setName(p&&p.name);if(i===1&&!walk)coachSigPose(f,e,u);if(i===0&&!walk)coachBackPose(f,e,u)});
   poseRail(e,u);posePen(e,u);poseKids(e,u,ei);
   const vp=visitOf(e),va=visitM&&vp?visitM.visitAt(vp,u):null;mgr.g.visible=!!(va&&va.visible);
+  if(mgr.g.visible)dugMgr[e.def!==undefined?e.def:1-off].g.visible=false;/* #1676 part 3: the one walking to the mound is the dugout's manager */
   if(mgr.g.visible){const dt=e.def!==undefined?e.def:1-off,m=S.find(q=>q.id===`${teamIdOf(dt)}-${e.k==='VIS'?'pitching':'manager'}`);paintKit(matMgr,dt);resetPose(mgr);mgr.noAnim=false;
     mgr.g.position.set(va.x,0,va.z);face(mgr,va.fx,va.fz);setNum(mgr,m?m.num:undefined);if(mgr.setName)mgr.setName(m&&m.name)}}
 /* #42 slice 6 (item 3: "step out of the way ... rather than be walked through"): after the frame is posed, each base umpire and base
@@ -1457,7 +1512,7 @@ function leadPose(r,u,ld,st0){const M=leadM;if(!M||!r)return;const b=M.breakW(u,
   r.g.rotation.y=M.yawMix(r.g.rotation.y,M.leadYaw(x,z,P[0],P[1]),w);crouch(r,r.rig,cw,CROUCH_FWD,sp/cw,CROUCH_LEAN,CROUCH_SHRINK);
   if(b>=1){r.noAnim=true;r.px=x;r.pz=z}}
 function animate(f,dt){const x=f.g.position.x,z=f.g.position.z;if(f.still){f.px=x;f.pz=z;f.still=false}/* #687: the last frame did not animate him, so px / pz are old: no stride from them */const s=Math.hypot(x-f.px,z-f.pz)/Math.max(dt,1e-3);f.px=x;f.pz=z;
-  const sp=Math.min(s,9),g=gaitOf(f);f.ph+=sp*dt*2.4*g.cadence;const sw=Math.sin(f.ph)*Math.min(1,sp/6)*.9*g.leg,sa=sw*.8*g.arm;f.legs[0].rotation.x=sw;f.legs[1].rotation.x=-sw;if(!f.armsHeld){f.arms[0].rotation.x=-sa;f.arms[1].rotation.x=sa}
+  const sp=Math.min(s,9),g=gaitOf(f);const GP=GAIT&&!GAIT_OFF?GAIT:null;/* #1681: no skating at a jog, render/gait.js phasePerM */f.ph+=sp*dt*(GP?GP.phasePerM(sp,g):2.4*g.cadence);const sw=Math.sin(f.ph)*(GP?GP.legSwing(sp,g):Math.min(1,sp/6)*.9*g.leg),sa=sw*.8*g.arm;f.legs[0].rotation.x=sw;f.legs[1].rotation.x=-sw;if(!f.armsHeld){f.arms[0].rotation.x=-sa;f.arms[1].rotation.x=sa}
   /* #941 part 7: forward lean from the gait, only where no other pose owns the torso (x is 0 or still last frame's lean) */
   if(GAIT&&!GAIT_OFF&&f.rig&&f.rig.up){const U=f.rig.up.rotation;if(U.x===0||U.x===f.leanSet){f.leanSet=GAIT.leanAt(g,sp);U.x=f.leanSet}else f.leanSet=undefined}
   /* f.mix: limb angles of the motion this run grows out of (the pitcher's follow-through), faded out by f.mix.k */
@@ -1493,6 +1548,12 @@ function batterWalk(e,u){
 let DELIV=null;import(new URL('delivery.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{DELIV=M}).catch(err=>console.warn('delivery off',err));
 const delivCache=new Map(),DELIV_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='delivery'}catch(err){return false}})();
 function deliveryOf(b){if(!DELIV||!b||DELIV_OFF)return null;const h=b.throws==='L'?'L':'R',ck=DELIV.playerKey(b)+'|'+h;let d=delivCache.get(ck);if(!d){d=DELIV.deliveryFor(DELIV.playerKey(b),h);delivCache.set(ck,d)}return d}
+/* #1673 part 1: the clip's performer strides and throws ~24 deg to his glove side of the clip's own forward, so the whole delivery pointed off the
+   plate (chest 63 deg past the plate line at the release, 90 in the follow-through). render/clip_aim.js measures the clip's stride line (pivot ankle
+   at the set -> stride ankle at the release frame) and the clip is turned by that about its start spot, at the clip's own weight (in over PM_IN, out
+   over PM_OUT). Travel, landing spot and release hand are all read with the turn on. ?off=pitchaim (dev) = the clip as recorded */
+let AIM=null;import(new URL('clip_aim.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{AIM=M}).catch(err=>console.warn('clip aim off',err));
+const pmYawOf=new WeakMap(),pmYaw=c=>{if(!AIM||!c||OFF.has('pitchaim'))return 0;let y=pmYawOf.get(c);if(y===undefined){y=AIM.clipAimYaw(c,PM_START,c.release.hand==='right');pmYawOf.set(c,y)}return y};
 let pmDel=null;
 const kf=(u,K)=>{const n=K.length;if(u<=K[0][0])return K[0][1];if(u>=K[n-1][0])return K[n-1][1];let i=1;while(u>K[i][0])i++;
   const [t0,v0]=K[i-1],[t1,v1]=K[i],h=t1-t0,s=(u-t0)/h,m=j=>j<=0||j>=n-1?0:(K[j+1][1]-K[j-1][1])/(K[j+1][0]-K[j-1][0]),m0=m(i-1)*h,m1=m(i)*h,s2=s*s,s3=s2*s;
@@ -1542,8 +1603,8 @@ const STRIDE_PLANT_U=1.4,pmStrideOff=(u,S)=>DELIV&&pmDel&&!OFF.has('stride')?DEL
 const pmTilt=u=>DELIV&&pmDel&&!OFF.has('slot')?DELIV.trunkTiltAt(u,pmDel,{kneeU:PM_KNEE_U,release:RELEASE,out:PM_OUT[1]}):null;
 function pitchPose(u){const P=fielders.P,y=kf(u,PK.yaw),L=kf(u,PK.lean),th=kf(u,PK.a1),bx=P.g.position.x,bz=P.g.position.z;pmDel=P.dlv||null;
   PR.up.rotation.set(L,y,0);PR.hg.rotation.y=-y*.9;P.legs[0].rotation.x=kf(u,PK.l0)*(pmDel?pmDel.kick:1);P.legs[1].rotation.x=kf(u,PK.l1);P.arms[0].rotation.x=kf(u,PK.a0);P.arms[1].rotation.x=th;
-  const mo=P.setMocap&&!OFF.has('mocap'),c=mo?pitchClip:null,mkey=[bx,bz,P.buildKey,P.throws,P.k].join();
-  let S=PM_LAND;if(c&&P.moTravel){S=pmLand.get(mkey);if(S===undefined){S=P.moTravel(c,PM_END,PM_START);pmLand.set(mkey,S)}}
+  const mo=P.setMocap&&!OFF.has('mocap'),c=mo?pitchClip:null,yw=pmYaw(c),mkey=[bx,bz,P.buildKey,P.throws,P.k,yw].join();
+  let S=PM_LAND;if(c&&P.moTravel){S=pmLand.get(mkey);if(S===undefined){S=P.moTravel(c,PM_END,PM_START,yw,c.release.hand==='right');pmLand.set(mkey,S)}}
   pbS=S;const PB=pbOn&&pbM&&!OFF.has('pbback')?pbM.pbAt(u,BALL_BACK_AT+BALL_BACK_DUR,S):null,dz=(u<PM_OUT[0]?kf(u,PK.dz):S)+(c?pmStrideOff(u,S):0),B=PB?(PB.moving?{z:PB.z,leg:[PB.swing,-PB.swing],sc:[1,1]}:null):pmBack(u,S,P.k||1);P.legs[0].scale.y=P.legs[1].scale.y=1;
   if(B){P.legs[0].rotation.x=B.leg[0];P.legs[1].rotation.x=B.leg[1];P.legs[0].scale.y=B.sc[0];P.legs[1].scale.y=B.sc[1]}
   /* #274: both feet leave the ground as soon as the hand-off starts moving them (each used to slide 13-14 cm along the ground first):
@@ -1560,15 +1621,15 @@ function pitchPose(u){const P=fielders.P,y=kf(u,PK.yaw),L=kf(u,PK.lean),th=kf(u,
     if(Q.set>0){P.auto=false;pbArm(P.rig.a1,T_SX,pbM.PB_SET_T,Q.set,W.setT);pbArm(P.rig.a0,G_SX,pbM.PB_SET_G,Q.set,W.setG)}}
   let rel=pitchTipAt(RELEASE,bx,bz);
   if(mo){if(!pitchClipP&&window.PL&&PL.loadClip)pitchClipP=PL.loadClip(PITCH_CLIP_URL).then(c=>{pitchClip=c}).catch(e=>console.warn('mocap',e));
-    if(c){const mir=c.release.hand==='right',tR=pmTilt(RELEASE),key=[bx,bz,P.buildKey,P.throws,tR?tR.x+'/'+tR.z:0].join();let r=pmRel.get(key);
-      if(!r){const z=P.g.position.z,dR=kf(RELEASE,PK.dz)+pmStrideOff(RELEASE,S);P.g.position.z=bz+dR;P.setMocap(c,pmTime(RELEASE,c),1,mir,PM_START,dR,null,tR);const q=P.handWorld(1);r=[q.x,q.y,q.z];pmRel.set(key,r);P.g.position.z=z}
-      const w=pmW(u);P.setMocap(c,pmTime(u,c),w,mir,PM_START,dz,[pmStrideW(u),w],pmTilt(u));if(w>0)rel=r}}
+    if(c){const mir=c.release.hand==='right',tR=pmTilt(RELEASE),key=[bx,bz,P.buildKey,P.throws,tR?tR.x+'/'+tR.z:0,yw].join();let r=pmRel.get(key);
+      if(!r){const z=P.g.position.z,dR=kf(RELEASE,PK.dz)+pmStrideOff(RELEASE,S);P.g.position.z=bz+dR;P.setMocap(c,pmTime(RELEASE,c),1,mir,PM_START,dR,null,tR,yw);const q=P.handWorld(1);r=[q.x,q.y,q.z];pmRel.set(key,r);P.g.position.z=z}
+      const w=pmW(u);P.setMocap(c,pmTime(u,c),w,mir,PM_START,dz,[pmStrideW(u),w],pmTilt(u),yw);if(w>0)rel=r}}
   return{tip:pitchTipAt(u,bx,bz),rel}}
 /* #643: the release time of this pitch from its shown km/h (render/pitchtime.js); the hand is measured at the clip's release frame, which is
    the same point whatever the warp, so one call at RELEASE gives it. Cached per event; balk / pickoff / module not loaded: RELEASE. */
 const prCache=new WeakMap();
 function pitchRel(e){if(!PTM||e.bk||e.po||!e.kmh||e.r==='ibb')return RELEASE;let r=prCache.get(e);if(r!==undefined)return r;
-  const hbp=e.r==='hbp',T=hbp?hbpSpot(e):[e.zx,.45+e.zy*.75,.6],P=fielders.P,z0=P.g.position.z,h=pitchPose(RELEASE).rel;P.g.position.z=z0;r=PTM.pitchRelease(Math.hypot(T[0]-h[0],T[1]-h[1],T[2]-h[2]),e.kmh,RELEASE,ARRIVE);if(pitchClip||!fielders.P.setMocap||OFF.has('mocap'))prCache.set(e,r);return r}/* the mocap hand is known only once the clip is in: no cache before it */
+  const hbp=e.r==='hbp',T=hbp?hbpSpot(e):[e.zx,.45+e.zy*.75,.6],P=fielders.P,z0=P.g.position.z,h=pitchPose(RELEASE).rel;P.g.position.z=z0;r=PTM.pitchRelease(Math.hypot(T[0]-h[0],T[1]-h[1],T[2]-h[2]),e.kmh,RELEASE,ARRIVE);if((pitchClip&&(AIM||OFF.has('pitchaim')))||!fielders.P.setMocap||OFF.has('mocap'))prCache.set(e,r);return r}/* the mocap hand is known only once the clip is in: no cache before it */
 /* #274 item 2: a pitcher who fields the ball or covers a bag used to drop the clip at ARRIVE (the run code moves his proxies, which
    unkeys setMocap): a snap from the follow-through to the proxy pose. Now the clip stays on, at pmW(u) times a fade from 1 at ARRIVE to
    0 after PF_FADE s (FIELD_REACT + P_RUN_BLEND, the same span his trunk and limbs grow into the run) or at his first plan action (tP,
@@ -1578,10 +1639,15 @@ const pmFieldW=(u,tP)=>{const T=pfFade(tP);return T>0?pmW(u)*(1-ease(sat01((u-AR
 let pmField=null;
 function pmFieldSet(e,u){pmField=null;const P=fielders.P,c=pitchClip;if(!c||!P.setMocap||OFF.has('mocap')||u<ARRIVE)return;
   const tP=Math.min(...((e.plan&&e.plan.actions)||[]).filter(a=>a.f==='P').map(a=>a.t)),w=pmFieldW(u,tP);
-  if(w>0)pmField={c,t:pmTime(u,c),w,mir:c.release.hand==='right',dz:kf(ARRIVE,PK.dz),tilt:pmTilt(u)}}
-function pmFieldApply(){const m=pmField;if(m)fielders.P.setMocap(m.c,m.t,m.w,m.mir,PM_START,m.dz,null,m.tilt)}
+  if(w>0)pmField={c,t:pmTime(u,c),w,mir:c.release.hand==='right',dz:kf(ARRIVE,PK.dz),tilt:pmTilt(u),yaw:pmYaw(c)}}
+/* #1621 part 9: the pitcher backs up a throw home (fielder_react.js BACKUP[4]); he leaves the follow-through the same way as when he fields */
+const pBackHome=e=>!!(FREACT&&FREACT.backupKey&&e.plan&&e.plan.CV&&e.plan.CV.key&&!e.plan.solo&&FREACT.backupKey(e.plan.CV.base)==='P'&&![e.play.fielder,e.plan.CV.key,e.plan.PV].includes('P')&&!OFF.has('freact'));
+function pmFieldApply(){const m=pmField;if(m)fielders.P.setMocap(m.c,m.t,m.w,m.mir,PM_START,m.dz,null,m.tilt,m.yaw)}
 /* #1621 part 2: a thrown ball = the one throw formula of render/ball_path.js (`?off=ballpath`: the old arc) */
-function thrownAt(rel,to,TT,t0,u){return BPTH?BPTH.throwArc(rel,to,TT,u-t0):arc(rel,to,throwPeak(TT),(u-t0)/TT)}
+let BBcur=null;/* #1621 part 6: this play's ball plan, so its throws become legs of ballAt */
+/* #1621 part 7: a held ball is a window of `ballAt` too: the hand it sits in is read when the frame gets there (pri = the order of the chain below) */
+function heldAt(pri,t0,t1,fn,u){const g=t=>{const q=fn(t);return[q.x,q.y,q.z]};if(BPTH&&BBcur){const q=BPTH.holdPut(BBcur,pri,t0,t1,g,u);if(q)return q}return g(u)}
+function thrownAt(rel,to,TT,t0,u){if(BPTH&&BBcur){const q=BPTH.legPut(BBcur,rel,to,TT,t0,u);if(q)return q}return BPTH?BPTH.throwArc(rel,to,TT,u-t0):arc(rel,to,throwPeak(TT),(u-t0)/TT)}
 function arc(p0,p1,peak,t){return[lerp(p0[0],p1[0],t),lerp(p0[1],p1[1],t)+peak*4*t*(1-t),lerp(p0[2],p1[2],t)]}
 const THROW_G=9.81,throwPeak=TT=>THROW_G*TT*TT/8; /* #647: a throw is a gravity parabola over its flight time TT: peak above the chord = g*TT^2/8 */
 /* #644: pitch break by type. Metres at the plate beyond the old straight-plus-hump line (the fastball look): [vertical, arm-side horizontal]
@@ -1652,9 +1718,20 @@ const CROUCH_FWD=.7,CROUCH_SPLAY=.45,CROUCH_LEAN=.4,CROUCH_SHRINK=.5,UMP_FWD=.35
 const JOG_SPEED=6.5,JOG_GAP=.3,BRK_OFF_AT=1,BRK_ON_AT=17.5,_tv=new THREE.Vector3();
 const jogRank=k=>JOG_ORDER.indexOf(k),JOG_ORDER=FIELDER_KEYS.slice().sort((a,b)=>Math.hypot(...fielders[b].home)-Math.hypot(...fielders[a].home));
 const dugout=t=>[(t===0?1:-1)*INTRO_X,INTRO_Z];
-/* #313: the cheap dugouts every tier draws (4 unlit-cheap boxes each, no textures); props/index.js hides them while max shows the polished ones (named old:dugout) */
-import(new URL('dugout_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{for(const t of [0,1]){const [dx,dz]=dugout(t),D=M.liteDugout(dx,dz),g=new THREE.Group();g.name='old:dugout';g.position.set(dx,0,dz);g.rotation.y=D.rotY;
-  for(const p of D.parts){const m=new THREE.Mesh(new THREE.BoxGeometry(p.w,p.h,p.d),new THREE.MeshLambertMaterial({color:p.color}));m.name='old:dugout';m.position.set(p.x,p.y,p.z);g.add(m)}scene.add(g)}}).catch(err=>console.warn('lite dugouts off',err));
+/* #313: the cheap dugouts every tier draws; props/index.js hides them while max shows the polished ones (named old:dugout). #1676 part 2: two meshes per dugout
+   (was one mesh and one material per box, 18 each): the shell with the baked colours of dugout_lite.js as vertex colours, and the pads in the colour of the team
+   that sits there (tm(t).color), rebuilt when a regen brings other teams (parkHook). 4 draw calls for both dugouts, 2 x 19 boxes = 456 triangles. */
+import(new URL('dugout_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const c=new THREE.Color(),mat=new THREE.MeshLambertMaterial({vertexColors:true}),pads=[];
+  const geo=ps=>crowdGeo(ps.map(p=>{c.setHex(p.color);return[cBox(p.w,p.h,p.d,p.x,p.y,p.z),[c.r,c.g,c.b]]}));
+  for(const t of [0,1]){const [dx,dz]=dugout(t),D=M.liteDugout(dx,dz),g=new THREE.Group();g.name='old:dugout';g.position.set(dx,0,dz);g.rotation.y=D.rotY;
+    const sh=new THREE.Mesh(geo(D.parts.filter(p=>!p.pad)),mat),pd=new THREE.Mesh(new THREE.BufferGeometry(),mat);sh.name=pd.name='old:dugout';g.add(sh,pd);pads.push(pd);scene.add(g)}
+  let key='';const paint=()=>{const k=[0,1].map(t=>tm(t).color).join();if(k===key)return;key=k;
+    pads.forEach((pd,t)=>{const [dx,dz]=dugout(t);pd.geometry.dispose();pd.geometry=geo(M.liteDugout(dx,dz,{pad:tm(t).color}).parts.filter(p=>p.pad))})};
+  paint();const was=parkHook;parkHook=()=>{if(was)was();paint()}}).catch(err=>console.warn('lite dugouts off',err));
+/* #1670 part 4 (render/mound_lite.js): the cheap regulation mound every tier draws (one Lambert mesh, clay colour of the painted map); props/mound.js hides it while max draws its own (named old:mound). Everyone stands on it (stand.js). */
+import(new URL('mound_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const D=M.liteMound(),g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(D.pos,3));g.setIndex(new THREE.BufferAttribute(D.idx,1));g.computeVertexNormals();
+  const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:M.LITE_MOUND.COLOR}));m.name='old:mound';m.receiveShadow=true;m.visible=!gfxMax;scene.add(m);moundLite=m}).catch(err=>console.warn('lite mound off',err));
 /* #392: the cheap on-deck circles every tier draws (a mat disc and a trim-colour ring each, 4 meshes, no textures); props/index.js hides them while max shows the polished ones (named old:ondeck). applyPark recolours the rings. */
 var deckRings=[];
 import(new URL('ondeck_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const trim=(PARKS[parkCur&&parkCur.id]||PARK_DEFAULT).trim;for(const side of [-1,1])for(const p of M.liteOnDeck(side)){
@@ -1789,8 +1866,9 @@ let bjM=null;import(new URL('brkjog.js',stHere||location.href.replace(/[^/]*$/,'
 const brkEndsOf=(ev,i,k)=>bjM&&ev&&ev[i]&&ev[i].k==='BRK'?bjM.brkEnds(ev,i,k,fielderStart):null;
 /* #42: the opening jog ends on the spot the first pitch poses each fielder on (the catcher's spot is .45 m in front of his home) */
 const preEndOf=(ev,i,k)=>bjM&&ev&&ev[i]&&ev[i].k==='PRE'&&ev[i+1]&&ev[i+1].s0?bjM.brkEnds(ev,i,k,fielderStart).to:null;
-function brkSwap(e,u,off,def,ei){const ev=game&&game.ev&&game.ev[ei]===e?game.ev:null;FIELDER_KEYS.forEach((k,i)=>{const f=fielders[k],be=brkEndsOf(ev,ei,k),on=u>=BRK_ON_AT,[dx,dz]=dugout(on?off:def),t0=(on?BRK_ON_AT:BRK_OFF_AT)+jogRank(k)*JOG_GAP,[ax,az]=on?[dx,dz]:be?be.from:f.pos,[bx,bz]=on?be?be.to:f.home:[dx,dz],tt=sat01((u-t0)/(Math.hypot(bx-ax,bz-az)/JOG_SPEED)),x=lerp(ax,bx,tt),z=lerp(az,bz,tt);
-  f.g.visible=on?u>=t0:tt<1;f.g.position.set(x,tt>0&&tt<1?Math.abs(Math.sin(u*9+i))*.07:0,z);if(tt>0&&tt<1)face(f,bx-ax,bz-az);else face(f,-x,-z)})}
+function brkSwap(e,u,off,def,ei){const ev=game&&game.ev&&game.ev[ei]===e?game.ev:null;FIELDER_KEYS.forEach((k,i)=>{const f=fielders[k],be=brkEndsOf(ev,ei,k),on=u>=BRK_ON_AT,[dx,dz]=dugout(on?off:def),t0=(on?BRK_ON_AT:BRK_OFF_AT)+jogRank(k)*JOG_GAP,[ax,az]=on?[dx,dz]:be?be.from:f.pos,[bx,bz]=on?be?be.to:f.home:[dx,dz],
+    J=bjM?bjM.brkJog(on,[ax,az],[bx,bz],t0,u,JOG_SPEED):null,tt=J?J.k:sat01((u-t0)/(Math.hypot(bx-ax,bz-az)/JOG_SPEED)),x=J?J.x:lerp(ax,bx,tt),z=J?J.z:lerp(az,bz,tt);/* #1622: render/brkjog.js brkJog (measured) */
+  f.g.visible=J?J.visible:on?u>=t0:tt<1;f.g.position.set(x,tt>0&&tt<1?Math.abs(Math.sin(u*9+i))*.07:0,z);if(tt>0&&tt<1)face(f,bx-ax,bz-az);else face(f,-x,-z)})}
 const curPit=[0,0],numOf=(t,name)=>{const R=ROSTERS[t],b=R.bat.find(x=>x.name===name)||(R.bench||[]).find(x=>x.name===name);return b?b.num:undefined};
 function applyNums(e,off,def){const R=ROSTERS[def];if(e.pit&&e.pit[0]!==undefined)curPit[e.pit[0]]=e.pit[1];
   const LU=lineupNow(e,def)||R.bat;/* #436: a pinch hitter / runner who stayed in plays his man's position */
@@ -1803,6 +1881,12 @@ const SLIDE_HOLD=.6,SLIDE_UP=.45;
    LEAD_WALK_DUR s; never past the end of the event. leadWalk = metres off the bag toward the next base at u. */
 const LEAD_WALK_WAIT=SLIDE_HOLD+SLIDE_UP+.2,LEAD_WALK_DUR=2;
 const leadWalk=(u,from,end)=>{const t1=Math.min(from+LEAD_WALK_WAIT+LEAD_WALK_DUR,end),t0=Math.max(from,t1-LEAD_WALK_DUR);return LEAD_PRIMARY*ease(sat01((u-t0)/Math.max(t1-t0,.01)))};
+/* #1671 part 3: head-first dive, the mirror of slidePose: trunk pitched forward to the grass, arms out past the head, legs trailing */
+const DIVE_TRUNK=1.35,DIVE_HIPS=.35,DIVE_LEG=[.75,1.05],DIVE_KNEE=.5,DIVE_ARM=[-2.9,-2.6],DIVE_HEAD=-.7,DIVE_DROP=.6;
+function divePose(f,k){const R=f.rig;f.noAnim=true;f.auto=false;R.up.rotation.set(DIVE_TRUNK*k,0,0);R.hips.rotation.set(DIVE_HIPS*k,0,0);
+  R.l0.rotation.set(DIVE_LEG[0]*k,0,0);R.l1.rotation.set(DIVE_LEG[1]*k,0,0);if(f.bend){f.bend.knee[0]=DIVE_KNEE*k;f.bend.knee[1]=DIVE_KNEE*k}
+  R.a0.quaternion.identity();R.a1.quaternion.identity();R.a0.scale.y=R.a1.scale.y=1;R.a0.rotation.set(DIVE_ARM[0]*k,0,-.15*k);R.a1.rotation.set(DIVE_ARM[1]*k,0,.15*k);R.hg.rotation.set(DIVE_HEAD*k,0,0);
+  f.g.position.y=-DIVE_DROP*k*(f.k||1)}
 function slidePose(f,k){const R=f.rig;f.noAnim=true;f.auto=false;R.up.rotation.set(lerp(0,-1.05,k),0,0);R.hips.rotation.set(lerp(0,-.5,k),0,0);
   R.l0.rotation.set(lerp(0,-1.4,k),0,0);R.l1.rotation.set(lerp(0,-.75,k),0,lerp(0,.25,k));if(f.bend){f.bend.knee[0]=0;f.bend.knee[1]=1.5*k}
   R.a0.quaternion.identity();R.a1.quaternion.identity();R.a0.scale.y=R.a1.scale.y=1;R.a0.rotation.set(lerp(0,-2.5,k),0,lerp(0,-.3,k));R.a1.rotation.set(lerp(0,-2.2,k),0,lerp(0,.3,k));R.hg.rotation.set(lerp(0,.6,k),0,0);
@@ -2110,8 +2194,9 @@ function poseScene(e,u,dt,ei){
   if(e.k==='BRK')brkSwap(e,u,off,def,ei);
   const P=fielders.P;P.arms[1].rotation.x=0;PR.up.rotation.set(0,0,0);PR.hg.rotation.set(0,0,0);P.noAnim=e.k==='P';
   /* opening ceremony: defenders jog in from the 1B-side dugout one by one */
-  if(e.k==='PRE'){const ev=game&&game.ev&&game.ev[ei]===e?game.ev:null;FIELDER_KEYS.forEach((k,i)=>{const f=fielders[k],h=preEndOf(ev,ei,k)||f.home,d0=jogRank(k)*JOG_GAP,sx=dugout(def)[0],sz=INTRO_Z,tt=sat01((u-d0)/(Math.hypot(h[0]-sx,h[1]-sz)/JOG_SPEED));
-    f.g.visible=u>=d0;f.g.position.set(lerp(sx,h[0],tt),tt>0&&tt<1?Math.abs(Math.sin(u*9+i))*.07:0,lerp(sz,h[1],tt));
+  if(e.k==='PRE'){const ev=game&&game.ev&&game.ev[ei]===e?game.ev:null;FIELDER_KEYS.forEach((k,i)=>{const f=fielders[k],h=preEndOf(ev,ei,k)||f.home,d0=jogRank(k)*JOG_GAP,sx=dugout(def)[0],sz=INTRO_Z,
+    J=bjM?bjM.brkJog(true,[sx,sz],h,d0,u,JOG_SPEED):null,tt=J?J.k:sat01((u-d0)/(Math.hypot(h[0]-sx,h[1]-sz)/JOG_SPEED));/* #1622 part 7: the opening jog is render/brkjog.js brkJog too (measured) */
+    f.g.visible=J?J.visible:u>=d0;f.g.position.set(J?J.x:lerp(sx,h[0],tt),tt>0&&tt<1?Math.abs(Math.sin(u*9+i))*.07:0,J?J.z:lerp(sz,h[1],tt));
     if(tt<1)face(f,h[0]-sx,h[1]-sz);else face(f,-h[0],-h[1])})}
   batter.g.visible=e.k==='P';runners.forEach(r=>r.g.visible=false);ball.visible=false;looseBat.visible=false;
   batter.g.position.set(-.9,0,.15);batter.g.rotation.y=Math.PI/2;
@@ -2130,7 +2215,7 @@ function poseScene(e,u,dt,ei){
   const pr=pitchRel(e),pp=pitchPose(e.bk?bkU(u):e.po?0:PTM&&pr!==RELEASE?PTM.pitchU(u,pr,RELEASE):u),tip=pp.tip;
   /* A pitcher who fields the ball or covers first starts from where his delivery stride left him at contact (not from the rubber, which
      was a ~1 m jump), and his limbs and trunk grow out of the follow-through into the run over P_RUN_BLEND s (P.mix, read by animate) */
-  if(e.r==='inplay'&&(e.play.fielder==='P'||e.plan.CV.key==='P')&&u>=ARRIVE){pmFieldSet(e,u);const k=1-ease(sat01((u-ARRIVE-FIELD_REACT)/P_RUN_BLEND));
+  if(e.r==='inplay'&&(e.play.fielder==='P'||e.plan.CV.key==='P'||pBackHome(e))&&u>=ARRIVE){pmFieldSet(e,u);const k=1-ease(sat01((u-ARRIVE-FIELD_REACT)/P_RUN_BLEND));
     P.pos=[P.pos[0],P.pos[1]+kf(ARRIVE,PK.dz)];P.noAnim=false;PR.up.rotation.x*=k;PR.up.rotation.y*=k;PR.hg.rotation.y*=k;
     P.mix={k,l0:P.legs[0].rotation.x,l1:P.legs[1].rotation.x,a0:P.arms[0].rotation.x,a1:wrapA(P.arms[1].rotation.x)}}
   const hand=pp.rel,plate=[e.zx,.45+e.zy*.75,.6],bunt=e.r==='inplay'&&e.play.bunt,hbp=e.r==='hbp',fbunt=e.r==='foul'&&!!e.bunt;
@@ -2204,13 +2289,14 @@ function poseScene(e,u,dt,ei){
     const CV=PL.CV,tagPlay=PL.tagPlay,tagA=PL.actions.find(a=>a.a==='tag'&&a.f===CV.key),tg=tagA?{t:tagA.t,out:true}:tagPlay?{t:PL.arrive+TAG_LATE_SWEEP,out:false}:null,solo=PL.solo,dp=PL.dp,PV=PL.PV,PVspot=PL.PVspot,pv=dp?fielders[PV]:null,PIVOT_XFER=PL.pxfer,tp=!!PL.tp,B3=PL.bag3,touch3=PL.touch3;/* #775: 5-4-3, 3B steps on third (touch3), then throws from the bag */
     const catchT=PL.catchT,D=PL.D,cx=PL.stand[0],cz=PL.stand[1];
     const DR0=IFD&&PL.drop?IFD.dropPlan(e):null,armT=DR0?DR0.at:catchT;/* #739: a dropped infield fly: he gets there when it comes down (dropAt), picks it up at catchT */
-    const BB=BPTH&&hit0?BPTH.ballPlan({p0:hit0,land,rollEnd,stand:PL.stand,T,catchT,type:p.type,hit,hr,grd:!!p.groundRule,dirt:!!(DUST&&DUST.onDirt(p.lx,p.lz)),flat:bunt,restY:bunt&&BCL?land[1]:.15,pre:p.type==='GB'?(bunt&&BCL?t=>BCL.buntRoll(hit0,land,T,t):null):flyPath(e,hit0,land,T),drop:DR0?t=>IFD.dropAt(DR0,t):null}):null;/* #1621: the one path of the batted ball until someone holds it */
+    const BB=BPTH&&hit0?BPTH.ballPlan({p0:hit0,land,rollEnd,stand:PL.stand,T,catchT,type:p.type,hit,hr,grd:!!p.groundRule,dirt:!!(DUST&&DUST.onDirt(p.lx,p.lz)),flat:bunt,restY:bunt&&BCL?land[1]:.15,pre:p.type==='GB'?(bunt&&BCL?t=>BCL.buntRoll(hit0,land,T,t):null):flyPath(e,hit0,land,T),drop:DR0?t=>IFD.dropAt(DR0,t):null}):null;/* #1621: the one path of the batted ball until someone holds it */BBcur=BB;
     const CH=BB?BPTH.chasePlan(D,armT,FIELD_REACT,RUN_ACCEL):null,chFin=CH?BPTH.chaseFinal(BB,PL.stand,armT,hit?[land[0],land[2]]:[hit0[0],hit0[2]]):0;/* #1621: his run is there at armT whatever the distance; he squares up to where the ball comes from */
     const R3=rd3On(e),tgt=R3?[rd3M.HOME_SPOT[0],1.4,rd3M.HOME_SPOT[1]]:[CV.spot[0],PL.wild?.15:1.4,CV.spot[1]],tgtF=dp?[PVspot[0],1.4,PVspot[1]]:tgt,TD=PL.TD,TH={v:PL.v,xfer:tp?PL.t0-PL.touch3:PL.xfer},TD2=PL.TD2,V2=PL.V2,TT2=PL.TT2;
     const BAG=[BASES[1][0],BASES[1][1]],DB=Math.hypot(BAG[0]-cx,BAG[1]-cz),soloAt=PL.soloAt;
     const crowd=!!CV.key&&CV.key!==p.fielder&&Math.hypot(f.pos[0]-CV.spot[0],f.pos[1]-CV.spot[1])<BAG_CROWD_R;
     const t0=solo?Infinity:PL.t0,TT=PL.TT,rt=PL.rt,a1=dp?PL.a1:t0+TT,t1=dp?PL.t1:a1,arrive=PL.arrive;
     const rtF=crowd?Math.max(rt,arrive+COVER_BACK_AT+CROWD_CLEAR_T):rt;
+    const TFP=TFC&&!nt&&!solo&&!tp&&!PL.ldTp&&TH.xfer>0&&isFinite(t0)?TFC.turnPlan(CH?BPTH.chaseFace(CH,f.pos,PL.stand,PL.stand,ballAt(catchT),chFin,catchT):Math.atan2(-p.lx,-p.lz),TFC.yawTo(PL.stand,[tgtF[0],tgtF[2]]),catchT,catchT+TH.xfer):null;/* #1673 part 2: plant-turn-throw (render/throw_face.js), was a one-frame snap onto the target at the catch */
     /* #822: line-drive triple play: the man holding the ball on the first runner's bag (the catcher of the liner when he touched it himself) throws on at LT.t0, the cover of the other bag holds it at LT.arrive */
     const LT=PL.ldTp||null,LTAT=solo?BAG:CV.spot,LTX=LT?[LT.spot[0],1.4,LT.spot[1]]:null,LTR=LT?LT.t0-XFER_RUSH:0,RB=PL.rb||null,RBX=RB?[RB.to[0],1.4,RB.to[1]]:null,cBack=LT?Math.max(rt,arrive+COVER_BACK_AT):RB?RB.arrive+COVER_BACK_AT:arrive+COVER_BACK_AT;/* relay man returns the ball to the pitcher (plan.rb) and stays put until he has thrown */
     if(u2>0){const tc=armT-FIELD_REACT,cc=tc<=0?1:tc<RUN_ACCEL?.5*tc*tc/RUN_ACCEL:.5*RUN_ACCEL+(tc-RUN_ACCEL),vCh=clamp(D/cc,CHASE_VMIN,CHASE_VMAX);/* Chase speed: arrive exactly at the catch moment (capped at 9 m/s) */
@@ -2235,7 +2321,7 @@ function poseScene(e,u,dt,ei){
       if(solo&&u2>catchT+.15&&back===0){const k2=DB<.3?1:clamp(runDist(u2-catchT-.15,6.5)/DB,0,1);f.g.position.set(lerp(tx,BAG[0],k2),0,lerp(tz,BAG[1],k2));if(k2<1){face(f,BAG[0]-cx,BAG[1]-cz);f.noAnim=false}}
       const fx=f.g.position.x,fz=f.g.position.z;
       if(back>0&&back<1)face(f,f.ret[0]-sx0,f.ret[1]-sz0);
-      else if(tp&&u2>=catchT&&u2<touch3-.1)face(f,B3[0]-fx,B3[1]-fz);else if(!nt&&u2>=catchT&&u2<rt)face(f,tgtF[0]-fx,tgtF[2]-fz);/* Ball caught -> turn toward the throw target */
+      else if(tp&&u2>=catchT&&u2<touch3-.1)face(f,B3[0]-fx,B3[1]-fz);else if(TFP&&back===0&&u2>=TFP.start&&u2<rt)f.g.rotation.y=TFC.turnYaw(TFP,u2);else if(!nt&&u2>=catchT&&u2<rt)face(f,tgtF[0]-fx,tgtF[2]-fz);/* Ball caught -> turn toward the throw target */
       else if(crowd&&u2<rtF)face(f,CV.spot[0]-fx,CV.spot[1]-fz);/* Waiting off the bag: watch the coverer */
       else{const fc=chaseM&&chaseM.foulChaseFace(e,u2,catchT,f.pos);if(fc)face(f,fc[0],fc[1]);else if(CH&&!nt&&back===0&&u2<catchT)f.g.rotation.y=BPTH.chaseFace(CH,f.pos,PL.stand,[fx,fz],ballAt(u2),chFin,u2);/* #1621: watches the ball, turns into a long run, squares up for the pickup (was: faced the plate all the way) */else if(p.fielder==='P'&&back>=1)face(f,-f.ret[0],-f.ret[1]);/* #687: a pitcher back on the rubber stands as the next frame poses him (facing the plate), not away from where the ball landed */else face(f,-p.lx,-p.lz)}/* #620 part 3: corner fielders drift / run on a foul fly instead of backpedalling */
       /* Catch motion: glove reaches toward the ball in the last .35 s; after the catch both hands come to the chest for the transfer; then arm up and throw */
@@ -2244,9 +2330,13 @@ function poseScene(e,u,dt,ei){
         else if(solo){if(LT&&u2>=LTR){face(f,LTX[0]-fx,LTX[2]-fz);throwPose(f,u2-LTR,XFER_RUSH,LTX)}else if(u2>=soloAt-.05){f.noAnim=true;gloveTo(f,1,null)}}/* Glove raised holding the ball while touching the base */
         else if(tp&&u2<touch3){f.noAnim=u2>=touch3-.15;gloveTo(f,1,null)}/* #775: runs to third with the ball in the glove */
         else throwPose(f,tp?u2-touch3:u2-catchT,TH.xfer,tgtF)}}
+    const BK=FREACT&&FREACT.backupKey&&!solo&&CV.key&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)?FREACT.backupKey(CV.base):null;/* #1621 part 7: the outfielder behind the base thrown to backs the throw up (display only, added on top of the walk to the next spot) */
+    if(BK&&!busyK(BK)&&fielders[BK].pos&&!fielders[BK].armsHeld){const g=fielders[BK],o=FREACT.backupAt(FREACT.backupPlan(g.pos,PL.stand,CV.spot,FIELD_REACT,a1,e.d-ARRIVE,FREACT.BACKUP_BEHIND[CV.base]),u2);
+      if(o){g.g.position.x+=o.dx;g.g.position.z+=o.dz;if(Math.hypot(o.dx,o.dz)>.05)face(g,o.face[0],o.face[1])}}
+    function busyK(k){return [p.fielder,CV.key,PV,LT&&LT.key].includes(k)}
     if(FREACT&&u2>0&&u2<catchT&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)){/* #1621 part 2: bystanders (not the fielder, the cover, the pivot man, the second cover): one rule table, display only, back on the spot at catchT */
       const busy=[p.fielder,CV.key,PV,LT&&LT.key];
-      for(const k of FIELDER_KEYS){if(busy.includes(k))continue;const g=fielders[k],o=g.pos&&!g.armsHeld?FREACT.reactAt(k,g.pos,[p.lx,p.lz],u2,FIELD_REACT,catchT):null;
+      for(const k of FIELDER_KEYS){if(busy.includes(k)||k===BK)continue;const g=fielders[k],o=g.pos&&!g.armsHeld?FREACT.reactAt(k,g.pos,[p.lx,p.lz],u2,FIELD_REACT,catchT):null;
         if(o){g.g.position.set(g.pos[0]+o.dx,0,g.pos[1]+o.dz);if(Math.hypot(o.dx,o.dz)>.05)face(g,o.face[0],o.face[1])}}}
     if(BB&&u2>0&&u2<BB.until)bp=BPTH.ballAt(BB,u2);/* #1621: the same function the glove and the fielder read */
     else if(u2>0&&u2<T)bp=p.type==='GB'?gbAt(u2):flyPath(e,hit0,land,T)(u2);
@@ -2256,15 +2346,15 @@ function poseScene(e,u,dt,ei){
       if(hit&&u2<T+rollDur)bp=rollBall(u2-T);
       else{const fx=f.g.position.x,fz=f.g.position.z,c=CV.key&&fielders[CV.key];
         if(u2<catchT)bp=hit?[rollEnd[0],rollEnd[1],rollEnd[2]]:gbHop?GBP.gbGlove(land,PL.stand,T,catchT,u2):[p.lx,bunt&&BCL?land[1]:.15,p.lz];
-        else if(LT&&u2>=LT.t0){if(u2<LT.arrive)bp=thrownAt(throwRelease({t:e.t+.75},solo?f:c,LTAT,XFER_RUSH,LTX),LTX,LT.TT,LT.t0,u2);else if(u2<LT.arrive+3.2){const q=fielders[LT.key].handWorld(u2-LT.arrive<.25?0:1);bp=[q.x,q.y,q.z]}}/* #822: the second throw, then held on the other bag */
-        else if(solo&&u2>=catchT){if(u2<rt+.3){const q=f.handWorld(0);bp=[q.x,q.y,q.z]}}
-        else if(u2>=catchT&&u2<t0){const q=f.handWorld((tp?u2-touch3:u2-catchT)<TH.xfer*.45?0:1);bp=[q.x,q.y,q.z]}/* In the glove first, in the throwing hand after the transfer */
+        else if(LT&&u2>=LT.t0){if(u2<LT.arrive)bp=thrownAt(throwRelease({t:e.t+.75},solo?f:c,LTAT,XFER_RUSH,LTX),LTX,LT.TT,LT.t0,u2);else if(u2<LT.arrive+3.2)bp=heldAt(0,LT.arrive,LT.arrive+3.2,t=>fielders[LT.key].handWorld(t-LT.arrive<.25?0:1),u2)}/* #822: the second throw, then held on the other bag */
+        else if(solo&&u2>=catchT){if(u2<rt+.3)bp=heldAt(1,catchT,rt+.3,t=>f.handWorld(0),u2)}
+        else if(u2>=catchT&&u2<t0)bp=heldAt(2,catchT,t0,t=>f.handWorld((tp?t-touch3:t-catchT)<TH.xfer*.45?0:1),u2)/* In the glove first, in the throwing hand after the transfer */
         else if(u2>=t0&&u2<a1){const rel=throwRelease(e,f,tp?B3:[cx,cz],TH.xfer,tgtF);bp=thrownAt(rel,tgtF,TT,t0,u2)}
-        else if(dp&&u2<t1){const q=pv.handWorld(u2-a1<PIVOT_XFER*.45?0:1);bp=[q.x,q.y,q.z]}
+        else if(dp&&u2<t1)bp=heldAt(3,a1,t1,t=>pv.handWorld(t-a1<PIVOT_XFER*.45?0:1),u2)
         else if(dp&&u2<arrive){const rel=throwRelease({t:e.t+.5},pv,PVspot,PIVOT_XFER,tgt);bp=thrownAt(rel,tgt,TT2,t1,u2)}
         else if(RB&&u2>=RB.t0&&u2<RB.arrive){const rel=throwRelease({t:e.t+.5},c,RB.from,RB.xfer,RBX);bp=thrownAt(rel,RBX,RB.TT,RB.t0,u2)}/* cutoff man -> pitcher */
-        else if(RB&&u2>=RB.arrive&&u2<RB.arrive+3.2){const q=fielders.P.handWorld(u2-RB.arrive<.25?0:1);bp=[q.x,q.y,q.z]}
-        else if(u2<arrive+3.2){if(c){const q=c.handWorld(tg||u2-arrive<.25?0:1);bp=[q.x,q.y,q.z]}else bp=tgt}}}
+        else if(RB&&u2>=RB.arrive&&u2<RB.arrive+3.2)bp=heldAt(4,RB.arrive,RB.arrive+3.2,t=>fielders.P.handWorld(t-RB.arrive<.25?0:1),u2)
+        else if(u2<arrive+3.2){if(c)bp=heldAt(5,dp?arrive:a1,arrive+3.2,t=>c.handWorld(tg||t-arrive<.25?0:1),u2);else bp=tgt}}}
     if(u2>0&&rd2On(e))bp=rd2Field(e,u2,bp);/* #890 */
     if(u2>0&&R3)bp=rd3Field(e,u2,bp);/* #868 */
     if(hr&&u2>0&&u2<T+.2&&!bp)bp=null;
@@ -2273,7 +2363,11 @@ function poseScene(e,u,dt,ei){
       for(const k of ITRY.TRY_KEYS){const Q=itryC.P[k],g=fielders[k];if(!Q||g.armsHeld||u2>=Q.done)continue;const o=ITRY.tryAt(Q,u2);
         g.g.position.x+=o.x-Q.spot[0];g.g.position.z+=o.z-Q.spot[1];/* on top of retDrift's walk to the next pitch's spot */
         if(o.look){const w=u2<BB.until&&bp?bp:[f.g.position.x,0,f.g.position.z],dx=w[0]-g.g.position.x,dz=w[2]-g.g.position.z;if(Math.hypot(dx,dz)>.6)g.g.rotation.y+=wrapA(Math.atan2(dx,dz)-g.g.rotation.y)*(1-o.home)*ease(sat01((u2-ITRY.TRY_REACT)/ITRY.TRY_TURN_T))}
-        if(u2>Q.tN-ITRY.TRY_GLOVE_T&&u2<Q.tN+ITRY.TRY_HOLD_T){g.noAnim=true;reachGlove(g,u2<Q.tN&&ballAt(u2+.04)||Q.q)}}}
+        if(o.dive>0){g.g.rotation.y+=wrapA(Math.atan2(Q.ux,Q.uz)-g.g.rotation.y)*o.dive;divePose(g,o.dive)}/* #1671 part 3: lays out toward the path */
+        else if(u2>Q.tN-ITRY.TRY_GLOVE_T&&u2<Q.tN+ITRY.TRY_HOLD_T){g.noAnim=true;reachGlove(g,u2<Q.tN&&ballAt(u2+.04)||Q.q)}}
+      if(u2<BB.until&&ITRY.watchAt){const bq=ballAt(u2);if(bq)for(const k of [CV.key,PV,LT&&LT.key]){const g=k&&k!==p.fielder&&fielders[k];if(!g||g.armsHeld||g.noAnim)continue;/* #1671 part 2: the run stays the engine's; he turns to the ball and puts the glove out */
+        const w=ITRY.watchAt(Math.hypot(bq[0]-g.g.position.x,bq[2]-g.g.position.z),bq[1],true);if(w.look>0){const a=Math.atan2(bq[0]-g.g.position.x,bq[2]-g.g.position.z);g.g.rotation.y+=wrapA(a-g.g.rotation.y)*.6*w.look}
+        if(w.reach>.5){g.noAnim=true;reachGlove(g,bq)}}}}
     function ballAt(t){if(BB)return BPTH.ballAt(BB,t);if(t<=0)return null;if(t<T)return p.type==='GB'?gbAt(t):flyPath(e,hit0,land,T)(t);if(DR0){const q=IFD.dropAt(DR0,t);if(q)return q}if(hit)return t<T+rollDur?rollBall(t-T):rollEnd;if(gbHop&&t<=catchT)return GBP.gbGlove(land,PL.stand,T,catchT,t);return null}
   }
   if(!bp&&pbOn&&pbM&&!OFF.has('pbback')&&u>=BALL_BACK_AT+BALL_BACK_DUR&&pbM.pbAt(u,BALL_BACK_AT+BALL_BACK_DUR,pbS).holdsBall){const g=fielders.P.handWorld(0);bp=[g.x,g.y,g.z]}/* #642: the ball stays in his glove through the look, the turn and the walk */
@@ -2286,7 +2380,7 @@ function poseScene(e,u,dt,ei){
   const cue=(name,at,fn)=>{const key=e.t+name;if(u>=at&&u<at+.6&&!cues.has(key)){cues.add(key);fn()}};
   if(contact)cue('crack',ARRIVE,()=>crack(bunt?BUNT_CRACK:e.r==='inplay'?1:.5));
   else if(e.r!=='hbp'&&!e.bk&&!e.po&&(!e.wp||e.pb))cue('pop',ARRIVE+.05,pop);/* a passed ball still hits the mitt */
-  if(e.big)cue('roar',e.showAt,()=>roar(e.big));
+  if(e.big)cue('roar',e.showAt,()=>roar(e.big,e));
   return s;
 }
 
@@ -2353,8 +2447,8 @@ function drum(t,f,v){const o=ac.createOscillator(),g=ac.createGain();o.frequency
 function clap(t,v){const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noiseBuf;f.type='highpass';f.frequency.value=1500;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);s.connect(f).connect(g).connect(ac.destination);s.start(t,Math.random()*2,.15)}
 function crack(v){if(!on())return;const t=ac.currentTime,s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noiseBuf;f.type='bandpass';f.frequency.value=2400;f.Q.value=.8;g.gain.setValueAtTime(1.6*v,t);g.gain.exponentialRampToValueAtTime(.001,t+.09);s.connect(f).connect(g).connect(ac.destination);s.start(t,1,.1)}
 function pop(){if(!on())return;drum(ac.currentTime,420,.22)}
-let excite=0,drumOn=false;
-function roar(level){excite=level>1?1:.6;if(!on())return;const t=ac.currentTime;cGain.gain.cancelScheduledValues(t);cGain.gain.setTargetAtTime((level>1?1.1:.6)*talkDuck,t,.08);cFilt.frequency.setTargetAtTime(2600,t,.1)}
+let excite=0,drumOn=false,exciteSide=[0,0];/* #1674 part 5: the same excitement per side (render/crowd_react.js): the favoured side's fans stand, the other side stays seated */
+function roar(level,ev){excite=level>1?1:.6;if(reactM)exciteSide=reactM.reactTargets(ev);if(!on())return;const t=ac.currentTime;cGain.gain.cancelScheduledValues(t);cGain.gain.setTargetAtTime((level>1?1.1:.6)*talkDuck,t,.08);cFilt.frequency.setTargetAtTime(2600,t,.1)}
 function updateAudio(playing){if(!on())return;const t=ac.currentTime;
   cGain.gain.setTargetAtTime((.1+excite*.5)*talkDuck,t,.5);cFilt.frequency.setTargetAtTime(650+excite*1600,t,.5);
   if(!playing){nextBeat=t+.1;return}
@@ -2762,7 +2856,7 @@ let gfxTier=IS_MOBILE?1:0,fpsAcc=0,fpsN=0,fpsAvg=0,tierT0=performance.now();try{
    towers, as a night game shows: what keeps players from looking pasted on the grass. Two instanced meshes, no depth write, matrices set each
    frame from the figures' positions; fan length follows the lamp height. Replaces the old tier-3 round blobs. */
 const CS_R=.3,CS_R_CROUCH=.42,CS_PATCH_A=.45,CS_FAN_OP=.12,CS_FAN_W=.5,CS_BODY_H=1.85,LAMP_H=46,CS_FAN_MIN=1.2,CS_FAN_MAX=5,CS_Y=.02,CS_TEX=64;
-const csFigs=[...Object.values(fielders),batter,ump,...runners,...umpB,...coaches,mgr],csBig=new Set([fielders.C,ump]);
+const csFigs=[...Object.values(fielders),batter,ump,...runners,...umpB,...coaches,mgr,...dugMgr],csBig=new Set([fielders.C,ump]);
 const csTex=draw=>{const c=document.createElement('canvas');c.width=c.height=CS_TEX;draw(c.getContext('2d'),CS_TEX);return new THREE.CanvasTexture(c)};
 /* #267: three gives the scene pass's side targets (normal for AO/SSGI, diffuse for SSGI, velocity for TRAA) no blending by default, so each
    patch and fan quad overwrote the ground's normal, albedo and velocity over its whole rectangle, alpha-0 corners included: AO/GI/TRAA read a
@@ -2983,7 +3077,7 @@ function flyFrame(dt){if(flyT<0||warming||!flyM||renderer.xr&&renderer.xr.isPres
   rig.position.set(lerp(f.x,rp.x,k),lerp(f.y,rp.y,k),lerp(f.z,rp.z,k));camera.rotation.set(lerp(p,camera.rotation.x,k),lerp(y,camera.rotation.y,k),0);
   const fov=fitFov(lerp(f.fov,camera.fov,k));if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}}
 function introScene(now){if($('intro').hidden||!introM||renderer.xr&&renderer.xr.isPresenting)return;
-  for(const f of [...Object.values(fielders),...runners,batter,ump,odNext,odDeck,...umpB,...coaches,...railFigs.flat()])f.g.visible=false;
+  for(const f of [...Object.values(fielders),...runners,batter,ump,odNext,odDeck,...umpB,...coaches,...railFigs.flat(),...dugMgr])f.g.visible=false;
   const c=introM.introShot(now/1000),[y,p]=look(c.x,c.y,c.z,c.tx,c.ty,c.tz);rig.position.set(c.x,c.y,c.z);camera.rotation.set(p,y,0);
   const fov=fitFov(c.fov);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}}
 /* #209 item 2, part 3 (render/wear.js): on max the scuffs of the game so far are painted on the field canvas, a function of the pitch count before the current event
@@ -3017,16 +3111,18 @@ renderer.setAnimationLoop(()=>{
   wearTick(i);curEvent=e;curU=u;dustTick(e,u);if(e.k==='VOTE'&&e.pending&&mode!=='replay'&&mode!=='studio'&&mode!=='opening')resolveVote(e);
   voteEv=mode==='studio'?null:findVote(Math.max(0,T));if(voteEv&&sayOn&&!cues.has(voteEv.id+'open')&&mode!=='replay'){cues.add(voteEv.id+'open');say(0,`${tm(voteEv.team).short}教練團請球迷幫忙決定。${voteEv.q}`,true)}
   const s=poseScene(e,u,dt,i);staffGiveWay();/* #42: staff step off their posts for runners and fielders */
+  const gzJump=plFresh||scrubbing;/* #1620 part 2: after a jump the watchers are already turned */
   if(plFresh||scrubbing){plFresh=false;for(const f of [...Object.values(fielders),...runners,ump,...umpB,...coaches,mgr]){f.px=f.g.position.x;f.pz=f.g.position.z;f.restW=undefined}}/* a jump is not a stride */
   for(const k of FIELDER_KEYS)if(!fielders[k].noAnim)animate(fielders[k],dt);runners.forEach(r=>{if(!r.noAnim)animate(r,dt)});[odNext,odDeck,...umpB,...coaches,mgr].forEach(f=>{if(f.g.visible){const sp=animate(f,dt);if(f.restKey)staffStand(f,sp,dt)}});welF.forEach(f=>{if(f.g.visible&&!f.noAnim)animate(f,dt)});if(!ump.noAnim)animate(ump,dt);pmFieldApply();/* #274: after animate, so its key holds */
+  gazeTick(e,u,dt,gzJump);
   hud(e,u,s);if(mode!=='studio'&&!scrubbing)commentary(T);renderVote(voteEv,T);plUpdate();
   {const iv=!$('intro').hidden;if(iv!==introVis){introVis=iv;$('bug').style.visibility=iv?'hidden':''}}/* Hide the scorebug on the intro screen */
   const st=statusText(),sk=st.txt+st.sub;if(sk!==stKey){stKey=sk;$('status').textContent=st.txt;$('status').className=st.cls;$('sched').textContent=st.sub;
     $('introStatus').textContent=!LIVE_ENABLED?'按進場，馬上開一場新的比賽':st.cls==='live'?`現在 ${inningLabel(s)}，${tm(0).short} ${s.sc[0]}：${s.sc[1]} ${tm(1).short}，直播中`:st.txt}
-  const playing=e.k==='P'||e.k==='BRK';drumOn=false;excite=Math.max(0,excite-dt*.12);
-  if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden,e,u);updateAudio(playing&&$('intro').hidden);placeCamera(dt);flyFrame(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
-  warmBarTick(now);if(warming)return;/* the last drawn picture stays up while the materials compile */
-  if(renderer.shadowMap.enabled&&SHADOW_FIGS.length)shadowDiet();WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});const cbEnd=performance.now();cbMs=cbEnd-now;if(probeM)probeTick(dtMs,cbMs);/* #1465 part 5: the whole callback, game + draw submit (CPU) */entryFrame(cbEnd);if(warmFramesLeft>0)warmFramesLeft--;
+  const playing=e.k==='P'||e.k==='BRK';drumOn=false;excite=Math.max(0,excite-dt*.12);exciteSide=[Math.max(0,exciteSide[0]-dt*.12),Math.max(0,exciteSide[1]-dt*.12)];
+  if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden,e,u);updateAudio(playing&&$('intro').hidden);placeCamera(dt);flyFrame(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);standOn(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
+  warmBarTick(now);if(warming){if(unStand)unStand();return}/* the last drawn picture stays up while the materials compile */
+  if(renderer.shadowMap.enabled&&SHADOW_FIGS.length)shadowDiet();WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});if(unStand)unStand();const cbEnd=performance.now();cbMs=cbEnd-now;if(probeM)probeTick(dtMs,cbMs);/* #1465 part 5: the whole callback, game + draw submit (CPU) */entryFrame(cbEnd);if(warmFramesLeft>0)warmFramesLeft--;
   if(readyN<READY_FRAMES){++readyN;BOOT_MARK(`f${readyN}`);if(readyN===READY_FRAMES)readyNow()}
 });
 /* #236: on max one boot warm-up, after maxBoot rebuilt the post for max (setTier before warmStarted compiles nothing); warming=true meanwhile so the loop

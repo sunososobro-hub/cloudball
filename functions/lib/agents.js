@@ -286,7 +286,14 @@ const FREE = pid => 'free:' + pid;        /* players.agent_id of a released play
  * on each read) and the guild row of one player were two numbers. followOf = the small write that brings the columns to the grown view whenever a read
  * finds them behind and no checkpoint is due; guarded on the old value, so a concurrent reader writes nothing. A row read without `ovr` writes nothing. */
 const followOf = (r, view) => (Number.isFinite(r.ovr) && view.ratings.ovr !== r.ovr ? { pid: r.pid, ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: r.ovr, follow: true } : null);
+/* #1635 part 3: guildPlayed answers this frozen {} when the site's files could not be read at all (a thrown fetch, not a 404 = no nights yet). It grows like
+ * plain training, but the read writes nothing: a checkpoint or follow write made without his 比賽經驗 would store a lower overall than his card. */
+export const PLAYED_UNKNOWN = Object.freeze({});
 const grow = (r, now, played = null) => {
+  const g = growNow(r, now, played);
+  return played === PLAYED_UNKNOWN && g.save && !g.save.mint ? { ...g, save: null } : g;
+};
+const growNow = (r, now, played) => {
   const player = JSON.parse(r.player), ratings = JSON.parse(r.ratings);
   const days = Math.max(0, Math.floor((now - r.created_at) / DAY_MS));
   if (player.system && !player.train) return { player: { ...player, age: npcAgeAt(player.age, days) }, ratings, save: null };   /* #1035: no split to train: ages only */
@@ -349,6 +356,21 @@ export const followGuild = async (db, guildId, getJson, now = Date.now()) => {
   return steps.length;
 };
 
+/* #1635 part 5: the follow for the guildless rows of the nightly export's `free` list (自由市場 players with 預測 locks, functions/lib/guild.js freeRows).
+ * No guild, so no 比賽經驗 map and no site read: the same growth as his card (GET /api/player with no guild). Same rules as followOvr: one batch of small
+ * guarded column writes, never the player JSON, never a row still without its roll secret; a row that cannot grow or a failed batch keeps its stored
+ * number. Rows need pid, ovr, player, ratings, created_at. Returns the rows with the overall now stored. */
+export const followRows = async (db, rows, now = Date.now()) => {
+  const steps = [], out = rows.map(r => {
+    let s = null; try { s = grow(r, now, null).save; } catch (e) { return r; }
+    if (!s || s.mint || s.ovr === r.ovr) return r;
+    steps.push(saveStep(db, { pid: r.pid, ovr: s.ovr, abils: s.abils, was: r.ovr, follow: true }));
+    return { ...r, ovr: s.ovr };
+  });
+  if (!steps.length) return out;
+  try { await db.batch(steps); return out; } catch (e) { return rows; }
+};
+
 /* #628 part 2 / #807: the daily sweep of inactive fans. Every fan player whose agent made no keyed call for INACTIVE_DAYS (no row in agent_seen:
  * his created day) is released by league/inactive.js releaseInactive, the same way as `release` below (row stays, agent_id -> free:<pid>,
  * `releases` note, new agent seed). 系統 and already free players are never touched; an empty store is a no-op.
@@ -402,7 +424,7 @@ export const guildPlayed = async (guildId, r, getJson) => {
     if (!st || !Number.isInteger(st.season) || st.season < 1) return {};
     const key = memberKey(guildId, r.name), shard = await getJson(shardUrl(st.season, key));
     return playedByGrowthDay(shard, key, JSON.parse(r.player).role ? 'pit' : 'bat', r.created_at, dateOfStandings(st, st.season));
-  } catch (e) { return {}; }
+  } catch (e) { return PLAYED_UNKNOWN; }
 };
 const siteJson = request => async url => { const x = await fetch(new URL('/' + url, request.url)); return x.ok ? x.json() : null; };
 /* #1061 part 8: the same map for a page of rows (list / free agents). One read of each file per request (memo); a row of a guild member gets his own map, the rest stay null.

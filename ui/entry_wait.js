@@ -3,8 +3,11 @@
  *     { line, links: [{ href, text, go }] }   line = whose night and when its replay opens (Taipei); links = last night's replay
  *                                             (only when a night has been played) and the demo game under its own name. */
 import { trialUrl, parseTrial } from '../league/trial_games.js';
+import { nightDate } from '../league/season_site.js';
 
 export const DEMO_HREF = 'play.html', DEMO_TEXT = '看示範賽', LAST_TEXT = '看昨晚的重播';
+/* the frozen demonstration game (league/preseason/opening.json) was recorded on 2026-11-21 (league/preseason/rosters-opening.js header) */
+export const DEMO_DATE = '11-21', DEMO_LABEL = '示範賽';
 const md = s => String(s).replace('-', '/');
 
 export function waitCard(gate) {
@@ -20,4 +23,21 @@ export function waitCard(gate) {
 export function gameLine(gate, nameOf = id => id) {
   if (!gate || !gate.date || !gate.away || !gate.home) return '';
   return `${md(gate.date)} ${nameOf(gate.away)} VS ${nameOf(gate.home)}`;
+}
+
+/* #1632: the demo's own label. A bare play.html, or any replay link that fell back to the frozen game (a failed 二軍 / 熱身賽 / ledger load),
+ * plays the 11/21 demo: the entry card and the in-game tag say so instead of naming nothing (or the game that failed to load).
+ *   demoLine(rec, nameOf)  '示範賽 11/21 客隊 VS 主隊' from the recording's own teams; '' when rec has no two teams. */
+export function demoLine(rec, nameOf = id => id) {
+  const t = rec && Array.isArray(rec.teams) ? rec.teams : null;
+  if (!t || t.length !== 2 || !t[0] || !t[1]) return '';
+  return `${DEMO_LABEL} ${gameLine({ date: DEMO_DATE, away: t[0], home: t[1] }, nameOf)}`;
+}
+
+/* #1632: a 二軍 replay (play.html?f=<id>, no t=) names its own game too: the record's season night -> date (season.json `start`), its two team indexes -> ids.
+ *   farmLine(rec, start, teamIds, nameOf)  'MM/DD 客隊 VS 主隊'; '' when the record lacks a night, two known teams or the season start. */
+export function farmLine(rec, start, teamIds, nameOf = id => id) {
+  const t = rec && Array.isArray(rec.teams) ? rec.teams : null, ids = Array.isArray(teamIds) ? teamIds : [];
+  if (!t || t.length !== 2 || !ids[t[0]] || !ids[t[1]]) return '';
+  return gameLine({ date: nightDate(start, rec.day), away: ids[t[0]], home: ids[t[1]] }, nameOf);
 }

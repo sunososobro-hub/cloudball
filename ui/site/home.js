@@ -6,6 +6,7 @@ import { esc, safeUrl, empty, teamOf, teamName, teamCss, tierOneRows, meanOveral
 import { FRIENDLY_HREF, FRIENDLY_CTA } from '../friendly_cta.js';
 import { replayLink, GAME_PAGE } from './games.js';
 import { AGENT_PAGE } from './me.js';
+import { summaryOf, summaryHtml } from './me_summary.js';
 import { seasonAt, health, nightDate } from '../../league/season_site.js';
 import { farmGameOn, farmUrl } from '../../league/farm.js';
 import { trialUrl } from '../../league/trial_games.js';
@@ -54,11 +55,12 @@ function front(d, g, myId) {
   const alt = mine ? `<a class="btn alt" href="#me">${MY_PLAYER}</a>` : `<a class="btn alt" href="${esc(AGENT_PAGE)}">${MAKE_PLAYER}</a>`;
   return `<section class="front" aria-label="首頁"><div class="pin">${ticket(d)}${ballCard(d, myId)}</div><h1 class="head">${HEADLINE[0]}<br>${HEADLINE[1]}</h1><p class="acts cta"><a class="btn go" href="${esc(goHref(d, g))}">進球場</a>${alt}</p></section>`;
 }
-/* 我的球員 strip (A1): his slip (number, name, position, 綜合) and the "do it now" bar to 打友誼賽 */
+/* 我的球員 strip (A1): his slip (number, name, position, 綜合) and the "do it now" bar to 打友誼賽.
+ * #1633 part 2: the strip ends with the same three tiles as 我的 (今晚 / 上一場 / 成長, ui/site/me_summary.js); details stay behind the slip (#me) */
 function mineStrip(d, myId) {
   const p = myId != null && myId !== '' && d.players ? d.players[myId] : null;
   if (!p) return '';
-  return `<section class="mine" aria-label="${MY_PLAYER}"><h2>${MY_PLAYER}</h2><a class="slip" href="#me"><span class="no num">${p.num != null ? esc(p.num) : '—'}</span><span><b>${esc(p.name)}</b><span>${pos(p)} 綜合 <b class="num">${esc(p.overall)}</b></span></span></a><a class="do-now" href="${FRIENDLY_HREF}"><span>${FRIENDLY_CTA}</span></a></section>`;
+  return `<section class="mine" aria-label="${MY_PLAYER}"><h2>${MY_PLAYER}</h2><a class="slip" href="#me"><span class="no num">${p.num != null ? esc(p.num) : '—'}</span><span><b>${esc(p.name)}</b><span>${pos(p)} 綜合 <b class="num">${esc(p.overall)}</b></span></span></a><a class="do-now" href="${FRIENDLY_HREF}"><span>${FRIENDLY_CTA}</span></a>${summaryHtml(d, summaryOf(d, myId))}</section>`;
 }
 /* the old join card (⚾＋ 我的球員) is the first screen's 建立我的球員 button since #1450 part 2 */
 

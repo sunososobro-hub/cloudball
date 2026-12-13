@@ -3,7 +3,8 @@
  * CKPT_EVERY days). Real handlers against in-memory SQLite, players back-dated so they have grown. Fails when, after the fan opens his card or his
  * guild page,
  *   - his own row in GET /api/guild (member list / batting order) shows another overall than his card, or the 友誼賽 member text carries another one;
- *   - GET /api/guilds/export (what the nightly games and the 預測 rebuild read) carries another one, or a guildless player's `free` entry does;
+ *   - GET /api/guilds/export (what the nightly games and the 預測 rebuild read) carries another one, or a guildless player's `free` entry does
+ *     (also when he opened nothing since he grew, #1635 part 5);
  *   - the stored column or an ability sort column (a_<key>) is not the card's number, or a second read writes again / changes the number;
  *   - a guild page read writes the player JSON (a checkpoint belongs to the card read; tests that move the clock by hand rely on it);
  *   - nobody in the set has grown (the check would prove nothing), no 二軍 player or no pitcher is in the set, or the checkpoint path (> CKPT_EVERY
@@ -133,6 +134,71 @@ for (const f of SET.filter(x => !x.leave)) {
   if (!row || row.player.ovr !== card) bad(`teammate: V's member list shows ${before.name} at ${row && row.player.ovr}, his card shows ${card}`);
   const ex = (await exportAll()).flatMap(p => p.guilds.flatMap(x => x.members)).filter(m => m.player && m.player.name === before.name);
   if (ex.length !== 1 || ex[0].player.ovr !== card) bad(`teammate: the export carries ${JSON.stringify(ex.map(x => x.player.ovr))}, his card shows ${card}`);
+}
+/* #1635 part 3: a read that could not reach the site's files (fetch throws) has no 比賽經驗 map: it must write neither a checkpoint nor the follow column,
+ * or it would store a lower overall than the card shows once the files are back. A 404 (no nights yet) is a real empty map and writes as before. */
+{
+  const U = await fan(BAT, CKPT_EVERY + 6), plain = globalThis.fetch, before = sql.prepare('SELECT ovr, player FROM players WHERE agent_id = ?').get(U.id);
+  globalThis.fetch = async () => { throw new Error('site unreachable'); };
+  is('unreachable: card', await call(agents.mine, { method: 'GET', k: U.k }), 200); is('unreachable: guild', await call(guild.mine, { method: 'GET', k: U.k }), 200);
+  globalThis.fetch = plain;
+  if (JSON.stringify(sql.prepare('SELECT ovr, player FROM players WHERE agent_id = ?').get(U.id)) !== JSON.stringify(before)) bad('unreachable site: a read wrote a checkpoint or column without the 比賽經驗 map');
+  is('reachable: card', await call(agents.mine, { method: 'GET', k: U.k }), 200);
+  const after = col(U), card = (await call(agents.mine, { method: 'GET', k: U.k })).body.player.ovr;
+  if (after.ovr !== card) bad(`unreachable site: after the site is back the stored overall is ${after.ovr}, the card shows ${card}`);
+  if (sql.prepare('SELECT player FROM players WHERE agent_id = ?').get(U.id).player === before.player) bad('unreachable site: the checkpoint was never written once the site was back');
+}
+/* #1635 part 4: a guild nobody opens. Fans G0..G14 sit in one guild, grown 20 days, and nobody reads a card or a guild page after creation: the nightly
+ * export alone must carry each one's card number. The site is served, so the export walks the shard path; each export request fetches no site file twice
+ * and at most EXPORT_READS; a page whose next guild would not fit ends early (followPage keeps only the first guild after 15 member reads). */
+{
+  const crew = []; for (let i = 0; i < 15; i++) crew.push(await fan(i % 3 ? BAT : PIT, 20));
+  const gid = sql.prepare('SELECT guild_id FROM guild_members WHERE agent_id = ?').get(crew[0].id).guild_id;
+  for (const f of crew) sql.prepare('UPDATE guild_members SET guild_id = ? WHERE agent_id = ?').run(gid, f.id);
+  const before = crew.map(col), plain = globalThis.fetch;
+  let seen = [];
+  globalThis.fetch = async u => { const s = String(u); seen.push(s);
+    return s.endsWith('/standings.json') ? Response.json({ season: 1, date: '2026-12-01' }) : s.includes('/lines/') ? Response.json({}) : new Response('', { status: 404 }); };
+  const pages = [];
+  for (let after = ''; ;) {
+    seen = [];
+    const j = await (await guild.exportPage({ request: new Request(HOST + '/api/guilds/export' + (after ? '?after=' + after : '')), env })).json();
+    const site = seen.filter(u => u.endsWith('/standings.json') || u.includes('/lines/'));
+    if (site.length !== new Set(site).size) bad(`unopened guild: one export page fetched a site file twice`);
+    if (site.length > guild.EXPORT_READS) bad(`unopened guild: one export page made ${site.length} site reads, cap ${guild.EXPORT_READS}`);
+    pages.push(j); if (!j.next || pages.length > 50) break; after = j.next;
+  }
+  const ids = pages.flatMap(p => p.guilds.map(g => g.id)), want = sql.prepare('SELECT COUNT(*) AS n FROM guilds').get().n;
+  if (ids.length !== want || new Set(ids).size !== want) bad(`unopened guild: the export pages hold ${ids.length} guilds (${new Set(ids).size} distinct), the store ${want}`);
+  const rows = pages.flatMap(p => p.guilds.flatMap(x => x.members)).filter(m => m.player);
+  /* a second guild after one of 15 member reads does not fit EXPORT_READS: the page keeps only the first */
+  seen = [];
+  const other = sql.prepare('SELECT id FROM guilds WHERE id <> ? ORDER BY id LIMIT 1').get(gid).id;
+  for (const f of crew) sql.prepare('UPDATE players SET ovr = ovr - 1 WHERE agent_id = ?').run(f.id);   /* behind again, so the follow reads every shard */
+  const kept = await guild.followPage(env.DB, [{ id: gid }, { id: other }], async u => { seen.push(u); return u.endsWith('/standings.json') ? { season: 1, date: '2026-12-01' } : {}; });
+  if (kept.length !== 1 || 1 + 15 + 1 + guild.GUILD_SEATS <= guild.EXPORT_READS) bad(`unopened guild: followPage kept ${kept.length} guilds after ${new Set(seen).size} reads (cap ${guild.EXPORT_READS})`);
+  globalThis.fetch = plain;
+  let moved = 0;
+  for (const [i, f] of crew.entries()) {
+    const card = (await call(agents.mine, { method: 'GET', k: f.k })).body.player.ovr, m = rows.filter(x => x.player.name === before[i].name);
+    if (card !== before[i].ovr) moved++;
+    if (m.length !== 1 || m[0].player.ovr !== card) bad(`unopened guild: the export carries ${before[i].name} at ${JSON.stringify(m.map(x => x.player.ovr))}, his card shows ${card} (stored ${before[i].ovr} before)`);
+  }
+  if (!moved) bad('unopened guild: nobody grew in 20 days: the check proves nothing');
+}
+/* #1635 part 5: a guildless player with 預測 locks who opens nothing. The export's page-level `free` list (his one-member 球團 for the nightly 預測
+ * rebuild) must carry his card number, not the stored column; the follow writes only the column (never the player JSON) and a second export writes nothing. */
+{
+  const F = await fan(BAT, 0, true);
+  sql.prepare(`UPDATE players SET player = json_set(player, '$.preds', json('{}')), created_at = created_at - ? WHERE agent_id = ?`).run(20 * DAY, F.id);
+  const before = col(F), first = (await exportAll())[0], entry = (first.free || []).find(x => x.id === freeGuildId(before.pid));
+  const after = col(F), card = (await call(agents.mine, { method: 'GET', k: F.k })).body.player.ovr, p = entry && entry.members && entry.members[0] && entry.members[0].player;
+  if (card === before.ovr) bad(`guildless: ${before.name} did not grow in 20 days: the check proves nothing`);
+  if (!p || p.ovr !== card) bad(`guildless: the export's free entry carries ${p && p.ovr}, his card shows ${card} (stored ${before.ovr} before)`);
+  if (after.ovr !== card) bad(`guildless: stored overall after the export ${after.ovr}, the card shows ${card}`);
+  if (after.player !== before.player) bad('guildless: the export wrote the player JSON');
+  const snap = JSON.stringify(col(F)); await exportAll();
+  if (JSON.stringify(col(F)) !== snap) bad('guildless: a second export wrote the row again');
 }
 if (grown < 3) bad(`only ${grown} of ${SET.length} players grew: the check proves nothing`);
 if (!second) bad('no 二軍 player in the set');
