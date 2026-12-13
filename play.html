@@ -113,6 +113,10 @@ button:focus-visible{outline:2px solid #f2c230;outline-offset:2px}
 #tag{position:fixed;right:max(12px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 54px);font-size:12px;color:var(--muted);text-align:right;max-width:46vw}
 #note{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);padding:8px 14px;display:none;max-width:90vw;text-align:center}
 /* #1207 part 5: the 預測 end line of a guild 友誼賽 (ui/pick_end.js), shown once the scorebug says 終 */
+#frEnd{position:fixed;left:50%;bottom:max(72px,calc(env(safe-area-inset-bottom) + 56px));transform:translateX(-50%);width:min(92vw,420px);z-index:21}
+#frEnd .fr-card{display:grid;gap:4px;padding:14px 16px;border:1.5px solid #f1b441;border-radius:12px;background:rgba(13,21,18,.94);color:#fff}
+#frEnd .fr-card>p{margin:0;font-size:14px}#frEnd .fr-title{opacity:.75}#frEnd .fr-score{display:flex;align-items:baseline;gap:10px}#frEnd .fr-num{font-size:32px;font-weight:700}#frEnd .fr-verdict{font-size:22px;font-weight:900;color:#f1b441}
+#frEnd .fr-replay{display:inline-flex;align-items:center;min-height:44px;color:#f1b441;font-weight:700}
 #pickEnd{position:fixed;left:50%;bottom:max(72px,calc(env(safe-area-inset-bottom) + 56px));transform:translateX(-50%);padding:8px 14px;max-width:min(90vw,520px);text-align:center;z-index:20}
 /* #1299 part c: 「看他的精華」 on a 友誼賽 once the scorebug says 終, only when the link names the visitor's own player and he has a play (render/pa_start.js clipSearch).
    #1449 part 4: id hlMine (it shared id hlEnd with the highlights end card's buttons, so game.js showed this link instead of 再看一次 / 看整場) */
@@ -158,7 +162,7 @@ body.studio #bug,body.studio #feed{display:none}#studio.fold .srow.x{display:non
 [hidden]{display:none!important}
 /* Development tools: shown on the dev site and localhost only (ui/site.js sets data-site; tests/site.check.mjs guards the list). */
 html[data-site="production"] .dev-only{display:none!important}
-body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,#pickEnd,#hlMine){visibility:hidden!important}
+body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,#pickEnd,#frEnd,#hlMine){visibility:hidden!important}
 @media(max-width:700px){#vote{bottom:146px}#sb{flex-direction:column;gap:6px;right:max(12px,env(safe-area-inset-right))}.sit{border-left:0;padding-left:0;grid-template-columns:auto auto auto auto;grid-auto-flow:column}.sit .inn{grid-column:auto;grid-row:auto}.bases{grid-row:auto;grid-column:auto;width:38px;height:38px;transform:scale(.85)}
 #who{top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:auto;max-width:56vw;padding:6px 10px}#matchup{display:none}#pinfo{top:calc(max(12px,env(safe-area-inset-top)) + 214px);max-width:64vw}#feed{bottom:208px;max-width:calc(100vw - 24px);font-size:13px}#vr:disabled{display:none}#feed li:nth-child(n+3){display:none}#tag{display:none}button{font-size:14px;padding:0 10px}}
 #land{position:fixed;top:max(12px,env(safe-area-inset-top));right:calc(max(12px,env(safe-area-inset-right)) + 196px);z-index:6;display:none}
@@ -210,6 +214,7 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
 <div id="big"></div>
 <div id="note" class="panel"></div>
 <div id="pickEnd" class="panel" hidden></div>
+<div id="frEnd" hidden></div>
 <a id="hlMine" class="panel" hidden><span aria-hidden="true">▶</span>看他的精華</a>
 <div id="vote" class="panel" hidden></div>
 <button id="bugTag" aria-label="顯示記分板" hidden></button>
@@ -301,6 +306,14 @@ if(q.get('x')&&q.get('pk')){const M=await import('./ui/pick_end.js'),pick=M.pars
     if(line&&bin&&box){box.textContent=line;let kept=false,hlDone=false;const look=()=>{box.hidden=!M.resultShown(bin.textContent,hlDone);if(!kept&&!box.hidden){kept=true;try{localStorage.setItem(M.LAST_PICK_KEY,JSON.stringify(M.lastRecord(pick,score)))}catch(e){}}};new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});
       /* #1449 part 4 (F4): the highlights' end card also shows the result; any jump (再看一次, 看整場, the bar) hides it again until 終 */
       addEventListener('cloudball:hlend',()=>{hlDone=true;look()});addEventListener('cloudball:seek',()=>{hlDone=false;look()});look()}}}
+/* #1634 part 4: a guild 友誼賽 (`x=` + a guild side `m=`, started on guild.html) ends in the same result card the guild page draws on return: score,
+   his line, the pick and whether it hit, growth, turns left (ui/friendly_end.js; the numbers are league/friendly_result.js friendlyResultAt(link), display only). */
+if(q.get('x')&&q.get('m')&&!q.get('hl')&&window.READY){try{const [E,M,R,Y]=await Promise.all([import('./ui/friendly_end.js'),import('./ui/pick_end.js'),import('./league/friendly_result.js'),import('./league/players.js')]);
+  if(M.sideOf(q.get('m'))!==null){await window.READY;const bin=document.getElementById('bin'),box=document.getElementById('frEnd'),link=location.pathname.split('/').pop()+location.search;
+    if(bin&&box&&window.FRIENDLY&&window.OPENING){const a=await R.friendlyResultAt(link,{load:async()=>window.ENGINE,base:Y.ROSTERS});
+      if(a.status==='ok'){const entry=E.findEntry(localStorage,link),day=(await import('./ui/day_key.js')).dayKey(),card=E.endCardOf(entry,link,a.result,{today:day,left:null});
+        box.replaceChildren(E.endCardNode(document,card));let hlDone=false;const look=()=>{const on=M.resultShown(bin.textContent,hlDone);box.hidden=!on;if(on)document.getElementById('pickEnd').hidden=true};
+        new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});addEventListener('cloudball:hlend',()=>{hlDone=true;look()});addEventListener('cloudball:seek',()=>{hlDone=false;look()});look()}}}}catch(e){console.warn('友誼賽 result card off',e)}}
 /* #1299 part c: the result card's 「看他的精華」. A 友誼賽 (`x=`) not already in a clip whose link names the visitor's own player (`o=` his own
    player, id `own`; a guild game: `me=` his member place, league/practice_guild.js memberSeatId): at 終 a link to the same page + `hl=<id>`
    (his plate appearances / batters faced, skip button). Hidden when he has no play in the game. Display only (rule 10). */
