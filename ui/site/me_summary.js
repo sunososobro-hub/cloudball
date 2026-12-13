@@ -10,7 +10,9 @@
  *              { kind: 'team', home, away, date }   a league-roster 一軍 player whose team is paired tonight (league/site/season.json)
  *              { kind: 'none', why: 'free' | 'off' }   nothing tonight: no 球團 seat / his team has no game
  *     last     { kind: 'guild' | 'team' | 'friendly', mine, theirs, win, date?, opp?, line? } | null (no game yet).
- *              Order: his team's newest recorded game with his own line (league rows), his 球團's newest night, then this browser's last 友誼賽.
+ *              Order: his team's newest recorded game with his own line (league rows), his 球團's newest night, then this browser's last 友誼賽
+ *              (`d.lastFriendly` = ui/friendly_log.js readLast, any 友誼賽 read back with or without a pick; else `d.lastPick`). A 友誼賽 played
+ *              on a later day than the 球團's newest night comes first (#1634 part 5).
  *     growth   { sweat: { n, max } | null, line: { pos, line, ovr, gap } | null, up }   `up` = already 一軍; `gap` = whole points below the line (0 = at it)
  *   summaryHtml(d, s)  the three tiles (今晚 / 上一場 / 成長); '' for null.
  * `d.nights` = the public night files of the last nights, newest first, and `d.lock` = today's lock (ui/site-page.js; absent = not loaded: 'wait').
@@ -71,6 +73,18 @@ function tonightOf(d, p) {
   return sc ? { ...out, state: 'done', opp, home, ...sc } : { ...out, state: 'set', opp, home };
 }
 
+/* the last 友誼賽: the read-back record first (any game, with its day, opponent and his line), else the finished pick; day '' = unknown */
+function friendlyLast(d) {
+  const r = d.lastFriendly, f = d.lastPick;
+  if (r && num(r.mine) !== null && num(r.theirs) !== null) {
+    const out = { kind: 'friendly', ...result(num(r.mine), num(r.theirs)) };
+    if (mmdd(r.day)) out.date = mmdd(r.day);
+    if (r.opp) out.opp = String(r.opp);
+    if (r.line) out.line = String(r.line);
+    return { day: typeof r.day === 'string' ? r.day : '', out };
+  }
+  return f && num(f.mine) !== null && num(f.theirs) !== null ? { day: '', out: { kind: 'friendly', ...result(num(f.mine), num(f.theirs)) } } : null;
+}
 const result = (mine, theirs) => ({ mine, theirs, win: mine > theirs ? true : mine < theirs ? false : null });
 function lastOf(d, p, id) {
   /* a league-roster player: his own newest line of the season and that night's score (league/site/player_stats.json + season.json) */
@@ -80,14 +94,12 @@ function lastOf(d, p, id) {
     const n = r ? d.trial.nights.find(x => x.day === r.day) : null, g = n ? gameOf(n.games, p.team) : null, sc = scoreFor(g, p.team);
     if (r && sc) return { kind: 'team', ...result(sc.mine, sc.theirs), date: mmdd(`0000-${nightDate(d.trial.start, r.day)}`), opp: teamName(d, g.home === p.team ? g.away : g.home), line: p.role === 'P' ? pitGameText(r.row) : batGameText(r.row) };
   }
-  const gid = d.myGuild && d.myGuild.id ? d.myGuild.id : '';
+  const fr = friendlyLast(d), gid = d.myGuild && d.myGuild.id ? d.myGuild.id : '';
   if (gid) for (const n of (Array.isArray(d.nights) ? d.nights : [])) {
     const g = n && typeof n.date === 'string' && (!d.today || n.date <= d.today) ? gameOf(n.games, gid) : null, sc = scoreFor(g, gid);
-    if (sc) return { kind: 'guild', ...result(sc.mine, sc.theirs), date: mmdd(n.date), opp: sideName(guildNames(d), g.home === gid ? g.away : g.home) };
+    if (sc) return fr && fr.day > n.date ? fr.out : { kind: 'guild', ...result(sc.mine, sc.theirs), date: mmdd(n.date), opp: sideName(guildNames(d), g.home === gid ? g.away : g.home) };
   }
-  const f = d.lastPick;
-  if (f && num(f.mine) !== null && num(f.theirs) !== null) return { kind: 'friendly', ...result(num(f.mine), num(f.theirs)) };
-  return null;
+  return fr ? fr.out : null;
 }
 
 function growthOf(d, p) {
@@ -116,7 +128,7 @@ function lastTile(l) {
   const L = SUM_LABEL;
   if (!l) return tile('ms-off', L.last, `<b class="ms-big">—</b><span>${L.noGame}</span>`);
   const mark = l.win === true ? `<em class="ms-res win">${L.win}</em>` : l.win === false ? `<em class="ms-res loss">${L.loss}</em>` : `<em class="ms-res">${L.tie}</em>`;
-  const what = l.kind === 'friendly' ? L.friendly : `${l.date ? `${esc(l.date)}　` : ''}${l.opp ? `對 ${esc(l.opp)}` : L.guildGame}`;
+  const what = `${l.date ? `${esc(l.date)}　` : ''}${l.kind === 'friendly' ? `${L.friendly}${l.opp ? `　對 ${esc(l.opp)}` : ''}` : l.opp ? `對 ${esc(l.opp)}` : L.guildGame}`;
   return tile('ms-on', L.last, `<b class="ms-big num">${esc(l.mine)} : ${esc(l.theirs)}</b>${mark}<span>${what}</span>${l.line ? `<small>${esc(l.line)}</small>` : ''}`);
 }
 function growthTile(g) {
