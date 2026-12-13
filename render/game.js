@@ -1297,7 +1297,10 @@ function poseRail(e,u){const R=railM;for(const t of [0,1]){const n=!R||OFF.has('
   if(R)paintKit(matBn[t],t);
   railFigs[t].forEach((f,i)=>{f.g.visible=i<n;if(i>=n)return;const sl=R.railSlot(dugout(t),i),h=R.handsAt(sl,c.w,c.phase),b=P[i];
     resetPose(f);f.noAnim=true;f.g.position.set(sl.x,0,sl.z);face(f,sl.fx,sl.fz);setNum(f,b?b.num:undefined);
-    if(h){f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else f.armsHeld=false;
+    {const G=R.stepGear(sl,!!(e&&e.bat&&e.bat[0]===t));if(sl.step&&f.setHead){const hk=G.helmet?'helmet':'cap';if(f.headKindR!==hk){f.setHead(hk);f.headKindR=hk}/* #1676 part 8: due-up man = helmet + bat on the shoulder (odHold rest) */
+      if(!f.batP&&G.bat)odBatOf(f);if(f.batP)f.batP.visible=G.bat}}
+    if(f.batP&&f.batP.visible)odHold(f,0,1,false);/* bat on his shoulder, hands on it: no clap while he holds it */
+    else if(h){f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else f.armsHeld=false;
     if(sl.sit){const q=R.sitPoseAt(f.k,c.w);f.auto=false;crouch(f,f.rig,1,q.fwd,q.splay,q.lean,q.shrink)}/* #1676 part 5: odd slots sit on the bench (rail.js sitPose: hips on the bench top) */
     else if(REST&&!OFF.has('rest'))f.g.position.y=-REST.blendStand(f.rig,1,{key:b?String(b.name):`rail-${t}-${i}`,keepArms:f.armsHeld})*(f.k||1);
     f.g.position.y+=gfxMax?R.FLOOR_MAX:R.FLOOR_LITE});/* on the dugout floor slab, not under it */
@@ -2147,9 +2150,9 @@ function dsFielders(e,u,ei,def){const L=luOf();if(!sjM||!sjM.dsJog||!L||ei<1)ret
    already carrying the new number) comes in from his bullpen gate and stops on the rubber; paths and pace in render/chgwalk.js; module not in yet -> old swap */
 let cwM=null;import(new URL('chgwalk.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{cwM=M}).catch(err=>console.warn('pitching change walk off',err));
 function chgPitchers(e,u,def){const R=ROSTERS[def],i=curPit[def],od=R.pit[i],nw=R.pit[i+1];if(!cwM||!od||!nw)return;
-  const f=fielders.P,m=f.pos,dug=dugout(def),bob=Math.abs(Math.sin(u*9))*.07,O=cwM.oldAt(m,dug,u,e.d),N=cwM.newAt(m,cwM.bullpenGate(dug),u,cwM.bullpenExit?cwM.bullpenExit(dug):null,e.d),RT=cwM.relTimes?cwM.relTimes(e.d):{sig:cwM.CW_SIGNAL,jog:cwM.CW_JOG};/* #611 part 7: a short CHG frame squeezes the walk-in */
+  const f=fielders.P,m=f.pos,dug=dugout(def),bob=Math.abs(Math.sin(u*9))*.07,O=cwM.oldAt(m,dug,u,e.d),N=cwM.newAt(m,cwM.bullpenGate(dug),u,cwM.bullpenExit?cwM.bullpenExit(dug):null,e.d);
   if(O){resetPose(dsOut);dsOut.noAnim=false;dsOut.g.visible=true;dsOut.g.position.set(O[0],u>cwM.CW_OLD_GO?bob:0,O[1]);setNum(dsOut,od.num);dress(dsOut,od);face(dsOut,O[2],O[3])}
-  if(N){f.g.visible=true;f.g.position.set(N[0],u<RT.sig+RT.jog?bob:0,N[1]);face(f,N[2],N[3])}else f.g.visible=false}
+  if(N){f.g.visible=true;f.g.position.set(N[0],N[0]!==m[0]||N[1]!==m[1]?bob:0,N[1]);face(f,N[2],N[3])}else f.g.visible=false}
 /* #613 end of the game: render/finale.js plans it from the END frame (winner from the final score, walk-off = the winners were batting).
    Winners on the field jog to the ring between mound and plate and slap hands, walk-off winners (the runners' six, the two on-deck men) run
    out of their dugout and mob the scorer at the plate; then the winners line up behind the plate, bow to the stands, and leave; the losers
@@ -2316,7 +2319,7 @@ function poseScene(e,u,dt,ei){
       if(dp){const D3=Math.hypot(PVspot[0]-pv.pos[0],PVspot[1]-pv.pos[1]),kp=D3<.3?1:clamp(runDist(u2-FIELD_REACT,PIVOT_SPEED)/D3,0,1),D3b=Math.hypot(PVspot[0]-pv.ret[0],PVspot[1]-pv.ret[1]),bp2=D3b<.3?0:clamp(runDist(u2-(t1+1.5),6.5)/D3b,0,1);
         pv.g.position.set(lerp(lerp(pv.pos[0],PVspot[0],kp),pv.ret[0],bp2),0,lerp(lerp(pv.pos[1],PVspot[1],kp),pv.ret[1],bp2));
         if(bp2===0&&u2>a1-.6){pv.noAnim=true;if(u2<a1){face(pv,(tp?B3[0]:cx)-pv.g.position.x,(tp?B3[1]:cz)-pv.g.position.z);gloveTo(pv,ease(sat01((u2-(a1-.45))/.3)),null)}
-          else{face(pv,tgt[0]-pv.g.position.x,tgt[2]-pv.g.position.z);throwPose(pv,u2-a1,PIVOT_XFER,tgt)}}else if(kp<1)face(pv,PVspot[0]-pv.g.position.x,PVspot[1]-pv.g.position.z)}
+          else{const PTP=TFC&&!tp&&PIVOT_XFER>0?TFC.turnPlan(TFC.yawTo(PVspot,[cx,cz]),TFC.yawTo(PVspot,[tgt[0],tgt[2]]),a1,a1+PIVOT_XFER):null;/* #1673 part 4: the pivot man plants, turns and throws (was a one-frame snap onto first at the catch) */if(PTP&&u2<a1+PIVOT_XFER)pv.g.rotation.y=TFC.turnYaw(PTP,u2);else face(pv,tgt[0]-pv.g.position.x,tgt[2]-pv.g.position.z);throwPose(pv,u2-a1,PIVOT_XFER,tgt)}}else if(kp<1)face(pv,PVspot[0]-pv.g.position.x,PVspot[1]-pv.g.position.z)}
       const [sx0,sz0]=solo&&u2>=rt?[BAG[0],BAG[1]]:tp&&u2>=catchT?tpStand(cx,cz,B3,catchT,touch3,u2):[tx,tz],DR=Math.hypot(f.ret[0]-sx0,f.ret[1]-sz0),back=DR<.5?0:clamp(runDist(u2-rtF,6.5)/DR,0,1);f.g.position.set(lerp(sx0,f.ret[0],back),0,lerp(sz0,f.ret[1],back));/* Back to position: walk back from wherever he last stood; #42: a pitcher who fielded walks back to the rubber (f.ret), not to his stride spot, so the next frame does not jump ~1 m */
       if(solo&&u2>catchT+.15&&back===0){const k2=DB<.3?1:clamp(runDist(u2-catchT-.15,6.5)/DB,0,1);f.g.position.set(lerp(tx,BAG[0],k2),0,lerp(tz,BAG[1],k2));if(k2<1){face(f,BAG[0]-cx,BAG[1]-cz);f.noAnim=false}}
       const fx=f.g.position.x,fz=f.g.position.z;

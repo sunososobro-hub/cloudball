@@ -57,7 +57,8 @@ function dirtIn(x, z) {
 /* #1668: the batter's boxes (field_tex.js strokeRect, ground_vary.js MARK): centre |x|, half width, half length along z, half stroke. A foul
  * line is not chalked through a box or between the plate and the box: it starts on the box's front line, where the 45 deg line leaves the box
  * (FOUL_START metres along the line from home; the square line end lies inside the front line's stroke, so nothing sticks out of the corner). */
-export const BOX_MARK = { cx: 1.05, hx: .45, hz: .9, half: .06 };
+/* rulebook box (#1668 part 3): 4 ft wide (1.22 m), 6 ft long (1.83 m), inner line 6 in (.15 m) off the plate's edge (plate half 8.5 in = .216 m): x .37 .. 1.59, z +-.915 */
+export const BOX_MARK = { cx: .98, hx: .61, hz: .915, half: .06 };
 export const FOUL_START = Math.min(BOX_MARK.cx + BOX_MARK.hx, BOX_MARK.hz) * Math.SQRT2;
 /* on a chalk foul line (they run from the batter's box out to the wall at 45 deg) */
 function chalkIn(x, z) {

@@ -14,6 +14,7 @@
  *              (`d.lastFriendly` = ui/friendly_log.js readLast, any 友誼賽 read back with or without a pick; else `d.lastPick`). A 友誼賽 played
  *              on a later day than the 球團's newest night comes first (#1634 part 5).
  *     growth   { sweat: { n, max } | null, line: { pos, line, ovr, gap } | null, up }   `up` = already 一軍; `gap` = whole points below the line (0 = at it)
+ *   #1633 part 5: a 球團 game's `line` is his own box line of that night (`d.guildShard` = the line shard of the season, league/guild_lines.js nightLineText); guildLineSource(d, id) -> { url, key } names the shard the page fetches.
  *   summaryHtml(d, s)  the three tiles (今晚 / 上一場 / 成長); '' for null.
  * `d.nights` = the public night files of the last nights, newest first, and `d.lock` = today's lock (ui/site-page.js; absent = not loaded: 'wait').
  * #1633 part 2: the 首頁 draws the same tiles under 我的球員 (ui/site/home.js). The 球團 comes from GET /api/guild, asked only on 我的, so the page keeps
@@ -33,20 +34,16 @@ import { weakestAt, slotPos, FIRST_TIER } from '../../league/callup.js';
 import { LIFT_MAX } from '../../league/training.js';
 import { seasonAt, nightDate } from '../../league/season_site.js';
 import { batLog, pitLog, batGameText, pitGameText } from '../../league/player_stats.js';
+import { memberKey, shardUrl, nightLineText } from '../../league/guild_lines.js';
 
 export const OVR_LO = 40, OVR_HI = 80;   /* the page scale of 綜合 (the ball card and the 二軍 rows draw the same one, #1450 / #1455) */
 const HOUR_SEC = 3600, DAY_HOURS = 24;
 export const KICKOFF_TEXT = `${String((KICKOFF_UTC_HOUR + TAIPEI_OFFSET_SEC / HOUR_SEC) % DAY_HOURS).padStart(2, '0')}:00`;
 export const SUM_LABEL = { tonight: '今晚', last: '上一場', growth: '成長', none: '沒有比賽', rest: '休兵', noGame: '尚無出賽', wait: '對手開賽前公布', guildGame: '球團賽', friendly: '友誼賽', sweat: '汗水', line: '一軍線', up: '一軍', fin: '終', win: '勝', loss: '敗', tie: '和', free: '沒有球團', moveUp: '升上', moveDown: '降到' };
 
-export const GUILD_COPY_KEY = 'cloudball.myGuild';
-const idText = v => (v == null ? '' : String(v));
-export const packGuild = (g, pid) => (g && typeof g.id === 'string' && g.id && typeof g.name === 'string' && g.name && idText(pid) ? JSON.stringify({ id: g.id, name: g.name, lead: g.lead === true, pid: idText(pid) }) : '');
-export function readGuild(text, pid) {
-  let g = null; try { g = JSON.parse(text || 'null'); } catch (e) { g = null; }
-  return g && typeof g === 'object' && typeof g.id === 'string' && g.id && typeof g.name === 'string' && g.name && idText(pid) && g.pid === idText(pid) ? { id: g.id, name: g.name, lead: g.lead === true } : null;
-}
+export { GUILD_COPY_KEY, packGuild, readGuild } from '../guild_copy.js';   /* #1633 part 4: moved so guild.html can keep the copy too */
 
+const idText = v => (v == null ? '' : String(v));
 export const TIER_SEEN_KEY = 'cloudball.tierSeen';
 const tierOf = p => (p && Number.isInteger(Number(p.tier)) && Number(p.tier) > 0 ? Number(p.tier) : null);
 export const packTier = (p, pid) => (tierOf(p) !== null && idText(pid) ? JSON.stringify({ pid: idText(pid), tier: tierOf(p) }) : '');
@@ -109,11 +106,25 @@ function lastOf(d, p, id) {
     if (r && sc) return { kind: 'team', ...result(sc.mine, sc.theirs), date: mmdd(`0000-${nightDate(d.trial.start, r.day)}`), opp: teamName(d, g.home === p.team ? g.away : g.home), line: p.role === 'P' ? pitGameText(r.row) : batGameText(r.row) };
   }
   const fr = friendlyLast(d), gid = d.myGuild && d.myGuild.id ? d.myGuild.id : '';
-  if (gid) for (const n of (Array.isArray(d.nights) ? d.nights : [])) {
-    const g = n && typeof n.date === 'string' && (!d.today || n.date <= d.today) ? gameOf(n.games, gid) : null, sc = scoreFor(g, gid);
-    if (sc) return fr && fr.day > n.date ? fr.out : { kind: 'guild', ...result(sc.mine, sc.theirs), date: mmdd(n.date), opp: sideName(guildNames(d), g.home === gid ? g.away : g.home) };
+  const gn = gid ? guildNightOf(d, gid) : null;
+  if (gn) {
+    const { n, g, sc } = gn, line = nightLineText(d.guildShard, memberKey(gid, p.name), n.night);   /* #1633 part 5: his own line of that night, from the line shard */
+    return fr && fr.day > n.date ? fr.out : { kind: 'guild', ...result(sc.mine, sc.theirs), date: mmdd(n.date), opp: sideName(guildNames(d), g.home === gid ? g.away : g.home), ...(line ? { line } : {}) };
   }
   return fr ? fr.out : null;
+}
+/* the newest night file (not after today) with a scored game of his 球團: { n, g, sc } | null */
+function guildNightOf(d, gid) {
+  for (const n of (Array.isArray(d.nights) ? d.nights : [])) {
+    const g = n && typeof n.date === 'string' && (!d.today || n.date <= d.today) ? gameOf(n.games, gid) : null, sc = scoreFor(g, gid);
+    if (sc) return { n, g, sc };
+  }
+  return null;
+}
+/* #1633 part 5: which line shard the page must fetch for 上一場: { url, key } of his 球團's newest scored night, or null (no 球團, no such night, no season or night number) */
+export function guildLineSource(d, id) {
+  const p = d && d.players && id != null && id !== '' ? d.players[id] : null, gid = d && d.myGuild && d.myGuild.id ? d.myGuild.id : '', gn = p && gid ? guildNightOf(d, gid) : null;
+  return gn && p.name && Number.isInteger(gn.n.season) && Number.isInteger(gn.n.night) ? { url: shardUrl(gn.n.season, memberKey(gid, p.name)), key: memberKey(gid, p.name) } : null;
 }
 
 function growthOf(d, p, id) {

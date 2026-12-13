@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { combine, render } from '../ui/site-data.js';
 import { heroGame, heroHref, entryGate, HERO_SLOT } from '../league/hero_game.js';
-import { waitCard, gameLine, demoLine, farmLine, ledgerLine, DEMO_DATE, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
+import { waiting, waitCard, gameLine, demoLine, farmLine, ledgerLine, DEMO_DATE, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
 import { parseTrial, trialRecord } from '../league/trial_games.js';
 import { TEAMS } from '../league/teams.js';
 
@@ -130,6 +130,30 @@ if (!nights) bad('season.json: no night checked');
 /* the page holds the waiting card and asks the gate before loading a t= replay */
 const html = readFileSync(path.join(ROOT, 'play.html'), 'utf8');
 if (!/<div id="introWait" hidden>/.test(html) || !html.includes('window.ENTRY_GATE') || !html.includes('entryGate(file,tq,') || !html.includes('id="introGame"') || !html.includes('id="gameTag"') || !html.includes('W.gameLine(') || !html.includes('W.farmLine(') || !html.includes('W.ledgerLine(')) bad('play.html lost the #introWait card or the ENTRY_GATE wiring (#1632)');
+
+/* #1632 part 8: no 3D boot behind the waiting card. Runs play.html's boot module itself (imports and fetches stubbed, recorded) with the gate
+   of a night not over, a played night and no t=: three.js is asked for only when something will play. */
+if (!(waiting(later) && waiting({ state: 'tonight' }) && !waiting(pg) && !waiting({ state: 'unknown' }) && !waiting(null))) bad('waiting: true only for a night that is not over');
+{
+  const boot = [...html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)].map(m => m[1]).find(t => t.includes("import('three/webgpu')"));
+  const AsyncFn = Object.getPrototypeOf(async function () {}).constructor, never = () => new Promise(() => {});
+  const run = async (search, gate) => {
+    const asked = [], marks = {};
+    const win = { BOOT: { mark: k => { marks[k] = 1; }, step() {}, fail() {} }, ENTRY_GATE: Promise.resolve(gate) };
+    const imp = u => { asked.push(u); return u === './ui/entry_wait.js' ? import('../ui/entry_wait.js') : never(); };
+    const fn = new AsyncFn('window', 'location', '__imp', 'fetch', 'document', boot.replace(/\bimport\(/g, '__imp('));
+    fn(win, { search }, imp, () => never(), {}).catch(e => bad(`boot module threw: ${e.message}`));
+    for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+    return { three: asked.includes('three/webgpu'), wait: !!marks.wait };
+  };
+  if (!boot) bad('play.html: boot module not found');
+  else {
+    const w = await run('?t=3-1', later), p = await run('?t=0-0', pg), d = await run('', null), u = await run('?t=x', { state: 'unknown' });
+    if (w.three || !w.wait) bad(`boot: a night not over still loads three.js behind the waiting card (${JSON.stringify(w)})`);
+    if (!p.three || p.wait) bad(`boot: a played night does not load three.js (${JSON.stringify(p)})`);
+    if (!d.three || !u.three) bad('boot: a bare play.html or an unknown t= does not load three.js');
+  }
+}
 
 if (problems.length) { console.error('hero_game.check FAILED\n - ' + problems.join('\n - ')); process.exit(1); }
 console.log(`hero_game.check OK: ticket, 進球場 and the play.html entry name the same game on 4 made-up nights and ${nights} published nights`);

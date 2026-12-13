@@ -63,7 +63,7 @@ export const MEASURED = [
   { name: 'fielder_speed', unit: 'runs', min: 1, blocking: true },         /* start -> catch spot never faster than FIELDER_SPEED_MAX */
   { name: 'runner_speed', unit: 'legs', min: 1, blocking: true },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
   { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: true },   /* locked game: fans facing the live ball */
-  { name: 'walk_on_off', unit: 'walks', min: 1, blocking: true },   /* blocking since #611 part 7 (short CHG frames squeeze the walk-in): 0 fail on dev */          /* every man coming on / going off walks door <-> spot, no pop-in */
+  { name: 'walk_on_off', unit: 'walks', min: 1, blocking: true },           /* every man coming on / going off walks door <-> spot, no pop-in */
   { name: 'ball_in_body', unit: 'catches', min: 1, blocking: false },      /* at a catch / pickup the ball is outside the fielder's torso cylinder (BODY_R, BODY_H) */
   { name: 'foot_slide', unit: 'runs', min: 1, blocking: true },            /* planted foot skates <= FOOT_SLIDE_M per step at the run's speed */
   { name: 'watchers_in_reach', unit: 'figure-moments', min: WATCH_SHARE_MIN, blocking: true },   /* non-acting fielders + umpires: the live ball is inside their gaze reach */

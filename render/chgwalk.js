@@ -5,7 +5,7 @@
  * Timing mirrors engine/constants.js: CW_SIGNAL = RELIEF_SIGNAL_DUR (the manager signals the bullpen), CW_JOG = BULLPEN_JOG_M / RELIEF_JOG_SPEED
  * (the reliever's jog in); tests/chgwalk.check.mjs fails when they drift apart.
  *   oldAt(mound, dug, u, d) -> [x, z, faceX, faceZ] | null (null = in the dugout)
- *   newAt(mound, gate, u, exit, d) -> [x, z, faceX, faceZ] | null (null = still behind the bullpen gate; d = frame length, relTimes)
+ *   newAt(mound, gate, u, exit, d) -> [x, z, faceX, faceZ] | null (null = still behind the bullpen gate; d = frame length, part 11)
  * mound = [x, z] of the rubber spot, dug = the fielding team's dugout [x, z], gate = bullpenGate(dug). */
 export const CW_SIGNAL = 14;     /* s into the frame when the reliever leaves the bullpen gate */
 export const CW_JOG = 25;        /* s from the gate to the rubber */
@@ -17,19 +17,6 @@ export const CW_LANE = 1;        /* m the old pitcher keeps beside the manager's
 export const CW_LANE_IN = 3;     /* m from the mound over which that side step grows */
 export const CW_GATE_S = 75;     /* m from home along the foul line: the bullpen gate (render/props/bullpens.js strip, BP.S0..S1) */
 export const CW_GATE_D = 12;     /* m outside that line (BP.LANES) */
-
-/* #611 part 7: a CHG frame shorter than CW_SIGNAL + CW_JOG + CW_END_GAP (the locked opening game, seed 704, was recorded by an older engine with
- * 14 s CHG frames) squeezes the walk-in instead of drawing nobody: the signal comes later than CW_SHORT_SIG only as far as the frame allows, and the
- * reliever is on the rubber CW_END_GAP s before the frame ends, so the next frame never pops him in. Frames of CW_SIGNAL + CW_JOG + CW_END_GAP s
- * or longer (every CHANGE_DUR frame of the current engine) keep the times above unchanged. */
-export const CW_END_GAP = 1;     /* s before the frame end when the reliever is on the rubber at the latest */
-export const CW_SHORT_SIG = 3;   /* s the pen reliever keeps for his stroll from the pen mound to the gate (pen.js) when the frame is short */
-/* relTimes(d) -> { sig: s into the frame when he leaves the gate, jog: s from the gate to the rubber }; d missing = a full-length frame */
-export function relTimes(d) {
-  if (!(d < CW_SIGNAL + CW_JOG + CW_END_GAP)) return { sig: CW_SIGNAL, jog: CW_JOG };
-  const sig = Math.min(CW_SIGNAL, Math.max(CW_SHORT_SIG, d - CW_END_GAP - CW_JOG));
-  return { sig, jog: Math.max(CW_END_GAP, Math.min(CW_JOG, d - CW_END_GAP - sig)) };
-}
 
 export const CW_EXIT_S = 61.5;   /* #611 part 6: m from home where he leaves the pen, past the strip's home end (BP.S0 62.6), in front of the bench */
 export const CW_EXIT_D = 11.4;   /* m off the line: the aisle between the two lanes (BP.LANES 9.9 / 12.9), so he never crosses a lane's mound or plate */
@@ -52,14 +39,29 @@ export function oldAt(mound, dug, u, d) {
 
 /* #611 part 6: with `exit` (bullpenExit) he jogs inside the pen first: gate -> along the aisle between the lanes to the exit -> over foul ground to the
  * rubber; the pace is even over the whole route and he is on the rubber at the same time as before (CW_SIGNAL + CW_JOG). No exit -> the old straight line. */
+/* #1622 part 11: a frame shorter than CW_SIGNAL + CW_JOG (the locked game's old-engine 14 s CHG frames) used to end with the reliever still at
+ * the gate, so he popped onto the rubber on the next frame. With the frame length d he now runs the same route at CW_SHORT_V, leaving the gate
+ * so that he is on the rubber CW_OLD_END_GAP s before the frame ends (from u = 0, faster, when even that does not fit). Full frames are unchanged.
+ *   newWindow(L, d) -> [start, arrive] s into the frame for a route of L m */
+export const CW_SHORT_V = 7;     /* m/s: a hurried run in from the pen, under a sprinter's ~9.5 m/s (tests/realism WALK_SPEED_MAX) */
+export function newWindow(L, d) {
+  if (!(d < CW_SIGNAL + CW_JOG)) return [CW_SIGNAL, CW_SIGNAL + CW_JOG];
+  const arrive = Math.max(d - CW_OLD_END_GAP, 1e-3);
+  return [Math.max(0, arrive - L / CW_SHORT_V), arrive];
+}
+/* #611 part 7: the pen reliever's stroll (pen.js) ends when the walk-in starts; relWindow(mound, dug, d) = newWindow over the gate -> exit -> rubber route */
+export function relWindow(mound, dug, d) {
+  const g = bullpenGate(dug), x = bullpenExit(dug);
+  return newWindow(Math.hypot(x[0] - g[0], x[1] - g[1]) + Math.hypot(mound[0] - x[0], mound[1] - x[1]), d);
+}
 export function newAt(mound, gate, u, exit, d) {
-  const { sig, jog } = relTimes(d);   /* #611 part 7: d = the frame length (missing = full length) */
-  if (!(u >= sig)) return null;
-  const k = sat((u - sig) / jog);
-  if (k >= 1) return [mound[0], mound[1], -mound[0], -mound[1]];/* on the rubber, facing home */
   const pts = exit ? [gate, exit, mound] : [gate, mound], seg = [];
   let L = 0;
   for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); L += l; }
+  const [t0, t1] = newWindow(L, d);
+  if (!(u >= t0)) return null;
+  const k = sat((u - t0) / (t1 - t0));
+  if (k >= 1) return [mound[0], mound[1], -mound[0], -mound[1]];/* on the rubber, facing home */
   let r = k * L;
   for (let i = 0; i < seg.length; i++) {
     if (r <= seg[i] || i === seg.length - 1) {
@@ -75,7 +77,7 @@ export function newAt(mound, gate, u, exit, d) {
  *   holdAt(hasManager, u, d) -> null (old pitcher still has it) | {who: 'mgr'} | {who: 'move', k: 0..1 manager -> reliever} | {who: 'P'}
  * No manager walk in this frame (too short) -> the ball is not shown until the reliever has it. */
 export function holdAt(hasManager, u, d) {
-  const { sig, jog } = relTimes(d), t = sig + jog;   /* #611 part 7: the hand-over follows the reliever on a short frame too */
+  const t = newWindow(0, d)[1];   /* #611 part 7: on the rubber (newWindow's arrive does not depend on the route); a short frame hands over earlier */
   if (u >= t + CW_HAND) return { who: 'P' };
   if (!hasManager || !(u >= CW_OLD_GO)) return null;
   if (u < t) return { who: 'mgr' };
