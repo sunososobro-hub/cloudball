@@ -9,7 +9,7 @@ BEFORE=os.environ.get('BEFORE','folds')  # part 25: BEFORE=simfolds = analytic f
 TH=os.environ.get('THREE_DIR','node_modules/three/')  # npm i three@0.186.1 (the CDN is blocked in sessions)
 # name, camera position, target, fov (the viewer's players stand on x in about -3..3, z 0)
 CAMS=[('front',(.9,1.1,2.4),(.9,.95,0.),34.),('side',(-5.1,1.1,.3),(-2.7,.95,0.),34.),('broadcast',(0.,2.,26.),(0.,1.,0.),13.5)]  # broadcast: ~100 px/m, head ~23 px
-async def shot(b,query):
+async def shot(b,query,tag):
   pg=await b.new_page(viewport={'width':640,'height':480}); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)))
   async def route(r):
     u=r.request.url
@@ -28,13 +28,13 @@ async def shot(b,query):
   ims=[]
   for n,p,t,f in CAMS:
     await pg.evaluate(f'()=>{{T.stop();T.ctl.enabled=false;T.cam.position.set({p[0]},{p[1]},{p[2]});T.cam.fov={f};T.cam.updateProjectionMatrix();T.ctl.target.set({t[0]},{t[1]},{t[2]});T.cam.lookAt({t[0]},{t[1]},{t[2]});T.render()}}')
-    await pg.wait_for_timeout(800); fn=f'{OUT}/fold_{n}_{"off" if "folds" in query else "on"}.png'; await pg.screenshot(path=fn); ims.append(fn)
+    await pg.wait_for_timeout(800); fn=f'{OUT}/fold_{n}_{tag}.png'; await pg.screenshot(path=fn); ims.append(fn)
   if errs: print('page errors',query,errs[:3])
   await pg.close(); return ims
 async def main():
   async with async_playwright() as p:
     b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
-    off=await shot(b,'&off='+BEFORE+EXTRA); on=await shot(b,EXTRA); await b.close()
+    off=await shot(b,'&off='+BEFORE+EXTRA,'off'); on=await shot(b,EXTRA,'on')  # tag names the files (any BEFORE key, #1678); await b.close()
   W,H=640,480; sheet=Image.new('RGB',(2*W,len(CAMS)*H),'white'); d=ImageDraw.Draw(sheet)
   for r,(a,c) in enumerate(zip(off,on)):
     sheet.paste(Image.open(a).convert('RGB'),(0,r*H)); sheet.paste(Image.open(c).convert('RGB'),(W,r*H))

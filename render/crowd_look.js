@@ -18,3 +18,16 @@ export function fanLook(x, z) {
   return { skin: CROWD_SKIN[Math.floor(seatHash(x, z, 1) * CROWD_SKIN.length)], hair: hr ? CROWD_HAIR[seatHash(x, z, 5) < .5 ? 0 : 1] : 0,
     pat: pick(CROWD_PAT_W, seatHash(x, z, 2)), acc: pick(CROWD_ACC_W, seatHash(x, z, 3)), accTint: seatHash(x, z, 6) < .5 ? 0 : 1 };
 }
+
+/* #1674 part 2 (owner 12-13: every fan in the same shirt): a fan's team and shirt colour are a hash of the seat, never Math.random.
+ * side = the stand's side (0 away, 1 home, 2 mixed: outfield); away / home = tonight's two team colours (sRGB hex). The stand's own team fills
+ * CROWD_OWN_SHARE of its seats, a mixed stand is home-heavy (CROWD_HOME_MIX); CROWD_TEAM_SHIRT of fans wear their team's colour, the rest an everyday
+ * colour from CROWD_EVERYDAY; each shirt is shaded by CROWD_SHADE_MIN .. + CROWD_SHADE_SPAN. Returns { team (0 away, 1 home), hex }. */
+export const CROWD_OWN_SHARE = .85, CROWD_HOME_MIX = .6, CROWD_TEAM_SHIRT = .6, CROWD_SHADE_MIN = .7, CROWD_SHADE_SPAN = .35;
+export const CROWD_EVERYDAY = [0xf2f2f2, 0x2b2b2e, 0x8d929a, 0x1f3a5f, 0x3d5a80, 0xb23a3a, 0x2f6b4a, 0xd8c9a3, 0xe0b030, 0x5a4a8a];
+const shade = (hex, k) => { const c = s => Math.min(255, Math.round(((hex >> s) & 255) * k)); return (c(16) << 16) | (c(8) << 8) | c(0); };
+export function fanShirt(x, z, side, away, home) {
+  const own = seatHash(x, z, 7) < CROWD_OWN_SHARE, team = side === 2 ? (seatHash(x, z, 7) < CROWD_HOME_MIX ? 1 : 0) : (own ? side : 1 - side);
+  const base = seatHash(x, z, 8) < CROWD_TEAM_SHIRT ? (team ? home : away) : CROWD_EVERYDAY[Math.floor(seatHash(x, z, 9) * CROWD_EVERYDAY.length)];
+  return { team, hex: shade(base, CROWD_SHADE_MIN + seatHash(x, z, 10) * CROWD_SHADE_SPAN) };
+}
