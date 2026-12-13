@@ -375,7 +375,9 @@ async function predictBox(box, before, g, r, pick, ctl) {
   let choice = { ...DEFAULT_CHOICE }, run = 0;
   const chips = lead ? null : choiceBox(document, who, choice, c => { choice = c; draw(); });
   const bars = el('div'), table = el('div');
-  holder.append(...(chips ? [chips] : []), bars, table); table.append(line); box.insertBefore(holder, before);
+  const how = el('p', 'left'), howA = el('a', null, '預測怎麼算');   /* #1209: the public formula page */
+  howA.href = 'odds.html'; how.append(howA);
+  holder.append(...(chips ? [chips] : []), bars, table, how); table.append(line); box.insertBefore(holder, before);
   const draw = async () => {
     const my = ++run, a = applyChoice(m, who, choice), c = cleanChoice(choice, who);
     chosenParam = chips ? choiceParam(who, choice) : '';
