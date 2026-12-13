@@ -178,7 +178,7 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const zs=T0=>{const L=tc(TSL.log2(fp.mul(GROUND_ZOOM_TEXEL*1024/T0)),0,ZOOMCAP?GROUND_ZOOM_LCAP:GROUND_ZOOM_LMAX),lf=TSL.floor(L),t=TSL.fract(L),
       lvl=n=>w.div(TSL.exp2(n).mul(T0)).add(TSL.fract(vec2(n.mul(.37),n.mul(.71)))),u0=lvl(lf),u1=lvl(lf.add(1));
     /* #1617: with stochastic tiling on (stileN taps) each level is read through ground_stile.js; the gradients are those of the level's own unshifted UV */
-    const sm=[[u0,lf],[u1,lf.add(1)]].map(([u,n])=>{let S=null;return tx=>stileN?(S||(S=STILE_M.stileSampler(TSL,u,...[TSL.dFdx(w),TSL.dFdy(w)].map(d=>d.div(TSL.exp2(n).mul(T0))),stileN)))(tx):texture(tx,u)});
+    const sm=[[u0,lf],[u1,lf.add(1)]].map(([u,n])=>{const S={};/* one sampler per tap count (part 2): a tier change rebuilds the material with another count */return tx=>stileN?(S[stileN]||(S[stileN]=STILE_M.stileSampler(TSL,u,...[TSL.dFdx(w),TSL.dFdy(w)].map(d=>d.div(TSL.exp2(n).mul(T0))),stileN)))(tx):texture(tx,u)});
     return (name,srgb)=>mix(sm[0](tex(name,srgb)),sm[1](tex(name,srgb)),t)};
   const zG=ZOOMTEX&&zs(2.6),zD=ZOOMTEX&&zs(3.2);
   const big=fn(vec3(w.mul(.045),0),3,2,.5).mul(.12);

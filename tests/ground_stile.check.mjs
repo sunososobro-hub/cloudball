@@ -73,7 +73,7 @@ const kV2=sV2/N/.0064,kP2=sP2/N/.0064;if(!(kV2>.93&&kV2<1.07))bad.push(`2 taps: 
 /* 6. game.js: loads the module, samples the zoom levels through it, follows the tier, has the off switch, warmUp waits */
 const game=readFileSync(path.join(ROOT,'render/game.js'),'utf8'),src=readFileSync(path.join(ROOT,'render/park_looks/ground_stile.js'),'utf8');
 for(const [re,msg] of [[/import\(new URL\('park_looks\/ground_stile\.js'/,'game.js does not import ground_stile.js'],[/STILE_M\.stileSampler\(TSL,u,/,'the zoom levels are not read through stileSampler'],
-  [/STILE_M\.stileTaps\(gfxTier,IS_MOBILE_TURF\)/,'taps are not picked by tier'],[/\.mul\(T0\)\)\),stileN\)\)\)\(tx\)/,'the tap count is not passed to stileSampler (tier 2 would draw the hex taps)'],[/gfxTier=clamp\(n,0,TIER_MAX\);stileSync\(\)/,'setTier does not re-sync the taps'],
+  [/STILE_M\.stileTaps\(gfxTier,IS_MOBILE_TURF\)/,'taps are not picked by tier'],[/\.mul\(T0\)\)\),stileN\)\)\)\(tx\)/,'the tap count is not passed to stileSampler (tier 2 would draw the hex taps)'],[/S\[stileN\]\|\|\(S\[stileN\]=STILE_M\.stileSampler/,'the sampler is not kept per tap count (a tier change would keep the first one)'],[/gfxTier=clamp\(n,0,TIER_MAX\);stileSync\(\)/,'setTier does not re-sync the taps'],
   [/OFF\.has\('stile'\)/,'no ?off=stile switch'],[/groundReliefReady,groundStileReady\]/,'warmUp does not wait for the module']])if(!re.test(game))bad.push(msg);
 if(!/\.grad\(dx, dy\)/.test(src))bad.push('taps do not use the unshifted gradients (mip seams on the lattice)');
 if(/Math\.random|Date\.now|new Date/.test(src))bad.push('ground_stile.js uses Math.random or Date');
