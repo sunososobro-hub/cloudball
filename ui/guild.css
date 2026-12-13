@@ -49,3 +49,6 @@
 /* #1449 F5: a member's page folds everything after the 友誼賽 block into one closed <details> */
 #mine .member-more{margin-top:22px;padding-top:14px;border-top:1px solid var(--card)}
 #mine .member-more>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;letter-spacing:.08em}
+/* #1634 part 1: the ask before a 友誼賽 with no 預測 picked (ui/friendly_start.js askBox); the two buttons wrap on a phone */
+.pick-ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0;padding:12px 14px;border:1.5px solid var(--field);border-radius:var(--r);background:var(--panel)}
+.pick-ask>.left{flex:1 1 100%;margin:0;font-weight:700}
