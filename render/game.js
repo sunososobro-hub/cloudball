@@ -2265,7 +2265,7 @@ function poseScene(e,u,dt,ei){
         else if(solo){if(LT&&u2>=LTR){face(f,LTX[0]-fx,LTX[2]-fz);throwPose(f,u2-LTR,XFER_RUSH,LTX)}else if(u2>=soloAt-.05){f.noAnim=true;gloveTo(f,1,null)}}/* Glove raised holding the ball while touching the base */
         else if(tp&&u2<touch3){f.noAnim=u2>=touch3-.15;gloveTo(f,1,null)}/* #775: runs to third with the ball in the glove */
         else throwPose(f,tp?u2-touch3:u2-catchT,TH.xfer,tgtF)}}
-    const BK=FREACT&&FREACT.backupKey&&!hit&&!solo&&CV.key&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)?FREACT.backupKey(CV.base):null;/* #1621 part 7: the outfielder behind the base thrown to backs the throw up (display only, added on top of the walk to the next spot) */
+    const BK=FREACT&&FREACT.backupKey&&!solo&&CV.key&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)?FREACT.backupKey(CV.base):null;/* #1621 part 7: the outfielder behind the base thrown to backs the throw up (display only, added on top of the walk to the next spot) */
     if(BK&&!busyK(BK)&&fielders[BK].pos&&!fielders[BK].armsHeld){const g=fielders[BK],o=FREACT.backupAt(FREACT.backupPlan(g.pos,PL.stand,CV.spot,FIELD_REACT,a1,e.d-ARRIVE),u2);
       if(o){g.g.position.x+=o.dx;g.g.position.z+=o.dz;if(Math.hypot(o.dx,o.dz)>.05)face(g,o.face[0],o.face[1])}}
     function busyK(k){return [p.fielder,CV.key,PV,LT&&LT.key].includes(k)}

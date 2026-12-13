@@ -1,4 +1,4 @@
-/* #1621 part 7: the outfielder backing up a throw (render/fielder_react.js backupAt), on the locked game (seed 704) and the studio seeds (1-40).
+/* #1621 parts 7-8 (part 8: hits too, e.g. an outfielder throwing at a stretched single): the outfielder backing up a throw (render/fielder_react.js backupAt), on the locked game (seed 704) and the studio seeds (1-40).
  * Every out with a throw to first, second or third whose backup man (BACKUP) is not in the play:
  *   - he is on his own spot at contact and again before the frame ends (e.d - ARRIVE), so the next pitch starts where it did;
  *   - he never goes more than BACKUP_AMP from his spot, never faster than BACKUP_V, and never away from the backup point;
@@ -11,7 +11,7 @@ const bad = [], ok = (c, m) => { if (!c && bad.length < 20) bad.push(m) };
 const DT = 1 / 60, S = { throws: 0, backed: 0, before: 0, after: 0, maxV: 0 };
 for (const seed of [704, ...Array.from({ length: 40 }, (_, i) => i + 1)]) for (const e of simGame(seed, {}).ev) {
   if (e.k !== 'P' || e.r !== 'inplay' || !e.play || !e.plan || e.play.res === 'HR' || e.play.groundRule || e.play.foul) continue;
-  const p = e.play, PL = e.plan, k = PL.CV && PL.CV.key && !PL.hit && !PL.solo ? backupKey(PL.CV.base) : null;
+  const p = e.play, PL = e.plan, k = PL.CV && PL.CV.key && !PL.solo ? backupKey(PL.CV.base) : null;
   if (!k) continue;
   S.throws++;
   if ([p.fielder, PL.CV.key, PL.PV].includes(k)) continue;
