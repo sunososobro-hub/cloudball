@@ -1,4 +1,4 @@
-/* #1671 (rule of #1621): an infielder the batted ball passes makes his play on it. Pure: no three.js, no DOM, no clock
+/* #1671 (rule of #1621): an infielder (the pitcher too, #1671 part 2) the batted ball passes makes his play on it. Pure: no three.js, no DOM, no clock
  * (tests/infield_try.check.mjs). Display only (rules 10, 12, 13): the engine's fielder still makes the pickup at the engine's
  * time; this man never reaches the path (TRY_SHORT_M), so the picture cannot say he caught it.
  *   tryPlan(spot, ret, at, until, stand): spot / ret [x, z] = where he stands at contact / where the frame must leave him;
@@ -16,7 +16,7 @@ export const TRY_SPEED = 6.5;        /* m/s */
 export const TRY_SHORT_M = 1.1;      /* he stays this far from the path: the ball beats his glove */
 export const TRY_CLEAR_M = 3;        /* and this far from the engine fielder's pickup spot */
 export const TRY_GLOVE_T = .3;       /* s before the ball passes: the glove goes out */
-export const TRY_KEYS = ['1B', '2B', 'SS', '3B'];
+export const TRY_KEYS = ['P', '1B', '2B', 'SS', '3B'];
 export const TRY_TURN_T = .2;        /* s to turn from the plate to the ball after the first step */
 export const TRY_HOLD_T = .15;       /* s the glove stays out after the ball is by */
 export const TRY_WATCH_T = .7;       /* s he follows the ball with his eyes after it is by him */
@@ -53,4 +53,15 @@ export function tryAt(P, t) {
   }
   const h = P.back < 1e-6 ? (t >= P.t1 ? 1 : 0) : clamp((t - P.t1) * TRY_BACK_SPEED / P.back, 0, 1);
   return { x: P.end[0] + (P.ret[0] - P.end[0]) * h, z: P.end[1] + (P.ret[1] - P.end[1]) * h, reach: 1 - smooth((t - P.tN) / TRY_GLOVE_T), look: true, home: h };
+}
+
+/* #1671 part 2: the men the engine already sends somewhere (cover, pivot man, second cover) keep their engine run (it is timed to
+ * the bag, so no step is added). While the batted ball is low and inside TRY_REACH_M of where he is, he turns toward it and, inside
+ * WATCH_GLOVE_M, puts the glove out; never closer than TRY_SHORT_M to say "caught it" (the engine's fielder is the only one).
+ * Stateless: dist = metres from his feet to the ball now, y = ball height, onPath = the ball is still the batted ball (before pickup). */
+export const WATCH_GLOVE_M = 2.5;    /* the glove goes out inside this */
+export const WATCH_TURN_M = 2;       /* metres over which the turn builds from TRY_REACH_M inward */
+export function watchAt(dist, y, onPath) {
+  if (!onPath || !(y <= TRY_HIGH_M) || !(dist <= TRY_REACH_M)) return { look: 0, reach: 0 };
+  return { look: smooth((TRY_REACH_M - dist) / WATCH_TURN_M), reach: dist < TRY_SHORT_M ? 0 : smooth((WATCH_GLOVE_M - dist) / (WATCH_GLOVE_M - TRY_SHORT_M)) };
 }
