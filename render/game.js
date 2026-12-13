@@ -165,6 +165,7 @@ const isGrassAt=(x,z)=>{const F=FIELD_PIX;if(!F)return false;const px=Math.round
 const turfU={grass:TSL.uniform(new THREE.Vector3(1,1,1)),dirt:TSL.uniform(new THREE.Vector3(1,1,1)),even:TSL.uniform(0)};
 /* #1420 part 9: groundLodU = lodDist(1, camera.fov) per frame (placeCamera); groundN keeps the nodes the ground variation (park_looks/ground_vary.js) multiplies in */
 const groundLodU=TSL.uniform(1);let groundN=null;
+let STILE_M=null;/* #1617: park_looks/ground_stile.js once loaded (groundStileReady) */
 let GREL=null;/* #1566: {M: park_looks/ground_relief.js, dirt, cast: pbr.js relief maps} once loaded (groundReliefReady) */
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {texture,positionWorld,mx_fractal_noise_float:fn,vec2,vec3,float,clamp:tc,mix,smoothstep,uv,dot,normalMap}=TSL;
   const map=fieldTex(),m=new THREE.MeshStandardNodeMaterial({roughness:.95,metalness:0});const base=texture(map,uv()),w=positionWorld.xz;
@@ -176,10 +177,10 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const fp=TSL.max(TSL.min(TSL.length(TSL.dFdx(w)),TSL.length(TSL.dFdy(w))),float(1e-5));/* the finer screen axis: on the grazing broadcast view the depth axis is many times coarser and scaling by it smeared the tile into streaks; anisotropic filtering covers that axis */
   const zs=T0=>{const L=tc(TSL.log2(fp.mul(GROUND_ZOOM_TEXEL*1024/T0)),0,ZOOMCAP?GROUND_ZOOM_LCAP:GROUND_ZOOM_LMAX),lf=TSL.floor(L),t=TSL.fract(L),
       lvl=n=>w.div(TSL.exp2(n).mul(T0)).add(TSL.fract(vec2(n.mul(.37),n.mul(.71)))),u0=lvl(lf),u1=lvl(lf.add(1));
-    return (name,srgb)=>mix(texture(tex(name,srgb),u0),texture(tex(name,srgb),u1),t)};
+    /* #1617: with stochastic tiling on (stileN taps) each level is read through ground_stile.js; the gradients are those of the level's own unshifted UV */
+    const sm=[[u0,lf],[u1,lf.add(1)]].map(([u,n])=>{let S=null;return tx=>stileN?(S||(S=STILE_M.stileSampler(TSL,u,...[TSL.dFdx(w),TSL.dFdy(w)].map(d=>d.div(TSL.exp2(n).mul(T0))))))(tx):texture(tx,u)});
+    return (name,srgb)=>mix(sm[0](tex(name,srgb)),sm[1](tex(name,srgb)),t)};
   const zG=ZOOMTEX&&zs(2.6),zD=ZOOMTEX&&zs(3.2);
-  const gC=zG?zG('grass_c',1):mix(texture(tex('grass_c',1),gUV),texture(tex('grass_c',1),gUV2),.35),dC=zD?zD('dirt_c',1):mix(texture(tex('dirt_c',1),dUV),texture(tex('dirt_c',1),dUV2),.35);
-  const gK=dot(gC.rgb,LUM).div(GR_MEAN),dK=dot(dC.rgb,LUM).div(DR_MEAN);
   const big=fn(vec3(w.mul(.045),0),3,2,.5).mul(.12);
   /* #132 item 3: the fine albedo and normal detail fades with distance from the eye (turf.js GAME_GROUND_FADE near..far m), so the 8 deg look-down
      from centre field is not carpet; the mowing check (diagonal squares, GROUND_CHECK_K) is seen from any side and survives that shot. */
@@ -187,7 +188,9 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const cu=w.x.add(w.y).div(GROUND_CHECK_M),cv=w.x.sub(w.y).div(GROUND_CHECK_M),chk=TSL.sin(cu.mul(Math.PI)).mul(TSL.sin(cv.mul(Math.PI))).sign().mul(GROUND_CHECK_K);
   /* #1420 part 10: build(colour, isGrass, tone) sets the ground's nodes; at load the field map's own colour and mask, then (ground_vary.js loaded)
      the crisp analytic layout and the part 4 variation */
-  let lastG=null;const build=(rgb,isGrass,tone,lipTilt)=>{lastG=[rgb,isGrass,tone,lipTilt];
+  let lastG=null,stileN=0;const build=(rgb,isGrass,tone,lipTilt)=>{lastG=[rgb,isGrass,tone,lipTilt];stileN=STILE_M&&zG?STILE_M.stileTaps(gfxTier,IS_MOBILE_TURF):0;/* #1617: taps of this build (0 until the module is in: the first build runs before gfxTier exists) */
+    const gC=zG?zG('grass_c',1):mix(texture(tex('grass_c',1),gUV),texture(tex('grass_c',1),gUV2),.35),dC=zD?zD('dirt_c',1):mix(texture(tex('dirt_c',1),dUV),texture(tex('dirt_c',1),dUV2),.35);
+    const gK=dot(gC.rgb,LUM).div(GR_MEAN),dK=dot(dC.rgb,LUM).div(DR_MEAN);
     const kRaw=mix(dK.add(big),mix(gK.add(big),float(1),turfU.even),isGrass);
     const k=tc(mix(kRaw,float(1).add(big),fade).add(chk.mul(isGrass)),.45,1.7);
     m.colorNode=rgb.mul(k).mul(mix(dC.rgb.div(vec3(.20,.14,.08)).mul(.25).add(.75),vec3(1),isGrass)).mul(mix(turfU.dirt,turfU.grass,isGrass)).mul(tone);
@@ -199,7 +202,7 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
     /* #1566: comb sheen and tilt on the stripes, pbr.js dirt grain, dirt rougher than grass (park_looks/ground_relief.js, once loaded) */
     if(GREL){const R=GREL.M.groundRelief(TSL,{w,isGrass,maps:GREL.dirt});m.colorNode=m.colorNode.mul(R.sheen);
       m.normalNode=TSL.normalize(m.normalNode.add(TSL.cameraViewMatrix.mul(TSL.vec4(R.tilt,0)).xyz));m.roughnessNode=R.rough(m.roughnessNode)}};
-  build(base.rgb,isGrassMap,float(1));groundN={m,w,base,build,again:()=>{build(...lastG);m.needsUpdate=true}};return m})());ground.name='old:field';ground.rotation.x=-Math.PI/2;ground.position.z=-55;ground.receiveShadow=true;scene.add(ground);
+  build(base.rgb,isGrassMap,float(1));groundN={m,w,base,build,again:()=>{build(...lastG);m.needsUpdate=true},taps:()=>stileN};return m})());ground.name='old:field';ground.rotation.x=-Math.PI/2;ground.position.z=-55;ground.receiveShadow=true;scene.add(ground);
 /* #150: code-generated surface detail (no download). genTex(size, w, h, fn) fills a canvas pixel by pixel: fn(u, v) -> [r, g, b] in 0..1.
    srgb = colour map; otherwise data (normal / roughness). Cached by key. */
 /* #162: PARK_SHADERS = the shader side of #150 (noise on the outer ground and the stand concrete, painted-steel maps, pillowed pad normals).
@@ -487,7 +490,7 @@ function updateBlades(){const cp=camera.getWorldPosition(_cw),dir=camera.getWorl
 const CLAYTONE=!OFF.has('claytone'),REAL_GRASS_SRGB=CLAYTONE?0x276211:0x317a36,/* #1618: = turf.js FIELD_COL.stripe[0] (FIELD_COL_WAS with ?off=claytone) */IS_MOBILE_TURF=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches;let realGrass=null;
 const REAL_GRASS_WAIT_MS=3000;/* part 7: warmUp waits at most this long for the tuft module before it compiles without them */
 const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_looks/turf_mesh.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
-  const g=new THREE.Color(REAL_GRASS_SRGB).toArray(),G=M.realTurf({phone:IS_MOBILE_TURF,grass:g,gain:turfU.grass,even:turfU.even});G.group.visible=false;scene.add(G.group);realGrass={M,G,n:-1}}).catch(err=>console.warn('real grass off',err));
+  const g=new THREE.Color(REAL_GRASS_SRGB).toArray(),G=M.realTurf({phone:IS_MOBILE_TURF,grass:g,gain:turfU.grass,even:turfU.even,lip:!OFF.has('lip')&&!OFF.has('crisp')&&!OFF.has('groundvary')});/* #1619 part 2: edge tufts up to the clay line, on the step (off with the lip) */G.group.visible=false;scene.add(G.group);realGrass={M,G,n:-1}}).catch(err=>console.warn('real grass off',err));
 /* #1420 part 9: the part 4 ground variation (look B1's dirt patches, damp areas, raked streaks, near grain; grass patches and grain) on the
    game ground, every tier, phones included (shader cost only). `?off=groundvary` = the ground before part 9.
    Part 10: the grass/dirt/chalk layout and colours from the analytic shapes (fieldCrisp), sharp at any zoom instead of the 8.5 cm/px field map
@@ -497,6 +500,9 @@ const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_loo
 const groundReliefReady=OFF.has('relief')?Promise.resolve():Promise.all(['park_looks/ground_relief.js','pbr.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([M,P])=>{
   GREL={M,dirt:P.reliefMaps('dirt'),cast:P.reliefMaps('cast')};if(groundN)groundN.again();
   const S=M.standRelief(TSL,{maps:GREL.cast});standMat.normalNode=S.normal;standMat.roughnessNode=S.rough(standMat.roughnessNode);standMat.needsUpdate=true}).catch(err=>console.warn('ground relief off',err));
+/* #1617: stochastic (hex) tiling of the ground tiles on the non-max tiers, taps by tier (park_looks/ground_stile.js stileTaps; touch screens off); `?off=stile` = the plain repeat */
+const groundStileReady=OFF.has('stile')?Promise.resolve():import(new URL('park_looks/ground_stile.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{STILE_M=M;stileSync()}).catch(err=>console.warn('ground stochastic tiling off',err));
+function stileSync(){if(STILE_M&&groundN&&groundN.taps()!==(ZOOMTEX?STILE_M.stileTaps(gfxTier,IS_MOBILE_TURF):0))groundN.again()}/* the tap count follows the tier: rebuild the ground material only when it changes */
 const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
   if(!groundN)return;M.fieldPaint(!CLAYTONE);/* #1618: ?off=claytone = the paint before it */const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb,!OFF.has('lip')),isG=F?F.isGrass:TSL.smoothstep(MAP_GRASS_LO,MAP_GRASS_HI,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
   build(F?F.rgb:base.rgb,isG,TSL.mix(v.dirt,v.grass,isG),F&&F.tilt);m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
@@ -2481,7 +2487,7 @@ function startPractice(){stopTalk();mode='practice';gameStart=Date.now();seedCur
   $('seedTag').textContent=`開發版・種子 #${seedCur.toString(16)}`;$('spd').hidden=false;if(LIVE_ENABLED)$('mode').hidden=false;$('mode').textContent='回到直播'}
 /* The frozen first game (league/preseason/opening.json, loaded by play.html): the recorded stream is played from the top, nothing is simulated. */
 function startOpening(){const O=window.OPENING;stopTalk();mode='opening';gameStart=Date.now();seedCur=O.seed;decisions={};myVotes={};resolving.clear();game=tpFix(O.game);lastIdx=-1;cues.clear();replayT=0;speed=1;voteKey='';subscribeGame();plReset();cpLoad(game);
-  $('seedTag').textContent=`${window.FRIENDLY?'友誼賽（非正式）':'季前熱身賽'}・重播・引擎 ${O.engine}・種子 #${seedCur}`;$('spd').hidden=false;$('spd').textContent='1×';$('mode').hidden=true}
+  $('seedTag').textContent=`${window.FRIENDLY?'友誼賽（非正式）':'季前熱身賽'}・重播${O.engine?`・引擎 ${O.engine}`:''}・種子 #${seedCur}`;$('spd').hidden=false;$('spd').textContent='1×';$('mode').hidden=true}
 $('practice').onclick=()=>{startPractice();note('新的一場：兩隊都由你調度，暫停時速度會自動回到 1×')};
 $('spd').onclick=e=>{speed=speed===1?4:speed===4?16:1;e.currentTarget.textContent=speed+'×'};
 /* ---------- player bar (#47): play / pause, elapsed / total, a mark at every half inning, click or drag to move. Frozen game only (mode 'opening').
@@ -2591,18 +2597,18 @@ if(window.SITE&&window.SITE.dev){const b=document.createElement('button');b.id='
  * segment the final score, and the reel stops. Every jump is a seekTo, so it fires 'cloudball:seek' like the bar. */
 const HL_CARD_S=3.2;/* s the card stays up after a jump (real time) */
 let hl=null;/* {segs, i, done, cardT}; segs is null while the booth's lines load */
-const hlCard=$('hlCard'),hlSkip=$('hlSkip'),hlNext=$('hlNext');/* #1637: 下一段 + 跳到結果 also in the all-game 精華 mode *//* #1299 part c: skip button, only while his clip (window.HL_CLIP, play.html &hl=<id>) plays */
+const hlCard=$('hlCard'),hlSkip=$('hlSkip'),hlNext=$('hlNext'),hlBack=$('hlBack'),hlBackOn=on=>{if(hlBack)hlBack.hidden=!(on&&hlBack.dataset.href)};/* #1637 part 2: 回球團, only when play.html gave it a target; stays through the end card *//* #1637: 下一段 + 跳到結果 also in the all-game 精華 mode *//* #1299 part c: skip button, only while his clip (window.HL_CLIP, play.html &hl=<id>) plays */
 const hlScore=sc=>`${tm(0).short} ${sc[0]}：${sc[1]} ${tm(1).short}`;
 function hlShow(step,text,end){$('hlStep').textContent=step;$('hlText').textContent=text;$('hlEnd').hidden=!end;hlCard.classList.toggle('end',!!end);
   hlCard.hidden=false;hlCard.classList.remove('off');hl.cardT=end?Infinity:performance.now()+HL_CARD_S*1000}
-function hlStop(){hl=null;if(hlSkip)hlSkip.hidden=true;if(hlNext)hlNext.hidden=true;if(hlCard){hlCard.hidden=true;hlCard.classList.remove('end')}}
+function hlStop(){hl=null;hlBackOn(false);if(hlSkip)hlSkip.hidden=true;if(hlNext)hlNext.hidden=true;if(hlCard){hlCard.hidden=true;hlCard.classList.remove('end')}}
 function hlGo(){const s=hl.segs[hl.i],e=game.ev[s.first];if(Math.abs(replayT-s.start)>SEEK_EPS)seekTo(s.start,s.first);
   if(hlNext)hlNext.hidden=hl.i+1>=hl.segs.length;
   hlShow(`${hl.clip?'他的精華':'精華'} ${hl.i+1}／${hl.segs.length}`,`${e.s0.inn} 局${e.s0.half?'下':'上'}・${hlScore(e.s0.sc)}`)}
 function startHighlights(){const H=window.HIGHLIGHTS,C=window.HL_CLIP,g=game;if(mode!=='opening'||(!H&&!C))return;hlStop();
-  if(C){hl={segs:C,i:0,done:false,cardT:0,clip:true};paused=false;if(hlSkip)hlSkip.hidden=false;hlGo();return}/* #1299 part c: his clip, fixed segments from the record */
+  if(C){hl={segs:C,i:0,done:false,cardT:0,clip:true};paused=false;if(hlSkip)hlSkip.hidden=false;hlBackOn(true);hlGo();return}/* #1299 part c: his clip, fixed segments from the record */
   const first=H.highlightSegments(g,[])[0];if(!first)return;/* the starts do not depend on the booth: jump now, play once the ends are known */
-  hl={segs:null,i:0,done:false,cardT:0};paused=true;seekTo(first.start,first.first);hlShow('精華','準備中…');
+  hl={segs:null,i:0,done:false,cardT:0};paused=true;seekTo(first.start,first.first);hlShow('精華','準備中…');hlBackOn(true);
   const go=lines=>{if(!hl||hl.segs||game!==g)return;hl.segs=H.highlightSegments(g,lines);paused=false;if(hlSkip)hlSkip.hidden=false;hlGo()};
   loadScript(g.seed).then(sc=>{let ls=[];try{ls=makeBooth(sc).lines}catch(err){console.warn('highlights: no booth lines, fixed tails',err)}go(ls)},()=>go([]))}
 function hlTick(){if(!hl)return;if(mode!=='opening'){hlStop();return}
@@ -2788,7 +2794,7 @@ var pxCap=null,gPxCapped=false;/* #1465 B item 3: render/pxcap.js caps the tier'
 if(!OFF.has('pxcap'))import(new URL('pxcap.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{pxCap=M.capRatio;tierRatio()}).catch(err=>console.warn('pixel cap off',err));
 function tierRatio(){const want=Math.min(devicePixelRatio,[2,IS_MOBILE?2:1.25,1,1][gfxTier]),r=pxCap&&!gfxMax?pxCap(want,innerWidth,innerHeight):want;gPxCapped=r<want;
   renderer.setPixelRatio(gfxMax?devicePixelRatio:r*(gScale||1));renderer.setSize(innerWidth,innerHeight)}
-function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}@${tierBuild()}`)}catch(e){}
+function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);stileSync();if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}@${tierBuild()}`)}catch(e){}
   if(!auto){tierAutoFloor=gfxTier;gScale=gCounts=1;gNoShadow=false;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
   tierRatio();
   {const sm=gfxMax?MAX_SHADOW_MAP:gfxTier?1024:2048;key.shadow.mapSize.set(sm,sm);key.shadow.radius=gfxMax?MAX_SHADOW_RADIUS:TIER_SHADOW_RADIUS}/* radius is a uniform: no rebuild *//* the shadow node resizes its map from mapSize every frame: a size change needs no rebuild */
@@ -2845,7 +2851,7 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
   const prog=ev=>{if(run!==warmRun)return;nObj=ev.total;serF=ev.total?ev.loaded/ev.total:1;setF()};
   if(run===1)BOOT_MARK('w0');
   /* #1420 part 7: the real-grass tufts are compiled with the rest (shown for the compile when this tier draws them; updateRealGrass re-sets them after) */
-  await Promise.race([Promise.all([realGrassReady,groundVaryReady,groundReliefReady]),new Promise(r=>setTimeout(r,REAL_GRASS_WAIT_MS))]);if(run!==warmRun)return;
+  await Promise.race([Promise.all([realGrassReady,groundVaryReady,groundReliefReady,groundStileReady]),new Promise(r=>setTimeout(r,REAL_GRASS_WAIT_MS))]);if(run!==warmRun)return;
   if(realGrass&&realGrass.M.gameTurfNear(gfxTier,IS_MOBILE_TURF)>0){realGrass.G.group.visible=true;realGrass.n=-1}
   const wq=WQ.enter();if(await wq.ready==='timeout')entryNote('wq');if(run!==warmRun){wq.leave();return}/* #236 part 16: one warm-up compiles at a time; a newer one took over while this waited */
   /* #162: time each compiled object of the first warm-up: from getForRenderAsync to its new pipelines done (or to the pipeline lookup when nothing

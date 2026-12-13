@@ -254,6 +254,7 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
 <div id="hlCard" class="panel" hidden aria-live="polite"><small id="hlStep"></small><b id="hlText"></b><div id="hlEnd" hidden><button id="hlAgain">再看一次精華</button><button id="hlFull">看整場比賽</button></div></div>
 <button id="hlNext" hidden>下一段</button>
 <button id="hlSkip" hidden>跳到結果</button>
+<button id="hlBack" hidden>回球團</button>
 <div id="lu" class="panel" hidden></div>
 <div id="studio" class="panel dev-only" hidden>
   <div class="srow x"><b>🎬 動作片場</b><select id="stAct"></select><button id="stPrev" aria-label="上一個例子">◀</button><span id="stIdx"></span><button id="stNext" aria-label="下一個例子">▶</button></div>
@@ -363,7 +364,8 @@ await load('render/game.js').catch(halt);B.mark('game');
 /* #125: the park is compiled and drawn behind the poster before the buttons wake up, so pressing enter never lands on a frozen tab */
 await window.READY;document.getElementById('enter').textContent='進場（開聲音）';
 /* #1449 part 4 (F4): a 預測 game opens on the highlights (result at their end); the full game is the second choice */
-{const hb=document.getElementById('enterHl');if(!hb.hidden){const pe=(await import('./ui/pick_end.js')).pickEntry(location.search);if(pe){const eb=document.getElementById('enter');hb.textContent=pe.hl;eb.textContent=pe.full;hb.classList.add('go');eb.classList.remove('go');eb.before(hb)}}}
+/* #1637 part 2: the 精華 reel of a guild 友誼賽 gets a way back to guild.html (ui/pick_end.js backEntry); game.js shows #hlBack only once it has a target. */
+{const hb=document.getElementById('enterHl');if(!hb.hidden){const PE=await import('./ui/pick_end.js'),pe=PE.pickEntry(location.search),be=PE.backEntry(location.search),bk=document.getElementById('hlBack');if(be&&bk){bk.textContent=be.text;bk.dataset.href=be.href;bk.onclick=()=>{location.href=be.href}}if(pe){const eb=document.getElementById('enter');hb.textContent=pe.hl;eb.textContent=pe.full;hb.classList.add('go');eb.classList.remove('go');eb.before(hb)}}}
 for(const id of ['enter','enterHl','enterMute'])document.getElementById(id).disabled=false;B.mark('button');if(window.BOOTWAIT)BOOTWAIT.hide(document);
 </script>
 </body>
