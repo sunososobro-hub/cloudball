@@ -13,12 +13,17 @@
  *   cardOf(entry, result, o) the card's texts { title, score, verdict, line, pick, gain, turns }. o = { today, left }: today = dayKey now,
  *                            left = counted games left today as the server says (null = not known: then the entry's own of - n, same day only)
  *   rowText(entry, result)   one line of an older game
- *   resultCard(doc, card, href) / logList(doc, rows)   the DOM: div.fr-card, ul.fr-log (rows = [{ text, href }]) */
+ *   resultCard(doc, card, href) / logList(doc, rows)   the DOM: div.fr-card, ul.fr-log (rows = [{ text, href }])
+ *   LAST_KEY                 localStorage key of the newest 友誼賽 this browser read back (#1634 part 5): the guild page on return and
+ *                            play.html at 終 write it, 我的's 上一場 tile reads it (ui/site/me_summary.js), so a game with no pick or one left
+ *                            early is not 「尚無出賽」.
+ *   lastFriendly(entry, r)   that record { link, mine, theirs, day, opp, line } from a kept entry and friendlyResultAt's result (null if bad)
+ *   readLast(text)           the stored record, cleaned (null for missing or bad text) */
 export const LOG_KEY = 'cloudball.friendlyLog.';
 export const LOG_KEEP = 5;
 const HREF_RE = /^play\.html\?[A-Za-z0-9_.~:%&=,+-]{1,1500}$/;   /* as ui/roll_clip.js: only a play.html link is ever stored or linked */
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TEXT_MAX = 24, TURNS_MAX = 9;
+const TEXT_MAX = 24, TURNS_MAX = 9, LINE_MAX = 80, SCORE_MAX = 99;
 const text = s => (typeof s === 'string' ? s.slice(0, TEXT_MAX) : '');
 const turn = (n, max) => (Number.isInteger(n) && n >= 0 && n <= max ? n : 0);
 
@@ -85,4 +90,21 @@ export function logList(doc, rows) {
   const el = make(doc), ul = el('ul', 'fr-log');
   for (const r of rows) { const li = el('li', null, `${r.text}　`); li.append(replay(el, r.href)); ul.append(li); }
   return ul;
+}
+
+export const LAST_KEY = 'cloudball.lastFriendly';
+const runs = v => (Number.isInteger(v) && v >= 0 && v <= SCORE_MAX ? v : null);
+function cleanLast(x) {
+  if (!x || typeof x !== 'object' || !HREF_RE.test(String(x.link || ''))) return null;
+  const mine = runs(x.mine), theirs = runs(x.theirs);
+  if (mine === null || theirs === null) return null;
+  return { link: x.link, mine, theirs, day: DAY_RE.test(x.day) ? x.day : '', opp: text(x.opp), line: typeof x.line === 'string' ? x.line.slice(0, LINE_MAX) : '' };
+}
+export function lastFriendly(entry, r) {
+  if (!entry || !r || !r.score) return null;
+  const line = r.name ? (r.pit ? pitText(r.pit) : r.bat ? batText(r.bat) : '') : '';
+  return cleanLast({ link: entry.link, mine: r.score.mine, theirs: r.score.theirs, day: entry.day, opp: entry.opp, line });
+}
+export function readLast(stored) {
+  try { return cleanLast(JSON.parse(stored)); } catch (e) { return null; }
 }
