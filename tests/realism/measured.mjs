@@ -5,6 +5,7 @@
  *   REPORT-ONLY: a failing rule prints, it does not fail CI. A rule turns blocking (`blocking: true`) once its baseline is clean.
  *   HARD CAP: REALISM_MAX_RULES measured rules (owner: this must not grow into a pipeline). To add one see tests/realism/HANDOFF.md.
  * Part 2: walk_on_off = the walks of a pitching change, a mound visit and a pinch runner (visit.js, chgwalk.js, subjog.js).
+ * Part 3: walk_on_off also follows the defensive replacement (subjog.js dsJog) and the catcher's mound visit (catchervisit.js).
  * Measured here is what a pure module draws today. A fly ball in the air is still drawn inside game.js (`flyPath`), so its frames are
  * not sampled until #1621 (d2) moves the ball path into a module.
  * tests/realism_measured.check.mjs imports this file (static.mjs runs it). Usage: node tests/realism/measured.mjs */
@@ -21,6 +22,7 @@ import { seatCrowd } from '../../render/park_looks/crowd_seats.js';
 import { visitPlan, visitAt } from '../../render/visit.js';
 import { oldAt, newAt, bullpenGate, bullpenExit } from '../../render/chgwalk.js';
 import { prJog, dsJog, dsDoor } from '../../render/subjog.js';
+import { catcherVisitPlan, catcherVisitAt } from '../../render/catchervisit.js';
 
 export const REALISM_MAX_RULES = 10;
 export const STUDIO_SEEDS = 40;          /* render/game.js STUDIO_SEEDS: the action studio's seed bank */
@@ -68,10 +70,11 @@ export function drawnBall(e) {
   return { t0: gb ? 0 : T, t1: Math.max(PL.catchT, T), at: t => t < T ? gbPath(HIT0, land, T, t, false, P) : hit ? rollAt(R, land, end, t - T) : gbGlove(land, PL.stand, T, PL.catchT, t) };
 }
 
-/* Owner rule 2026-11-21 「任何人都要有進有出」. The walks the pure modules draw in a pitching-change (CHG), mound-visit (VIS) or pinch-run
- * (SUB with `base`) frame, as game.js calls them: [{ who, at(u) -> [x, z] | null (not drawn), door, post, from, to }]. `from` / `to` say
- * where he has to be when the frame starts / ends: 'post' = on his spot (the frames around draw him there), 'door' = out of sight. */
-export const DEF_POS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+/* Owner rule 2026-11-21 「任何人都要有進有出」. The walks the pure modules draw in a pitching-change (CHG), mound-visit (VIS), catcher-visit
+ * (CVIS), pinch-run (SUB with `base`) or defensive-replacement (SUB role 'defensive') frame, as game.js calls them:
+ * [{ who, at(u) -> [x, z] | null (not drawn), door, post, from, to }]. `from` / `to` say where he has to be when the frame starts /
+ * ends: 'post' = on his spot (the frames around draw him there), 'door' = out of sight. `pos` = the position a defensive replacement
+ * takes (the frame does not carry it: the stream's `substitution` event of that frame does, see defSubPos). */
 export function drawnWalks(e, pos) {
   const dug = t => [(t === 0 ? 1 : -1) * DUGOUT[0], DUGOUT[1]], xz = p => p && [p[0], p[1]], W = [];
   if (e.k === 'CHG' || e.k === 'VIS') {
@@ -89,12 +92,25 @@ export function drawnWalks(e, pos) {
     W.push({ who: 'replaced runner', door: d, post: spot, from: 'post', to: 'door', at: u => xz(J(u).out) });
     W.push({ who: 'pinch runner', door: d, post: spot, from: 'door', to: 'post', at: u => xz(J(u).in) });
   }
-  if (e.k === 'SUB' && e.role === 'defensive' && pos) {   /* #1655: the new fielder and the man he replaces, at position `pos` (he fields: 1 - the batting half) */
-    const d = dug(1 - e.s0.half), spot = fielderStart(pos, e.s0.b, e.s0.outs), door = dsDoor(spot, d, e.d), J = u => dsJog(spot, d, u, e.d);
-    W.push({ who: `replaced ${pos}`, door, post: spot, from: 'post', to: 'door', at: u => xz(J(u).out) });
-    W.push({ who: `new ${pos}`, door, post: spot, from: 'door', to: 'post', at: u => xz(J(u).in) });
+  if (e.k === 'SUB' && e.role === 'defensive') {   /* game.js dsFielders: the new man jogs dugout -> position, the old one position -> dugout */
+    const spot = pos && fielderStart(pos, e.s0.b, e.s0.outs), d = dug(1 - e.s0.half);
+    if (Array.isArray(spot)) {
+      const J = u => dsJog(spot, d, u, e.d), door = dsDoor(spot, d, e.d);
+      W.push({ who: `replaced ${pos}`, door, post: spot, from: 'post', to: 'door', at: u => xz(J(u).out) });
+      W.push({ who: `new ${pos}`, door, post: spot, from: 'door', to: 'post', at: u => xz(J(u).in) });
+    }
+  }
+  if (e.k === 'CVIS') {   /* game.js cvisitOf: plate spot -> mound -> plate spot, always drawn (no door); a frame too short has no visit */
+    const c0 = fielderStart('C', e.s0.b, e.s0.outs), V = catcherVisitPlan(c0, fielderStart('P', e.s0.b, e.s0.outs), e.d);
+    if (V) W.push({ who: 'catcher', door: null, post: c0, from: 'post', to: 'post', at: u => { const a = catcherVisitAt(V, u); return [a.x, a.z]; } });
   }
   return W;
+}
+/* frame index -> position key of the defensive replacement made in that frame (stream `substitution`, role 'defensive', `f`, `pos`) */
+export function defSubPos(stream) {
+  const M = new Map();
+  for (const x of stream || []) if (x.type === 'substitution' && x.role === 'defensive' && x.pos) M.set(x.f, x.pos);
+  return M;
 }
 /* null when the walk is whole, else what is wrong with it: sampled at FPS over the frame [0, d], both ends included */
 export function walkFault(w, d) {
@@ -113,9 +129,10 @@ export function walkFault(w, d) {
 }
 
 const fans = seatCrowd(), DEG = 180 / Math.PI;
-function measure(ev, tag, withFans) {
-  for (const e of ev) {
-    for (const w of e.role === 'defensive' ? DEF_POS.flatMap(p => drawnWalks(e, p)) : drawnWalks(e)) { const f = walkFault(w, e.d); mark('walk_on_off', !f, () => `${tag} t ${Number(e.t).toFixed(1)} ${e.k} (${e.d} s) ${w.who}: ${f}`); }
+function measure(ev, tag, withFans, stream) {
+  const subPos = defSubPos(stream);
+  for (const [i, e] of ev.entries()) {
+    for (const w of drawnWalks(e, subPos.get(i))) { const f = walkFault(w, e.d); mark('walk_on_off', !f, () => `${tag} t ${Number(e.t).toFixed(1)} ${e.k} (${e.d} s) ${w.who}: ${f}`); }
     if (e.k !== 'P' || e.r !== 'inplay' || !e.play || !e.plan) continue;
     const p = e.play, PL = e.plan, at = () => `${tag} t ${Number(e.t).toFixed(1)} ${p.type} ${p.res}`, B = drawnBall(e);
     if (B) {
@@ -152,10 +169,14 @@ function measure(ev, tag, withFans) {
 }
 
 const rec = parseRecording(readFileSync(new URL('../../league/preseason/opening.json', import.meta.url), 'utf8'));
-measure(rec.game.ev, `locked ${rec.seed}`, true);
-for (let seed = 1; seed <= STUDIO_SEEDS; seed++) measure(simGame(seed, {}, {}).ev, `seed ${seed}`, false);
+measure(rec.game.ev, `locked ${rec.seed}`, true, rec.game.stream);
+for (let seed = 1; seed <= STUDIO_SEEDS; seed++) { const g = simGame(seed, {}, {}); measure(g.ev, `seed ${seed}`, false, g.stream); }
 
 const broken = [];
+/* the walk ruler itself must see a fault: a man who pops 5 m sideways mid-walk, and one who never reaches his spot (else every walk "passes") */
+const POP = { who: 'pop', door: null, post: [0, 0], from: 'post', to: 'post', at: u => [u > 1 && u < 2 ? 5 : 0, 0] };
+const LATE = { who: 'late', door: [26, -6], post: [0, 0], from: 'door', to: 'post', at: u => [26 - u, -6] };
+if (!/jumps/.test(walkFault(POP, 3) || '') || !/not on his spot/.test(walkFault(LATE, 3) || '')) broken.push('walkFault passes a broken walk');
 if (MEASURED.length > REALISM_MAX_RULES) broken.push(`${MEASURED.length} rules: the cap is ${REALISM_MAX_RULES} (#1622)`);
 if (new Set(MEASURED.map(r => r.name)).size !== MEASURED.length) broken.push('two rules share a name');
 let nPass = 0, nFail = 0;
