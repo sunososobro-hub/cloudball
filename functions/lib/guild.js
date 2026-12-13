@@ -3,7 +3,7 @@
  * (rule 10). An old guild plays on the roster of one league team (`base`); a member replaces the NPC at his position (part 2).
  * #1001 (owner 2026-11-29): a new guild has no base team (`base` = ''); its empty seats are stand-ins at the lock (league/guild_base.js).
  * One guild per fan: guilds.leader and guild_members.agent_id are unique. */
-import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers, sysRange, hasPlayer, ROLE, cleanPick, followOvr, followGuild } from './agents.js';
+import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers, sysRange, hasPlayer, ROLE, cleanPick, followOvr, followGuild, followRows } from './agents.js';
 import { moveStep, limited, dayOf } from './caps.js';
 import { wantedBy, recommendFor, RECOMMEND_AFTER_DAYS } from '../../league/guild_wanted.js';
 import { popOf } from '../../league/guild_pop.js';
@@ -546,7 +546,7 @@ export const exportPage = guarded(async ({ request, db }) => {
       const npc = /^(sys|free):/.test(r.agent_id) || /"system":\s*true/.test(r.player || '') ? { npc: true } : {};
       return { leader: r.agent_id === g.leader, coach: r.agent_id === g.coach, player: r.name ? { name: r.name, kind: r.kind, ovr: r.ovr, pos, ...npc, joined: Math.floor(r.joined_at / EXPORT_DAY_MS), ...tactics } : null };
     }) }));
-  const free = after ? [] : await freeRows(db);   /* #1307 part 3a: guildless players ride on the first page only, once per export */
+  const free = after ? [] : await followRows(db, await freeRows(db));   /* #1307 part 3a: guildless players ride on the first page only, once per export; #1635 part 5: at his card's overall */
   return json(200, { ok: true, guilds, preds: predsOf([...mem, ...free]), ...(after ? {} : { free: freeOf(free) }), next: gs.length < all.length || all.length === EXPORT_PAGE ? gs[gs.length - 1].id : null });
 });
 /* #1635 part 4: followGuild for the guilds of one export page, in id order, under one memo of site reads (EXPORT_READS). Returns the guilds the page keeps:
@@ -564,7 +564,7 @@ export const followPage = async (db, gs, getJson, now = Date.now()) => {
 /* #1307 part 3a: a guildless player (自由市場: a fan's own player, agent not 'sys:' / 'free:', no guild_members row) who has 預測 locks plays his 友誼賽 as
  * the one-member 球團 'free-<pid>' (league/friendly_free.js). The nightly recompute (league/tools/pred_hits.mjs guildsOf) finds that 球團 in the page-level
  * `free` list and his locks in `preds` with guild 'free-<pid>'. Only players with locks: nobody else's game is rebuilt. Rows carry guild_id = 'free-<pid>'. */
-const freeRows = async db => ((await db.prepare(`SELECT p.pid, p.name, p.kind, p.ovr, p.player FROM players p WHERE p.agent_id NOT LIKE 'sys:%' AND p.agent_id NOT LIKE 'free:%'
+const freeRows = async db => ((await db.prepare(`SELECT p.pid, p.name, p.kind, p.ovr, p.player, p.ratings, p.created_at FROM players p WHERE p.agent_id NOT LIKE 'sys:%' AND p.agent_id NOT LIKE 'free:%'
     AND p.player LIKE '%"preds"%' AND NOT EXISTS (SELECT 1 FROM guild_members m WHERE m.agent_id = p.agent_id) ORDER BY p.pid`).all()).results || [])
   .map(r => ({ ...r, guild_id: freeGuildId(r.pid) })).filter(r => r.guild_id);
 export const freeOf = rows => rows.map(r => {
