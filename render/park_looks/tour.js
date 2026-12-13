@@ -15,13 +15,15 @@ export const LOW_AIM = [18, 3, -75];       /* across the infield toward right-ce
 export const LOW_FOV = 55;
 export const CF_FROM = [1.6, 16, -112], CF_AIM = [0, 1, 0], CF_FOV = 5.5;   /* render/game.js centre-field camera */
 export const CF_SWAY = .3, CF_PERIOD_S = 40;   /* metres sideways, one drift there and back */
-export const SHOTS = ['wide', 'low', 'cf'];
-export const shotParam = v => (v === 'low' || v === 'cf' ? v : 'wide');
+export const STAND_FROM = [14, 5.5, -10], STAND_AIM = [47, 6, -26], STAND_FOV = 38;   /* `cam=stand`: a still look at the first-base stand from the field (stands / towers review) */
+export const SHOTS = ['wide', 'low', 'cf', 'stand'];
+export const shotParam = v => (v === 'low' || v === 'cf' || v === 'stand' ? v : 'wide');
 export function tourShot(cam, tSec) {
   if (cam === 'cf') {
     const s = Math.sin(2 * Math.PI * tSec / CF_PERIOD_S);
     return { x: CF_FROM[0] + CF_SWAY * s, y: CF_FROM[1], z: CF_FROM[2], tx: CF_AIM[0], ty: CF_AIM[1], tz: CF_AIM[2], fov: CF_FOV };
   }
+  if (cam === 'stand') return { x: STAND_FROM[0], y: STAND_FROM[1], z: STAND_FROM[2], tx: STAND_AIM[0], ty: STAND_AIM[1], tz: STAND_AIM[2], fov: STAND_FOV };
   if (cam !== 'low') return introShot(tSec);
   const s = Math.sin(2 * Math.PI * tSec / LOW_PERIOD_S);
   return { x: LOW_FROM[0] + LOW_SWAY * s, y: LOW_FROM[1], z: LOW_FROM[2] + LOW_SWAY * s, tx: LOW_AIM[0], ty: LOW_AIM[1], tz: LOW_AIM[2], fov: LOW_FOV };
