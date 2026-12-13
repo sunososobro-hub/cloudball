@@ -3,7 +3,7 @@
  * makePlay, so the same lock + beacon gives the same games there and in the browser (rule 11); this one keeps no batting / pitching lines.
  *
  *   gameAgents(rosters, sides)           one game's simGame opts.agents from both sides' seated members (null = factory game)
- *   makeNightPlay(engine, players, tier?)   { play, rosterOf }; engine = { simGame, boxFromStream, TEAMS }, players = league/site/players.json */
+ *   makeNightPlay(engine, players, tier?)   { play, rosterOf }; play(...) -> { score, rec: { seed, teams, opts } }; engine = { simGame, boxFromStream, TEAMS }, players = league/site/players.json */
 import { guildRoster } from './guild_roster.js';
 import { baseFor } from './guild_base.js';
 
@@ -26,8 +26,10 @@ export function makeNightPlay({ simGame, boxFromStream, TEAMS }, players, tier =
   const play = (seed, { home, away }) => {
     const rosters = [away, home], sp = rosters.map((r, k) => ((seed >>> (3 + 4 * k)) >>> 0) % Math.max(1, r.pit.filter(p => p.role === 'SP').length));
     const agents = gameAgents(rosters, rosters.map(r => sets.get(r)));
-    const stream = simGame(seed, {}, { teams: [0, 1], rosters, starters: sp, ...(agents ? { agents } : {}) }).stream;
-    return { score: boxFromStream(stream).score.slice() };
+    const opts = { teams: [0, 1], rosters, starters: sp, ...(agents ? { agents } : {}) };
+    const stream = simGame(seed, {}, opts).stream;
+    /* #1636: `rec` = what play.html?ng= simulates again for the picture (league/night_game.js) */
+    return { score: boxFromStream(stream).score.slice(), rec: { seed, teams: [0, 1], opts } };
   };
   return { play, rosterOf };
 }
