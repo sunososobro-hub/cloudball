@@ -14,7 +14,7 @@ export const GB_HOPS = 3;              /* hops after the first touch: 2-4 touche
 export const GB_AIR_SHARE = .8;        /* most of T the ball may spend in the air; the rest rolls */
 export const GB_DROP_SHARE = .3;       /* share of the air time from the bat to the first touch */
 export const GB_HOP_MIN = .04;         /* s: shorter hops are folded into the roll */
-export const GB_E = { dirt: .5, grass: .4 };      /* vertical restitution at a touch */
+export const GB_E = { dirt: .52, grass: .45 };      /* vertical restitution at a touch */
 export const GB_KEEP = { dirt: .85, grass: .9 };  /* horizontal speed kept at a touch */
 export const GB_ROLL_K = { dirt: .6, grass: .9 }; /* 1/s rolling speed decay */
 
