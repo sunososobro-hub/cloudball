@@ -142,7 +142,7 @@ button:focus-visible{outline:2px solid #f2c230;outline-offset:2px}
 #introWait{display:grid;gap:18px;justify-items:center}#introWait[hidden]{display:none}#introWait p{margin:0;font-size:18px;color:#f3ead2;text-wrap:balance}
 #introWait .acts a{flex:1 1 220px;min-height:58px;display:grid;place-items:center;font-size:18px;border-radius:99px;color:#f1b441;border:1.5px solid #f1b441;text-decoration:none}
 #introWait .acts a.go{background:#f1b441;color:#0d1512}
-#intro.wait .card>:is(.acts,#introStatus,#introTeam,#landLine,#bootStall){display:none!important}body:has(#intro.wait) #warmBar{display:none!important}
+#introGame{margin:0;font-size:15px;color:#f3ead2;text-align:center}#introGame[hidden]{display:none}#intro.wait .card>:is(.acts,#introGame,#introStatus,#introTeam,#landLine,#bootStall){display:none!important}body:has(#intro.wait) #warmBar{display:none!important}
 .card small{display:block;color:var(--muted);font-size:13px}
 .card .guide{color:var(--muted);text-underline-offset:3px;display:inline-block;padding:8px 6px}
 #vote{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);width:min(520px,calc(100vw - 24px));padding:12px 14px;border-color:rgba(242,194,48,.55)}
@@ -210,7 +210,7 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
   <div id="matchup"></div>
 </div>
 <ul id="feed"></ul>
-<div id="tag"><span class="dev-only">開發版，</span>成績不列入正史<br class="dev-only"><span id="seedTag" class="dev-only"></span></div>
+<div id="tag"><span id="gameTag" hidden></span><br id="gameTagBr" hidden><span class="dev-only">開發版，</span>成績不列入正史<br class="dev-only"><span id="seedTag" class="dev-only"></span></div>
 <div id="big"></div>
 <div id="note" class="panel"></div>
 <div id="pickEnd" class="panel" hidden></div>
@@ -281,6 +281,7 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
       <div class="vs" aria-label="對">VS</div>
       <figure class="side" id="sideB"><div class="mark"></div><figcaption></figcaption></figure>
     </div>
+    <p id="introGame" hidden></p>
     <p id="introStatus" hidden></p>
     <div id="introWait" hidden><p></p><div class="acts"></div></div>
     <p id="bootStall" hidden role="status"><span></span> <button id="bootRetry">重試</button></p>
@@ -343,6 +344,8 @@ window.ENTRY_GATE=!tq?Promise.resolve(null):(async()=>{try{
   const [H,W,file]=await Promise.all([import('./league/hero_game.js'),import('./ui/entry_wait.js'),fetch('league/site/season.json',{signal:AbortSignal.timeout(6000)}).then(r=>r.ok?r.json():null)]);
   const gate=H.entryGate(file,tq,new Date(Date.now()+8*3600000).toISOString().slice(0,10)),by=id=>LEAGUE_TEAMS.find(T=>T.id===id),A=by(gate.away),B=by(gate.home);
   if(A&&B)poster(A,B);
+  const line=W.gameLine(gate,id=>(by(id)||{}).name||id);/* #1632: date + teams on the entry card and in the in-game tag */
+  if(line)for(const id of ['introGame','gameTag','gameTagBr']){const el=document.getElementById(id);if(id!=='gameTagBr')el.textContent=line;el.hidden=false}
   const card=W.waitCard(gate);
   if(card){const box=document.getElementById('introWait'),acts=box.lastElementChild;box.firstElementChild.textContent=card.line;
     acts.replaceChildren(...card.links.map(l=>{const a=document.createElement('a');a.href=l.href;a.textContent=l.text;if(l.go)a.className='go';return a}));

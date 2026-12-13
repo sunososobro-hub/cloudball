@@ -5,9 +5,9 @@
  *   - no step faster than MAX_V m/s, and the two men never closer than MIN_GAP m
  *   - the frame's event is unchanged by drafting the jog (rule 10) and same input = same output
  * static.mjs runs this file. Usage: node tests/subjog.check.mjs */
-import { simGame, leadAt } from '../engine/index.js';
+import { simGame, leadAt, fielderStart } from '../engine/index.js';
 import { BASES } from '../engine/rules/field.js';
-import { prJog, dsJog, PR_HOLD } from '../render/subjog.js';
+import { prJog, dsJog, dsDoor, PR_HOLD } from '../render/subjog.js';
 
 const problems = [], bad = m => { if (problems.length < 30) problems.push(m); };
 const MAX_V = 9, MIN_GAP = .5, DT = .05, INTRO_X = 26, INTRO_Z = -6;/* game.js dugout(): INTRO_X, INTRO_Z */
@@ -64,6 +64,29 @@ for (let seed = 1; seed <= 400; seed++) {
     if (JSON.stringify(e) !== before) bad(`seed ${seed} t ${e.t}: event changed`);
   }
 }
+/* #1655: every position, both halves, the engine's DS_DUR frame: nobody outruns a sprinter (MAX_V), nobody pops in or out away from his door,
+ * the new man is on his spot by d - PR_HOLD and the old one is gone by d. The outfield has to use the wall door (the dugout is 69-95 m away). */
+const POS9 = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'], DS_D = 8, DOOR_M = 1.5;
+let wallDoors = 0;
+for (const half of [0, 1]) for (const p of POS9) {
+  const dug = dugout(1 - half), spot = fielderStart(p, [null, null, null], 0), door = dsDoor(spot, dug, DS_D), at = u => dsJog(spot, dug, u, DS_D);
+  if (door !== dug) wallDoors++;
+  let prev = at(0);
+  if (!prev.out || !near(prev.out, spot)) bad(`${p} half ${half}: replaced fielder not on his spot at u=0`);
+  if (prev.in) bad(`${p} half ${half}: new fielder drawn at u=0`);
+  for (let u = 1 / 60; u <= DS_D + 1e-9; u += 1 / 60) {
+    const c = at(u);
+    for (const k of ['out', 'in']) {
+      if (prev[k] && c[k]) { const v = Math.hypot(c[k][0] - prev[k][0], c[k][1] - prev[k][1]) * 60; if (v > MAX_V) bad(`${p} half ${half} u ${u.toFixed(2)}: ${k} fielder ${v.toFixed(1)} m/s`); }
+      else if (!prev[k] !== !c[k] && Math.hypot((c[k] || prev[k])[0] - door[0], (c[k] || prev[k])[1] - door[1]) > DOOR_M) bad(`${p} half ${half} u ${u.toFixed(2)}: ${k} fielder ${c[k] ? 'appears' : 'vanishes'} away from his door`);
+    }
+    prev = c;
+  }
+  const h = at(DS_D - PR_HOLD + 1e-9), z = at(DS_D);
+  if (!h.in || !near(h.in, spot)) bad(`${p} half ${half}: new fielder not on his spot by d - PR_HOLD`);
+  if (z.out) bad(`${p} half ${half}: replaced fielder still out at the end of the frame`);
+}
+if (wallDoors < 2) bad(`only ${wallDoors} wall-door walks: the outfield is not covered`);
 if (dframes < 3) bad(`only ${dframes} defensive-replacement frames in 400 seeds: part 2 is not covered`);
 if (frames < 5) bad(`only ${frames} pinch-run frames in 400 seeds: the check does not cover the case`);
 if (problems.length) { console.error('subjog check FAILED:\n  ' + problems.join('\n  ')); process.exit(1); }
