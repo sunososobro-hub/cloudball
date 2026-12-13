@@ -71,8 +71,30 @@ const line = (name, S) => `${name}: ${S.n} balls fielded | feet to ball at the p
 const A = run([704]), Sx = run(Array.from({ length: 40 }, (_, i) => i + 1));
 ok(A.n >= 40 && Sx.n >= 1000, `too few balls: ${A.n} / ${Sx.n}`);
 ok(A.late0 > 0 && Sx.late0 > 0, 'the before numbers show no late fielder: the baseline formula no longer matches game.js');
+/* part 2: a throw is one formula, equal to the old game.js arc (peak g*TT^2/8 above the chord), read by ballAt through plan.legs */
+{
+  const { throwArc, throwPeak, legAt } = await import('../render/ball_path.js');
+  const lerp = (a, b, k) => a + (b - a) * k, old = (r, to, TT, t) => { const k = t / TT, pk = 9.81 * TT * TT / 8; return [lerp(r[0], to[0], k), lerp(r[1], to[1], k) + pk * 4 * k * (1 - k), lerp(r[2], to[2], k)] };
+  let n = 0, worst = 0;
+  for (const TT of [.3, .8, 1.4, 2.2]) for (const [r, to] of [[[0, 1.5, 0], [27, 1.4, 27]], [[-30, 1.8, 40], [10, 1.2, 70]], [[5, 1.5, 5], [5, 1.5, 5]]]) {
+    for (let k = 0; k <= 1.0001; k += .05) { const a = throwArc(r, to, TT, k * TT), b = old(r, to, TT, k * TT); worst = Math.max(worst, ...a.map((v, i) => Math.abs(v - b[i]))); n++ }
+    const e0 = throwArc(r, to, TT, 0), e1 = throwArc(r, to, TT, TT), mid = throwArc(r, to, TT, TT / 2);
+    ok(Math.hypot(e0[0] - r[0], e0[1] - r[1], e0[2] - r[2]) < 1e-9, `throw TT ${TT}: not at the release point at t 0`);
+    ok(Math.hypot(e1[0] - to[0], e1[1] - to[1], e1[2] - to[2]) < 1e-9, `throw TT ${TT}: not at the target at t TT`);
+    ok(Math.abs(mid[1] - ((r[1] + to[1]) / 2 + throwPeak(TT))) < 1e-9, `throw TT ${TT}: apex is not g*TT^2/8 above the chord`);
+  }
+  ok(worst < 1e-9, `throwArc differs from the old arc by ${worst}`);
+  const legs = [{ t0: 5, TT: 1.2, rel: [0, 1.5, 0], to: [20, 1.4, 20] }, { t0: 7, TT: .9, rel: [20, 1.5, 20], to: [0, 1.4, 0] }];
+  ok(legAt(legs, 4.99) === null && legAt(legs, 6.2) === null && legAt(legs, 6.99) === null && legAt(null, 5.5) === null, 'legAt answers outside a leg');
+  ok(legAt(legs, 5.6) && legAt(legs, 7.3), 'legAt does not answer inside a leg');
+  const land = [10, .15, 30], B = ballPlan({ p0: [0, 1, .3], land, rollEnd: [10, .15, 30], stand: [10, 30], T: 1.5, catchT: 4, type: 'GB', hit: false, hr: false, restY: .15, legs });
+  const q = ballAt(B, 5.6), w = throwArc(legs[0].rel, legs[0].to, 1.2, .6);
+  ok(q && q.every((v, i) => Math.abs(v - w[i]) < 1e-12), 'ballAt does not return the thrown ball during a leg');
+  ok(ballAt(B, 3.9) && ballAt(B, 6.5) === null, 'ballAt: the throw legs leak outside their time (or the held ball vanished)');
+  console.log(`ball_path part 2: ${n} throw samples equal the old arc (max diff ${worst.toExponential(1)})`);
+}
 /* game.js reads the module for the ball mesh, the glove and the fielder (the only reader of the pre-pickup path) */
 const game = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
-for (const w of ['BPTH.ballPlan(', 'BPTH.ballAt(', 'BPTH.chasePlan(', 'BPTH.chaseShare(', 'BPTH.chaseFace(']) ok(game.includes(w), `game.js does not call ${w}`);
+for (const w of ['BPTH.ballPlan(', 'BPTH.ballAt(', 'BPTH.chasePlan(', 'BPTH.chaseShare(', 'BPTH.chaseFace(', 'BPTH.throwArc(']) ok(game.includes(w), `game.js does not call ${w}`);
 if (bad.length) { console.error('ball_path.check FAILED\n - ' + bad.join('\n - ')); process.exit(1) }
 console.log('ball_path.check ok\n ' + line('seed 704', A) + '\n ' + line('seeds 1-40', Sx));
