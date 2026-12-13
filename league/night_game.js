@@ -4,14 +4,14 @@
  *   nightGameParam(date, k) / nightGameUrl(date, k)   `play.html?ng=<YYYY-MM-DD>-<k>`: game k (0-based, the night page's row order) of that night
  *   parseNightGame(s)                                 { date, k } | null
  *   nightGameOpening(s, { engine, load, fetch, nowSec })   async: what play.html needs for `?ng=`:
- *       { status: 'ok', opening: { seed, game, night: s }, rec: { seed, teams, opts: { rosters, starters, agents? } }, row }
+ *       { status: 'ok', opening: { seed, game, night: s }, rec: { seed, teams, opts: { rosters, starters, agents? } }, row, names: [away, home] guild names (#1636 part 3) }
  *       { status: 'unknown' | 'delayed' | 'unavailable' | 'mismatch', opening: null, reason }
  *     engine = { simGame, boxFromStream, TEAMS }; load(path) -> text | null; fetch = the beacon relays' fetch.
  *     The night is replayed exactly as night.html does (league/night_replay.js + night_play.js), then game k is simulated once more from its own
  *     record; its score must equal the night page's score, else 'mismatch'. */
 import { replayFromLock } from './night_replay.js';
 import { makeNightPlay } from './night_play.js';
-import { GUILD_DIR } from './guild_night.js';
+import { GUILD_DIR, sideName } from './guild_night.js';
 import { nightView } from './night_view.js';
 
 export const NG_RE = /^(\d{4}-\d{2}-\d{2})-(\d{1,3})$/;
@@ -50,5 +50,7 @@ export async function nightGameOpening(s, { engine, load, fetch, nowSec }) {
   const score = engine.boxFromStream(game.stream).score;
   if (JSON.stringify(score) !== JSON.stringify(g.score)) return fail('mismatch', `score ${score.join('-')} != night ${g.score.join('-')}`);
   const row = nightView(res, lock).rows[p.k];
-  return { status: 'ok', opening: { seed: rec.seed, game, night: s }, rec, row, reason: res.state === 'mismatch' ? res.reason || '' : '' };
+  const gname = Object.fromEntries((lock.guilds || []).map(x => [x.id, x.name || x.id]));
+  const names = [sideName(gname, g.away), sideName(gname, g.home)];   /* rec.teams = [0, 1] = [away, home]: what the picture should call them */
+  return { status: 'ok', opening: { seed: rec.seed, game, night: s }, rec, row, names, reason: res.state === 'mismatch' ? res.reason || '' : '' };
 }
