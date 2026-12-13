@@ -35,7 +35,7 @@
  *                             first (applyChoice with his seat slot / sp); the hash, the odds table, the game and the judged slot (playSlot)
  *                             are those of the applied matchup. A choice he could not make voids the game. No choice = as before. */
 import { PRED_GAMES, menu } from './predict.js';
-import { computeOdds, lineupHash } from './odds.js';
+import { computeOdds, lineupHash, ratingsHash } from './odds.js';
 import { lockRound, predSeed, LEAD_PREFIX, LEAD_PID, LEAD_PICK } from './effort.js';
 import { isBeacon } from './kickoff_seed.js';
 import { applyChoice, cleanChoice, lockChoice, playSlot, startsGame } from './friendly_choice.js';
@@ -130,6 +130,7 @@ export function replayLock(lock, { engine, commit, beacon, matchup, sims } = {})
   if (!plain && !cleanChoice(choice, who)) return entry(null, null);
   const m = plain ? { rosters: matchup.rosters, starters: matchup.starters, agents: null } : applyChoice(matchup, who, choice);
   if (lineupHash(m.rosters[MINE]) !== g.hash) return entry(null, null);
+  if (g.ovr !== undefined && ratingsHash(m.rosters[MINE]) !== g.ovr) return entry(null, null);   /* #1654: his roster's abilities moved since the game: void, never another game */
   const ag = m.agents ? { agents: m.agents } : {};
   const odds = computeOdds({ engine, rosters: m.rosters, starters: m.starters, date: g.date, guildId: g.guild, oppId: g.opp, ...ag, ...(sims ? { sims } : {}) });
   const offered = menu(odds, slot, plain ? g.sp === true : startsGame(who, choice))   /* 後援: he does not start, no starter pick */.find(x => x.id === lock.pick.id);
