@@ -3,7 +3,7 @@
  * look owns its materials. game.js, play.html and every production file stay untouched. `buildPark(M)` takes the look's materials
  * {ground, surround, wall, trim, stand, roof, steel, net, board}; `paintField(pal, brush)` draws the field map. Also the shared loop. */
 import * as THREE from 'three/webgpu';
-import { tourShot, shotParam, fitFov, WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R } from './tour.js';
+import { tourShot, shotParam, fitFov, WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_C, MOUND_R, BAG_R } from './tour.js';
 import { STANDS, TOWERS, ROW_D, ROW_RISE, FRONT_H, BACK_WALL, WALL_H, POLE_H, NET, GROUND } from './layout.js';
 export { STANDS, TOWERS, GROUND };
 
@@ -54,7 +54,7 @@ export function paintField(pal, brush) {
   g.save(); wedge(WALL_R); g.lineWidth = (WALL_R - TRACK_R) * S * 2; g.strokeStyle = pal.track; g.clip(); g.beginPath(); g.arc(X(0), Y(0), WALL_R * S, 0, 7); g.stroke(); g.restore();
   g.fillStyle = pal.dirt; circ(INF_C[0], INF_C[1], INF_R);
   g.fillStyle = pal.grass2; g.beginPath(); g.moveTo(X(0), Y(-3.2)); g.lineTo(X(16.2), Y(-19.4)); g.lineTo(X(0), Y(-35.6)); g.lineTo(X(-16.2), Y(-19.4)); g.closePath(); g.fill();
-  g.fillStyle = pal.dirt; for (const [x, z, r] of [[0, -18.4, MOUND_R], [0, 0, HOME_R], [19.4, -19.4, BAG_R], [0, -38.8, BAG_R], [-19.4, -19.4, BAG_R]]) circ(x, z, r);
+  g.fillStyle = pal.dirt; for (const [x, z, r] of [[MOUND_C[0], MOUND_C[1], MOUND_R], [0, 0, HOME_R], [19.4, -19.4, BAG_R], [0, -38.8, BAG_R], [-19.4, -19.4, BAG_R]]) circ(x, z, r);
   if (brush) brush(g, X, Y, S);
   g.strokeStyle = pal.chalk; g.lineWidth = .14 * S;
   for (const s of [-1, 1]) { g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(s * WALL_R * Math.SQRT1_2), Y(-WALL_R * Math.SQRT1_2)); g.stroke(); }

@@ -870,7 +870,7 @@ const GEO={torso:new THREE.CylinderGeometry(.24,.19,.62,12),hips:new THREE.Cylin
 GEO.torso.scale(1,1,.62);GEO.hips.scale(1,1,.7);
 const SM=(h,r=.6)=>new THREE.MeshStandardMaterial({color:LC(h),roughness:r});
 const skin=SM(0xc99572,.7),pants=SM(0xeeeeee,.75),dark=SM(0x1a1a1e,.5),leather=SM(0x8a5a2b,.6),shadowMat=new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.35,depthWrite:false});
-const matDef=SM(0xffffff,.55),matOff=SM(0xffffff,.55),matCo=SM(0xffffff,.55),matMgr=SM(0xffffff,.55),matUmp=SM(0x111318,.7),matBn=[SM(0xffffff,.55),SM(0xffffff,.55)];/* #612: the two benches' kits *//* matCo: base coaches (#42), the batting team's kit; matMgr: the fielding team's manager on a pitching change (#81) */
+const matDef=SM(0xffffff,.55),matOff=SM(0xffffff,.55),matCo=SM(0xffffff,.55),matMgr=SM(0xffffff,.55),matUmp=SM(0x111318,.7),matBn=[SM(0xffffff,.55),SM(0xffffff,.55)],matDm=[SM(0xffffff,.55),SM(0xffffff,.55)];/* matDm: each team's manager standing at his rail (#1676 part 3) *//* #612: the two benches' kits *//* matCo: base coaches (#42), the batting team's kit; matMgr: the fielding team's manager on a pitching change (#81) */
 {const n=tex('fabric_n'),r=tex('fabric_orm');n.repeat.set(5,5);r.repeat.set(5,5);/* Fabric texture is only used for jerseys and pants, so set the repeat directly */
  for(const m of [matDef,matOff,matUmp,pants]){m.normalMap=n;m.normalScale.set(.6,.6);m.roughnessMap=r;m.roughness=1;/* Roughness is in the G channel */}}
 {const c=tex('leather_c',1),n=tex('leather_n');leather.map=c;leather.color.setHex(0xb08060);leather.normalMap=n;leather.roughness=.5}
@@ -935,7 +935,7 @@ function shadowDiet(){for(const [m,t] of SHADOW_TWINS){if(t.geometry!==twinGeos.
     if(o.isSkinnedMesh&&Array.isArray(o.material)&&o.geometry.groups.length>1&&!o.userData.shadowTwin&&o.skeleton)shadowTwin(o);
     else if(o.castShadow&&o.geometry&&(o.geometry.type==='PlaneGeometry'||tinyPart(o)))o.castShadow=false})}
 function tinyPart(o){const g=o.geometry;if(!g.boundingSphere)g.computeBoundingSphere();const sc=o.scale;return g.boundingSphere.radius*Math.max(Math.abs(sc.x),Math.abs(sc.y),Math.abs(sc.z))<SHADOW_MIN_R}
-const KITS=new Map(),kitOf=m=>window.PL&&PL.makeKit&&(m===matDef||m===matOff||m===matCo||m===matMgr||m===matBn[0]||m===matBn[1])?KITS.get(m)||KITS.set(m,PL.makeKit(m)).get(m):undefined,paintKit=(m,t)=>{const k=window.PL&&kitOf(m);if(k)PL.setKit(k,TEAMS[t],t===1);else m.color.setHex(TEAMS[t].color)};/* #204: side 1 = home (white), side 0 = road */
+const KITS=new Map(),kitOf=m=>window.PL&&PL.makeKit&&(m===matDef||m===matOff||m===matCo||m===matMgr||m===matDm[0]||m===matDm[1]||m===matBn[0]||m===matBn[1])?KITS.get(m)||KITS.set(m,PL.makeKit(m)).get(m):undefined,paintKit=(m,t)=>{const k=window.PL&&kitOf(m);if(k)PL.setKit(k,TEAMS[t],t===1);else m.color.setHex(TEAMS[t].color)};/* #204: side 1 = home (white), side 0 = road */
 const BODY_OF=(team,name)=>{const R=ROSTERS[team];return R.bat.find(x=>x.name===name)||(R.bench||[]).find(x=>x.name===name)||R.pit.find(x=>x.name===name)};
 /* Body-type weights are snapped to .25 steps so the geometry cache is not one entry per player */
 const qBody=b=>{const o={};for(const k in b){const v=Math.round(b[k]*4)/4;if(v)o[k]=v}return o};
@@ -1288,12 +1288,20 @@ function coachSigPose(f,e,u){if(!csigM||OFF.has('coachsig')||!e||e.k!=='P')retur
 function coachBackPose(f,e,u){if(!csigM||OFF.has('coachsig')||!e||e.k!=='P'||!e.po)return;const g=csigM.signalAt(csigM.backSignals(e),u),h=g&&csigM.handsFor(g);if(!h)return;
   f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h.r[0],h.r[1],h.r[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h.l[0],h.l[1],h.l[2])}
 const railFigs=[0,1].map(t=>[0,1,2,3].map(()=>figure(matBn[t],pants,false)));
+/* #1676 part 4 (re-land of part 3, which broke the 300 draw-call smoke budget): one manager per dugout, max tier only like the pen people at the plate end of the rail (rail.js mgrSlot), his STAFF number and name, in his team's kit; he is hidden only while the walking `mgr` below is out on a visit for his team (it starts from the same dugout) */
+const dugMgr=[0,1].map(t=>{const f=figure(matDm[t],pants,false);f.restKey='dugmgr-'+t;return f});
 function poseRail(e,u){const R=railM;for(const t of [0,1]){const n=!R||OFF.has('rail')?0:gfxMax?R.RAIL_N:2,P=ROSTERS[t].bench||[],c=R&&e&&e.s0&&e.s0.half===t?R.clapAt(R.scoreTimes(e),u):{w:0,phase:0};
   if(R)paintKit(matBn[t],t);
   railFigs[t].forEach((f,i)=>{f.g.visible=i<n;if(i>=n)return;const sl=R.railSlot(dugout(t),i),h=R.handsAt(sl,c.w,c.phase),b=P[i];
     resetPose(f);f.noAnim=true;f.g.position.set(sl.x,0,sl.z);face(f,sl.fx,sl.fz);setNum(f,b?b.num:undefined);
     if(h){f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else f.armsHeld=false;
-    if(REST&&!OFF.has('rest'))f.g.position.y=-REST.blendStand(f.rig,1,{key:b?String(b.name):`rail-${t}-${i}`,keepArms:f.armsHeld})*(f.k||1)})}}/* #1421 part 5: weight on one leg at the rail */
+    if(sl.sit){const q=R.sitPose(f.k);f.auto=false;crouch(f,f.rig,1,q.fwd,q.splay,q.lean,q.shrink)}/* #1676 part 5: odd slots sit on the bench (rail.js sitPose: hips on the bench top) */
+    else if(REST&&!OFF.has('rest'))f.g.position.y=-REST.blendStand(f.rig,1,{key:b?String(b.name):`rail-${t}-${i}`,keepArms:f.armsHeld})*(f.k||1);
+    f.g.position.y+=gfxMax?R.FLOOR_MAX:R.FLOOR_LITE});/* on the dugout floor slab, not under it */
+  const m=dugMgr[t],S=staffM&&staffM.STAFF||[],q=S.find(x=>x.id===`${teamIdOf(t)}-manager`);m.g.visible=!!(R&&e&&gfxMax&&!OFF.has('rail'));if(!m.g.visible)continue;
+  const sl=R.mgrSlot(dugout(t)),h=R.handsAt(sl,c.w,c.phase);resetPose(m);m.noAnim=true;m.g.position.set(sl.x,R.FLOOR_MAX,sl.z);face(m,sl.fx,sl.fz);setNum(m,q?q.num:undefined);if(m.setName)m.setName(q&&q.name);paintKit(matDm[t],t);
+  if(h){m.auto=false;m.armsHeld=true;aimArm(m.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(m.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else m.armsHeld=false;
+  if(REST&&!OFF.has('rest'))m.g.position.y=R.FLOOR_MAX-REST.blendStand(m.rig,1,{key:'dugmgr-'+t,keepArms:m.armsHeld})*(m.k||1)}}/* #1421 part 5: weight on one leg at the rail */
 /* #612 part 4 (render/pen.js): two relievers and a bullpen catcher in each pen (max tier only, like the pen props). From a pitching vote (VOTE kind P) one reliever walks to the
    rubber, throws to the crouched catcher until the change or a "stay", then walks back / on to the gate where the reliever of #611 takes over. Off with ?off=pen. */
 let penM=null;import(new URL('pen.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{penM=M}).catch(err=>console.warn('pen people off',err));
@@ -1434,6 +1442,7 @@ function poseStaff(e,u,ei){const crew=crewNums(seedCur);setNum(ump,crew?crew.pla
     setNum(f,p?p.num:undefined);if(f.setName)f.setName(p&&p.name);if(i===1&&!walk)coachSigPose(f,e,u);if(i===0&&!walk)coachBackPose(f,e,u)});
   poseRail(e,u);posePen(e,u);poseKids(e,u,ei);
   const vp=visitOf(e),va=visitM&&vp?visitM.visitAt(vp,u):null;mgr.g.visible=!!(va&&va.visible);
+  if(mgr.g.visible)dugMgr[e.def!==undefined?e.def:1-off].g.visible=false;/* #1676 part 3: the one walking to the mound is the dugout's manager */
   if(mgr.g.visible){const dt=e.def!==undefined?e.def:1-off,m=S.find(q=>q.id===`${teamIdOf(dt)}-${e.k==='VIS'?'pitching':'manager'}`);paintKit(matMgr,dt);resetPose(mgr);mgr.noAnim=false;
     mgr.g.position.set(va.x,0,va.z);face(mgr,va.fx,va.fz);setNum(mgr,m?m.num:undefined);if(mgr.setName)mgr.setName(m&&m.name)}}
 /* #42 slice 6 (item 3: "step out of the way ... rather than be walked through"): after the frame is posed, each base umpire and base
@@ -1500,7 +1509,7 @@ function leadPose(r,u,ld,st0){const M=leadM;if(!M||!r)return;const b=M.breakW(u,
   r.g.rotation.y=M.yawMix(r.g.rotation.y,M.leadYaw(x,z,P[0],P[1]),w);crouch(r,r.rig,cw,CROUCH_FWD,sp/cw,CROUCH_LEAN,CROUCH_SHRINK);
   if(b>=1){r.noAnim=true;r.px=x;r.pz=z}}
 function animate(f,dt){const x=f.g.position.x,z=f.g.position.z;if(f.still){f.px=x;f.pz=z;f.still=false}/* #687: the last frame did not animate him, so px / pz are old: no stride from them */const s=Math.hypot(x-f.px,z-f.pz)/Math.max(dt,1e-3);f.px=x;f.pz=z;
-  const sp=Math.min(s,9),g=gaitOf(f);f.ph+=sp*dt*2.4*g.cadence;const sw=Math.sin(f.ph)*Math.min(1,sp/6)*.9*g.leg,sa=sw*.8*g.arm;f.legs[0].rotation.x=sw;f.legs[1].rotation.x=-sw;if(!f.armsHeld){f.arms[0].rotation.x=-sa;f.arms[1].rotation.x=sa}
+  const sp=Math.min(s,9),g=gaitOf(f);const GP=GAIT&&!GAIT_OFF?GAIT:null;/* #1681: no skating at a jog, render/gait.js phasePerM */f.ph+=sp*dt*(GP?GP.phasePerM(sp,g):2.4*g.cadence);const sw=Math.sin(f.ph)*(GP?GP.legSwing(sp,g):Math.min(1,sp/6)*.9*g.leg),sa=sw*.8*g.arm;f.legs[0].rotation.x=sw;f.legs[1].rotation.x=-sw;if(!f.armsHeld){f.arms[0].rotation.x=-sa;f.arms[1].rotation.x=sa}
   /* #941 part 7: forward lean from the gait, only where no other pose owns the torso (x is 0 or still last frame's lean) */
   if(GAIT&&!GAIT_OFF&&f.rig&&f.rig.up){const U=f.rig.up.rotation;if(U.x===0||U.x===f.leanSet){f.leanSet=GAIT.leanAt(g,sp);U.x=f.leanSet}else f.leanSet=undefined}
   /* f.mix: limb angles of the motion this run grows out of (the pitcher's follow-through), faded out by f.mix.k */
@@ -2314,7 +2323,7 @@ function poseScene(e,u,dt,ei){
         else if(tp&&u2<touch3){f.noAnim=u2>=touch3-.15;gloveTo(f,1,null)}/* #775: runs to third with the ball in the glove */
         else throwPose(f,tp?u2-touch3:u2-catchT,TH.xfer,tgtF)}}
     const BK=FREACT&&FREACT.backupKey&&!solo&&CV.key&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)?FREACT.backupKey(CV.base):null;/* #1621 part 7: the outfielder behind the base thrown to backs the throw up (display only, added on top of the walk to the next spot) */
-    if(BK&&!busyK(BK)&&fielders[BK].pos&&!fielders[BK].armsHeld){const g=fielders[BK],o=FREACT.backupAt(FREACT.backupPlan(g.pos,PL.stand,CV.spot,FIELD_REACT,a1,e.d-ARRIVE),u2);
+    if(BK&&!busyK(BK)&&fielders[BK].pos&&!fielders[BK].armsHeld){const g=fielders[BK],o=FREACT.backupAt(FREACT.backupPlan(g.pos,PL.stand,CV.spot,FIELD_REACT,a1,e.d-ARRIVE,FREACT.BACKUP_BEHIND[CV.base]),u2);
       if(o){g.g.position.x+=o.dx;g.g.position.z+=o.dz;if(Math.hypot(o.dx,o.dz)>.05)face(g,o.face[0],o.face[1])}}
     function busyK(k){return [p.fielder,CV.key,PV,LT&&LT.key].includes(k)}
     if(FREACT&&u2>0&&u2<catchT&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)){/* #1621 part 2: bystanders (not the fielder, the cover, the pivot man, the second cover): one rule table, display only, back on the spot at catchT */
@@ -2839,7 +2848,7 @@ let gfxTier=IS_MOBILE?1:0,fpsAcc=0,fpsN=0,fpsAvg=0,tierT0=performance.now();try{
    towers, as a night game shows: what keeps players from looking pasted on the grass. Two instanced meshes, no depth write, matrices set each
    frame from the figures' positions; fan length follows the lamp height. Replaces the old tier-3 round blobs. */
 const CS_R=.3,CS_R_CROUCH=.42,CS_PATCH_A=.45,CS_FAN_OP=.12,CS_FAN_W=.5,CS_BODY_H=1.85,LAMP_H=46,CS_FAN_MIN=1.2,CS_FAN_MAX=5,CS_Y=.02,CS_TEX=64;
-const csFigs=[...Object.values(fielders),batter,ump,...runners,...umpB,...coaches,mgr],csBig=new Set([fielders.C,ump]);
+const csFigs=[...Object.values(fielders),batter,ump,...runners,...umpB,...coaches,mgr,...dugMgr],csBig=new Set([fielders.C,ump]);
 const csTex=draw=>{const c=document.createElement('canvas');c.width=c.height=CS_TEX;draw(c.getContext('2d'),CS_TEX);return new THREE.CanvasTexture(c)};
 /* #267: three gives the scene pass's side targets (normal for AO/SSGI, diffuse for SSGI, velocity for TRAA) no blending by default, so each
    patch and fan quad overwrote the ground's normal, albedo and velocity over its whole rectangle, alpha-0 corners included: AO/GI/TRAA read a
@@ -3060,7 +3069,7 @@ function flyFrame(dt){if(flyT<0||warming||!flyM||renderer.xr&&renderer.xr.isPres
   rig.position.set(lerp(f.x,rp.x,k),lerp(f.y,rp.y,k),lerp(f.z,rp.z,k));camera.rotation.set(lerp(p,camera.rotation.x,k),lerp(y,camera.rotation.y,k),0);
   const fov=fitFov(lerp(f.fov,camera.fov,k));if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}}
 function introScene(now){if($('intro').hidden||!introM||renderer.xr&&renderer.xr.isPresenting)return;
-  for(const f of [...Object.values(fielders),...runners,batter,ump,odNext,odDeck,...umpB,...coaches,...railFigs.flat()])f.g.visible=false;
+  for(const f of [...Object.values(fielders),...runners,batter,ump,odNext,odDeck,...umpB,...coaches,...railFigs.flat(),...dugMgr])f.g.visible=false;
   const c=introM.introShot(now/1000),[y,p]=look(c.x,c.y,c.z,c.tx,c.ty,c.tz);rig.position.set(c.x,c.y,c.z);camera.rotation.set(p,y,0);
   const fov=fitFov(c.fov);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}}
 /* #209 item 2, part 3 (render/wear.js): on max the scuffs of the game so far are painted on the field canvas, a function of the pitch count before the current event
