@@ -52,3 +52,10 @@
 /* #1634 part 1: the ask before a 友誼賽 with no 預測 picked (ui/friendly_start.js askBox); the two buttons wrap on a phone */
 .pick-ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0;padding:12px 14px;border:1.5px solid var(--field);border-radius:var(--r);background:var(--panel)}
 .pick-ask>.left{flex:1 1 100%;margin:0;font-weight:700}
+/* #1634 part 3: the last 友誼賽 as a result card (ui/friendly_log.js resultCard) above the next game, the few before it as rows under the box */
+.fr-card{display:grid;gap:4px;margin:0 0 14px;padding:14px 16px;border:1.5px solid var(--field);border-radius:var(--r);background:var(--panel);color:var(--ink)}
+.fr-card>p{margin:0}.fr-card .fr-title{font-size:var(--t5);font-weight:700;color:var(--muted)}
+.fr-card .fr-score{display:flex;align-items:baseline;gap:10px}.fr-card .fr-num{font:700 var(--t1)/1.1 var(--cond)}.fr-card .fr-verdict{font:900 var(--t3)/1 var(--serif);color:var(--field)}
+.fr-replay{display:inline-flex;align-items:center;min-height:44px;color:var(--field);font-weight:700}
+.fr-list>h4{margin:18px 0 4px;font:900 var(--t4)/1.3 var(--serif)}
+.fr-log{list-style:none;margin:0;padding:0;font-size:var(--t5)}.fr-log>li{padding:2px 0;border-top:1px solid var(--card)}
