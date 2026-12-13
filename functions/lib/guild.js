@@ -3,7 +3,7 @@
  * (rule 10). An old guild plays on the roster of one league team (`base`); a member replaces the NPC at his position (part 2).
  * #1001 (owner 2026-11-29): a new guild has no base team (`base` = ''); its empty seats are stand-ins at the lock (league/guild_base.js).
  * One guild per fan: guilds.leader and guild_members.agent_id are unique. */
-import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers, sysRange, hasPlayer, ROLE, cleanPick } from './agents.js';
+import { guarded, json, fail, readBody, methodNotAllowed, sha256, refillFillers, sysRange, hasPlayer, ROLE, cleanPick, followOvr } from './agents.js';
 import { moveStep, limited, dayOf } from './caps.js';
 import { wantedBy, recommendFor, RECOMMEND_AFTER_DAYS } from '../../league/guild_wanted.js';
 import { popOf } from '../../league/guild_pop.js';
@@ -170,6 +170,8 @@ export const mine = guarded(async ({ request, db, agent }) => {
   /* #916: the 系統工會 a fan may join by choice (name, base, seats taken), when he has none of his own; a placed fan sees the others to switch to */
   const systemGuilds = g && !isSystemId(g.id) ? [] : await systemList(db, g && g.id);
   const getJson = siteGetter(request);
+  /* #1635: his own stored overall follows his card first, so the member list, the batting order, the 友誼賽 link and `free` below show the card's number */
+  await followOvr(db, agent.id, g ? g.id : null, getJson);
   /* #1233: a fan guild's own page shows 球團人氣 N (a 系統工會 has none) */
   const view = g ? await viewOf(db, g, agent.id) : null;
   if (view && !view.system) view.pop = popOf(await popShards(getJson), g.id, isoOfDay(utc8Day(Date.now()) - 1));
