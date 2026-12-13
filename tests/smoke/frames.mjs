@@ -21,6 +21,7 @@ const READY_MS=Number(process.env.FRAMES_READY_MS||180000);                 /* t
 const CLOCK0=Date.UTC(2026,11,1,11,0,0);   /* fixed page clock: night game lighting does not depend on the day the check runs */
 const STEP_MS=1000/30;                 /* one fake-clock step = one rendered frame */
 const SHOTS_S=[1,2];                   /* game-clock seconds after 開始 at which a frame is compared */
+const FLY_SHOTS_S=[.5,1];              /* #1588 part 6: the opening flyover (#1601) starts over the outfield wall looking in, so the stands are in view */
 const GRID_W=32,GRID_H=18;             /* 960 x 540 viewport -> 30 x 30 px cells */
 const CELL_TOL=28;                     /* first guess (#1588 part 1): one channel of a cell mean may move this much (0..255) */
 const MAX_SHARE=0.06;                  /* first guess: share of cells that may differ before the frame fails */
@@ -33,7 +34,9 @@ const FLAT_SHARE=0.95;                 /* the view is blank when at least this s
  * #1588 part 6: a stored zu_tier is only a start the frame guard may undo (it sits above tierAutoFloor), so after a minutes-long software
  * boot the guard had climbed t2 back to 0 (HUD 畫質 0/3, t2 == t0 picture). One click on 畫面 (精緻 -> 順暢; WebGL has no 最高 step) is
  * setTier(2) from outside: the floor the guard never climbs past. */
-const ALL_TIERS={t0:{store:{zu_gfx:'high'},clicks:0,tier:0},t2:{store:{zu_gfx:'high'},clicks:1,tier:2}};
+const ALL_TIERS={t0:{store:{zu_gfx:'high'},clicks:0,tier:0},t2:{store:{zu_gfx:'high'},clicks:1,tier:2},
+  /* t0f: tier 0 with the opening flyover on. The flyover is off under automation (navigator.webdriver), so this scenario hides the flag; its shots look at the stands and the crowd from the outfield */
+  t0f:{store:{zu_gfx:'high'},clicks:0,tier:0,fly:true}};
 const TIERS=Object.fromEntries(Object.entries(ALL_TIERS).filter(([k])=>!process.env.FRAMES_TIER||process.env.FRAMES_TIER.split(',').includes(k)));   /* FRAMES_TIER=t0 runs one tier */
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.txt':'text/plain','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.glb':'model/gltf-binary','.bin':'application/octet-stream','.ktx2':'image/ktx2','.hdr':'application/octet-stream','.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.woff2':'font/woff2'};
 const server=createServer(async(req,res)=>{
@@ -60,10 +63,11 @@ const flatShare=(g,tol)=>{const cells=[];for(let r=VIEW_R0;r<=VIEW_R1;r++)for(le
   return cells.filter(x=>Math.max(...x.map((v,k)=>Math.abs(v-med[k])))<=tol).length/cells.length};
 const diffShare=(a,b,tol)=>{let n=0;for(let i=0;i<a.length;i+=3)if(Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))>tol)n++;return n/(a.length/3)};
 
-const runTier=async(name,{store,clicks,tier:want})=>{
+const runTier=async(name,{store,clicks,tier:want,fly})=>{
   const ctx=await browser.newContext({viewport:{width:960,height:540}});const page=await ctx.newPage();const errs=[];
   await page.addInitScript(([st,seed])=>{for(const k in st)try{localStorage.setItem(k,st[k])}catch(e){}
     let s=seed>>>0;Math.random=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}},[store,SEED]);
+  if(fly)await page.addInitScript(()=>{try{Object.defineProperty(Navigator.prototype,'webdriver',{get:()=>false,configurable:true})}catch(e){}});
   const local=process.env.OFFLINE_THREE;
   if(local)await page.route(u=>!u.href.startsWith(`http://127.0.0.1:${PORT}/`),async r=>{
     const m=/^https:\/\/cdn\.jsdelivr\.net\/npm\/three@[^/]+\/(.+)$/.exec(r.request().url());if(!m)return r.abort();
@@ -84,7 +88,7 @@ const runTier=async(name,{store,clicks,tier:want})=>{
       const now=await page.evaluate(()=>Date.now());
       try{await page.clock.pauseAt(now+lead);break}catch(e){if(!/past/.test(e.message)||lead>=12000)throw e}}
     const shots=[];let t=0;
-    for(const s of SHOTS_S){while(t<s*1000){await page.clock.runFor(STEP_MS);t+=STEP_MS}
+    for(const s of fly?FLY_SHOTS_S:SHOTS_S){while(t<s*1000){await page.clock.runFor(STEP_MS);t+=STEP_MS}
       console.log(`${name}: shot at ${s}s`);const png=await page.screenshot({timeout:60000});shots.push({s,png,grid:await gridOf(page,png)})}
     return {tier,shots,errs};
   }finally{await ctx.close()}
