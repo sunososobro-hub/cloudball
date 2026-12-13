@@ -7,6 +7,6 @@ export const SCOREBOARD = { angleDeg: -28, r: 128, y: 18, size: [27, 11, .6], ai
 export const layout = () => ({ wallR: WALL_R, wallH: WALL_H, poleH: POLE_H, net: NET, ground: GROUND, towers: TOWERS, scoreboard: SCOREBOARD,
   rows: { rowD: ROW_D, rowRise: ROW_RISE, frontH: FRONT_H, backWall: BACK_WALL },
   stands: STANDS.map(([x, z, ry, len, rows, roof, base]) => ({ x, z, ry, len, rows, roof, base })) });
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
+if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split(/[\\/]/).pop())) {
   const s = JSON.stringify(layout(), null, 1); process.argv[2] ? writeFileSync(process.argv[2], s) : console.log(s);
 }
