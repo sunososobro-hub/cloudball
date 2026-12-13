@@ -305,7 +305,7 @@ for(let a=-40;a<=40;a+=10){const t=a*Math.PI/180;stand(Math.sin(t)*OF_R,-Math.co
 const PARK_LATE_MAX_MS=8000,PARK_LATE=(()=>{const keys=['props','skyocc'],res={},all=Promise.all(keys.map(k=>new Promise(r=>{res[k]=r}))).then(()=>'in');
   return{done:k=>()=>{if(res[k])res[k]()},ready:()=>Promise.race([all,new Promise(r=>setTimeout(()=>r('cap'),PARK_LATE_MAX_MS))])}})();
 {const PROPS_POLL_MS=1000,url=new URL('props/index.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href;/* max only (#215 10:30): nothing is fetched until max is on; gfxMax is declared further down, so the first look waits a tick */
-  const go=()=>{let on=false;try{on=gfxMax}catch(e){}if(!on)return void setTimeout(go,PROPS_POLL_MS);import(url).then(M=>M.mountProps({scene,tier:()=>gfxTier,max:()=>gfxMax,dugout,park:()=>PARKS[parkCur&&parkCur.id]||PARK_DEFAULT})).catch(err=>console.warn('props off',err)).finally(PARK_LATE.done('props'))};setTimeout(go,0)}
+  const go=()=>{let on=false;try{on=gfxMax}catch(e){}if(!on)return void setTimeout(go,PROPS_POLL_MS);import(url).then(M=>M.mountProps({scene,tier:()=>gfxTier,max:()=>gfxMax,dugout,wasPaint:OFF.has('claytone')/* #1630: mound / bullpen clays as picked */,park:()=>PARKS[parkCur&&parkCur.id]||PARK_DEFAULT})).catch(err=>console.warn('props off',err)).finally(PARK_LATE.done('props'))};setTimeout(go,0)}
 /* #214 item 2 part 2: sky occlusion baked into the old stands (render/skyocc_stands.js), max only: nothing is fetched before max is on; bakes once, then follows gfxMax (off = the old material). `?off=skyocc`. Any failure keeps the old look. */
 {const SKYOCC_POLL_MS=1000,url=new URL('skyocc_stands.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href;let ctl=null,loading=false;
   const go=()=>{let on=false;try{on=gfxMax&&!OFF.has('skyocc')}catch(e){}
@@ -490,7 +490,7 @@ function updateBlades(){const cp=camera.getWorldPosition(_cw),dir=camera.getWorl
 const CLAYTONE=!OFF.has('claytone'),REAL_GRASS_SRGB=CLAYTONE?0x276211:0x317a36,/* #1618: = turf.js FIELD_COL.stripe[0] (FIELD_COL_WAS with ?off=claytone) */IS_MOBILE_TURF=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches;let realGrass=null;
 const REAL_GRASS_WAIT_MS=3000;/* part 7: warmUp waits at most this long for the tuft module before it compiles without them */
 const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_looks/turf_mesh.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
-  const g=new THREE.Color(REAL_GRASS_SRGB).toArray(),G=M.realTurf({phone:IS_MOBILE_TURF,grass:g,gain:turfU.grass,even:turfU.even});G.group.visible=false;scene.add(G.group);realGrass={M,G,n:-1}}).catch(err=>console.warn('real grass off',err));
+  const g=new THREE.Color(REAL_GRASS_SRGB).toArray(),G=M.realTurf({phone:IS_MOBILE_TURF,grass:g,gain:turfU.grass,even:turfU.even,lip:!OFF.has('lip')&&!OFF.has('crisp')&&!OFF.has('groundvary')});/* #1619 part 2: edge tufts up to the clay line, on the step (off with the lip) */G.group.visible=false;scene.add(G.group);realGrass={M,G,n:-1}}).catch(err=>console.warn('real grass off',err));
 /* #1420 part 9: the part 4 ground variation (look B1's dirt patches, damp areas, raked streaks, near grain; grass patches and grain) on the
    game ground, every tier, phones included (shader cost only). `?off=groundvary` = the ground before part 9.
    Part 10: the grass/dirt/chalk layout and colours from the analytic shapes (fieldCrisp), sharp at any zoom instead of the 8.5 cm/px field map
@@ -2487,7 +2487,7 @@ function startPractice(){stopTalk();mode='practice';gameStart=Date.now();seedCur
   $('seedTag').textContent=`開發版・種子 #${seedCur.toString(16)}`;$('spd').hidden=false;if(LIVE_ENABLED)$('mode').hidden=false;$('mode').textContent='回到直播'}
 /* The frozen first game (league/preseason/opening.json, loaded by play.html): the recorded stream is played from the top, nothing is simulated. */
 function startOpening(){const O=window.OPENING;stopTalk();mode='opening';gameStart=Date.now();seedCur=O.seed;decisions={};myVotes={};resolving.clear();game=tpFix(O.game);lastIdx=-1;cues.clear();replayT=0;speed=1;voteKey='';subscribeGame();plReset();cpLoad(game);
-  $('seedTag').textContent=`${window.FRIENDLY?'友誼賽（非正式）':'季前熱身賽'}・重播・引擎 ${O.engine}・種子 #${seedCur}`;$('spd').hidden=false;$('spd').textContent='1×';$('mode').hidden=true}
+  $('seedTag').textContent=`${window.FRIENDLY?'友誼賽（非正式）':'季前熱身賽'}・重播${O.engine?`・引擎 ${O.engine}`:''}・種子 #${seedCur}`;$('spd').hidden=false;$('spd').textContent='1×';$('mode').hidden=true}
 $('practice').onclick=()=>{startPractice();note('新的一場：兩隊都由你調度，暫停時速度會自動回到 1×')};
 $('spd').onclick=e=>{speed=speed===1?4:speed===4?16:1;e.currentTarget.textContent=speed+'×'};
 /* ---------- player bar (#47): play / pause, elapsed / total, a mark at every half inning, click or drag to move. Frozen game only (mode 'opening').
@@ -2597,18 +2597,18 @@ if(window.SITE&&window.SITE.dev){const b=document.createElement('button');b.id='
  * segment the final score, and the reel stops. Every jump is a seekTo, so it fires 'cloudball:seek' like the bar. */
 const HL_CARD_S=3.2;/* s the card stays up after a jump (real time) */
 let hl=null;/* {segs, i, done, cardT}; segs is null while the booth's lines load */
-const hlCard=$('hlCard'),hlSkip=$('hlSkip'),hlNext=$('hlNext');/* #1637: 下一段 + 跳到結果 also in the all-game 精華 mode *//* #1299 part c: skip button, only while his clip (window.HL_CLIP, play.html &hl=<id>) plays */
+const hlCard=$('hlCard'),hlSkip=$('hlSkip'),hlNext=$('hlNext'),hlBack=$('hlBack'),hlBackOn=on=>{if(hlBack)hlBack.hidden=!(on&&hlBack.dataset.href)};/* #1637 part 2: 回球團, only when play.html gave it a target; stays through the end card *//* #1637: 下一段 + 跳到結果 also in the all-game 精華 mode *//* #1299 part c: skip button, only while his clip (window.HL_CLIP, play.html &hl=<id>) plays */
 const hlScore=sc=>`${tm(0).short} ${sc[0]}：${sc[1]} ${tm(1).short}`;
 function hlShow(step,text,end){$('hlStep').textContent=step;$('hlText').textContent=text;$('hlEnd').hidden=!end;hlCard.classList.toggle('end',!!end);
   hlCard.hidden=false;hlCard.classList.remove('off');hl.cardT=end?Infinity:performance.now()+HL_CARD_S*1000}
-function hlStop(){hl=null;if(hlSkip)hlSkip.hidden=true;if(hlNext)hlNext.hidden=true;if(hlCard){hlCard.hidden=true;hlCard.classList.remove('end')}}
+function hlStop(){hl=null;hlBackOn(false);if(hlSkip)hlSkip.hidden=true;if(hlNext)hlNext.hidden=true;if(hlCard){hlCard.hidden=true;hlCard.classList.remove('end')}}
 function hlGo(){const s=hl.segs[hl.i],e=game.ev[s.first];if(Math.abs(replayT-s.start)>SEEK_EPS)seekTo(s.start,s.first);
   if(hlNext)hlNext.hidden=hl.i+1>=hl.segs.length;
   hlShow(`${hl.clip?'他的精華':'精華'} ${hl.i+1}／${hl.segs.length}`,`${e.s0.inn} 局${e.s0.half?'下':'上'}・${hlScore(e.s0.sc)}`)}
 function startHighlights(){const H=window.HIGHLIGHTS,C=window.HL_CLIP,g=game;if(mode!=='opening'||(!H&&!C))return;hlStop();
-  if(C){hl={segs:C,i:0,done:false,cardT:0,clip:true};paused=false;if(hlSkip)hlSkip.hidden=false;hlGo();return}/* #1299 part c: his clip, fixed segments from the record */
+  if(C){hl={segs:C,i:0,done:false,cardT:0,clip:true};paused=false;if(hlSkip)hlSkip.hidden=false;hlBackOn(true);hlGo();return}/* #1299 part c: his clip, fixed segments from the record */
   const first=H.highlightSegments(g,[])[0];if(!first)return;/* the starts do not depend on the booth: jump now, play once the ends are known */
-  hl={segs:null,i:0,done:false,cardT:0};paused=true;seekTo(first.start,first.first);hlShow('精華','準備中…');
+  hl={segs:null,i:0,done:false,cardT:0};paused=true;seekTo(first.start,first.first);hlShow('精華','準備中…');hlBackOn(true);
   const go=lines=>{if(!hl||hl.segs||game!==g)return;hl.segs=H.highlightSegments(g,lines);paused=false;if(hlSkip)hlSkip.hidden=false;hlGo()};
   loadScript(g.seed).then(sc=>{let ls=[];try{ls=makeBooth(sc).lines}catch(err){console.warn('highlights: no booth lines, fixed tails',err)}go(ls)},()=>go([]))}
 function hlTick(){if(!hl)return;if(mode!=='opening'){hlStop();return}

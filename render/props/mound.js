@@ -29,7 +29,8 @@
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import {mat} from '../pbr.js';
-import {FIELD} from './field.js';/* round 2: the watering of the polished field (read only), so the draped mound matches the dirt round it */
+import {FIELD} from './field.js';
+import {toneDirt} from '../park_looks/turf.js';/* #1630: CLAY / DRY take the dirt paint's gain (ctx.wasPaint = `?off=claytone` = as picked) *//* round 2: the watering of the polished field (read only), so the draped mound matches the dirt round it */
 
 export const MOUND={C:[0,-18.4],R:2.74,/* the old painted circle: centre (x, z), radius 9 ft */H:.075,/* crown height (round 2: was .035; the feet are dug back down, FOOT) */
   FOOT:[0,-18.55,.08,-16.55,.42,.022],/* round 2: the pitcher's foot channel (x0, z0 behind the rubber, x1, z1 past the landing pit, half width, top): poses stand at y 0, so
@@ -120,10 +121,10 @@ function clayAt(x,z){const M=MOUND,[px,pz,pr]=M.PLAT,dp=Math.hypot(x-px,(z-pz)/(
     path=Math.abs(x-qx*(z-M.PLAT[1])/(qz-M.PLAT[1]))<.35&&z>M.PLAT[1]&&z<qz?.7:0;
   return sat(Math.max(pit,table,path*(1-smooth(.2,.35,Math.abs(x))))+.25*(vn(x*3,z*3,9)-.5))}
 
-function moundGeo(drape){const M=MOUND,[cx,cz]=M.C,S=M.GRID,N=Math.ceil(M.R*(1+M.RAGGED*1.5)/S),W=2*N+1,pos=[],col=[],uv=[],idx=[],at=new Int32Array(W*W).fill(-1);
+function moundGeo(drape,was){const M=MOUND,[cx,cz]=M.C,S=M.GRID,N=Math.ceil(M.R*(1+M.RAGGED*1.5)/S),W=2*N+1,pos=[],col=[],uv=[],idx=[],at=new Int32Array(W*W).fill(-1);
   const inside=(x,z)=>Math.hypot(x-cx,z-cz)<=edgeR(Math.atan2(z-cz,x-cx));
   const [x0,x1,z0,z1]=M.RUBBER,inRubber=(x,z)=>x>x0&&x<x1&&z>z0&&z<z1,tile=mat('dirt').userData.tileM||1;
-  const lin=a=>a.map(v=>new THREE.Color().setRGB(v,v,v,THREE.SRGBColorSpace).r),CL=lin(M.CLAY),DR=lin(M.DRY),MP=lin(M.MAP_DIRT);
+  const lin=a=>a.map(v=>new THREE.Color().setRGB(v,v,v,THREE.SRGBColorSpace).r),CL=lin(toneDirt(M.CLAY,was)),DR=lin(toneDirt(M.DRY,was)),MP=lin(M.MAP_DIRT);
   const vid=(i,j)=>{const q=j*W+i;if(at[q]>=0)return at[q];let x=cx+(i-N)*S,z=cz+(j-N)*S;
     {const a=Math.atan2(z-cz,x-cx),re=edgeR(a)-.001;if(Math.hypot(x-cx,z-cz)>re){x=cx+Math.cos(a)*re;z=cz+Math.sin(a)*re}}/* outline vertices slide onto the edge: no grid stairs */
     const y=moundY(x,z)||M.EDGE_Y;
@@ -228,7 +229,7 @@ function powderTex(bx){const M=MOUND,P=M.DECAL_PAD,[xa,xb]=bx,[za,zb]=M.BOX_Z,w=
 export function buildMound(ctx){const M=MOUND,G=new THREE.Group();G.name='mound';
   const dr=drapeMat(ctx);let dm=dr;
   if(!dm){dm=mat('dirt',{color:0xffffff}).clone();dm.vertexColors=true;dm.roughnessMap=null;dm.roughness=.96}/* the relief's worn-smooth spots made the clay shine like wet paint */
-  const mound=new THREE.Mesh(moundGeo(!!dr),dm);mound.receiveShadow=true;mound.name='mound:table';G.add(mound);
+  const mound=new THREE.Mesh(moundGeo(!!dr,!!ctx.wasPaint),dm);mound.receiveShadow=true;mound.name='mound:table';G.add(mound);
   const rosin=rosinBag();rosin.position.set(M.ROSIN[0],moundY(M.ROSIN[0],M.ROSIN[1])-.004,M.ROSIN[1]);rosin.rotation.y=M.ROSIN[2];G.add(rosin);
   for(const bx of M.BOX){const D=decalMaps(bx),bd=dr&&boxDrapeMat(ctx,D),pl=bd?boxPlane(D):new THREE.PlaneGeometry(D.w,D.h).rotateX(-Math.PI/2);
     const m=bd||keepBehind(new THREE.MeshStandardNodeMaterial({map:D.alb,alphaMap:D.alpha,normalMap:D.nm,roughness:.96,metalness:0,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));

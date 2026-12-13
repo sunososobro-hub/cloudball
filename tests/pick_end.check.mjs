@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 /* ui/pick_end.js (#1207 part 4): the end-of-game line of a 預測. Fails when: a pick does not survive the play.html link (pickParam -> parsePick,
  * including ids with a dot like runs-over-8.5); a bad id / p is accepted; a team pick is judged wrong (win, lose, runs over / under, exact line is not over
  * and not under); a player pick is judged at all (the nightly recompute reads those); the line lacks 今晚結算入帳; no pick gives a line. */
-import { pickParam, parsePick, judge, endLine, sideOf, finalOf, lastRecord, lastText, pickEntry, resultShown, stampBase } from '../ui/pick_end.js';
+import { pickParam, parsePick, judge, endLine, sideOf, finalOf, lastRecord, lastText, pickEntry, resultShown, stampBase, backEntry, GUILD_PAGE } from '../ui/pick_end.js';
 import { view } from '../ui/site/me.js';
 import * as ENGINE from '../engine/index.js';
 import { friendlyOpening } from '../league/friendly.js';
@@ -96,6 +96,15 @@ for (const seed of [7, 1207, 99]) {
   const ids = [...readFileSync(new URL('../play.html', import.meta.url), 'utf8').matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
   const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
   if (dup.length) fail('play.html repeats ids: ' + [...new Set(dup)]);
+  /* #1637 part 2: the 精華 reel of a guild 友誼賽 (with or without a 預測) has a way back to the guild page, and that page exists; other links get no button */
+  for (const s of ['?x=2-3-abc&m=1~a.b', '?x=2-3-abc&pk=win.0.55&m=0~a&me=2&c=xy', '?x=2-3-abc&m=1~a&hl=1']) {
+    const be = backEntry(s);
+    if (!be || be.href !== GUILD_PAGE || !/球團/.test(be.text)) fail('guild game has no way back: ' + s + ' ' + JSON.stringify(be));
+  }
+  for (const s of ['?x=2-3-abc', '?x=2-3-abc&o=b3.xyz&m=1~a', '?m=1~a', '?x=2-3&m=2~a', '?t=5-0&hl=1', '?g=1-12', '', null])
+    if (backEntry(s) !== null) fail('not a guild game but got a back button: ' + s);
+  if (!existsSync(new URL('../' + GUILD_PAGE, import.meta.url))) fail('the back button points at a page that is not there: ' + GUILD_PAGE);
+  if (!ids.includes('hlBack')) fail('play.html lost the #hlBack button');
 }
 
 if (bad) process.exit(1);

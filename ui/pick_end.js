@@ -13,7 +13,9 @@
  *   finalOf(ev, side)       { mine, theirs } final runs from the game's END frame (engine sc = [away, home]), or null without an END frame / side. (#1207 part 5)
  *   pickEntry(search)       (#1449 part 4, F4) the entry buttons of a 預測 game (`x=` + a valid `pk=` + a guild side `m=`): highlights first, so the
  *                           result does not wait behind an hour of game; null for any other link (the page keeps its usual buttons).
- *   resultShown(bin, hlDone) the end line shows once the scorebug says 終 or the highlights reel reached its end card. */
+ *   resultShown(bin, hlDone) the end line shows once the scorebug says 終 or the highlights reel reached its end card.
+ *   backEntry(search)       (#1637 part 2) where the 精華 reel's back button goes: a guild's 友誼賽 link (`x=` + a guild side `m=`, started on
+ *                           guild.html) -> { href: 'guild.html', text: '回球團' }; any other link (own player `o=`, nightly, ledger, demo) -> null, no button. */
 const ID = /^[a-z][a-z0-9-]{0,31}(\.[0-9]{1,2})?$/;
 
 export const pickParam = c => (c && typeof c.id === 'string' && ID.test(c.id) && typeof c.p === 'number' && Number.isFinite(c.p) && c.p > 0 && c.p < 1 ? `${c.id}.${Math.round(c.p * 1e4) / 1e4}` : '');
@@ -90,3 +92,9 @@ export function pickEntry(search) {
   return { hl: '看精華和結果', full: '看完整比賽' };
 }
 export const resultShown = (bin, hlDone) => bin === '終' || hlDone === true;
+export const GUILD_PAGE = 'guild.html';
+export function backEntry(search) {
+  const q = new URLSearchParams(String(search || ''));
+  if (!q.get('x') || q.get('o') || sideOf(q.get('m')) === null) return null;
+  return { href: GUILD_PAGE, text: '回球團' };
+}
