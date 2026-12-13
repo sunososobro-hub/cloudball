@@ -1139,6 +1139,8 @@ import(new URL('grd_path.js',document.currentScript&&document.currentScript.src|
 let IFD=null;/* #739: dropped infield fly ball (render/iffdrop.js dropPlan / dropAt; ?off=iffdrop) */
 import(new URL('iffdrop.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('iffdrop'))IFD=M}).catch(err=>console.warn('iff drop off',err));
 let GBP=null;/* #645: grounder hops (render/gb_path.js gbPath / gbGlove) */
+let TFC=null;/* #1673 part 2: a fielder's turn from the catch to the throw target takes real time (render/throw_face.js); `?off=throwface` = the old snap */
+import(new URL('throw_face.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('throwface'))TFC=M}).catch(err=>console.warn('throw face off',err));
 let BPTH=null;/* #1621 part 1: one ball path (ballAt) for the ball mesh, the glove and the chasing fielder's run and heading (render/ball_path.js); `?off=ballpath` = the old separate formulas */
 import(new URL('ball_path.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('ballpath'))BPTH=M}).catch(err=>console.warn('ball path off',err));
 let FREACT=null;/* #1621 part 2: the fielders who do not make the play lean toward the ball and are back on their spot at the catch (render/fielder_react.js); `?off=freact` = they stand */
@@ -2263,6 +2265,7 @@ function poseScene(e,u,dt,ei){
     const crowd=!!CV.key&&CV.key!==p.fielder&&Math.hypot(f.pos[0]-CV.spot[0],f.pos[1]-CV.spot[1])<BAG_CROWD_R;
     const t0=solo?Infinity:PL.t0,TT=PL.TT,rt=PL.rt,a1=dp?PL.a1:t0+TT,t1=dp?PL.t1:a1,arrive=PL.arrive;
     const rtF=crowd?Math.max(rt,arrive+COVER_BACK_AT+CROWD_CLEAR_T):rt;
+    const TFP=TFC&&!nt&&!solo&&!tp&&!PL.ldTp&&TH.xfer>0&&isFinite(t0)?TFC.turnPlan(CH?BPTH.chaseFace(CH,f.pos,PL.stand,PL.stand,ballAt(catchT),chFin,catchT):Math.atan2(-p.lx,-p.lz),TFC.yawTo(PL.stand,[tgtF[0],tgtF[2]]),catchT,catchT+TH.xfer):null;/* #1673 part 2: plant-turn-throw (render/throw_face.js), was a one-frame snap onto the target at the catch */
     /* #822: line-drive triple play: the man holding the ball on the first runner's bag (the catcher of the liner when he touched it himself) throws on at LT.t0, the cover of the other bag holds it at LT.arrive */
     const LT=PL.ldTp||null,LTAT=solo?BAG:CV.spot,LTX=LT?[LT.spot[0],1.4,LT.spot[1]]:null,LTR=LT?LT.t0-XFER_RUSH:0,RB=PL.rb||null,RBX=RB?[RB.to[0],1.4,RB.to[1]]:null,cBack=LT?Math.max(rt,arrive+COVER_BACK_AT):RB?RB.arrive+COVER_BACK_AT:arrive+COVER_BACK_AT;/* relay man returns the ball to the pitcher (plan.rb) and stays put until he has thrown */
     if(u2>0){const tc=armT-FIELD_REACT,cc=tc<=0?1:tc<RUN_ACCEL?.5*tc*tc/RUN_ACCEL:.5*RUN_ACCEL+(tc-RUN_ACCEL),vCh=clamp(D/cc,CHASE_VMIN,CHASE_VMAX);/* Chase speed: arrive exactly at the catch moment (capped at 9 m/s) */
@@ -2287,7 +2290,7 @@ function poseScene(e,u,dt,ei){
       if(solo&&u2>catchT+.15&&back===0){const k2=DB<.3?1:clamp(runDist(u2-catchT-.15,6.5)/DB,0,1);f.g.position.set(lerp(tx,BAG[0],k2),0,lerp(tz,BAG[1],k2));if(k2<1){face(f,BAG[0]-cx,BAG[1]-cz);f.noAnim=false}}
       const fx=f.g.position.x,fz=f.g.position.z;
       if(back>0&&back<1)face(f,f.ret[0]-sx0,f.ret[1]-sz0);
-      else if(tp&&u2>=catchT&&u2<touch3-.1)face(f,B3[0]-fx,B3[1]-fz);else if(!nt&&u2>=catchT&&u2<rt)face(f,tgtF[0]-fx,tgtF[2]-fz);/* Ball caught -> turn toward the throw target */
+      else if(tp&&u2>=catchT&&u2<touch3-.1)face(f,B3[0]-fx,B3[1]-fz);else if(TFP&&back===0&&u2>=TFP.start&&u2<rt)f.g.rotation.y=TFC.turnYaw(TFP,u2);else if(!nt&&u2>=catchT&&u2<rt)face(f,tgtF[0]-fx,tgtF[2]-fz);/* Ball caught -> turn toward the throw target */
       else if(crowd&&u2<rtF)face(f,CV.spot[0]-fx,CV.spot[1]-fz);/* Waiting off the bag: watch the coverer */
       else{const fc=chaseM&&chaseM.foulChaseFace(e,u2,catchT,f.pos);if(fc)face(f,fc[0],fc[1]);else if(CH&&!nt&&back===0&&u2<catchT)f.g.rotation.y=BPTH.chaseFace(CH,f.pos,PL.stand,[fx,fz],ballAt(u2),chFin,u2);/* #1621: watches the ball, turns into a long run, squares up for the pickup (was: faced the plate all the way) */else if(p.fielder==='P'&&back>=1)face(f,-f.ret[0],-f.ret[1]);/* #687: a pitcher back on the rubber stands as the next frame poses him (facing the plate), not away from where the ball landed */else face(f,-p.lx,-p.lz)}/* #620 part 3: corner fielders drift / run on a foul fly instead of backpedalling */
       /* Catch motion: glove reaches toward the ball in the last .35 s; after the catch both hands come to the chest for the transfer; then arm up and throw */
