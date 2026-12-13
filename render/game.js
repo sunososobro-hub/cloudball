@@ -2308,9 +2308,10 @@ function poseScene(e,u,dt,ei){
         c.g.position.set(lerp(lerp(c.pos[0],CV.spot[0],kc),c.ret[0],bk),0,lerp(lerp(c.pos[1],CV.spot[1],kc),c.ret[1],bk));/* #42: back to his pitch spot (the rubber for a pitcher covering first); #526: the next pitch's spot */
         if(tagPlay&&CV.key==='C'){resetPose(c);c.g.position.y=0}
         const fromX=dp?PVspot[0]:cx,fromZ=dp?PVspot[1]:cz;if(bk===0&&u2>arrive-TT-(dp?TT2:0)-.2){face(c,fromX-c.g.position.x,fromZ-c.g.position.z);c.noAnim=true;
+          const RTP=RB&&TFC&&RB.xfer>0?TFC.turnPlan(TFC.yawTo(CV.spot,[fromX,fromZ]),TFC.yawTo(CV.spot,RB.to),arrive,RB.t0):null;if(RTP&&u2>=RTP.start&&u2<RB.t0)c.g.rotation.y=TFC.turnYaw(RTP,u2);/* #1673 part 5: the relay man plants, turns and throws to the pitcher (was a half-circle snap at catch + .25 s); tests/relay_face.check.mjs */
           /* Receiving a throw: glove meets the ball, then the other hand takes it */
           const reach=ease(sat01((u2-(arrive-.45))/.3)),hold=sat01((u2-arrive)/.25);
-          if(LT&&u2>=LTR){face(c,LTX[0]-c.g.position.x,LTX[2]-c.g.position.z);throwPose(c,u2-LTR,XFER_RUSH,LTX)}else if(RB&&u2>=arrive+.25){face(c,RBX[0]-c.g.position.x,RBX[2]-c.g.position.z);throwPose(c,u2-arrive,RB.xfer,RBX)}else if(tg&&u2>=arrive)tagPose(c,u2,arrive,tg.t,CV.base,tg.out);/* A runner to tag (FC lead runner, tag-up at home or third): the tag */
+          if(LT&&u2>=LTR){face(c,LTX[0]-c.g.position.x,LTX[2]-c.g.position.z);throwPose(c,u2-LTR,XFER_RUSH,LTX)}else if(RB&&u2>=arrive+.25){if(!RTP||u2>=RB.t0)face(c,RBX[0]-c.g.position.x,RBX[2]-c.g.position.z);throwPose(c,u2-arrive,RB.xfer,RBX)}else if(tg&&u2>=arrive)tagPose(c,u2,arrive,tg.t,CV.base,tg.out);/* A runner to tag (FC lead runner, tag-up at home or third): the tag */
           else gloveTo(c,lerp(.45,1,reach),u2<arrive?null:hold)}
         else face(c,p.lx-c.g.position.x,p.lz-c.g.position.z)}
       if(LT){const c2=fielders[LT.key],E2=Math.hypot(LT.spot[0]-c2.pos[0],LT.spot[1]-c2.pos[1]),k2=E2<.3?1:clamp(runDist(u2-FIELD_REACT-COVER_REACT,COVER_SPEED)/E2,0,1),E2b=Math.hypot(LT.spot[0]-c2.ret[0],LT.spot[1]-c2.ret[1]),b2=E2b<.3?0:clamp(runDist(u2-(LT.arrive+COVER_BACK_AT),COVER_SPEED)/E2b,0,1);/* #822 */
