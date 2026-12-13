@@ -93,8 +93,31 @@ ok(A.late0 > 0 && Sx.late0 > 0, 'the before numbers show no late fielder: the ba
   ok(ballAt(B, 3.9) && ballAt(B, 6.5) === null, 'ballAt: the throw legs leak outside their time (or the held ball vanished)');
   console.log(`ball_path part 2: ${n} throw samples equal the old arc (max diff ${worst.toExponential(1)})`);
 }
+/* part 6: legPut hands a throw in once (keyed by t0) and ballAt then answers it; a second put of the same leg adds nothing */
+{
+  const { ballPlan, ballAt, throwArc, legPut } = await import('../render/ball_path.js');
+  const land = [10, .15, 30], B = ballPlan({ p0: [0, 1, .3], land, rollEnd: [10, .15, 30], stand: [10, 30], T: 1.5, catchT: 4, type: 'GB', hit: false, hr: false, restY: .15 });
+  const rel = [10, 1.5, 30], to = [0, 1.4, 0], w = throwArc(rel, to, 1.2, .5);
+  const q = legPut(B, rel, to, 1.2, 5, 5.5);
+  ok(q && q.every((v, i) => Math.abs(v - w[i]) < 1e-12), 'legPut: the thrown ball is not the throw formula');
+  legPut(B, [1, 1, 1], to, 1.2, 5, 5.6);
+  ok(B.legs.length === 1 && B.legs[0].rel === rel, 'legPut: a leg is added twice or replaced');
+  ok(legPut(B, rel, to, 1.2, 5, 6.5) === null && ballAt(B, 5.9) !== null, 'legPut: answers outside its leg');
+}
+/* part 7: a held ball is a window of ballAt: the hand is read at t, the lowest pri holding the time wins, outside every window the ball is not held */
+{
+  const { ballPlan, ballAt, holdAt, holdPut } = await import('../render/ball_path.js');
+  const land = [10, .15, 30], B = ballPlan({ p0: [0, 1, .3], land, rollEnd: [10, .15, 30], stand: [10, 30], T: 1.5, catchT: 4, type: 'GB', hit: false, hr: false, restY: .15 });
+  const hand = (x, y) => t => [x + t, y, 0];
+  const q = holdPut(B, 1, 4, 5, hand(1, 1.2), 4.5), r = holdPut(B, 0, 4.4, 4.6, hand(9, 1.5), 4.5);
+  ok(q && Math.abs(q[0] - 5.5) < 1e-12 && Math.abs(q[1] - 1.2) < 1e-12, 'holdPut: the held ball is not the hand at t');
+  ok(r && Math.abs(r[0] - 13.5) < 1e-12, 'holdPut: the lower pri does not win an overlap');
+  holdPut(B, 1, 4, 5, hand(7, 7), 4.2);
+  ok(B.holds.length === 2 && ballAt(B, 4.2)[1] === 1.2, 'holdPut: a window is added twice or replaced');
+  ok(holdAt(B.holds, 5) === null && holdAt(null, 4.5) === null && ballAt(B, 3.99) !== null, 'holdAt: answers outside its window');
+}
 /* game.js reads the module for the ball mesh, the glove and the fielder (the only reader of the pre-pickup path) */
 const game = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
-for (const w of ['BPTH.ballPlan(', 'BPTH.ballAt(', 'BPTH.chasePlan(', 'BPTH.chaseShare(', 'BPTH.chaseFace(', 'BPTH.throwArc(']) ok(game.includes(w), `game.js does not call ${w}`);
+for (const w of ['BPTH.ballPlan(', 'BPTH.ballAt(', 'BPTH.chasePlan(', 'BPTH.chaseShare(', 'BPTH.chaseFace(', 'BPTH.throwArc(', 'BPTH.holdPut(']) ok(game.includes(w), `game.js does not call ${w}`);
 if (bad.length) { console.error('ball_path.check FAILED\n - ' + bad.join('\n - ')); process.exit(1) }
 console.log('ball_path.check ok\n ' + line('seed 704', A) + '\n ' + line('seeds 1-40', Sx));

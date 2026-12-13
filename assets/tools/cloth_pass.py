@@ -55,12 +55,14 @@ def radial(Q, R, ax):
     d1 = R[:, [0, 2]] - c
     return np.linalg.norm(d0, axis=1), np.hypot(d1[:, 0], d1[:, 1]), f0, d0
 
-def cloth_settle(Ps, skinP, faces, idx, ax, y_top, y_lo, shrink=CLOTH_SHRINK, max_out=CLOTH_MAX_OUT, soft=False):
+def cloth_settle(Ps, skinP, faces, idx, ax, y_top, y_lo, shrink=CLOTH_SHRINK, max_out=CLOTH_MAX_OUT, soft=False, frames=CLOTH_FRAMES, in_max=None):
     """Ps: cloth positions (changed in place); skinP: body positions for collision; faces: all body faces (vertex
     lists); idx: the garment piece vertices; ax = (x, z) of the piece axis, or ax(y) -> (x, z) (a pant leg follows
     the thigh -> knee line), or ('line', a, b) (a sleeve: shoulder -> elbow); y_top / y_lo: pinned top band / bottom
     band (jersey: drape top / tuck; pants: hip / hem; None = no band, open edges only).
-    soft: the cap is max_out * tanh(move / max_out) instead of a clip (no flat plateau where many vertices hit it)."""
+    soft: the cap is max_out * tanh(move / max_out) instead of a clip (no flat plateau where many vertices hit it).
+    frames: sim length; in_max: per-vertex array (over all vertices) of how far the write-back may also move a vertex inward (m): a piece
+    that starts as a looser pattern keeps the sim's folds as shape down to the body (#1678 garment_pass.py). Defaults = build_players.py's output."""
     if y_top is None: y_top = np.inf
     if y_lo is None: y_lo = -np.inf
     import bpy, bmesh
@@ -69,7 +71,7 @@ def cloth_settle(Ps, skinP, faces, idx, ax, y_top, y_lo, shrink=CLOTH_SHRINK, ma
     if not cf: return 0.
     vs = sorted({i for f in cf for i in f}); loc = {v: k for k, v in enumerate(vs)}
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    sc = bpy.context.scene; sc.frame_start, sc.frame_end = 1, CLOTH_FRAMES
+    sc = bpy.context.scene; sc.frame_start, sc.frame_end = 1, frames
     sc.gravity = (0., -GRAVITY, 0.)   # Our meshes are y-up; Blender's default pulls along -z (backwards here, part 22 bug)
     def mk(name, P, F):
         me = bpy.data.meshes.new(name); me.from_pydata([tuple(map(float, p)) for p in P], [], F); me.update()
@@ -90,15 +92,16 @@ def cloth_settle(Ps, skinP, faces, idx, ax, y_top, y_lo, shrink=CLOTH_SHRINK, ma
     s.shear_stiffness = CLOTH_TENSION; s.bending_stiffness = CLOTH_BEND; s.shrink_min = shrink
     s.vertex_group_mass = 'pin'
     md.collision_settings.distance_min = CLOTH_COLL; md.collision_settings.use_self_collision = False
-    md.point_cache.frame_start, md.point_cache.frame_end = 1, CLOTH_FRAMES
-    for fr in range(1, CLOTH_FRAMES + 1): sc.frame_set(fr)
+    md.point_cache.frame_start, md.point_cache.frame_end = 1, frames
+    for fr in range(1, frames + 1): sc.frame_set(fr)
     ev = cl.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
     R = np.array([tuple(v.co) for v in ev.vertices]); cl.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh_clear()
     # Write back push-out only, radial from the piece axis, capped
     Q = Ps[vs]; r0, r1, f0, d0 = radial(Q, R, ax)
     out = np.maximum(r1 - r0, 0)
+    dip = np.zeros(len(vs)) if in_max is None else np.minimum(np.maximum(r0 - r1, 0), np.asarray(in_max, float)[vs])
     if __import__('os').environ.get('CLOTH_DEBUG'): print('  raw out: n', len(out), 'pinned', len(pin), 'moved>1mm', int((out > .001).sum()), 'p50', round(float(np.median(out)), 4), 'p95', round(float(np.percentile(out, 95)), 4), 'max', round(float(out.max()), 4))
-    out = max_out * np.tanh(out / max_out) if soft else np.minimum(out, max_out); s_ = (r0 + out) / np.maximum(r0, 1e-9)
+    out = (max_out * np.tanh(out / max_out) if soft else np.minimum(out, max_out)) - dip; s_ = (r0 + out) / np.maximum(r0, 1e-9)
     for v, hv in zip(vs, fold_height(r1 - r0, out, cf, loc)): FOLDS[v] = float(hv)
     Ps[vs] = f0 + d0 * s_[:, None]
     return float(out.max())

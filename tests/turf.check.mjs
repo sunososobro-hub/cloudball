@@ -32,7 +32,7 @@ for (const L of [NEAR, FAR]) {
     if (!(d > 0) || groundAt(x, z) !== 'grass') b(`${L.name} tuft ${i} off the grass at (${x.toFixed(2)}, ${z.toFixed(2)}), d ${d.toFixed(3)}`);
     if (Math.hypot(x, z) < HOME_R || Math.hypot(x - INF_C[0], z - INF_C[1]) < MOUND_R || BAGS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < BAG_R)) b(`${L.name} tuft ${i} on plate / mound / base dirt`);
     if (Math.hypot(x - L.centre[0], z - L.centre[1]) > L.reach + 1e-3) b(`${L.name} tuft ${i} outside its reach`);
-    if (!(h > 0 && h <= L.h[1] * 1.45 + 1e-6) || !(tint >= .72 && tint <= 1.22) || !(dry >= 0 && dry <= 1)) b(`${L.name} tuft ${i} attrs h ${h} tint ${tint} dry ${dry}`);
+    if (!(h > 0 && h <= L.h[1] + 1e-6) || !(tint >= .72 && tint <= 1.22) || !(dry >= 0 && dry <= 1)) b(`${L.name} tuft ${i} attrs h ${h} tint ${tint} dry ${dry}`);
     if (d < FRINGE) fr++; else if (d < 4 * FRINGE) inner++;
     if (i < k / 2) nearHalf += Math.hypot(x - L.centre[0], z - L.centre[1]) < L.reach / 2;
   }
@@ -213,7 +213,7 @@ let edgeD = '';
   for (let i = 0; i < k; i++) { const x = T[i * TUFT_FLOATS], z = T[i * TUFT_FLOATS + 1], h = T[i * TUFT_FLOATS + 3], zn = edgeZone(x, z);
     if (!(grassDist(x, z) > 0) || groundAt(x, z) !== 'grass') { b(`edge tuft ${i} off the grass at ${x.toFixed(2)},${z.toFixed(2)}`); break; }
     if (zn !== (i < HERO_N ? 2 : 1)) { b(`edge tuft ${i} in zone ${zn}`); break; }
-    if (!(h > 0 && h <= EDGE.h[1] * 1.3 + 1e-6)) { b(`edge tuft ${i} height ${h}`); break; } }
+    if (!(h > 0 && h <= EDGE.h[1] + 1e-6)) { b(`edge tuft ${i} height ${h}`); break; } }
   let hero = 0, band = 0; const s = .1;
   for (let x = -40; x < 40; x += s) for (let z = -52; z < 12; z += s) { const zn = edgeZone(x, z); hero += zn === 2; band += zn === 1; }
   const dH = HERO_N / (hero * s * s), dB = (n - HERO_N) / (band * s * s); edgeD = `hero ${dH.toFixed(0)}/m2, band ${dB.toFixed(0)}/m2`;

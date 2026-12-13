@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {LIP,lipShift,lipKind,lipFloor,fieldInfield,fieldKind} from '../render/park_looks/turf.js';
-import {INF_C,MOUND_R} from '../render/park_looks/tour.js';
+import {INF_C,MOUND_R,TRACK_R} from '../render/park_looks/tour.js';
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),bad=[],b=m=>bad.push(m);
 const STEP=.001,[mx,mz]=INF_C;
 /* walk the line x = mx across the mound circle (clay inside MOUND_R) and measure each kind, metres */
@@ -33,6 +33,15 @@ for(const e of [[0,16,-112],[40,8,10],[-30,1.2,-5]]){const [sx,sz]=lipShift(5,-2
   if(worst>.02)b(`edge jumps ${worst.toFixed(3)} m between neighbouring radii`)}
 /* kinds agree with the crisp layout away from the edge */
 if(lipKind(mx,mz,eye)!=='clay'||fieldKind(mx,mz)!=='dirt')b('mound centre is not clay');if(lipKind(0,-10,eye)!=='grass')b('infield grass is not grass');
+/* part 3: the warning track's grass edge steps too. Along x = 0 the track starts at z = -TRACK_R: a low camera behind the wall
+   sees the cut face from the track side, the plate camera sees the turf hide a strip of track. */
+{const tz=-TRACK_R,cf=[0,2,-112],hp=[0,8,10];
+  const run=e=>{const n={grass:0,wall:0,clay:0};for(let z=tz-.6;z<tz+.6;z+=STEP)n[lipKind(0,z,e)]+=STEP;return n};
+  const a=run(cf),fa=Math.hypot(...lipShift(0,tz,cf));if(!(fa>.01))b(`track test eye gives no step (${fa})`);
+  if(Math.abs(a.wall-fa)>.01)b(`track cut face from behind the wall ${a.wall.toFixed(3)} m, expected ${fa.toFixed(3)}`);
+  const h=run(hp),fh=Math.hypot(...lipShift(0,tz,hp));if(h.wall>STEP)b(`track cut face seen from the plate side (${h.wall.toFixed(3)} m)`);
+  if(Math.abs((.6-h.clay)-fh)>.01)b(`turf hides ${(.6-h.clay).toFixed(3)} m of track from the plate, expected ${fh.toFixed(3)}`);
+  if(lipKind(0,-108,hp)!=='clay'||fieldKind(0,-108)!=='track')b('mid track is not clay')}
 /* clay floor: dark at the turf, lighter than plain on the ridge, plain beyond; monotone seam */
 const f0=lipFloor(0),fR=lipFloor(LIP.SEAM+.02),fFar=lipFloor(LIP.SEAM+LIP.RIDGE+.05);
 if(Math.abs(f0-(1-LIP.SHADOW))>1e-9)b(`seam at the turf ${f0}`);if(!(fR>1&&fR<=1+LIP.DRY))b(`ridge ${fR}`);if(Math.abs(fFar-1)>1e-9)b(`plain clay ${fFar}`);
@@ -43,6 +52,7 @@ if(!(lipFloor(.1,.16)<.95))b('seam thinner than a pixel at 16 cm per pixel');if(
 const game=readFileSync(path.join(ROOT,'render/game.js'),'utf8'),gv=readFileSync(path.join(ROOT,'render/park_looks/ground_vary.js'),'utf8');
 for(const [src,re,msg] of [[game,/fieldCrisp\(w,base\.rgb,!OFF\.has\('lip'\)\)/,'game.js: no ?off=lip switch on fieldCrisp'],[game,/F&&F\.tilt\)/,'game.js: lip tilt not passed to the ground build'],
   [game,/vec4\(lipTilt,0\)/,'game.js: lip tilt not added to the ground normal'],[gv,/export function fieldCrisp\(p, map, lip = false\)/,'ground_vary.js: fieldCrisp has no lip argument'],
+  [gv,/const dQ = clayAt\(q\)/,'ground_vary.js: the lip does not read the track (clayAt)'],
   [gv,/LIP\.H\b[\s\S]*LIP\.SHIFT_MAX[\s\S]*LIP\.SEAM[\s\S]*LIP\.SHADOW[\s\S]*LIP\.WALL\b/,'ground_vary.js does not use the turf.js LIP constants']])if(!re.test(src))b(msg);
 if(/Math\.random|Date\.now|new Date/.test(gv))b('ground_vary.js uses Math.random or Date');
 if(bad.length){console.error('lip.check FAILED\n'+bad.join('\n'));process.exit(1)}
