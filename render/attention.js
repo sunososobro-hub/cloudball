@@ -12,6 +12,10 @@
  *     gazeWant(role, x, z, yaw0, p)  head first, then torso, toward p, inside the role's angle limits ({head, torso, within});
  *     gazeStep(cur, want, role, dt)  the turn-rate limit; gazeYaw(...) the facing a card / instanced fan shows;
  *     the reaction delay is read by asking for the point at t - ATTN_ROLE[role].delay. An acting figure's own clip wins (caller: weight 0).
+ *   Jointed figures (part 2: fielders, base umpires, base coaches, the dugout rail) wear it through two more calls, the same for every role:
+ *     gazeWeight(x, z, p, speed, clipYaw)  how much of a watcher he is now: 0 for the man the point is on, a man on the move, a man his clip turns;
+ *     gazeFigure(G, role, x, z, yaw0, p, dt, w, feet)  one frame of his kept turn G -> { head, torso, twist, feet }: head on the neck, twist above
+ *       the hips (ATTN_TWIST at most), the rest of the torso turn on the feet (a leaning / seated figure passes feet = false and never gets it).
  * Yaw = three.js rotation.y, 0 = facing +z (render/u2watch.js turnYaw). Check: tests/attention.check.mjs. */
 import { RELEASE, ARRIVE, FENCE_R, BASES, FIELD_HOME } from '../engine/index.js';
 import { gbPlan, gbPath, gbGlove, GB_GROUND_Y } from './gb_path.js';
@@ -41,6 +45,11 @@ export const ATTN_ROLE = {
   ondeck: { delay: .3, rate: 2.5, head: 1.2, torso: .8 },
 };
 export const ATTN_TORSO_RATE_K = .5;
+export const ATTN_NEAR = [1.5, 4];              /* m from the point: inside [0] he is the play, not a watcher (weight 0); a full watcher from [1] */
+export const ATTN_MOVE = [1, 3];                /* m/s: faster than [0] he starts looking where he goes; from [1] he only does that */
+export const ATTN_CLIP_YAW = .6;                /* rad: a torso his own clip already turns this far is acting (weight 0) */
+export const ATTN_TWIST = .5;                   /* rad of the torso turn taken above the hips; a standing figure's feet take the rest */
+export const ATTN_RELEASE_K = 4;                /* an acting figure gives the turn back this many times faster than he took it */
 
 const lerp = (a, b, k) => a + (b - a) * k, sat01 = t => Math.max(0, Math.min(1, t)), hyp = Math.hypot;
 const mix = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
@@ -132,10 +141,14 @@ export function attentionOf(ev, t, opt) { const e = frameAt(ev, t); return atten
 /* ---- the one consumer rule ---- */
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clampTo = (v, m) => Math.max(-m, Math.min(m, v));
 /* yaw offsets a figure at (x, z) resting at yaw0 wants so it watches p: the head takes what it can, the torso the rest; within = p is inside the role's reach */
-export function gazeWant(role, x, z, yaw0, p) {
+export function gazeWant(role, x, z, yaw0, p, side = 0) {
   const L = ATTN_ROLE[role] || ATTN_ROLE.fan, dx = p[0] - x, dz = p[2] - z;
   if (hyp(dx, dz) < 1e-6) return { head: 0, torso: 0, within: true };
-  const d = wrap(Math.atan2(dx, dz) - yaw0), head = clampTo(d, L.head), torso = clampTo(d - head, L.torso);
+  let d = wrap(Math.atan2(dx, dz) - yaw0);
+  /* side = the turn he already has. A man who can turn right round (reach >= pi) follows a point that crosses straight behind him the way he is
+   * already turned (the same facing, counted one turn further) instead of swinging round the front to meet it over the other shoulder. */
+  if (side) for (const c of [d + 2 * Math.PI, d - 2 * Math.PI]) if (Math.abs(c) <= L.head + L.torso && Math.abs(c - side) < Math.abs(d - side)) d = c;
+  const head = clampTo(d, L.head), torso = clampTo(d - head, L.torso);
   return { head, torso, within: Math.abs(d) <= L.head + L.torso + 1e-9 };
 }
 /* one step of dt seconds from the offsets `cur` toward `want`, no faster than the role turns (weight w 0..1: 0 = an acting figure, back to rest) */
@@ -145,3 +158,18 @@ export function gazeStep(cur, want, role, dt, w = 1) {
 }
 /* the facing a one-piece figure (crowd card, instanced fan) shows: rest yaw blended toward the point inside the seat limit */
 export function gazeYaw(role, x, z, yaw0, p, w = 1) { const g = gazeWant(role, x, z, yaw0, p); return yaw0 + (g.head + g.torso) * w; }
+
+/* ---- jointed figures (part 2) ---- */
+/* how much of a watcher a figure at (x, z) is, 0..1: not the man the point is on, not a man on the move, not a man whose own clip turns him */
+export function gazeWeight(x, z, p, speed = 0, clipYaw = 0) {
+  const d = hyp(p[0] - x, p[2] - z), ramp = (v, r) => sat01((v - r[0]) / (r[1] - r[0]));
+  return ramp(d, ATTN_NEAR) * (1 - ramp(Math.abs(speed), ATTN_MOVE)) * (1 - sat01(Math.abs(clipYaw) / ATTN_CLIP_YAW));
+}
+/* one frame of one figure. G = the turn he kept from the last frame ({head, torso} or null), yaw0 = the facing his pose gave him this frame,
+ * w = gazeWeight (0 = acting: back to rest, ATTN_RELEASE_K times faster). Returns the new G plus how to wear it: twist + feet = torso. */
+export function gazeFigure(G, role, x, z, yaw0, p, dt, w = 1, feet = true) {
+  const c = G || { head: 0, torso: 0 }, want = gazeWant(role, x, z, yaw0, p, c.head + c.torso);
+  if (!feet) want.torso = clampTo(want.torso, ATTN_TWIST);
+  const g = gazeStep(c, want, role, w > 0 ? dt : dt * ATTN_RELEASE_K, w), twist = clampTo(g.torso, ATTN_TWIST);
+  return { head: g.head, torso: g.torso, twist, feet: feet ? g.torso - twist : 0 };
+}

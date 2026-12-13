@@ -1,4 +1,4 @@
-"""#1678 part 2 (F): the jersey torso as a loose garment, done on the packed body (assets/players.b64.txt) so it needs no MakeHuman clone.
+"""#1678 part 2 (F) + part 3 (B): the jersey torso, and in part 3 the two pant legs, as loose garments, done on the packed body (assets/players.b64.txt) so it needs no MakeHuman clone.
 build_players.py leaves the jersey following the torso's V taper down to a tight tuck. Here, per build:
   1. pattern: the torso piece falls almost straight from its widest point (chest, shoulder blades, under the arms) and only turns in over
      the last few centimetres above the belt, where it is tucked (the blouse over the belt);
@@ -8,6 +8,8 @@ build_players.py leaves the jersey following the torso's V taper down to a tight
      than G_KEEP_OFF to the old surface. The folds are shape, so the torso's entries in cloth_folds.b64.txt (the old sim's bump) are cleared.
 Same vertices, weights, faces and header fields; the header gains `garment` (the constants used), and a pack that has it is refused:
 always start from build_players.py's output. Then rerun kit_ao.py.
+Part 3: each pant leg is the same recipe around its own thigh -> knee -> ankle line (cloth_settle takes the axis as a function of height): the pants
+fall from the thigh with a gentle taper (G_LEG_SLOPE) instead of following the calf, and pouch over the hem (G_BLOUSE_H above the seam).
 Usage: python3 garment_pass.py <assets folder> --from <players.b64.txt as build_players.py / pack_players.py wrote it>   (needs `pip install bpy`)"""
 import sys, json, base64, struct, numpy as np
 sys.path.insert(0, __import__('os').path.dirname(__file__))
@@ -24,7 +26,11 @@ G_SHRINK = -.05        # The cloth is cut this share bigger than the pattern (sp
 G_FRAMES = 45          # Sim frames (24 fps)
 G_SIM_MAX = .008       # Soft cap on the sim's own push-out past the pattern (m)
 G_RING_BELOW = .12     # Seam vertices this far below y_top or lower are the belt line (the armholes and the collar are above)
+G_LEG_SLOPE = .02      # Pant legs: max inward run per metre of drop (the thigh -> knee taper of the body is about .1)
+G_LEG_TOP = .0         # A leg's fall starts at its highest vertex
+G_LEG_RING = .45       # Seam vertices of a leg lower than this (m) are the hem
 G_KEEP_OFF = .004      # A fold's valley stays this far outside the old surface (m)
+LEG_BONES = {'L': ('thL', 'knL'), 'R': ('thR', 'knR')}
 PIECE_BONES = ('spine', 'pelvis')   # Old 16-bone groups whose jersey vertices are the torso piece
 
 def unpack(txt):
@@ -45,11 +51,12 @@ def vnormals(P, F):
     for k in range(3): np.add.at(acc, inv[F[:, k]], fn)
     N = acc[inv]; return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
 
-def pattern(P, idx, free, ax, y_top, ring):
+def pattern(P, idx, free, ax, y_top, ring, slope=None):
     """Radial push-out of the free piece vertices to the straight-fall profile: per angle bin, walking down from y_top, the radius may
     shrink by at most G_SLOPE per metre; the push fades to 0 at the belt line over G_BLOUSE_H. ring = bool over idx: the belt-line seam
     (it dips in front on the power / heavy builds, so its height is taken per angle). Returns the new positions of idx."""
-    Q = P[idx]; d = Q[:, [0, 2]] - np.array(ax); r = np.hypot(d[:, 0], d[:, 1]); a = np.arctan2(d[:, 1], d[:, 0])
+    slope = G_SLOPE if slope is None else slope
+    Q = P[idx]; A = np.array(ax(Q[:, 1])).T if callable(ax) else np.tile(np.array(ax, float), (len(Q), 1)); d = Q[:, [0, 2]] - A; r = np.hypot(d[:, 0], d[:, 1]); a = np.arctan2(d[:, 1], d[:, 0])
     b = np.floor((a + np.pi) / (2 * np.pi) * G_BINS).astype(int) % G_BINS; y_min = Q[:, 1].min()
     yb = np.array([Q[ring & (b == j), 1].mean() if (ring & (b == j)).any() else np.nan for j in range(G_BINS)]); ok = ~np.isnan(yb)
     yb[~ok] = np.interp(np.flatnonzero(~ok), np.flatnonzero(ok), yb[ok], period=G_BINS); y_belt = yb[b]
@@ -61,14 +68,14 @@ def pattern(P, idx, free, ax, y_top, ring):
         z = prof[k] == 0
         if z.any() and (~z).any(): prof[k, z] = np.interp(np.flatnonzero(z), np.flatnonzero(~z), prof[k, ~z], period=G_BINS)
     fall = prof.copy()
-    for k in range(1, len(ys)): fall[k] = np.maximum(prof[k], fall[k - 1] - G_SLOPE * .01)
+    for k in range(1, len(ys)): fall[k] = np.maximum(prof[k], fall[k - 1] - slope * .01)
     for _ in range(G_SMOOTH): fall = (np.roll(fall, 1, 1) + 2 * fall + np.roll(fall, -1, 1)) / 4
     k = np.clip((y_top - Q[:, 1]) / .01, 0, len(ys) - 1); k0 = np.floor(k).astype(int); k1 = np.minimum(k0 + 1, len(ys) - 1); t = k - k0
     fb = (a + np.pi) / (2 * np.pi) * G_BINS - .5; b0 = np.floor(fb).astype(int) % G_BINS; b1 = (b0 + 1) % G_BINS; u = fb - np.floor(fb)
     tgt = (fall[k0, b0] * (1 - u) + fall[k0, b1] * u) * (1 - t) + (fall[k1, b0] * (1 - u) + fall[k1, b1] * u) * t
     w = np.clip((Q[:, 1] - y_belt) / G_BLOUSE_H, 0, 1); w = w * w * (3 - 2 * w) * np.clip((y_top - Q[:, 1]) / .03, 0, 1) * free
     out = np.minimum(np.maximum(tgt - r, 0) * w, G_PATTERN_MAX); s = (r + out) / np.maximum(r, 1e-9)
-    R = Q.copy(); R[:, 0] = ax[0] + d[:, 0] * s; R[:, 2] = ax[1] + d[:, 1] * s; return R
+    R = Q.copy(); R[:, 0] = A[:, 0] + d[:, 0] * s; R[:, 2] = A[:, 1] + d[:, 1] * s; return R
 
 def main(assets, src):
     H, Pq, D, tail = unpack(open(src).read())
@@ -92,33 +99,55 @@ def main(assets, src):
     for st, c, nm in H['groups']:
         if nm == 'jersey': jf[st // 3:(st + c) // 3] = True
     border = {i for e, c in edge.items() if c == 1 for i in e} | (set(map(int, F[~jf].ravel())) & sel)
-    fixed = np.array(sorted(border)); free = np.array([i not in border for i in tors], float)
+    free = np.array([i not in border for i in tors], float)
     J = H['joints']; ax = (0., J['spine'][2]); y_top = (J['shL'][1] + J['shR'][1]) / 2 - G_TOP
-    P0 = lo + Pq * ps; builds = [P0] + [P0 + d * ds for d in D]; new = []
+    # Part 3: the pant legs, one piece per leg (pants vertices whose strongest old bone group is the thigh or the knee)
+    pan = np.zeros(n, bool)
+    for st, c, nm in H['groups']:
+        if nm == 'pants': pan[IX[st:st + c]] = True
+    pf = np.zeros(len(F), bool)
+    for st, c, nm in H['groups']:
+        if nm == 'pants': pf[st // 3:(st + c) // 3] = True
+    pieces = [('torso', tors, free, ax, y_top, None, None, G_SLOPE)]
+    allb = set(border); P0 = lo + Pq * ps
+    for side, bn in LEG_BONES.items():
+        leg = np.flatnonzero(pan & np.isin(w16.argmax(1), [H['bones'].index(b) for b in bn])); ls = set(map(int, leg)); ledge = {}
+        for f in faces:
+            if all(i in ls for i in f):
+                for a in range(3): e = tuple(sorted((f[a], f[(a + 1) % 3]))); ledge[e] = ledge.get(e, 0) + 1
+        lb = {i for e, c in ledge.items() if c == 1 for i in e} | (set(map(int, F[~pf].ravel())) & ls); allb |= lb
+        th, kn, ft = (np.array(J[b + side]) for b in ('th', 'kn', 'ft'))
+        axf = lambda y, th=th, kn=kn, ft=ft: (np.interp(y, [ft[1], kn[1], th[1]], [ft[0], kn[0], th[0]]), np.interp(y, [ft[1], kn[1], th[1]], [ft[2], kn[2], th[2]]))
+        lfree = np.array([i not in lb for i in leg], float); ltop = P0[leg, 1].max() + G_LEG_TOP
+        pieces.append(('leg' + side, leg, lfree, axf, ltop, (lfree == 0) & (P0[leg, 1] < G_LEG_RING), ltop, G_LEG_SLOPE))
+    fixed = np.array(sorted(allb)); moved = np.concatenate([p[1] for p in pieces])
+    builds = [P0] + [P0 + d * ds for d in D]; new = []
     for kind, P in zip(H['kinds'], builds):
         Ps = P.copy(); N = vnormals(P, F)
-        Ps[tors] = pattern(P, tors, free, ax, y_top, (free == 0) & (P[tors, 1] < y_top - G_RING_BELOW)); pat = np.linalg.norm(Ps[tors] - P[tors], axis=1).max()
-        body = P.copy(); body[tors] -= N[tors] * G_COLL_IN
-        room = np.zeros(n); room[tors] = np.maximum(np.linalg.norm(Ps[tors] - P[tors], axis=1) - G_KEEP_OFF, 0)   # folds may dip back toward the body, never into it
-        sim = cloth_settle(Ps, body, faces, tors, ax, y_top, None, G_SHRINK, G_SIM_MAX, True, frames=G_FRAMES, in_max=room)
-        Ps[fixed] = P[fixed]
-        print(kind, 'pattern max %.1f mm, sim max %.1f mm, moved > 5 mm: %d of %d' % (pat * 1e3, sim * 1e3, (np.linalg.norm(Ps[tors] - P[tors], axis=1) > .005).sum(), len(tors)))
+        for name, idx, fr, axp, ytop, ring, _, slope in pieces:
+            if ring is None: ring = (fr == 0) & (P[idx, 1] < ytop - G_RING_BELOW)
+            Ps[idx] = pattern(P, idx, fr, axp, ytop, ring, slope); pat = np.linalg.norm(Ps[idx] - P[idx], axis=1).max()
+            body = P.copy(); body[idx] -= N[idx] * G_COLL_IN
+            room = np.zeros(n); room[idx] = np.maximum(np.linalg.norm(Ps[idx] - P[idx], axis=1) - G_KEEP_OFF, 0)   # folds may dip back toward the body, never into it
+            sim = cloth_settle(Ps, body, faces, idx, axp, ytop, None, G_SHRINK, G_SIM_MAX, True, frames=G_FRAMES, in_max=room)
+            Ps[fixed] = P[fixed]
+            print(kind, name, 'pattern max %.1f mm, sim max %.1f mm, moved > 5 mm: %d of %d' % (pat * 1e3, sim * 1e3, (np.linalg.norm(Ps[idx] - P[idx], axis=1) > .005).sum(), len(idx)))
         new.append(Ps)
-    full = P0.copy(); full[tors] = new[0][tors]
+    tors = moved; full = P0.copy(); full[tors] = new[0][tors]
     for k in range(3):   # an axis the looser jersey outgrows (the back of the jersey was the pack's z minimum) gets a new range: all of it is requantised, < 4 um
         if full[:, k].min() < lo[k] or full[:, k].max() > lo[k] + 65535 * ps[k]:
             lo[k] = full[:, k].min(); ps[k] = (full[:, k].max() - lo[k]) / 65535; Pq[:, k] = np.floor((full[:, k] - lo[k]) / ps[k] + .5).astype(np.uint16)
     Pq[tors] = np.floor((full[tors] - lo) / ps + .5).astype(np.uint16); base = lo + Pq[tors] * ps; H['lo'], H['ps'] = lo.tolist(), ps.tolist()
     for d, Pk in zip(D, new[1:]):
         v = np.floor((Pk[tors] - base) / ds + .5); assert np.abs(v).max() < 32767; d[tors] = v.astype(np.int16)
-    H['garment'] = {'v': 1, 'piece': 'jersey torso', 'slope': G_SLOPE, 'blouse': G_BLOUSE_H, 'shrink': G_SHRINK, 'frames': G_FRAMES}
+    H['garment'] = {'v': 2, 'piece': 'jersey torso + pant legs', 'legSlope': G_LEG_SLOPE, 'slope': G_SLOPE, 'blouse': G_BLOUSE_H, 'shrink': G_SHRINK, 'frames': G_FRAMES}
     open(assets + '/players.b64.txt', 'w').write(repack(H, Pq, D, tail))
     # The torso's old fold heights belonged to the old shape, and this sim's folds are in the shape itself (in_max): its bump channel is
     # cleared (at this vertex spacing a centimetre-deep bump only shows facets); every other vertex keeps its value
     fp = assets + '/cloth_folds.b64.txt'; fr = bytearray(base64.b64decode(open(fp).read().strip())); assert fr[:4] == b'CBF1' and struct.unpack_from('<I', fr, 4)[0] == n
     h = np.frombuffer(bytes(fr[12:]), np.int8).copy(); h[tors] = 0
     open(fp, 'w').write(base64.b64encode(bytes(fr[:12]) + h.tobytes()).decode())
-    print('players.b64.txt + cloth_folds.b64.txt written; torso', len(tors), 'vertices,', len(border), 'on seams')
+    print('players.b64.txt + cloth_folds.b64.txt written;', len(tors), 'vertices (torso + legs),', len(fixed), 'on seams')
 
 if __name__ == '__main__':
     a = [x for x in sys.argv[1:] if x != '--from']; main(a[0], a[1] if '--from' in sys.argv else a[0] + '/players.b64.txt')

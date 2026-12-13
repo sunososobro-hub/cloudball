@@ -25,6 +25,13 @@
  * on the clay round it; (4) cleat tracks: the pitcher's footprints (oval dents with toe and heel cleat dimples, darker packed clay)
  * leading off the rubber toward both dugouts and back to the rosin bag (TRACKS); (5) #267 MRT trap: the box decals and the powder
  * are transparent overlays and now keep the normal, diffuse and velocity under them on max (keepBehind, as ondeck.js and backstop.js).
+ * #1668 part 2 (owner shot 2026-12-13, low camera behind the plate on max: a dark band inside the far and the right line, a strip running in
+ * from the left behind the plate): the box chalk is paint lying flat, not a raised strip. The strips were boxes 6 mm tall and 7.6 cm wide on
+ * the 12 cm painted line, with the box decal (darker: watered) between them and the ground: from a low eye the strip's top slid ~5 cm off the
+ * painted line behind it and its side face showed, so a darker copy of the box lay on the near side of every line. Now: flat quads
+ * (chalkQuads: no side faces) as wide as the painted line, CHALK_Y above the ground (under 2 cm of slide at a 5 deg eye), drawn over the decal
+ * and the powder by polygon offset; the catcher's box side lines run back from the boxes' inner back corners (the 43 in box missed the corners
+ * by 5 cm and its tie to the left corner was drawn from the right box, across behind the plate). Check: tests/chalk_flat.check.mjs.
  * Everything is seeded (fixed LCG / hash): same park every load. Frame: world, home plate at the origin, pitcher toward -z. */
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
@@ -47,11 +54,12 @@ export const MOUND={C:[0,-18.4],R:2.74,/* the old painted circle: centre (x, z),
   RAGGED:.035,/* edge radius wobble (share of R) */NOISE:.004,/* surface lumps (m) */
   CLAY:[.54,.355,.225],DRY:[.61,.40,.25],DAMP:.85,/* round 3: was .53/.32/.21 and .60/.37/.24 (read redder than the infield from afar) *//* sRGB colours: packed clay, dry skirt (the field map's dirt is about .61/.42/.26); damp factor at the pit */
   DECAL_A:.45,/* clay decal opacity away from the holes */
-  BOX:[[.6,1.5],[-1.5,-.6]],BOX_Z:[-.9,.9],/* the old chalk rectangles: x ranges, z range */CHALK_W:.076,CHALK_H:.006,CHALK_GAP:.22,/* share of line pieces rubbed out near the feet */
+  BOX:[[.6,1.5],[-1.5,-.6]],BOX_Z:[-.9,.9],/* the old chalk rectangles: x ranges, z range */CHALK_W:.12,CHALK_WIDER:.08,/* #1668: the painted line's width (turf.js BOX_MARK.half x 2); a piece is up to this share wider, never narrower */CHALK_GAP:.22,/* share of line pieces rubbed out near the feet */
+  BOX_Y:.0005,POWDER_Y:.001,CHALK_Y:.0015,CHALK_SEED:2151,/* #1668: heights above the ground of the box decal, the powder veil and the flat chalk (were .002, .003 and a 6 mm box); polygon offset keeps the order */
   DECAL_PAD:.35,DECAL_PX:256,/* clay decal: margin round each box (m), texture size */
   HOLES:[[-.95,-.28,.17,1],[-.98,.52,.2,1.3],[.95,-.28,.15,.6],[.98,.52,.17,.8]],/* foot holes: x, z, radius, depth weight (righties dig the x<0 box deeper) */
   HOLE_N:3,/* normal strength of the holes */
-  CATCHER:[.546,.9,3.34],/* round 2: catcher's box, 43 in wide, 8 ft long behind the batter's boxes: half width, front z, back z */
+  CATCHER:[.6,.9,3.34],/* round 2: catcher's box, 8 ft long behind the batter's boxes: half width, front z, back z. #1668: its side lines continue the boxes' inner lines (was .546 = 43 in, 5 cm inside the corners) */
   ROSIN:[.55,-19.55,.6],ROSIN_R:.055,/* round 2: rosin bag on the back slope: x, z, turn; radius */
   ROSIN_DUST:[.2,.45],/* round 3: pale rosin spill on the clay round the bag: radius, strength */
   CLEAN_DZ:2.2,/* round 3: the box decals read the field map this far behind the plate (+z): clean dirt, no painted chalk */
@@ -175,19 +183,24 @@ function boxPlane(D){const M=MOUND,g=new THREE.PlaneGeometry(D.w,D.h).rotateX(-M
   for(let i=0;i<p.count;i++){const x=D.cx+p.getX(i),z=D.cz+p.getZ(i)+M.CLEAN_DZ;u.push((x-M.MAP[0])/M.MAP[2],(M.MAP[1]+M.MAP[3]-z)/M.MAP[3])}
   g.setAttribute('uv1',g.attributes.uv.clone());g.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));return g}
 
-function chalkGeo(R){const M=MOUND,parts=[],W=M.CHALK_W,piece=(x0,z0,x1,z1,worn)=>{const L=Math.hypot(x1-x0,z1-z0),n=Math.max(1,Math.round(L/.18));
+/* #1668: the chalk pieces of both batter's boxes and the catcher's box, pure data (no three.js): [{x, z, len, w, ang}] = centre, length along
+   the line, width, direction (rad, atan2(dz, dx)). Seeded: same pieces every load. Box sides are broken where spikes rubbed them out. */
+export function chalkPieces(seed=MOUND.CHALK_SEED){const M=MOUND,R=lcg(seed),out=[],W=M.CHALK_W,piece=(x0,z0,x1,z1,worn)=>{const L=Math.hypot(x1-x0,z1-z0),n=Math.max(1,Math.round(L/.18));
   for(let k=0;k<n;k++){const t0=k/n,t1=(k+1)/n,mx=x0+(x1-x0)*(t0+t1)/2,mz=z0+(z1-z0)*(t0+t1)/2;
     const near=M.HOLES.some(([hx,hz,hr])=>Math.hypot(mx-hx,mz-hz)<hr+.35);if(worn&&near&&R()<M.CHALK_GAP*3)continue;if(R()<M.CHALK_GAP*.12)continue;
-    const len=L/n*(.95+R()*.06),g=new THREE.BoxGeometry(len,M.CHALK_H*(.6+R()*.6),W*(.8+R()*.3));g.rotateY(-Math.atan2(z1-z0,x1-x0));g.translate(mx,M.CHALK_H/2,mz);parts.push(g)}};
-  for(const [xa,xb] of M.BOX){const [za,zb]=M.BOX_Z;piece(xa,za,xb,za,0);piece(xa,zb,xb,zb,0);piece(xa,za,xa,zb,1);piece(xb,za,xb,zb,1)}
-  {const [hw,z0,z1]=M.CATCHER;piece(-hw,z0,-hw,z1,0);piece(hw,z0,hw,z1,0);piece(-hw,z1,hw,z1,0);/* round 2: the catcher's box behind the plate (it was never drawn) */
-    piece(-M.BOX[1][1],z0,-hw,z0,0);piece(hw,z0,M.BOX[0][0],z0,0)}/* short ties from the batter's boxes' back corners to it */
-  return merge(parts)}
-/* plain position/normal merge (BoxGeometry pieces) */
-function merge(gs){const pos=[],nor=[],idx=[];let o=0;for(const g of gs){const p=g.attributes.position.array,n=g.attributes.normal.array;pos.push(...p);nor.push(...n);
-  for(const i of g.index.array)idx.push(i+o);o+=p.length/3;g.dispose()}
+    const len=L/n*(.95+R()*.06);R();/* was the strip's height: the draw keeps the seeded pattern */out.push({x:mx,z:mz,len,w:W*(1+R()*M.CHALK_WIDER),ang:Math.atan2(z1-z0,x1-x0)})}};
+  const h=W/2;/* the lines along x run half a width past each corner, so the corner square is chalk too */
+  for(const [xa,xb] of M.BOX){const [za,zb]=M.BOX_Z;piece(xa-h,za,xb+h,za,0);piece(xa-h,zb,xb+h,zb,0);piece(xa,za,xa,zb,1);piece(xb,za,xb,zb,1)}
+  {const [hw,z0,z1]=M.CATCHER;piece(-hw,z0,-hw,z1,0);piece(hw,z0,hw,z1,0);piece(-hw-h,z1,hw+h,z1,0)}/* round 2: the catcher's box behind the plate; #1668: from the boxes' inner back corners, no ties */
+  return out}
+/* #1668: the pieces as flat quads lying CHALK_Y above the ground, normal up: {pos: Float32Array (xyz per vertex, 4 per piece), idx: [6 per piece]}. No side faces. */
+export function chalkQuads(seed=MOUND.CHALK_SEED){const P=chalkPieces(seed),pos=new Float32Array(P.length*12),idx=[];
+  P.forEach((p,i)=>{const c=Math.cos(p.ang),s=Math.sin(p.ang),l=p.len/2,w=p.w/2;
+    [[-l,-w],[l,-w],[l,w],[-l,w]].forEach(([u,v],k)=>{pos[i*12+k*3]=p.x+u*c-v*s;pos[i*12+k*3+1]=MOUND.CHALK_Y;pos[i*12+k*3+2]=p.z+u*s+v*c});
+    idx.push(i*4,i*4+2,i*4+1,i*4,i*4+3,i*4+2)});
+  return {pos,idx}}
+function chalkGeo(){const {pos,idx}=chalkQuads(),nor=new Float32Array(pos.length);for(let i=1;i<nor.length;i+=3)nor[i]=1;
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));g.setIndex(idx);return g}
-
 /* round 2: the mound wears the ground's own material (the field map at its own uv, the CC0 scans, the park light, the watering of the
    polished field), times the vertex colour as a ratio to the painted dirt; so at the edge, where the ratio is 1, there is no seam.
    null if the old field is not there (then the round-1 dirt material is used) */
@@ -234,10 +247,10 @@ export function buildMound(ctx){const M=MOUND,G=new THREE.Group();G.name='mound'
   const rosin=rosinBag();rosin.position.set(M.ROSIN[0],moundY(M.ROSIN[0],M.ROSIN[1])-.004,M.ROSIN[1]);rosin.rotation.y=M.ROSIN[2];G.add(rosin);
   for(const bx of M.BOX){const D=decalMaps(bx),bd=dr&&boxDrapeMat(ctx,D),pl=bd?boxPlane(D):new THREE.PlaneGeometry(D.w,D.h).rotateX(-Math.PI/2);
     const m=bd||keepBehind(new THREE.MeshStandardNodeMaterial({map:D.alb,alphaMap:D.alpha,normalMap:D.nm,roughness:.96,metalness:0,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
-    const d=new THREE.Mesh(pl,m);d.position.set(D.cx,.002,D.cz);d.receiveShadow=true;d.renderOrder=1;d.name='mound:box';G.add(d);
+    const d=new THREE.Mesh(pl,m);d.position.set(D.cx,M.BOX_Y,D.cz);d.receiveShadow=true;d.renderOrder=1;d.name='mound:box';G.add(d);
     const pw=keepBehind(new THREE.MeshStandardNodeMaterial({color:0xf2efe6,alphaMap:powderTex(bx),roughness:1,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
-    const p=new THREE.Mesh(new THREE.PlaneGeometry(D.w,D.h).rotateX(-Math.PI/2),pw);p.position.set(D.cx,.003,D.cz);p.renderOrder=2;p.name='mound:powder';G.add(p)}
-  const chalk=new THREE.Mesh(chalkGeo(lcg(2151)),new THREE.MeshStandardMaterial({color:0xf4f1ea,roughness:.98,metalness:0}));chalk.receiveShadow=true;chalk.name='mound:chalk';G.add(chalk);
+    const p=new THREE.Mesh(new THREE.PlaneGeometry(D.w,D.h).rotateX(-Math.PI/2),pw);p.position.set(D.cx,M.POWDER_Y,D.cz);p.renderOrder=2;p.name='mound:powder';G.add(p)}
+  const chalk=new THREE.Mesh(chalkGeo(),new THREE.MeshStandardMaterial({color:0xf4f1ea,roughness:.98,metalness:0,polygonOffset:true,polygonOffsetFactor:-3.5,polygonOffsetUnits:-3.5}));/* #1668: flat, over the decal (-2) and the powder (-3) at any eye height */chalk.receiveShadow=true;chalk.name='mound:chalk';G.add(chalk);
   return G}
 
 /* slot descriptor (render/props/index.js, slot rule #237): the mound and the boxes were paint on the field map, which stays underneath, so there are no old meshes to hide */

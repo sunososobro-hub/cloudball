@@ -1,7 +1,8 @@
 /* #1633 part 1: the 今晚 / 上一場 / 成長 summary of 「我的」 (ui/site/me_summary.js). Runs `summaryOf` on fixtures and on the published guild night
- * files, and the real `view` for where the tiles sit. Usage: node tests/me_summary.check.mjs */
+ * files, and the real `view` for where the tiles sit. Part 2: the browser copy of the 球團 and the same tiles on the 首頁. Usage: node tests/me_summary.check.mjs */
 import { readFileSync, readdirSync } from 'node:fs';
-import { summaryOf, summaryHtml, KICKOFF_TEXT, SUM_LABEL, OVR_LO, OVR_HI } from '../ui/site/me_summary.js';
+import { summaryOf, summaryHtml, KICKOFF_TEXT, SUM_LABEL, OVR_LO, OVR_HI, GUILD_COPY_KEY, packGuild, readGuild } from '../ui/site/me_summary.js';
+import { view as homeView, MY_PLAYER } from '../ui/site/home.js';
 import { view, MORE_LABEL } from '../ui/site/me.js';
 import { FRIENDLY_HREF } from '../ui/friendly_cta.js';
 import { LIFT_MAX } from '../league/training.js';
@@ -90,6 +91,26 @@ if (KICKOFF_TEXT !== '20:00') bad(`kickoff reads 20:00 Taipei, got ${KICKOFF_TEX
   if (!(at > h.indexOf(`href="${FRIENDLY_HREF}"`) && at < h.indexOf(`<summary>${MORE_LABEL}</summary>`))) bad('view: the summary sits between 打友誼賽 and 細節');
   if (view(d, 'nobody').includes('me-sum') || view(d, '').includes('me-sum')) bad('view: no player, no summary');
   if (summaryOf(d, 'nobody') !== null || summaryHtml(d, null) !== '') bad('no player: null and an empty string'); }
+/* #1633 part 2: the browser copy of the 球團 (kept by 我的, read by the 首頁): a round trip for the same player only; nothing kept without a 球團 or a player */
+{ const text = packGuild({ ...G, lead: true, members: [{ me: true }] }, 'me');
+  same(readGuild(text, 'me'), { id: G.id, name: G.name, lead: true }, 'guild copy: round trip keeps id, name and lead only');
+  same(JSON.parse(text).pid, 'me', 'guild copy: kept for his player id');
+  same([readGuild(text, 'other'), readGuild(text, ''), readGuild(text, null)], [null, null, null], 'guild copy: another player or no player reads nothing');
+  same([packGuild(G, ''), packGuild(G, null), packGuild(null, 'me'), packGuild({ id: '', name: 'x' }, 'me'), packGuild({ id: 'g1' }, 'me')], ['', '', '', '', ''], 'guild copy: nothing to keep packs to an empty text');
+  same(['', null, '{', '[]', '7', '{"id":"g1","pid":"me"}', '{"id":7,"name":"x","pid":"me"}'].map(t => readGuild(t, 'me')), [null, null, null, null, null, null, null], 'guild copy: broken text reads nothing');
+  same(readGuild(packGuild(G, 36), '36'), { id: G.id, name: G.name, lead: false }, 'guild copy: a numeric id matches its text');
+  if (!/^cloudball\./.test(GUILD_COPY_KEY)) bad('guild copy: the key is in the site namespace'); }
+/* the 首頁: a visitor with a player gets the same tiles, once, inside the 我的球員 strip; with the copy read back the pairing names his 球團; no player = none */
+{ const base = { players: players(), teams: [], games: [], today: TODAY, lock, nights: [night('2026-12-12', [2, 5])] };
+  const d = { ...base, myGuild: readGuild(packGuild(G, 'me'), 'me') }, h = homeView(d, 'me'), from = h.indexOf(`aria-label="${MY_PLAYER}"`), at = h.indexOf('class="me-sum"');
+  if (h.split('class="me-sum"').length !== 2) bad('home: exactly one summary');
+  if (!(from >= 0 && at > from && at < h.indexOf('</section>', at) && h.indexOf('</section>', from) > at)) bad('home: the summary sits inside the 我的球員 strip');
+  if (!h.includes(summaryHtml(d, summaryOf(d, 'me')))) bad('home: the tiles are the ones 我的 draws');
+  if (!h.includes(`${G.name} <i>@</i> 紅雀團`) || !h.includes('2 : 5')) bad('home: tonight\'s pairing and the last score are drawn from the copy');
+  /* no copy yet (我的 never opened): the seat still reads 20:00 and never guesses the opponent */
+  const cold = homeView(base, 'me');
+  if (!cold.includes(KICKOFF_TEXT) || !cold.includes(SUM_LABEL.wait) || cold.includes('紅雀團')) bad('home without a copy: kickoff time, no guessed opponent');
+  if (homeView(d, '').includes('me-sum') || homeView(d, 'nobody').includes('me-sum')) bad('home: no player, no summary'); }
 /* names are escaped */
 { const d = { players: players(), myGuild: { id: 'g1', name: '<b>x</b>' }, today: TODAY };
   if (summaryHtml(d, summaryOf(d, 'me')).includes('<b>x</b>')) bad('a guild name is escaped'); }

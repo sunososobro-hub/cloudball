@@ -1,4 +1,4 @@
-/* #1678 part 2: the jersey torso of the shipped pack (assets/players.b64.txt after assets/tools/garment_pass.py) is a loose garment on every
+/* #1678 parts 2 + 3: the pant legs (part 3) follow the same rule as the jersey torso: a straight fall with a pouch over the hem. The jersey torso of the shipped pack (assets/players.b64.txt after assets/tools/garment_pass.py) is a loose garment on every
  * build: it falls from the chest instead of following the waist, it blouses over the belt, its seam with the belt did not open, and left
  * and right still match. Reads the pack the way players.js does (base + build offsets). */
 import {readFileSync} from 'node:fs';
@@ -10,7 +10,7 @@ const H=JSON.parse(raw.toString('utf8',8,8+hl)),n=H.n;let o=8+hl;
 const take=(T,len)=>{const a=new T(raw.buffer.slice(raw.byteOffset+o,raw.byteOffset+o+len*T.BYTES_PER_ELEMENT));o+=len*T.BYTES_PER_ELEMENT;return a};
 const Pq=take(Uint16Array,n*3),Dl={};for(const k of H.kinds.slice(1))Dl[k]=take(Int16Array,n*3);
 const JI=take(Uint8Array,n*4),WQ=take(Uint8Array,n*4),IX=take(Uint16Array,H.ni);
-if(!H.garment||H.garment.v!==1)bad.push('pack header has no `garment` v1: players.b64.txt was rebuilt without assets/tools/garment_pass.py (run it, then kit_ao.py)');
+if(!H.garment||H.garment.v!==2)bad.push('pack header has no `garment` v2: players.b64.txt was rebuilt without assets/tools/garment_pass.py (run it, then kit_ao.py)');
 /* Torso piece as the tool cuts it: jersey vertices whose strongest old-16 bone group is spine or pelvis */
 const grp=(H.groups.find(g=>g[2]==='jersey')||[0,0]),jer=new Uint8Array(n),other=new Uint8Array(n);
 for(const [st,c,nm] of H.groups)for(let k=st;k<st+c;k++)(nm==='jersey'?jer:other)[IX[k]]=1;
@@ -44,5 +44,24 @@ for(const kind of H.kinds){
   const sp=a=>Math.max(...a.map(p=>p[1]))-Math.min(...a.map(p=>p[1]));if(sp(rf)>.02||sp(rb)>.02)bad.push(`${tag} belt-line seam is ragged (${(1000*sp(rf)).toFixed(0)} / ${(1000*sp(rb)).toFixed(0)} mm of height in front / behind)`);
   stats.push(`${kind} taper ${(1000*(hc-hw)).toFixed(0)} mm, blouse ${(1000*fr).toFixed(0)}/${(1000*bk).toFixed(0)} mm`);
 }
+/* Part 3: each pant leg (pants vertices whose strongest old bone group is the thigh or the knee), radius around its thigh -> knee -> ankle line */
+const pan=new Uint8Array(n);for(const [st,c,nm] of H.groups)if(nm==='pants')for(let k=st;k<st+c;k++)pan[IX[k]]=1;
+const bi=b=>H.bones.indexOf(b),lerpAx=(s,y)=>{const th=J['th'+s],kn=J['kn'+s],ft=J['ft'+s],[a,b,t]=y>kn[1]?[kn,th,(y-kn[1])/(th[1]-kn[1])]:[ft,kn,(y-ft[1])/(kn[1]-ft[1])];return [a[0]+(b[0]-a[0])*t,a[2]+(b[2]-a[2])*t]};
+const legR={};
+for(const kind of H.kinds)for(const s of ['L','R']){
+  const P=i=>[0,1,2].map(k=>H.lo[k]+Pq[i*3+k]*H.ps[k]+(Dl[kind]?Dl[kind][i*3+k]*H.ds:0)),tag=`${kind} leg ${s}:`,leg=[];
+  for(let i=0;i<n;i++){if(!pan[i])continue;const w=new Float64Array(16);for(let k=0;k<4;k++)w[H.group[JI[i*4+k]]]+=WQ[i*4+k];let m=0;for(let k=1;k<16;k++)if(w[k]>w[m])m=k;if(m===bi('th'+s)||m===bi('kn'+s))leg.push(P(i))}
+  if(leg.length<400){bad.push(`${tag} pant leg has ${leg.length} vertices (expected about 465)`);continue}
+  const rad=p=>{const a=lerpAx(s,p[1]);return Math.hypot(p[0]-a[0],p[2]-a[1])},mx=(y0,y1)=>Math.max(...leg.filter(p=>p[1]>=y0&&p[1]<y1).map(rad));
+  const hem=Math.min(...leg.map(p=>p[1])),thigh=mx(.75,.85),knee=mx(.50,.56),seam=mx(hem,hem+.01),pouch=mx(hem+.02,hem+.06);
+  /* 1. Fall: the cloth is no narrower at the knee than 30 mm under the thigh (the body tapers about 40 mm there; a bell is out too) */
+  if(!(thigh-knee<.03))bad.push(`${tag} pants narrow from ${thigh.toFixed(3)} m at the thigh to ${knee.toFixed(3)} m at the knee (limit 30 mm): they follow the leg`);
+  if(!(knee-thigh<.01))bad.push(`${tag} pants are wider at the knee than at the thigh (${(1000*(knee-thigh)).toFixed(0)} mm)`);
+  /* 2. Pouch: 2-6 cm above the hem seam the cloth stands at least 12 mm outside the seam it is tucked into, and is no shelf (< 50 mm) */
+  if(!(pouch-seam>.012))bad.push(`${tag} pouch over the hem ${(1000*(pouch-seam)).toFixed(1)} mm (needs > 12)`);
+  if(pouch-seam>.05)bad.push(`${tag} pouch over the hem ${(1000*(pouch-seam)).toFixed(0)} mm: a shelf, not a break`);
+  legR[kind+s]=thigh;stats.push(`${kind}${s} legs taper ${(1000*(thigh-knee)).toFixed(0)} mm, hem pouch ${(1000*(pouch-seam)).toFixed(0)} mm`);
+}
+for(const kind of H.kinds)if(legR[kind+'L']!==undefined&&Math.abs(legR[kind+'L']-legR[kind+'R'])>.012)bad.push(`${kind}: left / right thigh radius differ by ${(1000*Math.abs(legR[kind+'L']-legR[kind+'R'])).toFixed(1)} mm`);
 if(bad.length){console.error('FAIL garment:\n- '+bad.join('\n- '));process.exit(1)}
 console.log('ok garment: '+stats.join('; '));

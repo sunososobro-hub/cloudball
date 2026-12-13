@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { combine, render } from '../ui/site-data.js';
 import { heroGame, heroHref, entryGate, HERO_SLOT } from '../league/hero_game.js';
-import { waitCard, gameLine, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
+import { waitCard, gameLine, demoLine, DEMO_DATE, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
 import { parseTrial, trialRecord } from '../league/trial_games.js';
 import { TEAMS } from '../league/teams.js';
 
@@ -68,6 +68,37 @@ if (waitCard(entryGate(made, '0-0', dateAt(made.start, 2))) || waitCard({ state:
 /* #1632: the line naming the game on the entry card and in the in-game tag */
 const pg = entryGate(made, '0-0', dateAt(made.start, 2)), gl = gameLine(pg, nameOf);
 if (gl !== `12/10 ${nameOf(ids[0])} VS ${nameOf(ids[1])}` || gameLine({ state: 'unknown' }, nameOf) !== '' || gameLine(null) !== '') bad(`gameLine: date + teams for a known game, '' otherwise (got ${JSON.stringify(gl)})`);
+
+/* #1632: the frozen demo under its own label: the recording's own teams and date, never a ticket game; '' without two teams */
+const opening = JSON.parse(readFileSync(path.join(ROOT, 'league/preseason/opening.json'), 'utf8'));
+const dl = demoLine(opening, nameOf), [oa, oh] = opening.teams;
+if (dl !== `示範賽 11/21 ${nameOf(oa)} VS ${nameOf(oh)}` || DEMO_DATE !== '11-21' || demoLine(null) !== '' || demoLine({ teams: ['x'] }) !== '') bad(`demoLine: '示範賽 11/21 <away> VS <home>' from opening.json (got ${JSON.stringify(dl)})`);
+if (!dl.includes('台北房貸帝雉') || !dl.includes('新竹爆肝貓頭鷹')) bad(`demoLine: the 11/21 demo is 台北房貸帝雉 VS 新竹爆肝貓頭鷹 (got ${JSON.stringify(dl)})`);
+/* the page's label block, run on a fake DOM: a bare play.html labels the entry card and the in-game tag; a waiting t= night keeps its card line;
+   a replay that loaded (OPENING replaced) or a 友誼賽 gets no demo label */
+{
+  const pageHtml = readFileSync(path.join(ROOT, 'play.html'), 'utf8');
+  const m = /\nif\(FROZEN&&window\.OPENING===FROZEN&&!window\.FRIENDLY\)\{[\s\S]*?\}catch\(e\)\{console\.warn\('demo label off',e\)\}\}\n/.exec(pageHtml);
+  if (!m || !pageHtml.includes('const FROZEN=window.OPENING;')) bad('play.html lost the #1632 demo label block');
+  else {
+    const W = await import('../ui/entry_wait.js'), T = await import('../league/teams.js');
+    const body = m[0].replace("await import('./ui/entry_wait.js')", 'W0').replace("await import('./league/teams.js')", 'T0');
+    const runBlock = async (opening, frozen, gate, friendly) => {
+      const els = {}; for (const id of ['introGame', 'gameTag', 'gameTagBr']) els[id] = { textContent: 'before', hidden: true };
+      const window = { OPENING: opening, FRIENDLY: friendly || null, ENTRY_GATE: Promise.resolve(gate) }, document = { getElementById: id => els[id] };
+      await new Function('window', 'document', 'FROZEN', 'W0', 'T0', 'console', `return (async()=>{${body}})()`)(window, document, frozen, W, T, console);
+      return els;
+    };
+    const fz = { teams: opening.teams }, bare = await runBlock(fz, fz, null);
+    if (bare.introGame.textContent !== dl || bare.introGame.hidden || bare.gameTag.textContent !== dl || bare.gameTag.hidden || bare.gameTagBr.hidden) bad('play.html: a bare play.html does not show the demo label on the entry card and the in-game tag');
+    const waiting = await runBlock(fz, fz, { state: 'tonight' });
+    if (waiting.introGame.textContent !== 'before' || waiting.gameTag.textContent !== dl) bad('play.html: a waiting night lost its card line or its in-game tag is not the demo');
+    const failed = await runBlock(fz, fz, { state: 'played' });
+    if (failed.introGame.textContent !== dl) bad('play.html: a t= replay that fell back to the demo still names the ticket game');
+    const loaded = await runBlock({ teams: opening.teams }, fz, { state: 'played' }), fr = await runBlock(fz, fz, null, {});
+    if (loaded.gameTag.textContent !== 'before' || fr.gameTag.textContent !== 'before') bad('play.html: a loaded replay or a 友誼賽 got the demo label');
+  }
+}
 
 /* the published file: every night's ticket and link agree, and the link's game is in trial_games.json with the same teams */
 const read = f => JSON.parse(readFileSync(path.join(ROOT, f), 'utf8'));
