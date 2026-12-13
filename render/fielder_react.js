@@ -31,3 +31,37 @@ export function reactAt(key, spot, land, u2, react, catchT) {
   const k = Math.sin(Math.PI * sat((u2 - react) / (catchT - react))) * a;
   return { dx: bx / d * k, dz: bz / d * k, face: [bx, bz] };
 }
+
+/* #1621 part 7: bystanders on a throw. The outfielder behind the base a fielder throws to backs the throw up (one rule table, BACKUP: the
+ * right fielder behind first, the centre fielder behind second, the left fielder behind third; home is the pitcher's, who has his own plays).
+ * Display only (rules 10, 12): from his first step (react) he runs toward a point BACKUP_BEHIND_M past the bag on the throw's line, is as
+ * far as he gets when the throw arrives (ta), watches the bag BACKUP_HOLD s more, then jogs back to his own spot before the frame ends (tEnd).
+ * game.js adds the offset on top of its walk to the next pitch's spot, so nobody's spot at a pickup, throw or cover changes.
+ *   backupPlan(spot, from, to, react, ta, tEnd) -> null | plan;  backupAt(plan, u2) -> null | { dx, dz, face: [x, z] }
+ *   from: the thrower's stand point, to: the cover's spot ([x, z]); times in seconds since contact */
+export const BACKUP = { 1: 'RF', 2: 'CF', 3: 'LF' };   /* base the throw goes to -> who backs it up */
+export const BACKUP_BEHIND_M = 12;   /* m past the bag on the throw's line (backups play 10-15 m deep, far enough to field a ball that gets by) */
+export const BACKUP_V = 6;           /* m/s top speed: a hard run, below the chase sprint (ball_path.js CH_VMAX 9) */
+export const BACKUP_AMP = 25;        /* m: farthest he goes out */
+export const BACKUP_HOLD = .5;       /* s he stays set after the throw arrives */
+const BK_PEAK = 1.5;                 /* top speed of a smoothstep leg = 1.5 x distance / duration */
+const smooth = x => { const k = sat(x); return k * k * (3 - 2 * k) };
+export const backupKey = base => BACKUP[base] || null;
+export function backupPoint(from, to) {
+  const dx = to[0] - from[0], dz = to[1] - from[1], d = Math.hypot(dx, dz);
+  return d > 1e-6 ? [to[0] + dx / d * BACKUP_BEHIND_M, to[1] + dz / d * BACKUP_BEHIND_M] : null;
+}
+export function backupPlan(spot, from, to, react, ta, tEnd) {
+  const B = spot && from && to && ta > react ? backupPoint(from, to) : null;
+  if (!B) return null;
+  const bx = B[0] - spot[0], bz = B[1] - spot[1], d = Math.hypot(bx, bz), t2 = ta + BACKUP_HOLD;
+  const a = Math.min(d, BACKUP_AMP, BACKUP_V * (ta - react) / BK_PEAK, BACKUP_V * (tEnd - t2) / BK_PEAK);
+  if (!(a >= REACT_MIN_M)) return null;
+  return { spot, to, ux: bx / d, uz: bz / d, a, d, t0: react, t1: ta, t2, t3: t2 + BK_PEAK * a / BACKUP_V };
+}
+export function backupAt(P, u2) {
+  if (!P || !(u2 > P.t0) || !(u2 < P.t3)) return null;
+  const k = P.a * (u2 < P.t1 ? smooth((u2 - P.t0) / (P.t1 - P.t0)) : u2 < P.t2 ? 1 : 1 - smooth((u2 - P.t2) / (P.t3 - P.t2)));
+  const x = P.spot[0] + P.ux * k, z = P.spot[1] + P.uz * k;
+  return { dx: P.ux * k, dz: P.uz * k, face: [P.to[0] - x, P.to[1] - z] };
+}
