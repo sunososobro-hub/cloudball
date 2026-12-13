@@ -335,7 +335,7 @@ const poster=(A,B)=>{for(const [id,T] of [['sideA',A],['sideB',B]]){
   const img=new Image();img.alt=T.name;img.draggable=false;
   img.onerror=()=>{img.remove();side.classList.add('nologo');mark.textContent=T.short};
   img.src=`assets/logos/${T.id}_512.webp`;mark.replaceChildren(img)}};
-poster(teamA,teamB);
+poster(teamA,teamB);window.POSTER=poster;/* #1632: the demo label block below repaints it when a replay falls back to the demo */
 /* #1632: a 熱身賽 link (t=<day>-<slot>, the 首頁 ticket's 進球場) names its own teams on the poster. A night that is not over yet gets no replay
    (no spoiler): the card says when it opens and offers last night's replay and the demo game (league/hero_game.js entryGate, ui/entry_wait.js).
    window.ENTRY_GATE resolves to the gate (null without t= or when season.json does not load: the replay loader does as before). */
@@ -395,10 +395,11 @@ const WAIT=window.BOOTWAIT,inTime=(p,what)=>WAIT?WAIT.deadline(p,WAIT.OPTIONAL_M
    at most HL_MAX_SEC), with a skip button. Rosters: the record's own (二軍 / 一軍 試跑 / ledger) or, on a 友誼賽, the page's ROSTERS the arrangement set. Not in the game: no clip, the replay starts as usual. */
 {const hid=new URLSearchParams(location.search).get('hl'),rec=window.TRIAL_GAME||window.FARM||window.LEDGER_GAME||window.NIGHT_GAME,fr=window.FRIENDLY;if(hid&&hid!=='1'&&window.OPENING){try{const M=await import('./render/pa_start.js'),ros=rec?rec.opts&&rec.opts.rosters:fr?window.ENGINE.ROSTERS:null,tm=rec?rec.teams:fr?[fr.away,fr.home]:null,segs=ros?M.paClipSegments(window.OPENING.game,ros,hid,tm):[];if(segs.length)window.HL_CLIP=segs}catch(e){console.warn('他的精華 off',e)}}}
 /* #1632: the frozen demo is what plays (a bare play.html, or a replay link whose load failed and fell back): the poster, the entry card and the
-   in-game tag name it under its own label (ui/entry_wait.js demoLine). A night still waiting keeps its card line; only the in-game tag changes. */
+   in-game tag name it under its own label (ui/entry_wait.js demoLine). A night still waiting keeps its card line and poster; only the in-game tag changes. */
 if(FROZEN&&window.OPENING===FROZEN&&!window.FRIENDLY){try{const W=await import('./ui/entry_wait.js'),{TEAMS:LT}=await import('./league/teams.js'),by=id=>LT.find(T=>T.id===id),
     line=W.demoLine(FROZEN,id=>(by(id)||{}).name||id),gate=await window.ENTRY_GATE,wait=!!(gate&&(gate.state==='tonight'||gate.state==='later'));
-  if(line)for(const id of wait?['gameTag','gameTagBr']:['introGame','gameTag','gameTagBr']){const el=document.getElementById(id);if(id!=='gameTagBr')el.textContent=line;el.hidden=false}}catch(e){console.warn('demo label off',e)}}
+  if(line)for(const id of wait?['gameTag','gameTagBr']:['introGame','gameTag','gameTagBr']){const el=document.getElementById(id);if(id!=='gameTagBr')el.textContent=line;el.hidden=false}
+  {const t=FROZEN.teams||[],A=by(t[0]),H=by(t[1]);if(!wait&&A&&H&&window.POSTER)window.POSTER(A,H)}/* the poster names the demo too, not the replay that failed */}catch(e){console.warn('demo label off',e)}}
 window.COMMENTARY=await pComm.catch(halt);window.COMMENTARY_BANK=await pBank;window.HIGHLIGHTS=await pHl;
 await load('render/game.js').catch(halt);B.mark('game');
 /* #125: the park is compiled and drawn behind the poster before the buttons wake up, so pressing enter never lands on a frozen tab */
