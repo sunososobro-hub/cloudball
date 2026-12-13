@@ -85,7 +85,7 @@ if (!dl.includes('台北房貸帝雉') || !dl.includes('新竹爆肝貓頭鷹'))
     const body = m[0].replace("await import('./ui/entry_wait.js')", 'W0').replace("await import('./league/teams.js')", 'T0');
     const runBlock = async (opening, frozen, gate, friendly) => {
       const els = {}; for (const id of ['introGame', 'gameTag', 'gameTagBr']) els[id] = { textContent: 'before', hidden: true };
-      const window = { OPENING: opening, FRIENDLY: friendly || null, ENTRY_GATE: Promise.resolve(gate) }, document = { getElementById: id => els[id] };
+      const window = { OPENING: opening, FRIENDLY: friendly || null, ENTRY_GATE: Promise.resolve(gate), POSTER: (A, H) => { els.poster = [A.id, H.id] } }, document = { getElementById: id => els[id] };
       await new Function('window', 'document', 'FROZEN', 'W0', 'T0', 'console', `return (async()=>{${body}})()`)(window, document, frozen, W, T, console);
       return els;
     };
@@ -95,7 +95,12 @@ if (!dl.includes('台北房貸帝雉') || !dl.includes('新竹爆肝貓頭鷹'))
     if (waiting.introGame.textContent !== 'before' || waiting.gameTag.textContent !== dl) bad('play.html: a waiting night lost its card line or its in-game tag is not the demo');
     const failed = await runBlock(fz, fz, { state: 'played' });
     if (failed.introGame.textContent !== dl) bad('play.html: a t= replay that fell back to the demo still names the ticket game');
+    /* the poster (logos + names) names the demo after a fallback, a bare play.html too; a waiting night keeps tonight's poster with its card */
+    const pz = JSON.stringify(opening.teams);
+    if (JSON.stringify(failed.poster) !== pz || JSON.stringify(bare.poster) !== pz) bad(`play.html: a replay that fell back to the demo keeps the failed game's poster (got ${JSON.stringify(failed.poster)})`);
+    if (waiting.poster) bad('play.html: a waiting night lost its own poster to the demo');
     const loaded = await runBlock({ teams: opening.teams }, fz, { state: 'played' }), fr = await runBlock(fz, fz, null, {});
+    if (loaded.poster || fr.poster) bad('play.html: a loaded replay or a 友誼賽 got the demo poster');
     if (loaded.gameTag.textContent !== 'before' || fr.gameTag.textContent !== 'before') bad('play.html: a loaded replay or a 友誼賽 got the demo label');
   }
 }
