@@ -112,6 +112,7 @@ for (const role of Object.keys(ATTN_ROLE)) {
   if (!(turned / n > .15)) b(`only ${turned} of ${n} cards change view for a ball in the right-field corner`);
   const game = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8'), cards = readFileSync(new URL('../render/park_looks/crowd_cards.js', import.meta.url), 'utf8');
   if (!/attnM\.attentionAt\(e,u-attnM\.ATTN_ROLE\.fan\.delay\)/.test(game) || !/OFF\.has\('attn'\)/.test(game)) b('game.js does not feed the crowd cards the attention point (or lost ?off=attn)');
+  if (!/gazeOne\(ump,'umpire'/.test(game) || !/gazeOne\(odDeck,'ondeck'/.test(game) || !/for\(const k of\['P','C'\]\)/.test(game)) b('game.js gazeTick lost the battery / plate umpire / on-deck batter (part 3)');
   if (!/face \? face\(/.test(cards)) b('crowd_cards.js update() ignores the face function'); }
 
 /* ---- jointed figures (part 2) ---- */
@@ -124,6 +125,7 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
   let last = 0; for (let d = 0; d <= 6; d += .1) { const w = gazeWeight(0, 0, [d, 1, 0]); if (w < last - 1e-12 || w < 0 || w > 1) b('gazeWeight is not a 0..1 ramp over distance'); last = w; }
   /* the figures game.js gazeTick turns, at their posts: seven fielders (not the battery), three base umpires, two base coaches, one man at each dugout rail (no feet) */
   const men = [...FIELDER_KEYS.filter(k => k !== 'P' && k !== 'C').map(k => fig('fielder', FIELD_HOME[k][0], FIELD_HOME[k][1])), ...others.slice(1),
+    ['fielder', FIELD_HOME.P[0], FIELD_HOME.P[1], Math.PI, true], ['fielder', FIELD_HOME.C[0], FIELD_HOME.C[1], 0, true], ['umpire', .3, 2.6, Math.PI, true], ['ondeck', 11.3, 1.2, Math.atan2(-11.3, -1.2), true],
     ['dugout', 16, 9, Math.atan2(-16, -29), false], ['dugout', -16, 9, Math.atan2(16, -29), false]].map(m => ({ role: m[0], x: m[1], z: m[2], yaw: m[3], feet: m[4] !== false, G: null }));
   let steps = 0;
   for (const e of ev) {

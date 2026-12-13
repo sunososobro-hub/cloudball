@@ -3,7 +3,7 @@
  * and no jump; no scorer, no clap; pure in time; game.js builds the rail. static.mjs runs this file. Usage: node tests/rail.check.mjs */
 import { readFileSync } from 'node:fs';
 import { simGame } from '../engine/index.js';
-import { RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt } from '../render/rail.js';
+import { RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, railSlot, scoreTimes, clapAt, handsAt } from '../render/rail.js';
 const bad = [], B = m => { if (bad.length < 30) bad.push(m); };
 const dugout = t => [(t === 0 ? 1 : -1) * 26, -6];
 for (const t of [0, 1]) for (let i = 0; i < RAIL_N; i++) {
@@ -14,19 +14,6 @@ for (const t of [0, 1]) for (let i = 0; i < RAIL_N; i++) {
   if (Math.abs(Math.hypot(s.fx, s.fz) - 1) > 1e-9) B('facing not a unit vector');
 
 }
-/* #1676 part 3: one manager per dugout, at the plate end of the rail: inside the footprint, in front of the room's opening, clear of every bench slot */
-for (const t of [0, 1]) {
-  const d = dugout(t), m = mgrSlot(d), th = Math.sign(d[0]) * Math.PI / 4;
-  const lx = (m.x - d[0]) * Math.cos(th) - (m.z - d[1]) * Math.sin(th), lz = (m.x - d[0]) * Math.sin(th) + (m.z - d[1]) * Math.cos(th);
-  if (Math.abs(lx - MGR_X) > 1e-9 || Math.abs(lz - RAIL_Z) > 1e-9) B(`team ${t} manager: not at the rail (${lx}, ${lz})`);
-  if (!(MGR_X > Math.max(...RAIL_X) + 1) || MGR_X > 14 / 2 - 2 - .2) B('manager slot is not at the plate end of the rail, clear of the bench and the opening');
-  for (let i = 0; i < RAIL_N; i++) { const b = railSlot(d, i); if (Math.hypot(b.x - m.x, b.z - m.z) < 1) B(`team ${t} manager stands on bench slot ${i}`) }
-  if (Math.abs(Math.hypot(m.fx, m.fz) - 1) > 1e-9) B('manager facing not a unit vector');
-}
-{ const st = readFileSync(new URL('../league/staff.js', import.meta.url), 'utf8'), g = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
-  const teams = [...new Set([...st.matchAll(/id: "(\w+)-manager"/g)].map(x => x[1]))];
-  if (teams.length < 2) B('staff.js has fewer than two managers');
-  if (!/dugMgr=\[0,1\]\.map/.test(g) || !/-manager`/.test(g) || !/mgrSlot\(dugout\(t\)\)/.test(g)) B('game.js does not stand one manager per dugout at mgrSlot'); }
 let scorers = 0, claps = 0, quiet = 0;
 for (let seed = 1; seed <= 20; seed++) for (const e of simGame(seed, {}, {}).ev) {
   const arr = scoreTimes(e);

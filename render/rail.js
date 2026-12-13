@@ -14,17 +14,12 @@ export const RAIL_RAMP = .3;           /* s from idle to full clap and back */
 export const RAIL_LEAN = [.2, .5, .3]; /* hands of a leaning player: out on the rail */
 export const RAIL_TOGETHER = [.04, .62, .38], RAIL_APART = [.4, .62, .3];
 
-/* slot at local x lx of dugout point [dx, dz] (turn rotY = sign(dx) * PI/4): {x, z (world), fx, fz (facing the field), lean} */
-function slotAt(dug, lx, lean) {
-  const th = Math.sign(dug[0] || -1) * Math.PI / 4, lz = RAIL_Z;
+/* slot i of dugout point [dx, dz] (turn rotY = sign(dx) * PI/4): {x, z (world), fx, fz (facing the field), lean (idle: arms on the rail)} */
+export function railSlot(dug, i) {
+  const th = Math.sign(dug[0] || -1) * Math.PI / 4, lx = RAIL_X[i % RAIL_X.length], lz = RAIL_Z;
   return { x: dug[0] + lx * Math.cos(th) + lz * Math.sin(th), z: dug[1] - lx * Math.sin(th) + lz * Math.cos(th),
-    fx: -Math.sin(th), fz: -Math.cos(th), lean };
+    fx: -Math.sin(th), fz: -Math.cos(th), lean: i % 2 === 0 };
 }
-/* slot i of dugout point [dx, dz]: {x, z (world), fx, fz (facing the field), lean (idle: arms on the rail)} */
-export function railSlot(dug, i) { return slotAt(dug, RAIL_X[i % RAIL_X.length], i % 2 === 0); }
-/* #1676 part 3: the manager (總教練) stands at the home-plate end of the rail, next to the steps, leaning on the rail; he claps with the bench */
-export const MGR_X = 3.2;              /* m along the dugout: past the last bench slot (RAIL_X 1.2), clear of the opening (starts at 5) */
-export function mgrSlot(dug) { return slotAt(dug, MGR_X, true); }
 /* arrival times (s since the event start) of the runners who score in event e (a P event with moves to base 4) */
 export function scoreTimes(e) {
   if (!e || e.k !== 'P') return [];

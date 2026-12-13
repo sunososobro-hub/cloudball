@@ -100,7 +100,7 @@ export function cardCrowd(A, phone, opts = {}) {
   const W = attribute('sway', 'vec2'), lean = sin(time.mul(W.x).add(W.y)).mul(IMP_SWAY).mul(K.y.add(IMP_FOOT).div(cardSpan()[1]));
   mat.positionNode = P.add(vec3(d.y, 0, d.x.negate()).mul(K.x.add(lean))).add(vec3(0, 1, 0).mul(K.y));   /* right = up x toward-camera */
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = false; mesh.visible = false;
-  let last = -1e9, count = n, exS = 0;
+  let last = -1e9, count = n, exS = [0, 0], side = opts.side ? Uint8Array.from(opts.side) : new Uint8Array(n);   /* #1674 part 5: eased excitement per side; side[i] = the fan's team slot */
   return {
     mesh,
     setAtlas({ color, mask }) {
@@ -115,9 +115,12 @@ export function cardCrowd(A, phone, opts = {}) {
     /* draw only the first k fans (play.html quality tiers draw a prefix of its shuffled fan list) */
     setCount(k) { count = Math.max(0, Math.min(n, k)); geo.setDrawRange(0, count * 6); last = -1e9; },
     /* face (#1620): optional (x, z, yaw) -> the yaw the fan shows now (render/attention.js gazeYaw: turned toward the play inside the seat limit); none = the seat's own yaw */
+    /* setSide: the team slot per fan, same order as A (the seats' teams change when the park recolours) */
+    setSide(s) { side = Uint8Array.from(s); },
+    /* ex: one number for both sides, or [side 0, side 1] (render/crowd_react.js) */
     update(cx, cz, t, ex = 0, face = null) {
-      if (t - last < CELL_DT) return; exS = last < -1e8 ? easeExcite(exS, ex, 0) : easeExcite(exS, ex, Math.min(t - last, 1)); last = t;
-      for (let i = 0; i < count; i++) { const [u0, v0, vw] = fanCell(V[i], A[i * 6], A[i * 6 + 2], face ? face(A[i * 6], A[i * 6 + 2], A[i * 6 + 3]) : A[i * 6 + 3], cx, cz, exS, views[i]); views[i] = vw; for (let k = 0; k < 4; k++) cell.set([u0, v0], i * 8 + k * 2); }
+      if (t - last < CELL_DT) return; const to = Array.isArray(ex) ? ex : [ex, ex], dt = last < -1e8 ? 0 : Math.min(t - last, 1); exS = [easeExcite(exS[0], to[0], dt), easeExcite(exS[1], to[1], dt)]; last = t;
+      for (let i = 0; i < count; i++) { const [u0, v0, vw] = fanCell(V[i], A[i * 6], A[i * 6 + 2], face ? face(A[i * 6], A[i * 6 + 2], A[i * 6 + 3]) : A[i * 6 + 3], cx, cz, exS[side[i]], views[i]); views[i] = vw; for (let k = 0; k < 4; k++) cell.set([u0, v0], i * 8 + k * 2); }
       cellAttr.needsUpdate = true;
     }
   };
