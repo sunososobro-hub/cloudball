@@ -281,6 +281,11 @@ const FREE = pid => 'free:' + pid;        /* players.agent_id of a released play
 /* #564: a created player grows lazily. `ratings` in the row stay his creation ratings (the replay base); each read advances them by
  * one training day per whole day since created_at (league/growth.js, seeded from his id and the day, so the same day is the same numbers).
  * player.ckpt = { day, abil } is a checkpoint written back at most every CKPT_EVERY days; it never leaves the server. 系統 fillers do not grow but their age follows the same clock (#1035). */
+/* #1635: the stored `ovr` (and the a_<key> sort columns) is what every reader that does not grow a row shows and plays: the guild member list, the batting
+ * order, the 友誼賽 link and the nightly export (functions/lib/guild.js). It used to move only with a checkpoint (every CKPT_EVERY days), so the card (grown
+ * on each read) and the guild row of one player were two numbers. followOf = the small write that brings the columns to the grown view whenever a read
+ * finds them behind and no checkpoint is due; guarded on the old value, so a concurrent reader writes nothing. A row read without `ovr` writes nothing. */
+const followOf = (r, view) => (Number.isFinite(r.ovr) && view.ratings.ovr !== r.ovr ? { pid: r.pid, ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: r.ovr, follow: true } : null);
 const grow = (r, now, played = null) => {
   const player = JSON.parse(r.player), ratings = JSON.parse(r.ratings);
   const days = Math.max(0, Math.floor((now - r.created_at) / DAY_MS));
@@ -290,7 +295,7 @@ const grow = (r, now, played = null) => {
      * lazy replay and checkpoint as a created player (at most CKPT_EVERY days of replay per read). */
     const ckpt = player.ckpt || null, s = growTo({ ...player, train: npcSplit({ split: player.train }) }, ratings, days, ckpt);
     const view = viewOf(player, ratings, s), { ckpt: hidden, rollSeed: secret, exp: hiddenExp, ...shown } = view.player;
-    const save = s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...player, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null, mint: false } : null;
+    const save = s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...player, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null, mint: false } : followOf(r, view);
     return { player: shown, ratings: view.ratings, save };
   }
   if (!player.train) return { player, ratings, save: null };
@@ -302,15 +307,26 @@ const grow = (r, now, played = null) => {
   const ckpt = minted === null ? player.ckpt || null : null, s = growTo(played && Object.keys(played).length ? withExperience(pl, played) : pl, base, Math.max(0, Math.floor((now - r.created_at) / DAY_MS)), ckpt);
   const view = viewOf(pl, ratings, s), { ckpt: hidden, rollSeed: secret, exp: hiddenExp, ...shown } = view.player;   /* #1061 part 5: exp is computed per read from the real lines, never stored or shown */
   /* write back: the day count moved CKPT_EVERY past the stored checkpoint (or a secret was just minted); ovr (the sort column) follows */
-  const save = minted !== null || s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...pl, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null, mint: minted !== null } : null;
+  const save = minted !== null || s.day - (ckpt ? ckpt.day : 0) >= CKPT_EVERY ? { pid: r.pid, player: JSON.stringify({ ...pl, ckpt: checkpointOf(s) }), ovr: view.ratings.ovr, abils: abilsOf(view.ratings), was: ckpt ? ckpt.day : null, mint: minted !== null } : followOf(r, view);
   return { player: shown, ratings: view.ratings, save };
 };
 /* #807: only the reader that still sees the checkpoint day it grew from writes (`was` = that day, null = none yet); a concurrent reader finds it moved and writes nothing */
 export const growRow = grow;   /* #1061 part 5: for tests/experience_server.check.mjs */
-const saveStep = (db, x) => db.prepare(`UPDATE players SET player = ?2, ovr = ?3, ${ACOL_SET} WHERE pid = ?1 AND ${x.mint ? "json_extract(player, '$.rollSeed') IS NULL" : `json_extract(player, '$.ckpt.day') IS ?${ABILS.length + 4}`}`).bind(...(x.mint ? [x.pid, x.player, x.ovr, ...x.abils] : [x.pid, x.player, x.ovr, ...x.abils, x.was]));
+const saveStep = (db, x) => x.follow ? db.prepare(`UPDATE players SET ovr = ?3, ${ACOL_SET} WHERE pid = ?1 AND ovr = ?2`).bind(x.pid, x.was, x.ovr, ...x.abils) : db.prepare(`UPDATE players SET player = ?2, ovr = ?3, ${ACOL_SET} WHERE pid = ?1 AND ${x.mint ? "json_extract(player, '$.rollSeed') IS NULL" : `json_extract(player, '$.ckpt.day') IS ?${ABILS.length + 4}`}`).bind(...(x.mint ? [x.pid, x.player, x.ovr, ...x.abils] : [x.pid, x.player, x.ovr, ...x.abils, x.was]));
 const publicRow = (r, now = Date.now(), saves = [], played = null) => {
   const g = grow(r, now, played); if (g.save) saves.push(g.save);
   return { id: r.pid, name: r.name, kind: r.kind, ovr: g.ratings.ovr, player: g.player, ratings: g.ratings, created: r.created_at, free: !!r.free, ...(r.seated ? { seated: true } : {}) };   /* #1040: seated = a 系統 filler already signed by a guild */
+};
+
+/* #1635: bring one fan's stored overall to what his card shows right now (the same publicRow read as GET /api/player, the same 比賽經驗 map), before a
+ * reader of the column answers him: GET /api/guild calls it for the viewer, so his row in the member list, the batting order and the 友誼賽 link carry the
+ * number on his card. One row read; a write only on the day his overall moved. Returns that overall (null: no player). */
+export const followOvr = async (db, agentId, guildId, getJson, now = Date.now()) => {
+  const r = await db.prepare('SELECT pid, name, kind, ovr, player, ratings, created_at FROM players WHERE agent_id = ?1').bind(agentId).first();
+  if (!r) return null;
+  const saves = [], row = publicRow(r, now, saves, guildId ? await guildPlayed(guildId, r, getJson) : null);
+  if (saves.length) await db.batch(saves.map(x => saveStep(db, x)));
+  return row.ovr;
 };
 
 /* #628 part 2 / #807: the daily sweep of inactive fans. Every fan player whose agent made no keyed call for INACTIVE_DAYS (no row in agent_seen:
