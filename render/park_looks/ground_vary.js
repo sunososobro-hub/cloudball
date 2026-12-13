@@ -3,7 +3,7 @@
  * grassToneRaw (same hash, noise, constants; divided by GROUND_MEAN). `lod` = a uniform holding lodDist(1, fov), set per frame, so the
  * fine grain is zoom-aware (the telephoto centre-field pitch camera sees it on the mound and plate). */
 import { vec2, vec3, float, dot, smoothstep, distance, cameraPosition, positionWorld, Fn, fract, floor, mod, mix, min, max, abs, length, clamp, fwidth } from 'three/tsl';
-import { GROUND, GROUND_MEAN, HASH_P, FIELD_COL, STRIPE_M, STRIPE_Z0, DIAMOND_R, DIAMOND_Z, CHALK_HALF, BAGS, LIP } from './turf.js';
+import { GROUND, GROUND_MEAN, HASH_P, FIELD_COL, FIELD_COL_WAS, STRIPE_M, STRIPE_Z0, DIAMOND_R, DIAMOND_Z, CHALK_HALF, BAGS, LIP } from './turf.js';
 import { WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R } from './tour.js';
 
 const tH21 = Fn(([q]) => { const p = fract(mod(q, HASH_P).mul(vec2(123.34, 456.21))).toVar(); p.addAssign(dot(p, p.add(45.32))); return fract(p.x.mul(p.y)); });
@@ -46,8 +46,10 @@ const dirtAt = q => {   /* turf.js dirtIn: the infield skin, home, mound and bag
   for (const [bx, bz] of BAGS) d = max(d, circ(q, bx, bz, BAG_R));
   return d;
 };
+let PAINT = FIELD_COL;   /* #1618: the paint fieldCrisp draws with; game.js `?off=claytone` picks the one before it (call before fieldCrisp) */
+export const fieldPaint = was => { PAINT = was ? FIELD_COL_WAS : FIELD_COL; };
 export function fieldCrisp(p, map, lip = false) {
-  const C = FIELD_COL, ax = abs(p.x), r = length(p), off = p.y.negate().sub(ax).mul(Math.SQRT1_2), along = ax.sub(p.y).mul(Math.SQRT1_2);
+  const C = PAINT, ax = abs(p.x), r = length(p), off = p.y.negate().sub(ax).mul(Math.SQRT1_2), along = ax.sub(p.y).mul(Math.SQRT1_2);
   const dirt = dirtAt(p);
   /* #1619: q = where the eye's ray to p crosses the turf top (turf.js lipShift) */
   const sh = lip ? cameraPosition.xz.sub(p).mul(min(float(LIP.H).div(max(cameraPosition.y, LIP.EYE_MIN)), 1)) : null;
