@@ -1400,6 +1400,10 @@ function gazeOne(f,role,e,u,dt,jump,busy,feet,pts){if(!f.g.visible||!f.rig||!f.r
   R.hg.rotation.y+=sg*g.head;if(feet||!f.armsHeld)R.up.rotation.y+=sg*g.twist;f.g.rotation.y+=g.feet}
 function gazeTick(e,u,dt,jump){if(!attnM||!attnM.gazeFigure||!e||OFF.has('attn')||OFF.has('gaze'))return;const pts={},held=f=>f.armsHeld||!f.auto;
   for(const k of FIELDER_KEYS)if(k!=='P'&&k!=='C'){const f=fielders[k];gazeOne(f,'fielder',e,u,dt,jump,held(f),true,pts)}
+  /* part 3: the battery and the plate umpire. They work while the point is the pitch (set / pitch / mitt / back); once it is a batted ball, a hold or a throw they watch it
+     like the rest. The catcher and the plate umpire are crouched: head and twist only, never the feet. Their poses are reset every frame (resetPose, poseBattery). */
+  const ak=attnM.attentionAt(e,u).kind,work=ak==='set'||ak==='pitch'||ak==='mitt'||ak==='back';
+  gazeOne(fielders.P,'fielder',e,u,dt,jump,work||held(fielders.P),true,pts);gazeOne(fielders.C,'fielder',e,u,dt,jump,work||held(fielders.C),false,pts);gazeOne(ump,'umpire',e,u,dt,jump,work||ump.armsHeld,false,pts);
   for(const f of umpB)gazeOne(f,'umpire',e,u,dt,jump,held(f),true,pts);
   for(const f of coaches)gazeOne(f,'coach',e,u,dt,jump,held(f),true,pts);
   for(const t of railFigs)for(const f of t)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts)}

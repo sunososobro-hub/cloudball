@@ -124,22 +124,27 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
   let last = 0; for (let d = 0; d <= 6; d += .1) { const w = gazeWeight(0, 0, [d, 1, 0]); if (w < last - 1e-12 || w < 0 || w > 1) b('gazeWeight is not a 0..1 ramp over distance'); last = w; }
   /* the figures game.js gazeTick turns, at their posts: seven fielders (not the battery), three base umpires, two base coaches, one man at each dugout rail (no feet) */
   const men = [...FIELDER_KEYS.filter(k => k !== 'P' && k !== 'C').map(k => fig('fielder', FIELD_HOME[k][0], FIELD_HOME[k][1])), ...others.slice(1),
-    ['dugout', 16, 9, Math.atan2(-16, -29), false], ['dugout', -16, 9, Math.atan2(16, -29), false]].map(m => ({ role: m[0], x: m[1], z: m[2], yaw: m[3], feet: m[4] !== false, G: null }));
+    ['dugout', 16, 9, Math.atan2(-16, -29), false], ['dugout', -16, 9, Math.atan2(16, -29), false],
+    /* part 3: the pitcher (feet), the catcher and the plate umpire (crouched: no feet); they work, w 0, while the point is the pitch */
+    [...fig('fielder', FIELD_HOME.P[0], FIELD_HOME.P[1]), true, true], [...fig('fielder', FIELD_HOME.C[0], FIELD_HOME.C[1]), false, true], ['umpire', .3, 2.6, Math.PI, false, true]].map(m => ({ role: m[0], x: m[1], z: m[2], yaw: m[3], feet: m[4] !== false, work: !!m[5], G: null }));
+  const WORK = ['set', 'pitch', 'mitt', 'back']; let battery = 0;
   let steps = 0;
   for (const e of ev) {
     const span = Math.min(Number.isFinite(e.d) && e.d < 1e6 ? e.d : 5, SPAN), pts = {}, kinds = {};
     for (let u = 0; u < span; u += DT) {
       for (const r in ATTN_ROLE) { const a = attentionAt(e, u - ATTN_ROLE[r].delay); pts[r] = a.p; kinds[r] = a.kind; }
-      for (const m of men) { const L = ATTN_ROLE[m.role], p = pts[m.role], w = gazeWeight(m.x, m.z, p), c = m.G || { head: 0, torso: 0 }, g = gazeFigure(m.G, m.role, m.x, m.z, m.yaw, p, DT, w, m.feet), k = w > 0 ? 1 : ATTN_RELEASE_K;
+      for (const m of men) { const L = ATTN_ROLE[m.role], p = pts[m.role], w = m.work && WORK.includes(attentionAt(e, u).kind) ? 0 : gazeWeight(m.x, m.z, p), c = m.G || { head: 0, torso: 0 }, g = gazeFigure(m.G, m.role, m.x, m.z, m.yaw, p, DT, w, m.feet), k = w > 0 ? 1 : ATTN_RELEASE_K;
         steps++;
         if (Math.abs(g.head - c.head) > L.rate * DT * k + 1e-9 || Math.abs(g.torso - c.torso) > L.rate * ATTN_TORSO_RATE_K * DT * k + 1e-9) b(`${m.role} at ${m.x},${m.z}: turns faster than his rate at t ${(e.t + u).toFixed(2)}`);
         if (Math.abs(g.head) > L.head + 1e-9 || Math.abs(g.torso) > (m.feet ? L.torso : Math.min(L.torso, ATTN_TWIST)) + 1e-9) b(`${m.role}: outside his limits at t ${(e.t + u).toFixed(2)}`);
         if (Math.abs(g.twist) > ATTN_TWIST + 1e-9 || Math.abs(g.twist + g.feet - g.torso) > 1e-9 || (!m.feet && g.feet !== 0)) b(`${m.role}: twist + feet is not his torso turn`);
         if (!(e.k === 'P') && e.k !== undefined && kinds[m.role] !== 'dead') b(`frame ${e.k} has a live point`);
+        if (m.work && w > 0 && kinds[m.role] !== 'dead') battery++;
         m.G = g;
         if (w === 1 && m.feet && (kinds[m.role] === 'ball' || kinds[m.role] === 'throw')) face(m.role, Math.abs(wrapA(Math.atan2(p[0] - m.x, p[2] - m.z) - (m.yaw + g.head + g.torso))) < FACING); }
     }
   }
+  if (!(battery > 1000)) b('the battery and the plate umpire never watch a live ball: ' + battery + ' steps');
   if (steps < 1e5) b('the jointed figures were not played through the game: ' + steps + ' steps');
   for (const r of ['fielder', 'umpire', 'coach']) if (!facing[r] || !(facing[r][0] / facing[r][1] > .5)) b(`${r}: a full watcher faces the live ball only ${facing[r] ? (100 * facing[r][0] / facing[r][1]).toFixed(1) : 0}% of the time`);
   /* acting (w 0): the turn is given back, ATTN_RELEASE_K times faster than it was taken */
@@ -157,6 +162,7 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
     if (!(min > 2) || !(err < 1e-6)) b(`behind: swings round the front (least turn ${min.toFixed(2)} rad) or ends off the ball (${err.toFixed(3)} rad)`); }
   /* game.js wears it: after the poses of the frame, mirrored rigs the other way, ?off=gaze */
   const game = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
+  if (!/gazeOne\(fielders\.P,[^\n]*gazeOne\(fielders\.C,[^\n]*gazeOne\(ump,/.test(game)) b('game.js gazeTick does not turn the battery and the plate umpire');
   if (!/gazeTick\(e,u,dt,gzJump\)/.test(game) || !/OFF\.has\('gaze'\)/.test(game) || !/f\.mirrored\?-1:1/.test(game)) b('game.js does not run gazeTick after the poses (or lost ?off=gaze / the mirror sign)'); }
 
 /* #1621 part 4: the roll of a base hit is the ball path's own ballAt (hops + friction), not a straight line from the land point to the pickup */
