@@ -1,7 +1,7 @@
 /* #1633 part 1: the 今晚 / 上一場 / 成長 summary of 「我的」 (ui/site/me_summary.js). Runs `summaryOf` on fixtures and on the published guild night
  * files, and the real `view` for where the tiles sit. Part 2: the browser copy of the 球團 and the same tiles on the 首頁. Usage: node tests/me_summary.check.mjs */
 import { readFileSync, readdirSync } from 'node:fs';
-import { summaryOf, summaryHtml, KICKOFF_TEXT, SUM_LABEL, OVR_LO, OVR_HI, GUILD_COPY_KEY, packGuild, readGuild, TIER_SEEN_KEY, packTier, tierMove } from '../ui/site/me_summary.js';
+import { summaryOf, summaryHtml, KICKOFF_TEXT, SUM_LABEL, OVR_LO, OVR_HI, GUILD_COPY_KEY, packGuild, readGuild, TIER_SEEN_KEY, packTier, tierMove, guildLineSource } from '../ui/site/me_summary.js';
 import { view as homeView, MY_PLAYER } from '../ui/site/home.js';
 import { PLAYER_ID_KEY, guildOfAnswer, copyStep } from '../ui/guild_copy.js';
 import { MY_PLAYER_KEY } from '../ui/site/shared.js';
@@ -9,6 +9,8 @@ import { view, MORE_LABEL } from '../ui/site/me.js';
 import { FRIENDLY_HREF } from '../ui/friendly_cta.js';
 import { LIFT_MAX } from '../league/training.js';
 import { weakestAt } from '../league/callup.js';
+import { memberKey, shardUrl, nightLineText } from '../league/guild_lines.js';
+import { LINE_COLS, PIT_COLS } from '../league/guild_night.js';
 
 const problems = [], bad = m => problems.push(m);
 const same = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) bad(`${what}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); };
@@ -140,6 +142,26 @@ if (KICKOFF_TEXT !== '20:00') bad(`kickoff reads 20:00 Taipei, got ${KICKOFF_TEX
   same([packTier(P.me, ''), packTier({ tier: null }, 'me'), packTier(null, 'me')], ['', '', ''], 'tier copy: nothing to keep packs to an empty text');
   if (summaryHtml(d0, summaryOf(d0, 'me')).includes('ms-move')) bad('no event: no mark');
   if (!/^cloudball\./.test(TIER_SEEN_KEY)) bad('tier copy: the key is in the site namespace'); }
+/* #1633 part 5: 上一場 of a 球團 game carries his own line of that night, read from the season's line shard */
+{ const key = memberKey(G.id, '測試員'), nightN = { ...night('2026-12-12', [2, 5]), season: 3, night: 7 };
+  const d = { players: players(), myGuild: G, today: TODAY, lock, nights: [nightN] };
+  same(guildLineSource(d, 'me'), { url: shardUrl(3, key), key }, 'part 5: the shard to fetch is the season of the newest night');
+  same(guildLineSource({ ...d, myGuild: undefined }, 'me'), null, 'part 5: no 球團, nothing to fetch');
+  same(guildLineSource({ ...d, nights: [night('2026-12-12', [2, 5])] }, 'me'), null, 'part 5: a night file without season / night number, nothing to fetch');
+  same(guildLineSource({ ...d, nights: [] }, 'me'), null, 'part 5: no night, nothing to fetch');
+  const bat = [7, 5, 4, 2, 1, 0, 1, 1, 0, 0], pit = [7, 24, 18, 7, 1, 2];   /* [night, ...LINE_COLS], [night, ...PIT_COLS] */
+  if (bat.length !== LINE_COLS.length + 1 || pit.length !== PIT_COLS.length + 1) bad('part 5: the fixture rows follow the shard columns');
+  same(nightLineText({ [key]: [[6, 3, 3, 0, 0, 0, 0, 0, 0, 0], bat] }, key, 7), '4 打數 2 安打　全壘打 1　保送 1', 'part 5: a batter\'s line of that night only');
+  same(nightLineText({ [key]: [pit] }, key, 7), '6 局　面對 24 人　失 2 分　K 7　BB 1', 'part 5: a pitcher\'s line');
+  same(nightLineText({ [key]: [pit, bat] }, key, 7), '6 局　面對 24 人　失 2 分　K 7　BB 1　4 打數 2 安打　全壘打 1　保送 1', 'part 5: pitching first, then batting');
+  same(nightLineText({ [key]: [bat] }, key, 8), '', 'part 5: no row that night');
+  same(nightLineText(null, key, 7), '', 'part 5: no shard');
+  same(nightLineText({ [key]: [[7, 'x', 1, 1, 1, 1, 1, 1, 1, 1]] }, key, 7), '', 'part 5: a broken row is skipped');
+  const s = summaryOf({ ...d, guildShard: { [key]: [bat] } }, 'me');
+  same(s.last, { kind: 'guild', mine: 2, theirs: 5, win: false, date: '12/12', opp: '紅雀團', line: '4 打數 2 安打　全壘打 1　保送 1' }, 'part 5: 上一場 carries his line');
+  if (!summaryHtml(d, s).includes('<small>4 打數 2 安打')) bad('part 5: the tile draws his line');
+  same(summaryOf({ ...d, guildShard: {} }, 'me').last.line, undefined, 'part 5: the shard has no row of his: no line, the score still shows');
+  same(summaryOf({ ...d, guildShard: { [memberKey(G.id, '別人')]: [bat] } }, 'me').last.line, undefined, 'part 5: another member\'s row is never his'); }
 /* names are escaped */
 { const d = { players: players(), myGuild: { id: 'g1', name: '<b>x</b>' }, today: TODAY };
   if (summaryHtml(d, summaryOf(d, 'me')).includes('<b>x</b>')) bad('a guild name is escaped'); }

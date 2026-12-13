@@ -6,7 +6,7 @@ import { movesFrom, freeLeavers } from '../league/npc_leave.js';
 import { growRoster } from '../league/roster_growth.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
 import { SEEN_KEY, lastRoll, RELEASE_ASK } from './site/me.js';
-import { GUILD_COPY_KEY, packGuild, readGuild, TIER_SEEN_KEY, packTier } from './site/me_summary.js';
+import { GUILD_COPY_KEY, packGuild, readGuild, TIER_SEEN_KEY, packTier, guildLineSource } from './site/me_summary.js';
 import { guildOfAnswer } from './guild_copy.js';   /* #1633 part 4: one reading of the server's guild for 我的 and guild.html */
 import { LAST_PICK_KEY, stampBase } from './pick_end.js';
 import { CLIPS_KEY, readBook } from './roll_clip.js';
@@ -37,6 +37,7 @@ function draw() {
   if (onMe) { const s = stampBase(data.lastPick, mine, myId); if (s) { data.lastPick = s; store.save(LAST_PICK_KEY, JSON.stringify(s)); } }   /* #1449 part 9: his numbers at the first visit after the game */
   if (onMe) data.lastFriendly = readLast(store.load(LAST_FRIENDLY_KEY));   /* #1634 part 5: the newest 友誼賽 read back, for 上一場 */
   if (onMe) data.rollClips = readBook(store.load(CLIPS_KEY + myId));   /* #1299 part d2: this browser's kept 友誼賽 clips, for 看覺醒 */
+  if (onMe || onHome) { data.guildShard = guildShard; loadGuildLine(); }   /* #1633 part 5 */
   if (onMe || onHome) data.tierSeen = store.load(TIER_SEEN_KEY);   /* #1633 part 3: promoted / sent down shows once, against the tier last shown here */
   $('view').innerHTML = render(tab, data, myId, ...parts().slice(1));
   if (onMe || onHome) { const t = packTier(mine, myId); if (t) store.save(TIER_SEEN_KEY, t); }
@@ -44,6 +45,15 @@ function draw() {
   $('season').innerHTML = seasonLabel(data);
   const root = $('train-root'); /* #me/train (#429) */
   if (root && data.players[myId]) mountTrain(root, { doc: document, player: data.players[myId], players: data.players, id: myId, table: trainTable, ...store, go: url => { location.href = url; } });
+}
+/* #1633 part 5: his own line of the last 球團賽 for 上一場: the one static line shard of that night's season, fetched once per shard (no Functions call); no file = no line */
+let guildShard = null, lineAsked = '';
+async function loadGuildLine() {
+  const src = loaded && myId && data.players[myId] ? guildLineSource(data, myId) : null;
+  if (!src || lineAsked === src.url) return;
+  lineAsked = src.url;
+  const shard = await get(src.url);
+  if (shard && typeof shard === 'object') { guildShard = shard; if (tabOf() === 'me' || tabOf() === 'home') draw(); }
 }
 /* #1303 part 1: the account's guild for the 我的球員 doors (one role per account): GET /api/guild once, only when the 我的球員 tab is first drawn and the
  * browser holds a key. `data.myGuild` = { id, name, lead }; no key, no guild or no answer = absent (the doors stay as for a new account). */
