@@ -113,6 +113,7 @@ button:focus-visible{outline:2px solid #f2c230;outline-offset:2px}
 #tag{position:fixed;right:max(12px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 54px);font-size:12px;color:var(--muted);text-align:right;max-width:46vw}
 #note{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);padding:8px 14px;display:none;max-width:90vw;text-align:center}
 /* #1207 part 5: the 預測 end line of a guild 友誼賽 (ui/pick_end.js), shown once the scorebug says 終 */
+#endCard{position:fixed;left:50%;bottom:max(72px,calc(env(safe-area-inset-bottom) + 56px));transform:translateX(-50%);padding:10px 14px;width:min(92vw,420px);max-height:60vh;overflow:auto;z-index:21;font-size:14px}#endCard .fr-card{display:grid;gap:4px}#endCard p{margin:0}#endCard .fr-title{color:var(--muted);font-size:13px}#endCard .fr-score{display:flex;align-items:baseline;gap:10px}#endCard .fr-num{font:700 30px/1.1 'Barlow Condensed',sans-serif}#endCard .fr-verdict{font-weight:900;font-size:20px;color:#f2c230}#endCard .fr-replay{display:inline-flex;align-items:center;min-height:44px;color:#f2c230;font-weight:700}
 #pickEnd{position:fixed;left:50%;bottom:max(72px,calc(env(safe-area-inset-bottom) + 56px));transform:translateX(-50%);padding:8px 14px;max-width:min(90vw,520px);text-align:center;z-index:20}
 /* #1299 part c: 「看他的精華」 on a 友誼賽 once the scorebug says 終, only when the link names the visitor's own player and he has a play (render/pa_start.js clipSearch).
    #1449 part 4: id hlMine (it shared id hlEnd with the highlights end card's buttons, so game.js showed this link instead of 再看一次 / 看整場) */
@@ -158,7 +159,7 @@ body.studio #bug,body.studio #feed{display:none}#studio.fold .srow.x{display:non
 [hidden]{display:none!important}
 /* Development tools: shown on the dev site and localhost only (ui/site.js sets data-site; tests/site.check.mjs guards the list). */
 html[data-site="production"] .dev-only{display:none!important}
-body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,#pickEnd,#hlMine){visibility:hidden!important}
+body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,#pickEnd,#endCard,#hlMine){visibility:hidden!important}
 @media(max-width:700px){#vote{bottom:146px}#sb{flex-direction:column;gap:6px;right:max(12px,env(safe-area-inset-right))}.sit{border-left:0;padding-left:0;grid-template-columns:auto auto auto auto;grid-auto-flow:column}.sit .inn{grid-column:auto;grid-row:auto}.bases{grid-row:auto;grid-column:auto;width:38px;height:38px;transform:scale(.85)}
 #who{top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:auto;max-width:56vw;padding:6px 10px}#matchup{display:none}#pinfo{top:calc(max(12px,env(safe-area-inset-top)) + 214px);max-width:64vw}#feed{bottom:208px;max-width:calc(100vw - 24px);font-size:13px}#vr:disabled{display:none}#feed li:nth-child(n+3){display:none}#tag{display:none}button{font-size:14px;padding:0 10px}}
 #land{position:fixed;top:max(12px,env(safe-area-inset-top));right:calc(max(12px,env(safe-area-inset-right)) + 196px);z-index:6;display:none}
@@ -210,6 +211,7 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
 <div id="big"></div>
 <div id="note" class="panel"></div>
 <div id="pickEnd" class="panel" hidden></div>
+<div id="endCard" class="panel" hidden></div>
 <a id="hlMine" class="panel" hidden><span aria-hidden="true">▶</span>看他的精華</a>
 <div id="vote" class="panel" hidden></div>
 <button id="bugTag" aria-label="顯示記分板" hidden></button>
@@ -301,6 +303,16 @@ if(q.get('x')&&q.get('pk')){const M=await import('./ui/pick_end.js'),pick=M.pars
     if(line&&bin&&box){box.textContent=line;let kept=false,hlDone=false;const look=()=>{box.hidden=!M.resultShown(bin.textContent,hlDone);if(!kept&&!box.hidden){kept=true;try{localStorage.setItem(M.LAST_PICK_KEY,JSON.stringify(M.lastRecord(pick,score)))}catch(e){}}};new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});
       /* #1449 part 4 (F4): the highlights' end card also shows the result; any jump (再看一次, 看整場, the bar) hides it again until 終 */
       addEventListener('cloudball:hlend',()=>{hlDone=true;look()});addEventListener('cloudball:seek',()=>{hlDone=false;look()});look()}}}
+/* #1634 part 4: a guild 友誼賽 (`x=` + `m=`) ends in the same result card the guild page draws on return (ui/friendly_end.js, ui/friendly_log.js
+   resultCard; data = league/friendly_result.js friendlyResultAt(link) on the engine this page plays). It replaces the one #pickEnd line.
+   Shown at 終 or at the highlights' end card, hidden again by any jump (as #pickEnd). Display only (rule 10). */
+if(q.get('x')&&q.get('m')&&window.READY){await window.READY;const bin=document.getElementById('bin'),box=document.getElementById('endCard');
+  if(bin&&box&&window.FRIENDLY&&window.ENGINE){try{const [E,L,R,PL,D]=await Promise.all([import('./ui/friendly_end.js'),import('./ui/friendly_log.js'),import('./league/friendly_result.js'),import('./league/players.js'),import('./ui/day_key.js')]);
+    const stored=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(L.LOG_KEY))stored.push(localStorage.getItem(k))}}catch(e){}
+    const entry=E.endEntry(location.search,stored),a=entry&&await R.friendlyResultAt(location.search,{load:async()=>window.ENGINE,base:PL.ROSTERS});
+    if(a&&a.status==='ok'){box.replaceChildren(L.resultCard(document,E.endCard(entry,a.result,{today:D.dayKey()}),'play.html'+location.search));
+      let hlDone=false;const P=await import('./ui/pick_end.js'),look=()=>{const on=P.resultShown(bin.textContent,hlDone);box.hidden=!on;const pe=document.getElementById('pickEnd');if(on&&pe)pe.hidden=true};
+      new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});addEventListener('cloudball:hlend',()=>{hlDone=true;look()});addEventListener('cloudball:seek',()=>{hlDone=false;look()});look()}}catch(e){console.warn('result card off',e)}}}
 /* #1299 part c: the result card's 「看他的精華」. A 友誼賽 (`x=`) not already in a clip whose link names the visitor's own player (`o=` his own
    player, id `own`; a guild game: `me=` his member place, league/practice_guild.js memberSeatId): at 終 a link to the same page + `hl=<id>`
    (his plate appearances / batters faced, skip button). Hidden when he has no play in the game. Display only (rule 10). */
