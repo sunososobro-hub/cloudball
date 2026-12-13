@@ -39,7 +39,8 @@ const server=createServer(async(req,res)=>{
   try{const body=await readFile(file);res.writeHead(200,{'content-type':TYPES[path.extname(file).toLowerCase()]||'application/octet-stream'}).end(body)}catch(e){res.writeHead(404).end()}
 });
 await new Promise(r=>server.listen(PORT,'127.0.0.1',r));
-const ARGS=['--enable-unsafe-webgpu','--enable-features=Vulkan,WebGPU','--use-webgpu-adapter=swiftshader','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required'];
+/* #1588 part 4: WebGL only, like play.mjs. With the WebGPU flags (--enable-unsafe-webgpu, --use-webgpu-adapter=swiftshader) the renderer took the WebGPU path and the canvas stayed one flat navy colour */
+const ARGS=['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required'];
 const browser=await chromium.launch({channel:'chromium',args:ARGS}).catch(()=>chromium.launch({args:ARGS}));
 const bad=[];
 
