@@ -18,8 +18,8 @@ const src=raw.replace(/^import \* as THREE from 'three\/webgpu';.*$/m,'const THR
   .replace(/^import \* as TSL from 'three\/tsl';.*$/m,'const TSL=globalThis.__THREE_STUB;')
   .replace(/^import \{mat\} from '\.\.\/pbr\.js';.*$/m,'const mat=globalThis.__THREE_STUB;')
   .replace(/^import \{FIELD\} from '\.\/field\.js';.*$/m,'const FIELD=globalThis.__THREE_STUB;')
-  .replace(/from '\.\.\/park_looks\/turf\.js'/,`from '${pathToFileURL(path.join(ROOT,'render/park_looks/turf.js')).href}'`);
-if(/from '(three|\.)/.test(src))b('mound.js has an import this check does not stub');
+  .replace(/from '(\.\.?\/[^']+)'/g,(_,r)=>`from '${pathToFileURL(path.join(ROOT,'render/props',r)).href}'`);/* its pure neighbours (turf.js, mound_shape.js) load for real */
+if(/from 'three/.test(src))b('mound.js has a three.js import this check does not stub');
 const dir=mkdtempSync(path.join(tmpdir(),'chalk-')),file=path.join(dir,'mound_stub.mjs');
 let M;try{writeFileSync(file,src);M=await import(pathToFileURL(file).href)}finally{rmSync(dir,{recursive:true,force:true})}
 const {MOUND,chalkPieces,chalkQuads}=M,P=chalkPieces(),Q=chalkQuads(),EPS=1e-6;
