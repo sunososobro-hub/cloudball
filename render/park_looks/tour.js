@@ -6,6 +6,7 @@
  * aimed at the plate) with a slow sideways drift of CF_SWAY m, so shimmer on the mound-to-plate grass shows. */
 import { introShot } from '../intro_cam.js';
 import { mulberry32 } from '../../engine/rng.js';
+import { MOUND_REG } from '../mound_shape.js';
 
 export const LOW_PERIOD_S = 50;            /* one low drift there and back */
 export const LOW_FROM = [-37.5, 1.5, -26.2]; /* eye height over the third-base foul grass, 8 m off the line, past the infield dirt */
@@ -31,7 +32,9 @@ export const HFOV_MAX = 80;
 export const fitFov = (f, aspect) => Math.min(f, 2 * Math.atan(Math.tan(HFOV_MAX * Math.PI / 360) / aspect) * 180 / Math.PI);
 
 /* Park layout (same shapes as render/field_tex.js and the stands of render/game.js): home (0,0), centre field at -z, metres. */
-export const WALL_R = 110, TRACK_R = 106, INF_C = [0, -18.4], INF_R = 29, HOME_R = 4, MOUND_R = 2.7, BAG_R = 2.2;
+export const WALL_R = 110, TRACK_R = 106, INF_C = [0, -18.4], INF_R = 29, HOME_R = 4, BAG_R = 2.2;
+/* #1670 part 3: the mound clay circle is the regulation one (mound_shape.js: 18 ft, centred 18 in in front of the rubber), not INF_C / 2.7 m */
+export const MOUND_C = MOUND_REG.C, MOUND_R = MOUND_REG.R;
 export const FOUL_GRASS = 15;              /* foul grass this far off the lines (the foul-line stands sit 16 m off) */
 export const BACK_Z = 19;                  /* grass behind the plate ends at the backstop (z 20) */
 const S2 = Math.SQRT1_2, BAGS = [[19.4, -19.4], [0, -38.8], [-19.4, -19.4]];
@@ -41,7 +44,7 @@ export function groundAt(x, z) {
   const r = Math.hypot(x, z), along = (Math.abs(x) - z) * S2, off = (-z - Math.abs(x)) * S2;  /* off < 0: foul side */
   if (off >= 0) { if (r > WALL_R) return 'out'; if (r > TRACK_R) return 'dirt'; }
   else if (-off > FOUL_GRASS || z > BACK_Z || along > WALL_R) return 'out';
-  if (Math.hypot(x, z) < HOME_R || Math.hypot(x - INF_C[0], z - INF_C[1]) < MOUND_R) return 'dirt';
+  if (Math.hypot(x, z) < HOME_R || Math.hypot(x - MOUND_C[0], z - MOUND_C[1]) < MOUND_R) return 'dirt';
   for (const [bx, bz] of BAGS) if (Math.hypot(x - bx, z - bz) < BAG_R) return 'dirt';
   if (Math.hypot(x - INF_C[0], z - INF_C[1]) < INF_R && !inDiamond(x, z)) return 'dirt';
   return 'grass';

@@ -4,7 +4,7 @@
  * fine grain is zoom-aware (the telephoto centre-field pitch camera sees it on the mound and plate). */
 import { vec2, vec3, float, dot, smoothstep, distance, cameraPosition, positionWorld, Fn, fract, floor, mod, mix, min, max, abs, length, clamp, fwidth } from 'three/tsl';
 import { GROUND, GROUND_MEAN, HASH_P, FIELD_COL, FIELD_COL_WAS, STRIPE_M, STRIPE_Z0, DIAMOND_R, DIAMOND_Z, CHALK_HALF, BAGS, LIP, BOX_MARK, FOUL_START } from './turf.js';
-import { WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R } from './tour.js';
+import { WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_C, MOUND_R, BAG_R } from './tour.js';
 
 const tH21 = Fn(([q]) => { const p = fract(mod(q, HASH_P).mul(vec2(123.34, 456.21))).toVar(); p.addAssign(dot(p, p.add(45.32))); return fract(p.x.mul(p.y)); });
 const tVn = Fn(([q]) => {
@@ -43,7 +43,7 @@ const circ = (p, cx, cz, r) => float(r).sub(length(p.sub(vec2(cx, cz))));
 const sqAt = q => float(DIAMOND_R).sub(abs(q.x).add(abs(q.y.sub(DIAMOND_Z)))).mul(Math.SQRT1_2);   /* infield grass square, > 0 inside */
 const dirtAt = q => {   /* turf.js dirtIn: the infield skin, home, mound and bag circles, signed metres > 0 inside */
   let d = min(circ(q, INF_C[0], INF_C[1], INF_R), sqAt(q).negate());
-  d = max(d, max(circ(q, 0, 0, HOME_R), circ(q, INF_C[0], INF_C[1], MOUND_R)));
+  d = max(d, max(circ(q, 0, 0, HOME_R), circ(q, MOUND_C[0], MOUND_C[1], MOUND_R)));
   for (const [bx, bz] of BAGS) d = max(d, circ(q, bx, bz, BAG_R));
   return d;
 };
