@@ -1,8 +1,8 @@
 /* #563 part 7: the broadcast field map (grass stripes, dirt, mound, base paths, chalk, worn dabs, grain), moved out of render/game.js
    so the 九宮格 3D field (ui/baseball9/field3d.js) paints the same ground. Pure canvas 2D: no three.js, no DOM at load, no randomness
    outside its fixed LCGs (same park every load). Frame: home plate at (0,0), x to first base on the right, centre field at -z, metres.
-   `drawFieldTex(doc)` -> {c,g,X,Y,S}: the 3072 px canvas, its 2D context and the metre -> pixel maps; game.js wraps it in a texture. */
-export const FIELD_X0=-130,FIELD_Z0=-150,FIELD_W=260,FIELD_H=190,FIELD_PX=3072;
+   `drawFieldTex(doc)` -> {c,g,X,Y,S}: the 4096 px (3584 on touch) canvas, its 2D context and the metre -> pixel maps; game.js wraps it in a texture. */
+export const FIELD_X0=-130,FIELD_Z0=-150,FIELD_W=260,FIELD_H=190,FIELD_PX=(()=>{try{return matchMedia('(pointer:coarse)').matches?3584:4096}catch(e){return 4096}})();/* sharper field map (was 3072): 3584 on touch screens to keep phone memory in check */
 export const CHALK_SCUFFS=420,FIELD_WEAR_R=30,BOX_SCUFFS=160,BASE_DUST=60,DIRT_RGB='122,88,58';
 export function drawFieldTex(doc){
   const X0=FIELD_X0,Z0=FIELD_Z0,W=FIELD_W,H=FIELD_H,S=FIELD_PX/W,c=doc.createElement('canvas');c.width=FIELD_PX;c.height=Math.round(H*S);
