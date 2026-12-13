@@ -12,6 +12,7 @@
 import * as K from '../constants.js';
 import { mulberry32 } from '../rng.js';
 import { FIELDER_KEYS, OUTFIELD_KEYS, HOME, BASES, spotXZ, dist, clamp, runnerTimeline, fielderStart, runPace } from '../rules/field.js';
+import { flightForCarry } from '../rules/flight.js';
 import { strikeout, isForced } from '../rules/outs.js';
 import { resolveGround, resolveFly, resolveHit, resolveSteal, resolvePickoff, resolveRundown, resolveDroppedThird, resolveTriple, resolveDoubledOff, resolveRundownHome, resolveRundownThird } from '../rules/fielding.js';
 import { TEAMS } from '../../league/teams.js';
@@ -165,7 +166,7 @@ export function simGame(seed, decisions, opts) {
     else {
       add('pitch', e.t + K.RELEASE, { ...who, pitcher: x.pitcher, pitchType: e.pt, kmh: e.kmh, ...(e.pf ? { pf: e.pf } : {}), inZone: e.inZ, count: e.c0, n: e.pc });
       if (e.swing) add('swing', e.t + K.ARRIVE, { ...who });
-      if (e.r === 'inplay') add('contact', e.t + K.ARRIVE, { ...who, ball: e.play.type, bunt: !!e.play.bunt, spray: round3(e.play.spray), dist: round3(e.play.dist), hang: round3(e.play.hang), land: [round3(e.play.lx), round3(e.play.lz)], fielder: e.play.fielder, foul: e.play.foul ? true : undefined, infieldFly: e.play.infieldFly ? true : undefined, dropped: e.play.iffDrop ? true : undefined });
+      if (e.r === 'inplay') add('contact', e.t + K.ARRIVE, { ...who, ball: e.play.type, bunt: !!e.play.bunt, spray: round3(e.play.spray), dist: round3(e.play.dist), hang: round3(e.play.hang), launch: e.play.launch ? { ev: round3(e.play.launch.ev), la: round3(e.play.launch.la), spin: round3(e.play.launch.spin) } : undefined, land: [round3(e.play.lx), round3(e.play.lz)], fielder: e.play.fielder, foul: e.play.foul ? true : undefined, infieldFly: e.play.infieldFly ? true : undefined, dropped: e.play.iffDrop ? true : undefined });
       else {
         /* #614 part 6: the catcher points to the base umpire, whose ruling is the call */
         if (e.chk) add('appeal', e.t + K.ARRIVE + K.CHECK_APPEAL_AT, { ...who, umpire: e.chk.ump === 3 ? 'third_base' : 'first_base', ruling: e.chk.swing ? 'swing' : 'no_swing', count: e.c1 });
@@ -485,7 +486,7 @@ export function simGame(seed, decisions, opts) {
         } else if (e.r === 'inplay') {
           paDone = true; bs.ab++;
           /* ---- the batted ball ---- */
-          let type, res = 'out', spray, d, hang, peak, tryLead = null, fumble = 0, foulKey = null;
+          let type, res = 'out', spray, d, hang, peak, tryLead = null, fumble = 0, foulKey = null, launch = null;
           if (bunt) {
             const q = R(); type = 'GB';
             spray = K.BUNT_SPRAY_DEG[0] + R() * (K.BUNT_SPRAY_DEG[1] - K.BUNT_SPRAY_DEG[0]); d = span(R, K.BUNT_DIST); hang = d / K.BUNT_ROLL_SPEED; peak = K.GB_PEAK;
@@ -512,7 +513,13 @@ export function simGame(seed, decisions, opts) {
             if (type === 'GB') { d = span(R, fielded ? K.GB_OUT_DIST : K.GB_HIT_DIST); hang = d / ((res === 'out' ? K.GB_OUT_SPEED : K.GB_HIT_SPEED) * powBall(bat.pow)); peak = K.GB_PEAK; }
             else if (type === 'LD') { const pf = powBall(bat.pow); d = (res === 'out' ? (R() < K.LD_SHALLOW_P ? span(R, K.LD_SHALLOW_DIST) : span(R, K.LD_DEEP_DIST)) : span(R, K.LD_HIT_DIST)) * pf; hang = d / K.LD_SPEED; peak = span(R, K.LD_PEAK) * pf; }
             else if (type === 'PU') { d = span(R, K.PU_DIST); hang = span(R, K.PU_HANG); peak = span(R, K.PU_PEAK); }
-            else if (res === 'HR') { d = hrDist(R, bat.pow); hang = span(R, K.FB_HANG); peak = span(R, K.FB_PEAK); }
+            else if (res === 'HR') {
+              /* #1625 part 2: one launch. The carry is the old pow-weighted draw; the two draws that gave hang and apex now give the launch
+               * angle and the backspin (same number of draws: R keeps its sequence); the exit speed solves the carry; d, hang and peak are the flight's */
+              const want = hrDist(R, bat.pow), la = span(R, K.HR_LAUNCH_LA), spin = span(R, K.HR_LAUNCH_SPIN);
+              const fl = flightForCarry({ la, spin, spray, carry: want });
+              d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin };
+            }
             else { const pf = powBall(bat.pow); d = Math.min(K.FENCE_R, span(R, res === 'out' ? K.FB_OUT_DIST : K.FB_HIT_DIST) * pf); hang = span(R, K.FB_HANG) * pf; peak = span(R, K.FB_PEAK) * pf; }
             /* #815: a share of the grounders the defence fields are slow rollers (choppers, swinging bunts): drawn from `rare`
              * so R keeps its sequence; the timing in resolveGround decides whether the batter beats the throw (infield hit) */
@@ -537,6 +544,7 @@ export function simGame(seed, decisions, opts) {
             if (nearest > reach) { const k = reach / nearest; lx = fx + (lx - fx) * k; lz = fz + (lz - fz) * k; }
           }
           play = { type, res, lx, lz, hang, peak, fielder, spray, dist: d, bunt };
+          if (launch) play.launch = launch;
           if (foulKey) play.foul = true;
           /* #614 part 10: infield fly (OBR 5.09(a)(5)): a fair pop-up or fly (not a liner or bunt) to an infielder, runners on first
            * and second, fewer than two outs: declared, the batter is out caught or not. The error draw above is then a dropped
