@@ -34,6 +34,7 @@ import { marketView, WANTED_TITLE, RECOMMEND_TITLE, WANTED_NONE } from './guild_
 import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE, SAMPLE_FREE_Q } from './sample-api.js';
 import { freeMine, isFreeGuildId } from '../league/friendly_free.js';
 import { isMemberView, memberTitle, foldMember } from './guild_member.js';   /* #1449 F5: a member's page = team name, 友誼賽, the rest folded */
+import { startControl } from './friendly_start.js';   /* #1634 part 1: 開始 waits for the odds; no 預測 picked = asked once */
 import { FRIENDLY_ANCHOR } from './friendly_cta.js';   /* #1449 F1: 打友誼賽 lands on guild.html#friendly; the block is first on the page */   /* #1307 part 3b: a guildless player's 友誼賽 */
 const KEY_NAME = 'cloudball.agentKey';
 const POS = { C: '捕手', '1B': '一壘手', '2B': '二壘手', '3B': '三壘手', SS: '游擊手', LF: '左外野', CF: '中外野', RF: '右外野', DH: '指定打擊', SP: '先發投手', MR: '中繼投手', RP: '後援投手', CL: '終結投手' };
@@ -364,7 +365,7 @@ let picked = null, pickedGame = null;   /* #1208: the matchup the pick is locked
 /* #1299 part b2: before the pick box, his 打序 band / 打法 (投法) chips (ui/choice_box.js) and two bars (勝率, his own line) from the odds
  * table of the CHOSEN game (applyChoice rosters + agents, cached per oddsKey incl. ap). A chip click recomputes the table, re-locks
  * (lockGame 4th argument) and clears the pick. A playerless 領隊 gets no chips (team picks only). A stale run never paints. */
-async function predictBox(box, before, g, r, pick) {
+async function predictBox(box, before, g, r, pick, ctl) {
   const m = r && r.link ? matchupOf(r.link, ROSTERS) : null;
   if (!m) return;
   const holder = el('div'), line = el('p', 'left', '賠率…'), who = whoOf(m, g), date = dayKey(), oppId = `${pick.kind}:${pick.id}`;
@@ -375,14 +376,15 @@ async function predictBox(box, before, g, r, pick) {
   const draw = async () => {
     const my = ++run, a = applyChoice(m, who, choice), c = cleanChoice(choice, who);
     chosenParam = chips ? choiceParam(who, choice) : '';
-    picked = null; pickedGame = null; table.replaceChildren(line); line.textContent = '賠率…';
+    picked = null; pickedGame = null; table.replaceChildren(line); line.textContent = '賠率…'; ctl.wait();
     try {
       const odds = mirrorOdds(globalThis.SITE) || await oddsFor({ rosters: a.rosters, starters: a.starters, agents: a.agents, ap: c ? c.ap : undefined, pen: !!c && c.band === PEN, date, guildId: g.id, oppId }, { onProgress: t => { if (my === run) line.textContent = t; } });
       if (my !== run) return;
       pickedGame = lockGame(m, g, { oppId, guildId: g.id, date, commit: ENGINE_PIN.commit }, choice);
       bars.replaceChildren(...(chips ? [barsRow(document, choiceBars(odds, who, choice))] : []));
-      table.replaceChildren(pickBox(document, pickChoices(odds, { ...who, slot: playSlot(who, choice), isSP: startsGame(who, choice) }), x => { picked = x; }, { lead }));
-    } catch (e) { if (my === run) table.replaceChildren(el('p', 'left', '賠率 –')); }
+      const pb = pickBox(document, pickChoices(odds, { ...who, slot: playSlot(who, choice), isSP: startsGame(who, choice) }), x => { picked = x; ctl.pick(); }, { lead });
+      table.replaceChildren(pb); ctl.ready(pb.querySelectorAll('.pick-choice').length);
+    } catch (e) { if (my === run) { table.replaceChildren(el('p', 'left', '賠率 –')); ctl.failed(); } }   /* a failed table never blocks the game */
   };
   await draw();
 }
@@ -408,7 +410,7 @@ async function friendlyBox(parent, g) {
   opponentPanel(box, opp);
   const go = el('button', 'btn', '▶ 開始'); go.type = 'button';
   const linkFor = seed => friendlyLink({ g, pick, opps, median, seed, commit: ENGINE_PIN.commit, teamIds });   /* #1208: the nightly recompute rebuilds the same game */
-  go.onclick = () => {
+  const start = () => {
     const r = linkFor(crypto.getRandomValues(new Uint32Array(1))[0] >>> 0);
     if (!r || !r.link) { say('⚠ 稍後再試', true); return; }
     const counted = creditPlay(picked, pickedGame);
@@ -418,8 +420,11 @@ async function friendlyBox(parent, g) {
     if (counted) keepRollClip(href, me);
     location.href = href;
   };
+  /* #1634 part 1: 開始 is off while the odds are computed; a counted game with no 預測 picked asks once (ui/friendly_start.js) */
+  const ctl = startControl(document, go, { lead, onStart: start, counts: () => !!getKey() && !isMirror() && sweat.n < EFFORT_GAMES_FULL,
+    focusPick: () => { const b = box.querySelector('.pick-choice'); if (b) { b.scrollIntoView({ block: 'center' }); b.focus(); } } });
   box.append(go, ...(lead ? [] : [movedRow(isFreeGuildId(g.id) ? null : spotOf(g, players), sweat.id != null && players ? callupOf(players, sweat.id) : null)]));   /* a guildless player has no 球團賽 spot */   /* a 領隊 has no 汗水 / spot / 一軍 queue */
-  predictBox(box, go, g, linkFor(0), pick);   /* not awaited: 開始 works while the table is computed */
+  predictBox(box, go, g, linkFor(0), pick, ctl);   /* not awaited: the box is usable while the table is computed; 開始 waits for it (ctl) */
 }
 
 /* 打序: the nine batting slots in batting order + the starting pitcher's rotation slot (#800 part 3); only the 總教練 edits, everyone sees it.
