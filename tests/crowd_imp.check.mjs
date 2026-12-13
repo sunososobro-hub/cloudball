@@ -2,7 +2,7 @@
  * in front of a fan sees view 0, behind it view IMP_VIEWS/2, and views step evenly around; variants are fixed per fan; the crowd mostly
  * never changes pose at rest (part 14, owner 12-08: sway, no jumping), stands ~IMP_STAND_HOT when excited, eased over ~IMP_EASE s, waves
  * are part of standing, more excitement never sits anyone down, the view is held near a boundary, and the render-target v runs down. static.mjs runs this file. Usage: node tests/crowd_imp.check.mjs */
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_EX, IMP_STAND_HOT, IMP_EASE, IMP_SWAY, IMP_VIEW_HOLD, atlasSize, atlasCell, viewIndex, viewHold, fanVariant, fanPose, easeExcite, fanSway, rtV, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx, fanWeight, crowdOrder, FAN_NEAR, FAN_FAR, FAN_FAR_W, CARD_CUT, crowdCastsShadow } from '../render/park_looks/crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_EX, IMP_STAND_HOT, IMP_EASE, IMP_SWAY, IMP_VIEW_HOLD, atlasSize, atlasCell, viewIndex, viewHold, fanVariant, fanPose, isStanding, IMP_SEATED, IMP_LEAN_SHARE, easeExcite, fanSway, rtV, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx, fanWeight, crowdOrder, FAN_NEAR, FAN_FAR, FAN_FAR_W, CARD_CUT, crowdCastsShadow } from '../render/park_looks/crowd_imp.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 const near = (a, c, e = 1e-9) => Math.abs(a - c) < e;
@@ -32,13 +32,23 @@ const V = Array.from({ length: 4000 }, (_, i) => fanVariant(i));
 if (V.some((v, i) => JSON.stringify(v) !== JSON.stringify(fanVariant(i)))) b('variants not fixed');
 for (let f = 0; f < IMP_FIGS; f++) { const n = V.filter(v => v.fig === f).length; if (n < 4000 / IMP_FIGS * .8) b(`figure ${f} used ${n} times`); }
 /* poses (part 14): from excitement only */
-const share = ex => { let st = 0, wv = 0; for (const v of V) { const p = fanPose(v, ex); if (p) st++; if (p === 2) wv++; } return [st / V.length, wv / V.length]; };
+const share = ex => { let st = 0, wv = 0; for (const v of V) { const p = fanPose(v, ex); if (isStanding(p)) st++; if (p === 2) wv++; } return [st / V.length, wv / V.length]; };
 const [q, qw] = share(0), [h, hw] = share(1), [lo] = share(IMP_STAND_EX);
 if (q !== 0 || lo !== 0) b(`quiet stand share ${q} / at IMP_STAND_EX ${lo}, want 0`);
 if (Math.abs(h - IMP_STAND_HOT) > .03) b(`excited stand share ${h.toFixed(3)} not ~${IMP_STAND_HOT}`);
 if (!(hw > 0 && hw < h)) b(`waves ${hw.toFixed(3)} not a part of standing ${h.toFixed(3)}`);
 for (let i = 0; i < 500; i++) { const v = V[i]; let prev = 0;
-  for (let ex = 0; ex <= 1; ex += .05) { const p = fanPose(v, ex); if (p && prev && p !== prev) { b(`fan ${i} switches stand/wave at ex ${ex.toFixed(2)}`); break; } if ((p > 0) < (prev > 0)) { b(`fan ${i} sits down when ex rises to ${ex.toFixed(2)}`); break; } prev = p; } }
+  for (let ex = 0; ex <= 1; ex += .05) { const p = isStanding(fanPose(v, ex)) ? fanPose(v, ex) : 0; if (p && prev && p !== prev) { b(`fan ${i} switches stand/wave at ex ${ex.toFixed(2)}`); break; } if ((p > 0) < (prev > 0)) { b(`fan ${i} sits down when ex rises to ${ex.toFixed(2)}`); break; } prev = p; } }
+/* #1674 part 3: seated poses by hash. A stand section (the 4000 fans) shows >= POSE_MIN poses at rest and all four when excited; the lean share is
+ * IMP_LEAN_SHARE; a seated fan keeps his own seated pose at every excitement (only standers change); the atlas stays inside the 2048 px cap. */
+{ const POSE_MIN = 2, used = ex => new Set(V.map(v => fanPose(v, ex))), rest = used(0), hot = used(1), leanShare = V.filter(v => fanPose(v, 0) === 3).length / V.length;
+  if (rest.size < POSE_MIN || !IMP_SEATED.every(p => rest.has(p))) b(`a quiet stand shows poses ${[...rest]}, needs ${POSE_MIN} seated ones`);
+  if (hot.size < IMP_POSES.length) b(`an excited stand shows poses ${[...hot]}, needs all ${IMP_POSES.length}`);
+  if (Math.abs(leanShare - IMP_LEAN_SHARE) > .03) b(`lean share ${leanShare.toFixed(3)} not ~${IMP_LEAN_SHARE}`);
+  for (const [i, v] of V.slice(0, 800).entries()) for (let ex = 0; ex <= 1; ex += .1) { const p = fanPose(v, ex); if (!isStanding(p) && p !== fanPose(v, 0)) { b(`fan ${i} seated pose changes with excitement ${ex.toFixed(1)}`); break; } }
+  if (isStanding(0) || isStanding(3) || !isStanding(1) || !isStanding(2)) b('isStanding wrong');
+  const seatedLow = bodyTop(0, 3) < bodyTop(0, 0) && bodyTop(0, 3) > 1; if (!seatedLow) b(`lean top ${bodyTop(0, 3)} vs sit ${bodyTop(0, 0)}: leaning must sit lower than upright`);
+  if (!(bodyPose(0, 3).lean > 0 && bodyPose(0, 0).lean === 0 && bodyPose(0, 1).lean === 0)) b('only pose 3 pitches the trunk'); }
 /* a game at rest: cards updated 4x a second for 60 s with look_b1's ambient excitement and play.html's quiet 0: no cell ever changes */
 { let flips = 0; const cam = t => [Math.sin(t / 7) * .4, 3 + Math.cos(t / 5) * .3];   /* a drifting, slightly shaking camera */
   for (const exf of [() => 0, t => .15 + .15 * Math.sin(t / 23)]) for (let i = 0; i < 300; i++) {
@@ -47,7 +57,7 @@ for (let i = 0; i < 500; i++) { const v = V[i]; let prev = 0;
     for (let t = 0; t < 60; t += .25) { e = easeExcite(e, exf(t), .25); const [cx, cz] = cam(t), c = fanCell(V[i], x, z, yaw, cx, cz, e, prev); prev = c[2]; const k = c[0] + ',' + c[1]; if (pc && k !== pc) flips++; pc = k; } }
   if (flips) b(`${flips} card changes at rest (fans must not jump)`); }
 /* a roar (ex 1, decaying .12/s as game.js): standers rise over ~IMP_EASE s, not in one update, and are all seated again once it fades */
-{ let e = 0; const up = []; for (let t = 0; t <= 12; t += .25) { const ex = Math.max(0, 1 - .12 * t); e = easeExcite(e, ex, .25); up.push(V.filter(v => fanPose(v, e)).length / V.length); }
+{ let e = 0; const up = []; for (let t = 0; t <= 12; t += .25) { const ex = Math.max(0, 1 - .12 * t); e = easeExcite(e, ex, .25); up.push(V.filter(v => isStanding(fanPose(v, e))).length / V.length); }
   const first = up.findIndex(x => x > 0), peak = up.indexOf(Math.max(...up));
   if (!(first >= 0 && (peak - first + 1) * .25 >= IMP_EASE * .5)) b(`standing jumps up in ${(peak - first + 1) * .25} s, want ~${IMP_EASE} s`);
   if (up[up.length - 1] !== 0) b(`still ${up[up.length - 1]} standing 12 s after a roar`); }

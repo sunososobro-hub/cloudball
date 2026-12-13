@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { FOLD } from './folds.js';
 import { CLOTH_FOLD_ATTR, CLOTH_FOLD_GAIN, SIMFOLDS_OFF } from './cloth_folds.js';
+import { KIT_AO_ATTR, KIT_AO_STRENGTH, KITAO_OFF } from './kit_ao.js';
 
 export const FOLD_FADE = { from: .003, to: .009 };   /* metres per pixel: full bump below `from`, none above `to` (shortest fold wave .028 m) */
 const OFF = (() => { try { return (new URLSearchParams(location.search).get('off') || '').split(',').includes('folds') } catch (e) { return false } })();
@@ -60,4 +61,14 @@ export function applyFolds(m, kind, J, sel) {
   if (OFF || !m || !J || DONE.has(m)) return false;
   const base = m.customProgramCacheKey.bind(m);
   DONE.add(m); m.normalNode = foldNormalNode(THREE.TSL, kind, J, sel); m.customProgramCacheKey = () => foldCacheKey(base(), kind); m.needsUpdate = true; return true;
+}
+
+/* #1678 part 1: the uniform's baked occlusion (render/kit_ao.js) dims the material's ambient light; once per material, independent of
+ * ?off=folds. A mesh without the attribute reads 0 = open. Joins the program key like the folds do (a node property is not in three's key). */
+const AO_DONE = new WeakSet(), AO_NODES = new WeakSet();   /* a clone carries the node but not the key: it is keyed again, a foreign aoNode is left alone */
+export function applyKitAO(m) {
+  if (KITAO_OFF || !m || AO_DONE.has(m) || (m.aoNode && !AO_NODES.has(m.aoNode))) return false;
+  const T = THREE.TSL, base = m.customProgramCacheKey.bind(m);
+  if (!m.aoNode) { m.aoNode = T.sub(1, T.clamp(T.attribute(KIT_AO_ATTR, 'float'), 0, 1).mul(KIT_AO_STRENGTH)); AO_NODES.add(m.aoNode) }
+  AO_DONE.add(m); m.customProgramCacheKey = () => base() + '|kitao'; m.needsUpdate = true; return true;
 }

@@ -28,6 +28,7 @@ src=src.replace(/import \* as THREE from 'three\/webgpu';/,'const THREE={TSL:{}}
 if(src.length===n0)bad.push('could not stub the three import of render/folds_tsl.js');
 src=src.replace("from './folds.js'","from "+JSON.stringify(pathToFileURL(path.join(ROOT,'render/folds.js')).href));
 src=src.replace("from './cloth_folds.js'","from "+JSON.stringify(pathToFileURL(path.join(ROOT,'render/cloth_folds.js')).href));
+src=src.replace("from './kit_ao.js'","from "+JSON.stringify(pathToFileURL(path.join(ROOT,'render/kit_ao.js')).href));   /* #1678 */
 const file=path.join(dir,'folds_tsl_par.mjs');writeFileSync(file,src);
 const M=await import(pathToFileURL(file).href);
 /* Pack vertices (same reader as folds.check.mjs) */
