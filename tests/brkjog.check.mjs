@@ -12,13 +12,17 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { simGame } from '../engine/index.js';
 import { fielderStart, FIELDER_KEYS, FIELD_HOME } from '../engine/rules/field.js';
-import { brkEnds } from '../render/brkjog.js';
+import { brkEnds, brkJog, BRK_JOG_SPEED, BRK_JOG_GAP, BRK_OFF_AT, BRK_ON_AT } from '../render/brkjog.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), problems = [], bad = m => { if (problems.length < 30) problems.push(m); };
 const game = readFileSync(path.join(ROOT, 'render/game.js'), 'utf8');
 const num = k => { const m = game.match(new RegExp('\\b' + k + '=(-?[0-9.]+)')); return m ? +m[1] : NaN; };
 const C = { on: num('BRK_ON_AT'), speed: num('JOG_SPEED'), gap: num('JOG_GAP'), ix: num('INTRO_X'), iz: num('INTRO_Z') };
 if (!Object.values(C).every(Number.isFinite)) bad('could not read BRK_ON_AT / JOG_SPEED / JOG_GAP / INTRO_X / INTRO_Z from game.js');
+/* #1622: brkJog (measured by tests/realism/measured.mjs) uses brkjog.js's copies of the numbers game.js draws with */
+if (C.on !== BRK_ON_AT || C.speed !== BRK_JOG_SPEED || C.gap !== BRK_JOG_GAP || num('BRK_OFF_AT') !== BRK_OFF_AT) bad('render/brkjog.js BRK_* constants differ from game.js JOG_SPEED / JOG_GAP / BRK_OFF_AT / BRK_ON_AT');
+{ const a = brkJog(false, [0, 0], [13, 0], 1, 2), b = brkJog(false, [0, 0], [13, 0], 1, 3.01), c = brkJog(true, [0, 0], [13, 0], 1, .5), d = brkJog(true, [0, 0], [13, 0], 1, 1);
+  if (Math.abs(a.x - 6.5) > 1e-9 || !a.visible || b.visible || c.visible || !d.visible || d.k !== 0) bad('brkJog: 6.5 m/s jog, leaver gone at the door, incomer drawn from t0'); }
 /* game.js jogRank: farthest from home plate goes first */
 const ORDER = FIELDER_KEYS.slice().sort((a, b) => Math.hypot(...FIELD_HOME[b]) - Math.hypot(...FIELD_HOME[a]));
 const same = (a, b) => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
