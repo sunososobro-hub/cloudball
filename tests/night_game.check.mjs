@@ -55,6 +55,8 @@ for (let k = 0; k < rows.length; k++) {
   const score = engine.boxFromStream(o.opening.game.stream).score;
   if (JSON.stringify(score) !== JSON.stringify(night.games[k].score)) bad(`game ${k}: picture ${score} != night file ${night.games[k].score}`);
   if (o.row.text !== rows[k].text) bad(`game ${k}: row ${o.row.text} != page ${rows[k].text}`);
+  const gn = Object.fromEntries(exp.guilds.map(x => [x.id, x.name])), want = [res.games[k].away, res.games[k].home].map(id => gn[id] || id);
+  if (JSON.stringify(o.names) !== JSON.stringify(want) || !rows[k].text.startsWith(`${want[0]} `) || !rows[k].text.endsWith(` ${want[1]}`)) bad(`game ${k}: names ${JSON.stringify(o.names)} != guild names ${JSON.stringify(want)} (the picture must show the night page's names)`);
   if (o.opening.seed !== night.games[k].seed) bad(`game ${k}: seed ${o.opening.seed} != ${night.games[k].seed}`);
   const again = engine.simGame(o.rec.seed, {}, o.rec.opts);
   if (JSON.stringify(again.stream) !== JSON.stringify(o.opening.game.stream)) bad(`game ${k}: the record simulated again differs (rule 11)`);

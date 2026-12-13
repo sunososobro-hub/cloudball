@@ -5,6 +5,8 @@
  *
  *   ODDS_SIMS                 games per matchup (named constant, same value in the browser and the nightly job)
  *   lineupHash(roster)        8 hex chars (FNV-1a) of the nine batters in order + the starter slots' names: the lineup a pick is locked on
+ *   ratingsHash(roster)       8 hex chars of every ability of the nine, the pitchers and the bench with their names (#1654): a lock carries it, so a roster
+ *                             whose overalls moved after the game (a checkpoint, a growing read) is voided at night, never judged as another game
  *   oddsSeed(date, guildId, oppId, hash)   public uint32 base seed of a matchup; game i of the table uses gameSeed(base, i)
  *   gameSeed(base, i)         uint32 seed of simulation i (FNV-1a of "base:i")
  *   computeOdds(m, onProgress)  m = { engine, rosters: [mine, opp] (league/guild_roster.js shape), starters: [mySP, oppSP], date, guildId, oppId, sims?,
@@ -29,6 +31,12 @@ const nameOf = x => (x && (x.name || x.id)) || '';
 export function lineupHash(roster) {
   const bat = (roster && roster.bat || []).slice(0, 9).map(nameOf).join(',');
   return fnv(bat).toString(16).padStart(8, '0');
+}
+const ABILITY_KEYS = ['con', 'pow', 'eye', 'spd', 'arm', 'stuff', 'ctrl'];
+const abilitiesOf = x => `${nameOf(x)}:${ABILITY_KEYS.map(k => (x && typeof x[k] === 'number' ? x[k] : '')).join('/')}`;
+export function ratingsHash(roster) {
+  const r = roster || {}, all = [...(r.bat || []).slice(0, 9), ...(r.pit || []), ...(r.bench || [])];
+  return fnv(all.map(abilitiesOf).join(',')).toString(16).padStart(8, '0');
 }
 export const oddsSeed = (date, guildId, oppId, hash) => fnv(`${date}|${guildId}|${oppId}|${hash}`);
 export const gameSeed = (base, i) => fnv(`${base >>> 0}:${i}`);
