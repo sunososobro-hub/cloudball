@@ -1592,6 +1592,8 @@ function pmFieldSet(e,u){pmField=null;const P=fielders.P,c=pitchClip;if(!c||!P.s
 function pmFieldApply(){const m=pmField;if(m)fielders.P.setMocap(m.c,m.t,m.w,m.mir,PM_START,m.dz,null,m.tilt,m.yaw)}
 /* #1621 part 2: a thrown ball = the one throw formula of render/ball_path.js (`?off=ballpath`: the old arc) */
 let BBcur=null;/* #1621 part 6: this play's ball plan, so its throws become legs of ballAt */
+/* #1621 part 7: a held ball is a window of `ballAt` too: the hand it sits in is read when the frame gets there (pri = the order of the chain below) */
+function heldAt(pri,t0,t1,fn,u){const g=t=>{const q=fn(t);return[q.x,q.y,q.z]};if(BPTH&&BBcur){const q=BPTH.holdPut(BBcur,pri,t0,t1,g,u);if(q)return q}return g(u)}
 function thrownAt(rel,to,TT,t0,u){if(BPTH&&BBcur){const q=BPTH.legPut(BBcur,rel,to,TT,t0,u);if(q)return q}return BPTH?BPTH.throwArc(rel,to,TT,u-t0):arc(rel,to,throwPeak(TT),(u-t0)/TT)}
 function arc(p0,p1,peak,t){return[lerp(p0[0],p1[0],t),lerp(p0[1],p1[1],t)+peak*4*t*(1-t),lerp(p0[2],p1[2],t)]}
 const THROW_G=9.81,throwPeak=TT=>THROW_G*TT*TT/8; /* #647: a throw is a gravity parabola over its flight time TT: peak above the chord = g*TT^2/8 */
@@ -2274,15 +2276,15 @@ function poseScene(e,u,dt,ei){
       if(hit&&u2<T+rollDur)bp=rollBall(u2-T);
       else{const fx=f.g.position.x,fz=f.g.position.z,c=CV.key&&fielders[CV.key];
         if(u2<catchT)bp=hit?[rollEnd[0],rollEnd[1],rollEnd[2]]:gbHop?GBP.gbGlove(land,PL.stand,T,catchT,u2):[p.lx,bunt&&BCL?land[1]:.15,p.lz];
-        else if(LT&&u2>=LT.t0){if(u2<LT.arrive)bp=thrownAt(throwRelease({t:e.t+.75},solo?f:c,LTAT,XFER_RUSH,LTX),LTX,LT.TT,LT.t0,u2);else if(u2<LT.arrive+3.2){const q=fielders[LT.key].handWorld(u2-LT.arrive<.25?0:1);bp=[q.x,q.y,q.z]}}/* #822: the second throw, then held on the other bag */
-        else if(solo&&u2>=catchT){if(u2<rt+.3){const q=f.handWorld(0);bp=[q.x,q.y,q.z]}}
-        else if(u2>=catchT&&u2<t0){const q=f.handWorld((tp?u2-touch3:u2-catchT)<TH.xfer*.45?0:1);bp=[q.x,q.y,q.z]}/* In the glove first, in the throwing hand after the transfer */
+        else if(LT&&u2>=LT.t0){if(u2<LT.arrive)bp=thrownAt(throwRelease({t:e.t+.75},solo?f:c,LTAT,XFER_RUSH,LTX),LTX,LT.TT,LT.t0,u2);else if(u2<LT.arrive+3.2)bp=heldAt(0,LT.arrive,LT.arrive+3.2,t=>fielders[LT.key].handWorld(t-LT.arrive<.25?0:1),u2)}/* #822: the second throw, then held on the other bag */
+        else if(solo&&u2>=catchT){if(u2<rt+.3)bp=heldAt(1,catchT,rt+.3,t=>f.handWorld(0),u2)}
+        else if(u2>=catchT&&u2<t0)bp=heldAt(2,catchT,t0,t=>f.handWorld((tp?t-touch3:t-catchT)<TH.xfer*.45?0:1),u2)/* In the glove first, in the throwing hand after the transfer */
         else if(u2>=t0&&u2<a1){const rel=throwRelease(e,f,tp?B3:[cx,cz],TH.xfer,tgtF);bp=thrownAt(rel,tgtF,TT,t0,u2)}
-        else if(dp&&u2<t1){const q=pv.handWorld(u2-a1<PIVOT_XFER*.45?0:1);bp=[q.x,q.y,q.z]}
+        else if(dp&&u2<t1)bp=heldAt(3,a1,t1,t=>pv.handWorld(t-a1<PIVOT_XFER*.45?0:1),u2)
         else if(dp&&u2<arrive){const rel=throwRelease({t:e.t+.5},pv,PVspot,PIVOT_XFER,tgt);bp=thrownAt(rel,tgt,TT2,t1,u2)}
         else if(RB&&u2>=RB.t0&&u2<RB.arrive){const rel=throwRelease({t:e.t+.5},c,RB.from,RB.xfer,RBX);bp=thrownAt(rel,RBX,RB.TT,RB.t0,u2)}/* cutoff man -> pitcher */
-        else if(RB&&u2>=RB.arrive&&u2<RB.arrive+3.2){const q=fielders.P.handWorld(u2-RB.arrive<.25?0:1);bp=[q.x,q.y,q.z]}
-        else if(u2<arrive+3.2){if(c){const q=c.handWorld(tg||u2-arrive<.25?0:1);bp=[q.x,q.y,q.z]}else bp=tgt}}}
+        else if(RB&&u2>=RB.arrive&&u2<RB.arrive+3.2)bp=heldAt(4,RB.arrive,RB.arrive+3.2,t=>fielders.P.handWorld(t-RB.arrive<.25?0:1),u2)
+        else if(u2<arrive+3.2){if(c)bp=heldAt(5,dp?arrive:a1,arrive+3.2,t=>c.handWorld(tg||t-arrive<.25?0:1),u2);else bp=tgt}}}
     if(u2>0&&rd2On(e))bp=rd2Field(e,u2,bp);/* #890 */
     if(u2>0&&R3)bp=rd3Field(e,u2,bp);/* #868 */
     if(hr&&u2>0&&u2<T+.2&&!bp)bp=null;
