@@ -52,6 +52,42 @@ jobs:
         run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
       - name: Browser smoke (play.html starts a game and draws)
         run: node tests/smoke/play.mjs
+  # #1588: frame regression check + contact sheet, only on PRs into main (software GL is slow: ~2 min boot + ~1 min per fake second per tier).
+  # Not a required check; the PNGs of every shot are uploaded as the artifact `frames-contact-sheet` and listed in the step summary.
+  frames:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright Chromium
+        run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: Frame regression (fixed replay, per-tier shots vs baselines)
+        id: frames
+        run: node tests/smoke/frames.mjs
+        env:
+          FRAMES_OUT: frames-out
+        continue-on-error: true
+      - name: Contact sheet
+        if: always()
+        run: |
+          {
+            echo "### Frame regression (#1588): ${{ steps.frames.outcome }}"
+            echo "PNG of every shot: artifact \`frames-contact-sheet\`."
+            ls frames-out 2>/dev/null | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frames-contact-sheet
+          path: frames-out
+          if-no-files-found: warn
+      - name: Fail when the frames differ
+        if: steps.frames.outcome == 'failure'
+        run: exit 1
   # #1060: one guild night a day on a dev checkout (scripts/guild_nightly.sh: export -> lock pushed before kickoff -> drand beacon -> games ->
   # .deploy-stamp -> PR into dev with auto-merge). No model call. NIGHT_TOKEN = the owner's fine-grained token (this repo: Contents + Pull requests
   # read/write): a PR opened with GITHUB_TOKEN starts no `test` run and fails `gate` (author not the owner), so it could never merge.

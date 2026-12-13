@@ -9,4 +9,4 @@ Part 5 (done, fix/1588-r7): t2 is real tier 2 now. A stored `zu_tier` is only a 
 
 Part 6 (done, fix/1588-r8): scenario `t0f` = tier 0 with the opening flyover (#1601) on (it is off under navigator.webdriver, so frames.mjs hides the flag); shots at 0.5 s / 1 s show both foul-line stands and the crowd. Baseline `frames/t0f.json`; a second compare run matched 0.0%.
 Hidden-crowd proof: with `c.mesh.visible=false` on the crowd cards `t0f` FAILs (12.5% / 12.0% of cells differ, limit 6%). Reverting 44c6f232 itself does NOT fail it: that bug is a WebGPU pipeline error (empty WGSL OutputType) and frames.mjs runs WebGL (WebGPU flags blank the canvas under swiftshader, part 4); `webgpu.mjs` is the check for it.
-Next: the dev->main contact sheet (ci.yml, protected: needs an Opus PASS).
+Part 7 (fix/1588-r9): ci.yml job `frames` (PRs into main only, not required): runs frames.mjs with FRAMES_OUT, uploads `frames-contact-sheet`, lists shots in the step summary. Untested in Actions until the first dev->main PR; ci.yml is protected (Opus PASS).
