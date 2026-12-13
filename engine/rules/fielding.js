@@ -292,7 +292,7 @@ export function resolveHit(ctx, { throwHome = false, sendHome = false, stretch =
   }
   /* bobble (#38) and obstruction (#614 part 15, batter awarded second): ctx.fumble already delays the pickup; the ball comes in to the relay at second only after the batter is there */
   throwTo(plan, ctx, { key, spot: SECOND_RELAY, base: null }, { notBefore: bobble || obstruct ? slideArrival(0, 2, ctx) + K.TAG_LATE : 0 });
-  return { plan: relayBack(plan, ctx, key, SECOND_RELAY), outs: [] };
+  return { plan: OUTFIELD_KEYS.includes(plan.fielder) ? relayBack(plan, ctx, key, SECOND_RELAY) : plan, outs: [] };   /* the cutoff relay only when an outfielder fielded it */
 }
 
 /* Steal of second on a pitch that is not put in play. wantOut: the simulation's draw says the
