@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {RIM,LIP,EDGE,HERO_N,GAME_TURF,TUFT_FLOATS,placeEdge,rimKeep,rimPull,edgeKeep,edgeZone,grassDist,fieldInfield,fieldChalk,fieldDiamond,DIAMOND_Z,tuftGeometry} from '../render/park_looks/turf.js';
 import {INF_C,INF_R,MOUND_R} from '../render/park_looks/tour.js';
-const OLD_SUM=-830964019;   /* placeEdge(32000) on dev before this part (e837086c) */
+const OLD_SUM=-333821673;   /* placeEdge(32000) on dev before this part (e837086c): x, z, yaw, height, tint, dry of every tuft */
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),bad=[],b=m=>bad.push(m);
 const G=tuftGeometry(EDGE),[mx,mz]=INF_C,F=TUFT_FLOATS;
 /* a blade vertex of the tuft over the clay (the shader's footprint: geometry x height, turned by yaw; no distance widening) */
@@ -48,8 +48,9 @@ if(rimKeep(mx,mz)!==0||!(rimKeep(40,-40.2)<.3)||rimKeep(40,-40.03)!==0||rimKeep(
 {const p=rimPull(mx+MOUND_R+.5,mz,.02),q=rimPull(mx,mz+MOUND_R+.3,.05);
   if(!p||Math.abs(p[0]-(mx+MOUND_R+.02))>1e-6||Math.abs(p[1]-mz)>1e-6)b(`rimPull along x gives ${p}`);if(!q||Math.abs(q[1]-(mz+MOUND_R+.05))>1e-6)b(`rimPull along z gives ${q}`);
   if(rimPull(mx,mz,.02)!==null||rimPull(mx+MOUND_R+RIM.REACH+.1,mz,.02)!==null)b('rimPull from the clay or from beyond its reach')}
-/* rim = false: part 11's scatter, value for value (first tufts and a checksum taken before this part) */
-{let s=0;for(let i=0;i<old.length;i++)s=(s+Math.round(old[i]*1e4)*(i%97+1))%2147483647;
+/* rim = false: part 11's scatter, value for value (a checksum taken before this part). The seventh float, the ground colour under the
+   tuft (tuftGround), is left out: it follows the field paint (FIELD_COL, #1618), not the placement. */
+{let s=0,j=0;for(let i=0;i<old.length;i++){if(i%F===6)continue;s=(s+Math.round(old[i]*1e4)*(j++%97+1))%2147483647}
   if(old.length!==n0*F||s!==OLD_SUM)b(`placeEdge without rim changed (checksum ${s})`)}
 /* wiring: the game passes the lip switch, the mesh places with the rim and raises the edge layer by LIP.H */
 const game=readFileSync(path.join(ROOT,'render/game.js'),'utf8'),tm=readFileSync(path.join(ROOT,'render/park_looks/turf_mesh.js'),'utf8');
