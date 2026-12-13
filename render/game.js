@@ -1112,6 +1112,8 @@ import(new URL('iffdrop.js',document.currentScript&&document.currentScript.src||
 let GBP=null;/* #645: grounder hops (render/gb_path.js gbPath / gbGlove) */
 let BPTH=null;/* #1621 part 1: one ball path (ballAt) for the ball mesh, the glove and the chasing fielder's run and heading (render/ball_path.js); `?off=ballpath` = the old separate formulas */
 import(new URL('ball_path.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('ballpath'))BPTH=M}).catch(err=>console.warn('ball path off',err));
+let FREACT=null;/* #1621 part 2: the fielders who do not make the play lean toward the ball and are back on their spot at the catch (render/fielder_react.js); `?off=freact` = they stand */
+import(new URL('fielder_react.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('freact'))FREACT=M}).catch(err=>console.warn('fielder react off',err));
 import(new URL('gb_path.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{GBP=M}).catch(err=>console.warn('gb path off',err));
 import(new URL('bunt_clip.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{BCL=M}).catch(err=>console.warn('bunt clip off',err));
 /* #649 part 4: the mocap swing meets the ball ~1.5 m high wherever the pitch is, so the batter is moved (world shift of his ground frame, like the bunt's
@@ -2228,6 +2230,10 @@ function poseScene(e,u,dt,ei){
         else if(solo){if(LT&&u2>=LTR){face(f,LTX[0]-fx,LTX[2]-fz);throwPose(f,u2-LTR,XFER_RUSH,LTX)}else if(u2>=soloAt-.05){f.noAnim=true;gloveTo(f,1,null)}}/* Glove raised holding the ball while touching the base */
         else if(tp&&u2<touch3){f.noAnim=u2>=touch3-.15;gloveTo(f,1,null)}/* #775: runs to third with the ball in the glove */
         else throwPose(f,tp?u2-touch3:u2-catchT,TH.xfer,tgtF)}}
+    if(FREACT&&u2>0&&u2<catchT&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)){/* #1621 part 2: bystanders (not the fielder, the cover, the pivot man, the second cover): one rule table, display only, back on the spot at catchT */
+      const busy=[p.fielder,CV.key,PV,LT&&LT.key];
+      for(const k of FIELDER_KEYS){if(busy.includes(k))continue;const g=fielders[k],o=g.pos&&!g.armsHeld?FREACT.reactAt(k,g.pos,[p.lx,p.lz],u2,FIELD_REACT,catchT):null;
+        if(o){g.g.position.set(g.pos[0]+o.dx,0,g.pos[1]+o.dz);if(Math.hypot(o.dx,o.dz)>.05)face(g,o.face[0],o.face[1])}}}
     if(BB&&u2>0&&u2<BB.until)bp=BPTH.ballAt(BB,u2);/* #1621: the same function the glove and the fielder read */
     else if(u2>0&&u2<T)bp=p.type==='GB'?gbAt(u2):flyPath(e,hit0,land,T)(u2);
     else if(DR0&&u2>=DR0.at&&u2<DR0.pick)bp=IFD.dropAt(DR0,u2);/* #739: off the glove, onto the grass, lying there until the pick-up */
