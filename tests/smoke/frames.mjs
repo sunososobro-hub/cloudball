@@ -29,8 +29,11 @@ const SEED=1588;
  * shows no scene at all, and a baseline of it would pass a hidden crowd: with #1587 reverted the part 1 baselines still matched 0.0% */
 const VIEW_C0=4,VIEW_C1=19,VIEW_R0=3,VIEW_R1=11;
 const FLAT_SHARE=0.95;                 /* the view is blank when at least this share of its cells is within CELL_TOL of its median colour */
-/* tier name -> localStorage before boot (render/game.js: zu_gfx 'low' = tier 2, otherwise desktop tier 0) */
-const ALL_TIERS={t0:{zu_gfx:'high'},t2:{zu_gfx:'low',zu_tier:'2'}};   /* #1588 part 5: zu_gfx 'low' alone only drops the post pass (gfxLow); the tier comes from zu_tier ('<n>@<ms>@<build>'), stamped with the page's own clock below */
+/* tier name -> localStorage before boot, the 畫面 button clicks after boot, and the tier the HUD must then show (畫質 n/3).
+ * #1588 part 6: a stored zu_tier is only a start the frame guard may undo (it sits above tierAutoFloor), so after a minutes-long software
+ * boot the guard had climbed t2 back to 0 (HUD 畫質 0/3, t2 == t0 picture). One click on 畫面 (精緻 -> 順暢; WebGL has no 最高 step) is
+ * setTier(2) from outside: the floor the guard never climbs past. */
+const ALL_TIERS={t0:{store:{zu_gfx:'high'},clicks:0,tier:0},t2:{store:{zu_gfx:'high'},clicks:1,tier:2}};
 const TIERS=Object.fromEntries(Object.entries(ALL_TIERS).filter(([k])=>!process.env.FRAMES_TIER||process.env.FRAMES_TIER.split(',').includes(k)));   /* FRAMES_TIER=t0 runs one tier */
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.txt':'text/plain','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.glb':'model/gltf-binary','.bin':'application/octet-stream','.ktx2':'image/ktx2','.hdr':'application/octet-stream','.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.woff2':'font/woff2'};
 const server=createServer(async(req,res)=>{
@@ -57,9 +60,9 @@ const flatShare=(g,tol)=>{const cells=[];for(let r=VIEW_R0;r<=VIEW_R1;r++)for(le
   return cells.filter(x=>Math.max(...x.map((v,k)=>Math.abs(v-med[k])))<=tol).length/cells.length};
 const diffShare=(a,b,tol)=>{let n=0;for(let i=0;i<a.length;i+=3)if(Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))>tol)n++;return n/(a.length/3)};
 
-const runTier=async(name,store)=>{
+const runTier=async(name,{store,clicks,tier:want})=>{
   const ctx=await browser.newContext({viewport:{width:960,height:540}});const page=await ctx.newPage();const errs=[];
-  await page.addInitScript(([st,seed])=>{for(const k in st)try{localStorage.setItem(k,k==='zu_tier'?`${st[k]}@${Date.now()}@`:st[k])}catch(e){}
+  await page.addInitScript(([st,seed])=>{for(const k in st)try{localStorage.setItem(k,st[k])}catch(e){}
     let s=seed>>>0;Math.random=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}},[store,SEED]);
   const local=process.env.OFFLINE_THREE;
   if(local)await page.route(u=>!u.href.startsWith(`http://127.0.0.1:${PORT}/`),async r=>{
@@ -71,8 +74,11 @@ const runTier=async(name,store)=>{
     await page.goto(`http://127.0.0.1:${PORT}/play.html`,{waitUntil:'load',timeout:60000});
     await page.waitForFunction(()=>{const b=document.getElementById('enter');return b&&!b.disabled},null,{timeout:READY_MS});
     console.log(`${name}: booted`);
+    for(let i=0;i<clicks;i++)await page.evaluate(()=>document.getElementById('gfx').click());
+    if(clicks)await page.waitForFunction(n=>{const t=document.getElementById('tierTag'),b=document.getElementById('enter');return t&&t.textContent.includes(`畫質 ${n}/`)&&b&&!b.disabled},want,{timeout:READY_MS});
     await page.clock.install({time:CLOCK0});   /* #1588: installed after boot (installing before goto stalled #enter locally); real time flows until pauseAt */
     const tier=await page.evaluate(()=>{const t=document.getElementById('tierTag');return t?t.textContent:''});
+    if(!tier.includes(`畫質 ${want}/`))throw new Error(`HUD says "${tier}", expected 畫質 ${want}/3`);
     await page.evaluate(()=>document.getElementById('enter').click());   /* a DOM click: Playwright's actionability wait stalls while WebGL keeps every frame busy */
     for(let lead=1500;;lead*=2){   /* a busy machine can outrun the lead ("Cannot fast-forward to the past"): read the clock again with a longer lead */
       const now=await page.evaluate(()=>Date.now());
