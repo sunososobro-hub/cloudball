@@ -39,7 +39,7 @@ export function reactAt(key, spot, land, u2, react, catchT) {
  * game.js adds the offset on top of its walk to the next pitch's spot, so nobody's spot at a pickup, throw or cover changes.
  *   backupPlan(spot, from, to, react, ta, tEnd) -> null | plan;  backupAt(plan, u2) -> null | { dx, dz, face: [x, z] }
  *   from: the thrower's stand point, to: the cover's spot ([x, z]); times in seconds since contact */
-export const BACKUP = { 1: 'RF', 2: 'CF', 3: 'LF', 4: 'P' };   /* base the throw goes to -> who backs it up (#1621 part 9: base 4 = home, the pitcher) */
+export const BACKUP = { 1: 'RF', 2: 'CF', 3: 'LF', 4: 'P', relay: 'CF' };   /* base the throw goes to -> who backs it up (#1621 part 9: base 4 = home, the pitcher) */
 export const BACKUP_BEHIND = { 1: 12, 2: 12, 3: 12, 4: 7 };   /* m */
 export const BACKUP_BEHIND_M = 12;   /* m past the bag on the throw's line (backups play 10-15 m deep, far enough to field a ball that gets by) */
 export const BACKUP_V = 6;           /* m/s top speed: a hard run, below the chase sprint (ball_path.js CH_VMAX 9) */
@@ -47,7 +47,7 @@ export const BACKUP_AMP = 25;        /* m: farthest he goes out */
 export const BACKUP_HOLD = .5;       /* s he stays set after the throw arrives */
 const BK_PEAK = 1.5;                 /* top speed of a smoothstep leg = 1.5 x distance / duration */
 const smooth = x => { const k = sat(x); return k * k * (3 - 2 * k) };
-export const backupKey = base => BACKUP[base] || null;
+export const backupKey = base => BACKUP[base == null ? 'relay' : base] || null;   /* base null = the outfielder's throw to the relay man at second (#1621 part 10): the centre fielder backs it up, unless he fielded it */
 export function backupPoint(from, to, behind = BACKUP_BEHIND_M) {
   const dx = to[0] - from[0], dz = to[1] - from[1], d = Math.hypot(dx, dz);
   return d > 1e-6 ? [to[0] + dx / d * behind, to[1] + dz / d * behind] : null;
