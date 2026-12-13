@@ -1,7 +1,8 @@
 /* #1633 part 1: the 今晚 / 上一場 / 成長 summary of 「我的」 (ui/site/me_summary.js). Runs `summaryOf` on fixtures and on the published guild night
- * files, and the real `view` for where the tiles sit. Usage: node tests/me_summary.check.mjs */
+ * files, and the real `view` for where the tiles sit. Part 2: the browser copy of the 球團 and the same tiles on the 首頁. Usage: node tests/me_summary.check.mjs */
 import { readFileSync, readdirSync } from 'node:fs';
-import { summaryOf, summaryHtml, KICKOFF_TEXT, SUM_LABEL, OVR_LO, OVR_HI } from '../ui/site/me_summary.js';
+import { summaryOf, summaryHtml, KICKOFF_TEXT, SUM_LABEL, OVR_LO, OVR_HI, GUILD_COPY_KEY, packGuild, readGuild, TIER_SEEN_KEY, packTier, tierMove } from '../ui/site/me_summary.js';
+import { view as homeView, MY_PLAYER } from '../ui/site/home.js';
 import { view, MORE_LABEL } from '../ui/site/me.js';
 import { FRIENDLY_HREF } from '../ui/friendly_cta.js';
 import { LIFT_MAX } from '../league/training.js';
@@ -24,7 +25,7 @@ const night = (date, score) => ({ date, games: [{ home: 'abc123abc123', away: 's
 { const d = { players: players(), myGuild: G, today: TODAY, nights: [] }, s = summaryOf(d, 'me');
   same(s.tonight, { kind: 'guild', state: 'wait', time: KICKOFF_TEXT, guild: G.name }, 'no game yet: tonight');
   same(s.last, null, 'no game yet: last');
-  same(s.growth, { sweat: { n: 3, max: LIFT_MAX }, up: false, line: { pos: 'SS', line: 68, ovr: 65, gap: 3 } }, 'no game yet: growth');
+  same(s.growth, { sweat: { n: 3, max: LIFT_MAX }, up: false, line: { pos: 'SS', line: 68, ovr: 65, gap: 3 }, move: null }, 'no game yet: growth');
   if (s.growth.line.line !== weakestAt(d.players, 'SS')) bad('the line is the call-up rule\'s own number');
   const h = summaryHtml(d, s);
   for (const t of [SUM_LABEL.tonight, SUM_LABEL.last, SUM_LABEL.growth, KICKOFF_TEXT, G.name, SUM_LABEL.noGame, SUM_LABEL.wait, '+3', '−3']) if (!h.includes(t)) bad(`no game yet: the tiles show ${t}`);
@@ -90,6 +91,44 @@ if (KICKOFF_TEXT !== '20:00') bad(`kickoff reads 20:00 Taipei, got ${KICKOFF_TEX
   if (!(at > h.indexOf(`href="${FRIENDLY_HREF}"`) && at < h.indexOf(`<summary>${MORE_LABEL}</summary>`))) bad('view: the summary sits between 打友誼賽 and 細節');
   if (view(d, 'nobody').includes('me-sum') || view(d, '').includes('me-sum')) bad('view: no player, no summary');
   if (summaryOf(d, 'nobody') !== null || summaryHtml(d, null) !== '') bad('no player: null and an empty string'); }
+/* #1633 part 2: the browser copy of the 球團 (kept by 我的, read by the 首頁): a round trip for the same player only; nothing kept without a 球團 or a player */
+{ const text = packGuild({ ...G, lead: true, members: [{ me: true }] }, 'me');
+  same(readGuild(text, 'me'), { id: G.id, name: G.name, lead: true }, 'guild copy: round trip keeps id, name and lead only');
+  same(JSON.parse(text).pid, 'me', 'guild copy: kept for his player id');
+  same([readGuild(text, 'other'), readGuild(text, ''), readGuild(text, null)], [null, null, null], 'guild copy: another player or no player reads nothing');
+  same([packGuild(G, ''), packGuild(G, null), packGuild(null, 'me'), packGuild({ id: '', name: 'x' }, 'me'), packGuild({ id: 'g1' }, 'me')], ['', '', '', '', ''], 'guild copy: nothing to keep packs to an empty text');
+  same(['', null, '{', '[]', '7', '{"id":"g1","pid":"me"}', '{"id":7,"name":"x","pid":"me"}'].map(t => readGuild(t, 'me')), [null, null, null, null, null, null, null], 'guild copy: broken text reads nothing');
+  same(readGuild(packGuild(G, 36), '36'), { id: G.id, name: G.name, lead: false }, 'guild copy: a numeric id matches its text');
+  if (!/^cloudball\./.test(GUILD_COPY_KEY)) bad('guild copy: the key is in the site namespace'); }
+/* the 首頁: a visitor with a player gets the same tiles, once, inside the 我的球員 strip; with the copy read back the pairing names his 球團; no player = none */
+{ const base = { players: players(), teams: [], games: [], today: TODAY, lock, nights: [night('2026-12-12', [2, 5])] };
+  const d = { ...base, myGuild: readGuild(packGuild(G, 'me'), 'me') }, h = homeView(d, 'me'), from = h.indexOf(`aria-label="${MY_PLAYER}"`), at = h.indexOf('class="me-sum"');
+  if (h.split('class="me-sum"').length !== 2) bad('home: exactly one summary');
+  if (!(from >= 0 && at > from && at < h.indexOf('</section>', at) && h.indexOf('</section>', from) > at)) bad('home: the summary sits inside the 我的球員 strip');
+  if (!h.includes(summaryHtml(d, summaryOf(d, 'me')))) bad('home: the tiles are the ones 我的 draws');
+  if (!h.includes(`${G.name} <i>@</i> 紅雀團`) || !h.includes('2 : 5')) bad('home: tonight\'s pairing and the last score are drawn from the copy');
+  /* no copy yet (我的 never opened): the seat still reads 20:00 and never guesses the opponent */
+  const cold = homeView(base, 'me');
+  if (!cold.includes(KICKOFF_TEXT) || !cold.includes(SUM_LABEL.wait) || cold.includes('紅雀團')) bad('home without a copy: kickoff time, no guessed opponent');
+  if (homeView(d, '').includes('me-sum') || homeView(d, 'nobody').includes('me-sum')) bad('home: no player, no summary'); }
+/* #1633 part 3: promoted / sent down is an event, against the tier this browser last showed (kept per player id) */
+{ const P = players(), d0 = { players: P, myGuild: G, today: TODAY }, seen2 = packTier(P.me, 'me');
+  same(JSON.parse(seen2), { pid: 'me', tier: 2 }, 'tier copy: player id and tier');
+  same(summaryOf({ ...d0, tierSeen: seen2 }, 'me').growth.move, null, 'same tier: no event');
+  same(summaryOf(d0, 'me').growth.move, null, 'nothing kept yet: no event (the first visit is not a promotion)');
+  const up = { ...P, me: { ...P.me, tier: 1, overall: 70 } }, su = summaryOf({ ...d0, players: up, tierSeen: seen2 }, 'me');
+  same(su.growth.move, { dir: 'up', from: 2, to: 1 }, 'promoted: up 2 -> 1');
+  const hu = summaryHtml({ players: up }, su);
+  if (!hu.includes('class="ms-move up"') || !hu.includes(`↑ ${SUM_LABEL.moveUp}一軍`)) bad('promoted: the 成長 tile says ↑ 升上一軍');
+  if (hu.indexOf('ms-move') < hu.indexOf(`<h3>${SUM_LABEL.growth}</h3>`)) bad('promoted: the event sits in the 成長 tile');
+  const sd = summaryOf({ ...d0, tierSeen: packTier(up.me, 'me') }, 'me');
+  same(sd.growth.move, { dir: 'down', from: 1, to: 2 }, 'sent down: 1 -> 2');
+  if (!summaryHtml(d0, sd).includes(`↓ ${SUM_LABEL.moveDown}二軍`)) bad('sent down: the tile says ↓ 降到二軍');
+  same(summaryOf({ ...d0, tierSeen: packTier(up.me, 'other') }, 'me').growth.move, null, 'a copy of another player: no event');
+  same(['', null, '{', '[]', '{"pid":"me"}', '{"pid":"me","tier":0}'].map(t => tierMove(t, P.me, 'me')), [null, null, null, null, null, null], 'broken copy: no event');
+  same([packTier(P.me, ''), packTier({ tier: null }, 'me'), packTier(null, 'me')], ['', '', ''], 'tier copy: nothing to keep packs to an empty text');
+  if (summaryHtml(d0, summaryOf(d0, 'me')).includes('ms-move')) bad('no event: no mark');
+  if (!/^cloudball\./.test(TIER_SEEN_KEY)) bad('tier copy: the key is in the site namespace'); }
 /* names are escaped */
 { const d = { players: players(), myGuild: { id: 'g1', name: '<b>x</b>' }, today: TODAY };
   if (summaryHtml(d, summaryOf(d, 'me')).includes('<b>x</b>')) bad('a guild name is escaped'); }

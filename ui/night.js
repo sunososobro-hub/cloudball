@@ -4,6 +4,7 @@ import { replayFromLock } from '../league/night_replay.js';
 import { makeNightPlay } from '../league/night_play.js';
 import { newestRoundLock, nightView, ownLine } from '../league/night_view.js';
 import { nightGameUrl } from '../league/night_game.js';
+import { pitchingFromStream } from '../league/player_stats.js';
 
 const $ = id => document.getElementById(id);
 const say = text => { const s = $('status'); s.textContent = text; s.hidden = !text; };
@@ -40,9 +41,9 @@ async function run() {
     const li = document.createElement('li'), a = document.createElement('a'), hl = document.createElement('a'), url = nightGameUrl(date, k);
     a.href = url; a.textContent = r.text; hl.href = `${url}&hl=1`; hl.textContent = '看精華';
     li.append(a, ' ', hl);
-    /* his line next to the score: the game's record simulated once more (engine = rule 10), only when a name is known */
+    /* his line next to the score (batting, and pitching for a pitcher: part 5): the game's record simulated once more (engine = rule 10), only when a name is known */
     const rec = name && res.games[k] && res.games[k].r && res.games[k].r.rec;
-    if (rec) { try { const own = ownLine(engine.boxFromStream(engine.simGame(rec.seed, {}, rec.opts).stream), name); if (own) { const m = document.createElement('div'); m.className = 'own-line'; m.textContent = own; li.appendChild(m); } } catch (e) { /* no personal line */ } }
+    if (rec) { try { const stream = engine.simGame(rec.seed, {}, rec.opts).stream, own = ownLine(engine.boxFromStream(stream), name, pitchingFromStream(stream)); if (own) { const m = document.createElement('div'); m.className = 'own-line'; m.textContent = own; li.appendChild(m); } } catch (e) { /* no personal line */ } }
     $('games').appendChild(li);
   });
 }

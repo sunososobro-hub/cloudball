@@ -15,8 +15,17 @@
  *              on a later day than the 球團's newest night comes first (#1634 part 5).
  *     growth   { sweat: { n, max } | null, line: { pos, line, ovr, gap } | null, up }   `up` = already 一軍; `gap` = whole points below the line (0 = at it)
  *   summaryHtml(d, s)  the three tiles (今晚 / 上一場 / 成長); '' for null.
- * `d.nights` = the public night files of the last nights, newest first, and `d.lock` = today's lock (ui/site-page.js; absent = not loaded: 'wait'). */
-import { esc, teamName } from './shared.js';
+ * `d.nights` = the public night files of the last nights, newest first, and `d.lock` = today's lock (ui/site-page.js; absent = not loaded: 'wait').
+ * #1633 part 2: the 首頁 draws the same tiles under 我的球員 (ui/site/home.js). The 球團 comes from GET /api/guild, asked only on 我的, so the page keeps
+ * a copy in the browser (GUILD_COPY_KEY) and the front page costs no Functions call:
+ *   packGuild(g, pid) -> the text to store ('' = nothing worth keeping: no 球團 or no player)
+ *   readGuild(text, pid) -> { id, name, lead } | null (broken text, or a copy kept for another player)
+ * #1633 part 3: promoted / sent down is an event on the 成長 tile. The site data holds only today's tier, so the page keeps the last tier this browser
+ * showed (TIER_SEEN_KEY, written after each draw of 我的 / 首頁) and the tile marks a change once:
+ *   packTier(p, pid) -> the text to store ('' = no tier or no player)
+ *   tierMove(text, p, pid) -> { dir: 'up' | 'down', from, to } | null (nothing kept yet, kept for another player, or the same tier)
+ *   summaryOf reads `d.tierSeen` (the stored text) into growth.move. */
+import { esc, teamName, TIER_LABEL } from './shared.js';
 import { KICKOFF_UTC_HOUR, TAIPEI_OFFSET_SEC } from '../../league/guild_nightly.js';
 import { sideName } from '../../league/guild_night.js';
 import { SYSTEM_GUILDS } from '../../league/system_guild.js';
@@ -28,7 +37,24 @@ import { batLog, pitLog, batGameText, pitGameText } from '../../league/player_st
 export const OVR_LO = 40, OVR_HI = 80;   /* the page scale of 綜合 (the ball card and the 二軍 rows draw the same one, #1450 / #1455) */
 const HOUR_SEC = 3600, DAY_HOURS = 24;
 export const KICKOFF_TEXT = `${String((KICKOFF_UTC_HOUR + TAIPEI_OFFSET_SEC / HOUR_SEC) % DAY_HOURS).padStart(2, '0')}:00`;
-export const SUM_LABEL = { tonight: '今晚', last: '上一場', growth: '成長', none: '沒有比賽', rest: '休兵', noGame: '尚無出賽', wait: '對手開賽前公布', guildGame: '球團賽', friendly: '友誼賽', sweat: '汗水', line: '一軍線', up: '一軍', fin: '終', win: '勝', loss: '敗', tie: '和', free: '沒有球團' };
+export const SUM_LABEL = { tonight: '今晚', last: '上一場', growth: '成長', none: '沒有比賽', rest: '休兵', noGame: '尚無出賽', wait: '對手開賽前公布', guildGame: '球團賽', friendly: '友誼賽', sweat: '汗水', line: '一軍線', up: '一軍', fin: '終', win: '勝', loss: '敗', tie: '和', free: '沒有球團', moveUp: '升上', moveDown: '降到' };
+
+export const GUILD_COPY_KEY = 'cloudball.myGuild';
+const idText = v => (v == null ? '' : String(v));
+export const packGuild = (g, pid) => (g && typeof g.id === 'string' && g.id && typeof g.name === 'string' && g.name && idText(pid) ? JSON.stringify({ id: g.id, name: g.name, lead: g.lead === true, pid: idText(pid) }) : '');
+export function readGuild(text, pid) {
+  let g = null; try { g = JSON.parse(text || 'null'); } catch (e) { g = null; }
+  return g && typeof g === 'object' && typeof g.id === 'string' && g.id && typeof g.name === 'string' && g.name && idText(pid) && g.pid === idText(pid) ? { id: g.id, name: g.name, lead: g.lead === true } : null;
+}
+
+export const TIER_SEEN_KEY = 'cloudball.tierSeen';
+const tierOf = p => (p && Number.isInteger(Number(p.tier)) && Number(p.tier) > 0 ? Number(p.tier) : null);
+export const packTier = (p, pid) => (tierOf(p) !== null && idText(pid) ? JSON.stringify({ pid: idText(pid), tier: tierOf(p) }) : '');
+export function tierMove(text, p, pid) {
+  let k = null; try { k = JSON.parse(text || 'null'); } catch (e) { k = null; }
+  const to = tierOf(p), from = k && typeof k === 'object' && idText(pid) && k.pid === idText(pid) ? tierOf(k) : null;
+  return to === null || from === null || from === to ? null : { dir: to < from ? 'up' : 'down', from, to };   /* tier 1 = 一軍: a lower number is higher */
+}
 
 const num = v => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
 const mmdd = date => (/^\d{4}-\d{2}-\d{2}$/.test(String(date)) ? `${+date.slice(5, 7)}/${+date.slice(8, 10)}` : '');
@@ -90,15 +116,15 @@ function lastOf(d, p, id) {
   return fr ? fr.out : null;
 }
 
-function growthOf(d, p) {
+function growthOf(d, p, id) {
   const sweat = num(p.lift) !== null ? { n: num(p.lift), max: LIFT_MAX } : null, up = p.tier === FIRST_TIER, ovr = num(p.overall);
   const pos = slotPos(p), w = up ? undefined : weakestAt(d.players, pos);
-  return { sweat, up, line: Number.isFinite(w) && ovr !== null ? { pos, line: w, ovr, gap: Math.max(0, Math.ceil(w - ovr)) } : null };
+  return { sweat, up, line: Number.isFinite(w) && ovr !== null ? { pos, line: w, ovr, gap: Math.max(0, Math.ceil(w - ovr)) } : null, move: tierMove(d.tierSeen, p, id) };
 }
 
 export function summaryOf(d, id) {
   const p = d && d.players && id != null && id !== '' ? d.players[id] : null;
-  return p ? { tonight: tonightOf(d, p), last: lastOf(d, p, id), growth: growthOf(d, p) } : null;
+  return p ? { tonight: tonightOf(d, p), last: lastOf(d, p, id), growth: growthOf(d, p, id) } : null;
 }
 
 const pct = (v, lo, hi) => Math.max(0, Math.min(100, Math.round(100 * (v - lo) / (hi - lo)))) || 0;
@@ -124,7 +150,8 @@ function growthTile(g) {
   if (g.sweat) rows.push(`<li><span>${L.sweat}</span><span class="ms-bar" role="img" aria-label="${L.sweat} +${esc(g.sweat.n)} / ${esc(g.sweat.max)}"><i style="width:${pct(g.sweat.n, 0, g.sweat.max)}%"></i></span><b class="num">+${esc(g.sweat.n)}</b></li>`);
   if (g.up) rows.push(`<li><span>${L.up}</span><span class="ms-bar full" role="img" aria-label="${L.up}"><i style="width:100%"></i></span><b>✓</b></li>`);
   else if (g.line) rows.push(`<li><span>${L.line}</span><span class="ms-bar" role="img" aria-label="${esc(g.line.pos)} ${L.line} ${esc(g.line.line)}，他 ${esc(g.line.ovr)}"><i style="width:${pct(g.line.ovr, OVR_LO, OVR_HI)}%"></i><u style="left:${pct(g.line.line, OVR_LO, OVR_HI)}%"></u></span><b class="num">${g.line.gap ? `−${esc(g.line.gap)}` : '✓'}</b></li>`);
-  return tile(rows.length ? 'ms-on' : 'ms-off', L.growth, rows.length ? `<ul class="ms-rows">${rows.join('')}</ul>` : `<b class="ms-big">—</b>`);
+  const mv = g.move && TIER_LABEL[g.move.to] ? `<em class="ms-move ${g.move.dir}">${g.move.dir === 'up' ? `↑ ${L.moveUp}` : `↓ ${L.moveDown}`}${esc(TIER_LABEL[g.move.to])}</em>` : '';
+  return tile(rows.length || mv ? 'ms-on' : 'ms-off', L.growth, `${mv}${rows.length ? `<ul class="ms-rows">${rows.join('')}</ul>` : mv ? '' : `<b class="ms-big">—</b>`}`);
 }
 export function summaryHtml(d, s) {
   return s ? `<section class="me-sum" aria-label="近況">${tonightTile(d, s.tonight)}${lastTile(s.last)}${growthTile(s.growth)}</section>` : '';

@@ -5,7 +5,7 @@
  * camera a few times a second (view held, pose from eased excitement only: crowd_imp.js part 14); the shader sways each card. One draw call. look_b1.js: &imp=0 = the capsule crowd. */
 import * as THREE from 'three/webgpu';
 import { texture, attribute, cameraPosition, vec2, vec3, float, normalize, mix, max, sin, time } from 'three/tsl';
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, IMP_FOOT, IMP_SWAY, cardSpan, atlasSize, CARD_CUT, figureParts, fanVariant, fanCell, bodyPose, easeExcite, swayPeriod } from './crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, IMP_FOOT, IMP_SWAY, cardSpan, atlasSize, atlasSlot, CARD_CUT, figureParts, fanVariant, fanCell, bodyPose, easeExcite, swayPeriod } from './crowd_imp.js';
 import { makePlayer, pairParts } from '../players.js';
 import { SHIRTS } from './crowd_seats.js';
 
@@ -37,7 +37,7 @@ function bodyFigure(fig, p, mask, mats) {
 }
 
 function figureScene(mask, boxes) {
-  const scene = new THREE.Scene(), [cw, ch] = cardSpan(), rows = IMP_FIGS * IMP_POSES.length;
+  const scene = new THREE.Scene(), [cw, ch] = cardSpan(), rows = atlasSize().rows;
   const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 12, 8), mats = {};
   const mat = (m, fig, tone) => {
     const hex = m === 'pants' ? MAT_C.pants[fig] : m === 'hair' ? MAT_C.hair[fig] : m === 'skin' ? SKIN_C[tone ?? fig] : MAT_C[m], key = `${m}${hex}`;
@@ -45,7 +45,7 @@ function figureScene(mask, boxes) {
     return mats[key] ??= new THREE.MeshStandardMaterial({ color: hex, roughness: .9 });
   };
   for (let fig = 0; fig < IMP_FIGS; fig++) for (let p = 0; p < IMP_POSES.length; p++) {
-    const parts = figureParts(fig, p), row = fig * IMP_POSES.length + p;
+    const parts = figureParts(fig, p), { row, col0 } = atlasSlot(fig, p);
     for (let v = 0; v < IMP_VIEWS; v++) {
       const g = new THREE.Group();
       if (!boxes) g.add(bodyFigure(fig, p, mask, mats));
@@ -54,7 +54,7 @@ function figureScene(mask, boxes) {
         m.position.set(...q.c); if (q.k === 'box') m.scale.set(...q.s); else m.scale.setScalar(q.s[0]); m.rotation.x = q.rx; g.add(m);
       }
       g.rotation.y = -v * Math.PI * 2 / IMP_VIEWS;                     /* camera at +z sees view v (crowd_imp.js viewIndex) */
-      g.position.set((v + .5) * cw, (rows - 1 - row) * ch + IMP_FOOT, 0); /* row 0 at the top, as atlasCell; floor IMP_FOOT up the cell */
+      g.position.set((col0 + v + .5) * cw, (rows - 1 - row) * ch + IMP_FOOT, 0); /* row 0 at the top, as atlasCell; floor IMP_FOOT up the cell */
       scene.add(g);
     }
   }
@@ -100,7 +100,7 @@ export function cardCrowd(A, phone, opts = {}) {
   const W = attribute('sway', 'vec2'), lean = sin(time.mul(W.x).add(W.y)).mul(IMP_SWAY).mul(K.y.add(IMP_FOOT).div(cardSpan()[1]));
   mat.positionNode = P.add(vec3(d.y, 0, d.x.negate()).mul(K.x.add(lean))).add(vec3(0, 1, 0).mul(K.y));   /* right = up x toward-camera */
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = false; mesh.visible = false;
-  let last = -1e9, count = n, exS = 0;
+  let last = -1e9, count = n, exS = [0, 0], side = opts.side ? Uint8Array.from(opts.side) : new Uint8Array(n);   /* #1674 part 5: eased excitement per side; side[i] = the fan's team slot */
   return {
     mesh,
     setAtlas({ color, mask }) {
@@ -115,9 +115,12 @@ export function cardCrowd(A, phone, opts = {}) {
     /* draw only the first k fans (play.html quality tiers draw a prefix of its shuffled fan list) */
     setCount(k) { count = Math.max(0, Math.min(n, k)); geo.setDrawRange(0, count * 6); last = -1e9; },
     /* face (#1620): optional (x, z, yaw) -> the yaw the fan shows now (render/attention.js gazeYaw: turned toward the play inside the seat limit); none = the seat's own yaw */
+    /* setSide: the team slot per fan, same order as A (the seats' teams change when the park recolours) */
+    setSide(s) { side = Uint8Array.from(s); },
+    /* ex: one number for both sides, or [side 0, side 1] (render/crowd_react.js) */
     update(cx, cz, t, ex = 0, face = null) {
-      if (t - last < CELL_DT) return; exS = last < -1e8 ? easeExcite(exS, ex, 0) : easeExcite(exS, ex, Math.min(t - last, 1)); last = t;
-      for (let i = 0; i < count; i++) { const [u0, v0, vw] = fanCell(V[i], A[i * 6], A[i * 6 + 2], face ? face(A[i * 6], A[i * 6 + 2], A[i * 6 + 3]) : A[i * 6 + 3], cx, cz, exS, views[i]); views[i] = vw; for (let k = 0; k < 4; k++) cell.set([u0, v0], i * 8 + k * 2); }
+      if (t - last < CELL_DT) return; const to = Array.isArray(ex) ? ex : [ex, ex], dt = last < -1e8 ? 0 : Math.min(t - last, 1); exS = [easeExcite(exS[0], to[0], dt), easeExcite(exS[1], to[1], dt)]; last = t;
+      for (let i = 0; i < count; i++) { const [u0, v0, vw] = fanCell(V[i], A[i * 6], A[i * 6 + 2], face ? face(A[i * 6], A[i * 6 + 2], A[i * 6 + 3]) : A[i * 6 + 3], cx, cz, exS[side[i]], views[i]); views[i] = vw; for (let k = 0; k < 4; k++) cell.set([u0, v0], i * 8 + k * 2); }
       cellAttr.needsUpdate = true;
     }
   };
