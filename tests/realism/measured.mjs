@@ -7,6 +7,7 @@
  * Part 2: walk_on_off = the walks of a pitching change, a mound visit and a pinch runner (visit.js, chgwalk.js, subjog.js).
  * Part 3: walk_on_off also follows the defensive replacement (subjog.js dsJog) and the catcher's mound visit (catchervisit.js).
  * Part 4: foot_slide = how far the planted foot skates over one step of game.js animate's run cycle (stepSlide), per runner leg and fielder run.
+ * Part 5: ball_in_body = at every catch / pickup the drawn ball is outside the fielder's torso cylinder (BODY_R, BODY_H).
  * Measured here is what a pure module draws today. A fly ball in the air is still drawn inside game.js (`flyPath`), so its frames are
  * not sampled until #1621 (d2) moves the ball path into a module.
  * tests/realism_measured.check.mjs imports this file (static.mjs runs it). Usage: node tests/realism/measured.mjs */
@@ -45,6 +46,8 @@ export const WALK_DOOR_M = 1.5;          /* a man may appear or be gone only wit
 export const WALK_POST_M = .05;          /* m: "on his spot" (rubber, lead spot), where the frames before / after draw him */
 export const WALK_SPEED_MAX = 9.5;       /* m/s; nobody coming on or going off outruns a sprinter (same source as RUNNER_SPEED_MAX) */
 export const FOOT_SLIDE_M = .1;          /* m per step a planted foot may skate: a third of a shoe (~30 cm); a real planted spike does not move */
+export const BODY_R = .2;                /* m: a fielder's torso half-width (shoulders ~40 cm across); a ball closer than this to his axis, below BODY_H, is inside him */
+export const BODY_H = 1.9;               /* m: standing height of the rig (render/rest.js LEG_LEN rig, tall end of a fielder); above it the ball clears his head */
 export const ANIM_SPEED_CAP = 9;         /* game.js animate: sp = min(s, 9) */
 export const ANIM_FULL_SWING = 6;        /* game.js animate: leg swing grows with speed up to full at 6 m/s (min(1, sp / 6)) */
 
@@ -57,6 +60,7 @@ export const MEASURED = [
   { name: 'runner_speed', unit: 'legs', min: 1, blocking: false },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
   { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: false },   /* locked game: fans facing the live ball */
   { name: 'walk_on_off', unit: 'walks', min: 1, blocking: false },          /* every man coming on / going off walks door <-> spot, no pop-in */
+  { name: 'ball_in_body', unit: 'catches', min: 1, blocking: false },      /* at a catch / pickup the ball is outside the fielder's torso cylinder (BODY_R, BODY_H) */
   { name: 'foot_slide', unit: 'runs', min: 1, blocking: false },            /* planted foot skates <= FOOT_SLIDE_M per step at the run's speed */
 ];
 
@@ -170,6 +174,7 @@ function measure(ev, tag, withFans, stream) {
     if (p.res !== 'HR' && !p.groundRule && Array.isArray(PL.stand) && Number.isFinite(PL.catchT)) {
       const D = dropPlan(e), b = D ? dropAt(D, D.pick - 1e-6) : B ? B.at(B.t1) : [p.lx, 0, p.lz];   /* a caught fly comes down at the engine's land point */
       const d = Math.hypot(b[0] - PL.stand[0], b[2] - PL.stand[1]);
+      mark('ball_in_body', d >= BODY_R || b[1] >= BODY_H, () => `${at()}: the ball is ${d.toFixed(2)} m from ${PL.fielder}'s axis at y ${b[1].toFixed(2)} m, inside his body`);
       mark('glove_to_ball', d <= GLOVE_REACH_M, () => `${at()}: ${PL.fielder} is ${d.toFixed(2)} m from the ball at the ${PL.hit ? 'pickup' : 'catch'}`);
       if (Array.isArray(PL.start) && PL.fielderAt > 0) {
         const v = Math.hypot(PL.stand[0] - PL.start[0], PL.stand[1] - PL.start[1]) / PL.fielderAt;
