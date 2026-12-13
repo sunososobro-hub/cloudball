@@ -3,7 +3,7 @@
  * and no jump; no scorer, no clap; pure in time; game.js builds the rail. static.mjs runs this file. Usage: node tests/rail.check.mjs */
 import { readFileSync } from 'node:fs';
 import { simGame } from '../engine/index.js';
-import { STEP_SLOT, STEP_X, stepSlot, RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt, SIT, BENCH_Z, SEAT_H, LEG_LEN, FLOOR_MAX, FLOOR_LITE, sitPose, sitPoseAt } from '../render/rail.js';
+import { stepGear, STEP_SLOT, STEP_X, stepSlot, RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt, SIT, BENCH_Z, SEAT_H, LEG_LEN, FLOOR_MAX, FLOOR_LITE, sitPose, sitPoseAt } from '../render/rail.js';
 const bad = [], B = m => { if (bad.length < 30) bad.push(m); };
 const dugout = t => [(t === 0 ? 1 : -1) * 26, -6];
 for (const t of [0, 1]) for (let i = 0; i < RAIL_N; i++) {
@@ -57,6 +57,13 @@ for (const t of [0, 1]) {
 { if (SIT[STEP_SLOT]) B('the step slot must be a standing slot'); if (STEP_X <= MGR_X + .8 || STEP_X > 14 / 2 - 2 - .2) B('step slot is not between the manager and the opening');
   for (const t of [0, 1]) { const d = [(t === 0 ? 1 : -1) * 26, -6], s = railSlot(d, STEP_SLOT), z = stepSlot(d);
     if (!s.step || s.lean || s.x !== z.x || s.z !== z.z) B(`team ${t}: slot ${STEP_SLOT} is not the step slot`); if (handsAt(s, 0, 0) !== null) B('the man at the steps rests his hands on the rail') } }
+/* #1676 part 8: helmet + bat only for the step man of the batting side; every other slot and the fielding side stay in cap, empty-handed */
+{ const d = [26, -6];
+  for (let i = 0; i < RAIL_N; i++) for (const batting of [true, false]) { const g = stepGear(railSlot(d, i), batting), want = i === STEP_SLOT && batting;
+    if (g.helmet !== want || g.bat !== want) B(`slot ${i} batting=${batting}: gear ${JSON.stringify(g)}, wanted helmet/bat ${want}`) }
+  const none = stepGear(null, true); if (none.helmet || none.bat) B('stepGear(null) dresses nobody');
+  const g = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
+  if (!/R\.stepGear\(sl,/.test(g) || !/odHold\(f,0,1,false\)/.test(g)) B('game.js does not dress the step man with stepGear / odHold') }
 let scorers = 0, claps = 0, quiet = 0;
 for (let seed = 1; seed <= 20; seed++) for (const e of simGame(seed, {}, {}).ev) {
   const arr = scoreTimes(e);
