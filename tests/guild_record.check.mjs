@@ -9,7 +9,7 @@
  *   - the module imports anything but guild_night.js, or uses Math.random, Date or the network.
  * Usage: node tests/guild_record.check.mjs */
 import { readFileSync } from 'node:fs';
-import { guildRecord, recordText, entryText, ENTERED_LINE, REST_STATUS_LINE, RECORD_NONE, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows, seasonUrl, closedSeasonOf, seasonEndText } from '../league/guild_record.js';
+import { guildRecord, recordText, entryText, ENTERED_LINE, REST_STATUS_LINE, RECORD_NONE, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, lastNightGameIndex, standingsRows, seasonUrl, closedSeasonOf, seasonEndText } from '../league/guild_record.js';
 import { guildNight, GUILD_DIR } from '../league/guild_night.js';
 
 const bad = [], eq = (a, b, m) => { if (a !== b) bad.push(`${m}: got ${a}, expected ${b}`); };
@@ -52,6 +52,13 @@ eq(lastNightText(null, lock, 'ga'), null, 'no night file');
 /* #1308 part 2b: a game against a computer team names the league team + 🖥, never `cpu:<team>` */
 { const t = lastNightText({ date: '2026-12-02', games: [{ home: 'ga', away: 'cpu:owls', score: [1, 4] }] }, lock, 'ga');
   if (!t || !t.includes('新竹爆肝貓頭鷹 🖥') || t.includes('cpu:') || !t.endsWith('贏了。')) bad.push(`computer opponent line: ${t}`); }
+/* #1636 part 2: the guild's game index on the night page (the lock's pairs when present, else the night's games) */
+night.games.forEach((game, k) => { eq(lastNightGameIndex(night, { ...lock, pairs: undefined }, game.home), k, `game index of ${game.home}`); eq(lastNightGameIndex(night, { ...lock, pairs: undefined }, game.away), k, `game index of ${game.away}`); });
+{ const pairs = night.games.map(x => ({ home: x.home, away: x.away })).reverse();
+  night.games.forEach(game => eq(lastNightGameIndex(night, { ...lock, pairs }, game.home), pairs.findIndex(x => x.home === game.home), `pairs index of ${game.home}`)); }
+eq(lastNightGameIndex({ ...night, marks: { gz: 'bye' } }, lock, 'gz'), -1, 'bye -> no game');
+eq(lastNightGameIndex(null, lock, night.games[0].home), -1, 'no night file -> no game');
+eq(lastNightGameIndex({ date: '2026-12-02', games: [{ home: 'ga', away: 'gb' }] }, null, 'ga'), -1, 'unscored game -> no link');
 const rows = standingsRows(st, lock, st.rank[3].id, 2);
 eq(rows.map(r => r.place).join(), '1,2,4', 'top 2 + own row 4');
 eq(rows.map(r => r.me).join(), 'false,false,true', 'own row marked');
@@ -87,6 +94,7 @@ if (ENTERED_LINE === REST_STATUS_LINE) bad.push('entry lines are the same');
 
 const ui = readFileSync(new URL('../ui/guild.js', import.meta.url), 'utf8');
 if (!ui.includes("from '../league/guild_record.js'") || !ui.includes('guildRecord(') || !ui.includes('STANDINGS_URL')) bad.push('ui/guild.js does not read the record through league/guild_record.js');
+if (!ui.includes('lastNightGameIndex(night, lock, g.id)') || !ui.includes('nightGameUrl(night.date, k)')) bad.push('ui/guild.js does not link the last game to its replay');
 if (!ui.includes('entryText(g)')) bad.push('ui/guild.js does not show the 公會戰 entry line');
 if (!ui.includes('seasonEndText(') || !ui.includes('seasonUrl(')) bad.push('ui/guild.js does not show the season end line');
 if (/api\([^)]*(record|standings)/.test(ui)) bad.push('ui/guild.js asks the server for the record');
