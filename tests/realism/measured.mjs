@@ -20,7 +20,7 @@ import { onDirt } from '../../render/dust.js';
 import { seatCrowd } from '../../render/park_looks/crowd_seats.js';
 import { visitPlan, visitAt } from '../../render/visit.js';
 import { oldAt, newAt, bullpenGate, bullpenExit } from '../../render/chgwalk.js';
-import { prJog } from '../../render/subjog.js';
+import { prJog, dsJog, dsDoor } from '../../render/subjog.js';
 
 export const REALISM_MAX_RULES = 10;
 export const STUDIO_SEEDS = 40;          /* render/game.js STUDIO_SEEDS: the action studio's seed bank */
@@ -71,7 +71,8 @@ export function drawnBall(e) {
 /* Owner rule 2026-11-21 「任何人都要有進有出」. The walks the pure modules draw in a pitching-change (CHG), mound-visit (VIS) or pinch-run
  * (SUB with `base`) frame, as game.js calls them: [{ who, at(u) -> [x, z] | null (not drawn), door, post, from, to }]. `from` / `to` say
  * where he has to be when the frame starts / ends: 'post' = on his spot (the frames around draw him there), 'door' = out of sight. */
-export function drawnWalks(e) {
+export const DEF_POS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+export function drawnWalks(e, pos) {
   const dug = t => [(t === 0 ? 1 : -1) * DUGOUT[0], DUGOUT[1]], xz = p => p && [p[0], p[1]], W = [];
   if (e.k === 'CHG' || e.k === 'VIS') {
     const d = dug(e.def !== undefined ? e.def : 1 - e.s0.half), m = fielderStart('P', e.s0.b, e.s0.outs), V = visitPlan(d, m, e.d);
@@ -87,6 +88,11 @@ export function drawnWalks(e) {
     const spot = [bx + (nx - bx) / L * ld, bz + (nz - bz) / L * ld], d = dug(e.s0.half), J = u => prJog(spot, d, u, e.d, [-bx, -bz]);
     W.push({ who: 'replaced runner', door: d, post: spot, from: 'post', to: 'door', at: u => xz(J(u).out) });
     W.push({ who: 'pinch runner', door: d, post: spot, from: 'door', to: 'post', at: u => xz(J(u).in) });
+  }
+  if (e.k === 'SUB' && e.role === 'defensive' && pos) {   /* #1655: the new fielder and the man he replaces, at position `pos` (he fields: 1 - the batting half) */
+    const d = dug(1 - e.s0.half), spot = fielderStart(pos, e.s0.b, e.s0.outs), door = dsDoor(spot, d, e.d), J = u => dsJog(spot, d, u, e.d);
+    W.push({ who: `replaced ${pos}`, door, post: spot, from: 'post', to: 'door', at: u => xz(J(u).out) });
+    W.push({ who: `new ${pos}`, door, post: spot, from: 'door', to: 'post', at: u => xz(J(u).in) });
   }
   return W;
 }
@@ -109,7 +115,7 @@ export function walkFault(w, d) {
 const fans = seatCrowd(), DEG = 180 / Math.PI;
 function measure(ev, tag, withFans) {
   for (const e of ev) {
-    for (const w of drawnWalks(e)) { const f = walkFault(w, e.d); mark('walk_on_off', !f, () => `${tag} t ${Number(e.t).toFixed(1)} ${e.k} (${e.d} s) ${w.who}: ${f}`); }
+    for (const w of e.role === 'defensive' ? DEF_POS.flatMap(p => drawnWalks(e, p)) : drawnWalks(e)) { const f = walkFault(w, e.d); mark('walk_on_off', !f, () => `${tag} t ${Number(e.t).toFixed(1)} ${e.k} (${e.d} s) ${w.who}: ${f}`); }
     if (e.k !== 'P' || e.r !== 'inplay' || !e.play || !e.plan) continue;
     const p = e.play, PL = e.plan, at = () => `${tag} t ${Number(e.t).toFixed(1)} ${p.type} ${p.res}`, B = drawnBall(e);
     if (B) {
