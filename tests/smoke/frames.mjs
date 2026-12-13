@@ -65,7 +65,9 @@ const runTier=async(name,store)=>{
     await page.clock.install({time:CLOCK0});   /* #1588: installed after boot (installing before goto stalled #enter locally); real time flows until pauseAt */
     const tier=await page.evaluate(()=>{const t=document.getElementById('tierTag');return t?t.textContent:''});
     await page.evaluate(()=>document.getElementById('enter').click());   /* a DOM click: Playwright's actionability wait stalls while WebGL keeps every frame busy */
-    const now=await page.evaluate(()=>Date.now());await page.clock.pauseAt(now+1500);
+    for(let lead=1500;;lead*=2){   /* a busy machine can outrun the lead ("Cannot fast-forward to the past"): read the clock again with a longer lead */
+      const now=await page.evaluate(()=>Date.now());
+      try{await page.clock.pauseAt(now+lead);break}catch(e){if(!/past/.test(e.message)||lead>=12000)throw e}}
     const shots=[];let t=0;
     for(const s of SHOTS_S){while(t<s*1000){await page.clock.runFor(STEP_MS);t+=STEP_MS}
       console.log(`${name}: shot at ${s}s`);const png=await page.screenshot({timeout:60000});shots.push({s,png,grid:await gridOf(page,png)})}
