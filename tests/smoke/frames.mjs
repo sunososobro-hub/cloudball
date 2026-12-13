@@ -1,0 +1,92 @@
+/* #1588 part 1: frame regression check. Serve the repo, open play.html in headless Chromium once per quality tier, press 開始,
+ * freeze the page clock (Playwright fake timers) and step it by fixed amounts, take a screenshot at fixed game-clock offsets,
+ * shrink each shot to a GRID_W x GRID_H grid of mean colours and compare it with the stored baseline (tests/smoke/frames/<tier>.json).
+ * A cell differs when one channel moved more than CELL_TOL; the shot fails when more than MAX_SHARE of the cells differ.
+ * Math.random is seeded in the page so crowd / extras placement is the same every run. Grids, not PNGs: small text baselines,
+ * and the per-cell mean absorbs the few-pixel jitter of a software rasteriser.
+ * Usage: node tests/smoke/frames.mjs          compare (missing baseline -> FAIL, unless FRAMES_UPDATE=1)
+ *        FRAMES_UPDATE=1 node tests/smoke/frames.mjs   write the baselines from this run
+ *        FRAMES_OUT=<dir> also writes each shot as a PNG there (contact sheet material); PORT=8125; OFFLINE_THREE as in play.mjs.
+ * Needs `playwright` (a global install works with NODE_PATH=$(npm root -g)). */
+import {createServer} from 'node:http';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
+const BASE_DIR=path.join(ROOT,'tests/smoke/frames');
+const PORT=Number(process.env.PORT||8125),UPDATE=process.env.FRAMES_UPDATE==='1',OUT=process.env.FRAMES_OUT||'';
+const READY_MS=180000;                 /* the start button wakes after the park compiles; software GL is slow */
+const CLOCK0=Date.UTC(2026,11,1,11,0,0);   /* fixed page clock: night game lighting does not depend on the day the check runs */
+const STEP_MS=1000/30;                 /* one fake-clock step = one rendered frame */
+const SHOTS_S=[2,6];                   /* game-clock seconds after 開始 at which a frame is compared */
+const GRID_W=32,GRID_H=18;             /* 960 x 540 viewport -> 30 x 30 px cells */
+const CELL_TOL=28;                     /* first guess (#1588 part 1): one channel of a cell mean may move this much (0..255) */
+const MAX_SHARE=0.06;                  /* first guess: share of cells that may differ before the frame fails */
+const SEED=1588;
+/* tier name -> localStorage before boot (render/game.js: zu_gfx 'low' = tier 2, otherwise desktop tier 0) */
+const TIERS={t0:{zu_gfx:'high'},t2:{zu_gfx:'low'}};
+const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.txt':'text/plain','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.glb':'model/gltf-binary','.bin':'application/octet-stream','.ktx2':'image/ktx2','.hdr':'application/octet-stream','.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.woff2':'font/woff2'};
+const server=createServer(async(req,res)=>{
+  const rel=decodeURIComponent(new URL(req.url,'http://x').pathname).replace(/^\/+/,'')||'index.html',file=path.resolve(ROOT,rel);
+  if(!file.startsWith(ROOT+path.sep)){res.writeHead(403).end();return}
+  try{const body=await readFile(file);res.writeHead(200,{'content-type':TYPES[path.extname(file).toLowerCase()]||'application/octet-stream'}).end(body)}catch(e){res.writeHead(404).end()}
+});
+await new Promise(r=>server.listen(PORT,'127.0.0.1',r));
+const ARGS=['--enable-unsafe-webgpu','--enable-features=Vulkan,WebGPU','--use-webgpu-adapter=swiftshader','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--autoplay-policy=no-user-gesture-required'];
+const browser=await chromium.launch({channel:'chromium',args:ARGS}).catch(()=>chromium.launch({args:ARGS}));
+const bad=[];
+
+/* mean colour per cell of a PNG, decoded by the browser (no image library needed) */
+const gridOf=async(page,png)=>page.evaluate(async([b64,W,H])=>{const im=new Image();im.src='data:image/png;base64,'+b64;await im.decode();
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
+  /* two-step shrink keeps the mean close to a box filter */
+  const m=document.createElement('canvas');m.width=W*4;m.height=H*4;m.getContext('2d').drawImage(im,0,0,m.width,m.height);x.drawImage(m,0,0,W,H);
+  const d=x.getImageData(0,0,W,H).data,out=[];for(let i=0;i<d.length;i+=4)out.push(d[i],d[i+1],d[i+2]);return out},[png.toString('base64'),GRID_W,GRID_H]);
+/* share of cells whose largest channel change is over tol */
+const diffShare=(a,b,tol)=>{let n=0;for(let i=0;i<a.length;i+=3)if(Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))>tol)n++;return n/(a.length/3)};
+
+const runTier=async(name,store)=>{
+  const ctx=await browser.newContext({viewport:{width:960,height:540}});const page=await ctx.newPage();const errs=[];
+  await page.addInitScript(([st,seed])=>{for(const k in st)try{localStorage.setItem(k,st[k])}catch(e){}
+    let s=seed>>>0;Math.random=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}},[store,SEED]);
+  const local=process.env.OFFLINE_THREE;
+  if(local)await page.route(u=>!u.href.startsWith(`http://127.0.0.1:${PORT}/`),async r=>{
+    const m=/^https:\/\/cdn\.jsdelivr\.net\/npm\/three@[^/]+\/(.+)$/.exec(r.request().url());if(!m)return r.abort();
+    let f=path.join(local,m[1]);try{await readFile(f)}catch(e){f=f.replace(/\.min\.js$/,'.js')}
+    try{await r.fulfill({body:await readFile(f),contentType:'text/javascript',headers:{'access-control-allow-origin':'*'}})}catch(e){r.abort()}});
+  page.on('pageerror',e=>errs.push(`pageerror: ${e.message}`));
+  await page.clock.install({time:CLOCK0});   /* time flows normally until pauseAt */
+  try{
+    await page.goto(`http://127.0.0.1:${PORT}/play.html`,{waitUntil:'load',timeout:60000});
+    await page.waitForFunction(()=>{const b=document.getElementById('enter');return b&&!b.disabled},null,{timeout:READY_MS});
+    console.log(`${name}: booted`);
+    const tier=await page.evaluate(()=>{const t=document.getElementById('tierTag');return t?t.textContent:''});
+    await page.click('#enter');
+    const now=await page.evaluate(()=>Date.now());await page.clock.pauseAt(now+50);
+    const shots=[];let t=0;
+    for(const s of SHOTS_S){while(t<s*1000){await page.clock.runFor(STEP_MS);t+=STEP_MS}
+      console.log(`${name}: shot at ${s}s`);const png=await page.screenshot({timeout:60000});shots.push({s,png,grid:await gridOf(page,png)})}
+    return {tier,shots,errs};
+  }finally{await ctx.close()}
+};
+
+try{
+  for(const [name,store] of Object.entries(TIERS)){
+    let r;try{r=await runTier(name,store)}catch(e){bad.push(`${name}: ${e.message.split('\n')[0]}`);continue}
+    console.log(`${name}: ${r.tier||'tier unknown'}`);
+    for(const e of r.errs)bad.push(`${name} ${e}`);
+    if(OUT){await mkdir(OUT,{recursive:true});for(const x of r.shots)await writeFile(path.join(OUT,`${name}_${x.s}s.png`),x.png)}
+    const file=path.join(BASE_DIR,`${name}.json`);
+    if(UPDATE){await mkdir(BASE_DIR,{recursive:true});
+      await writeFile(file,JSON.stringify({tier:r.tier,grid:[GRID_W,GRID_H],shots:Object.fromEntries(r.shots.map(x=>[x.s,x.grid]))})+'\n');
+      console.log(`${name}: baseline written (${r.shots.length} frames)`);continue}
+    let base;try{base=JSON.parse(await readFile(file,'utf8'))}catch(e){bad.push(`${name}: no baseline ${path.relative(ROOT,file)} (run with FRAMES_UPDATE=1)`);continue}
+    for(const x of r.shots){const g=base.shots[x.s];if(!g){bad.push(`${name} ${x.s}s: not in the baseline`);continue}
+      const sh=diffShare(x.grid,g,CELL_TOL);console.log(`${name} ${x.s}s: ${(sh*100).toFixed(1)}% of cells differ (limit ${MAX_SHARE*100}%)`);
+      if(sh>MAX_SHARE)bad.push(`${name} ${x.s}s: ${(sh*100).toFixed(1)}% of ${GRID_W}x${GRID_H} cells differ from the baseline by more than ${CELL_TOL}`)}
+  }
+}finally{await browser.close();server.close()}
+if(bad.length){console.error('FAIL frames:\n - '+bad.join('\n - '));process.exit(1)}
+console.log(UPDATE?'frames: baselines written':'frames ok: every tier matches its baseline');
