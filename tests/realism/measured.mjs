@@ -2,7 +2,7 @@
  * plus the action studio's seed bank (render/game.js STUDIO_SEEDS: seeds 1..40) go through the pure render-side modules (no GPU, no
  * three.js, no DOM), and every rule counts the samples that pass and fail. (Sibling list: rules.mjs = baseball logic of the engine plan.)
  *   Output: one line per rule `name PASS|FAIL pass <n> fail <n>`, then `total: <pass> pass / <fail> fail / <total> rules`.
- *   REPORT-ONLY: a failing rule prints, it does not fail CI. A rule turns blocking (`blocking: true`) once its baseline is clean.
+ *   Blocking rules (`blocking: true`) fail CI; the rest are REPORT-ONLY (they print) until their baseline is clean, then they turn blocking.
  *   HARD CAP: REALISM_MAX_RULES measured rules (owner: this must not grow into a pipeline). To add one see tests/realism/HANDOFF.md.
  * Part 2: walk_on_off = the walks of a pitching change, a mound visit and a pinch runner (visit.js, chgwalk.js, subjog.js).
  * Part 3: walk_on_off also follows the defensive replacement (subjog.js dsJog) and the catcher's mound visit (catchervisit.js).
@@ -57,16 +57,16 @@ export const ANIM_FULL_SWING = 6;        /* game.js animate: leg swing grows wit
 
 /* name: printed; unit: what one sample is; min: share of passing samples the rule needs (1 = every sample); blocking: fails CI when true */
 export const MEASURED = [
-  { name: 'ball_above_ground', unit: 'frames', min: 1, blocking: false },   /* drawn ball centre never lower than its radius */
-  { name: 'ball_no_jump', unit: 'frames', min: 1, blocking: false },        /* frame-to-frame ball speed <= BALL_SPEED_MAX */
-  { name: 'glove_to_ball', unit: 'catches', min: 1, blocking: false },      /* fielder within GLOVE_REACH_M of the ball at every catch / pickup */
-  { name: 'fielder_speed', unit: 'runs', min: 1, blocking: false },         /* start -> catch spot never faster than FIELDER_SPEED_MAX */
-  { name: 'runner_speed', unit: 'legs', min: 1, blocking: false },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
-  { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: false },   /* locked game: fans facing the live ball */
+  { name: 'ball_above_ground', unit: 'frames', min: 1, blocking: true },   /* drawn ball centre never lower than its radius */
+  { name: 'ball_no_jump', unit: 'frames', min: 1, blocking: true },        /* frame-to-frame ball speed <= BALL_SPEED_MAX */
+  { name: 'glove_to_ball', unit: 'catches', min: 1, blocking: true },      /* fielder within GLOVE_REACH_M of the ball at every catch / pickup */
+  { name: 'fielder_speed', unit: 'runs', min: 1, blocking: true },         /* start -> catch spot never faster than FIELDER_SPEED_MAX */
+  { name: 'runner_speed', unit: 'legs', min: 1, blocking: true },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
+  { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: true },   /* locked game: fans facing the live ball */
   { name: 'walk_on_off', unit: 'walks', min: 1, blocking: false },          /* every man coming on / going off walks door <-> spot, no pop-in */
   { name: 'ball_in_body', unit: 'catches', min: 1, blocking: false },      /* at a catch / pickup the ball is outside the fielder's torso cylinder (BODY_R, BODY_H) */
   { name: 'foot_slide', unit: 'runs', min: 1, blocking: false },            /* planted foot skates <= FOOT_SLIDE_M per step at the run's speed */
-  { name: 'watchers_in_reach', unit: 'figure-moments', min: WATCH_SHARE_MIN, blocking: false },   /* non-acting fielders + umpires: the live ball is inside their gaze reach */
+  { name: 'watchers_in_reach', unit: 'figure-moments', min: WATCH_SHARE_MIN, blocking: true },   /* non-acting fielders + umpires: the live ball is inside their gaze reach */
 ];
 
 const tally = new Map(MEASURED.map(r => [r.name, { pass: 0, fail: 0, worst: '' }]));
@@ -226,7 +226,7 @@ if (!(stepSlide(2) > FOOT_SLIDE_M) || !(stepSlide(8) <= FOOT_SLIDE_M)) broken.pu
 if (MEASURED.length > REALISM_MAX_RULES) broken.push(`${MEASURED.length} rules: the cap is ${REALISM_MAX_RULES} (#1622)`);
 if (new Set(MEASURED.map(r => r.name)).size !== MEASURED.length) broken.push('two rules share a name');
 let nPass = 0, nFail = 0;
-console.log(`realism_measured (report-only): locked game seed ${rec.seed} + studio seeds 1-${STUDIO_SEEDS}`);
+console.log(`realism_measured (blocking rules fail CI, the rest report): locked game seed ${rec.seed} + studio seeds 1-${STUDIO_SEEDS}`);
 for (const r of MEASURED) {
   const t = tally.get(r.name), n = t.pass + t.fail, ok = n > 0 && t.pass / n >= r.min;
   if (!n) broken.push(`rule ${r.name} measured nothing`);
