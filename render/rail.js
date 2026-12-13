@@ -30,7 +30,11 @@ export const SIT = [false, true, false, true]; /* which rail slots sit on the be
 function benchSlotAt(dug, lx) { const s = slotAt(dug, lx, false), th = Math.sign(dug[0] || -1) * Math.PI / 4, dz = BENCH_Z - RAIL_Z;
   return { ...s, x: s.x + dz * Math.sin(th), z: s.z + dz * Math.cos(th), sit: true }; }
 /* slot i of dugout point [dx, dz]: {x, z (world), fx, fz (facing the field), lean (idle: arms on the rail), sit (on the bench)} */
-export function railSlot(dug, i) { const lx = RAIL_X[i % RAIL_X.length]; return SIT[i % SIT.length] ? benchSlotAt(dug, lx) : slotAt(dug, lx, i % 2 === 0); }
+export function railSlot(dug, i) { const lx = RAIL_X[i % RAIL_X.length]; return SIT[i % SIT.length] ? benchSlotAt(dug, lx) : i % RAIL_N === STEP_SLOT ? stepSlot(dug) : slotAt(dug, lx, i % 2 === 0); }
+/* #1676 part 7: the man due up. One standing bench slot stands at the steps (plate end, off the rail: hands down, not leaning) instead of mid-rail,
+ * the same body all game on both dugouts, so nobody appears or vanishes and no draw call is added. Helmet and bat for the batting side: next part. */
+export const STEP_SLOT = 2, STEP_X = 4.3; /* bench slot index; m along the dugout: beside the manager (MGR_X 3.2), before the opening (starts at 5) */
+export function stepSlot(dug) { return { ...slotAt(dug, STEP_X, false), step: true }; }
 /* crouch inputs that put the hips of a figure of scale k (legs LEG_LEN * k when standing) at SEAT_H: {fwd, splay, shrink, lean}, fwd from
  * k * leg * (1 - shrink) * cos(splay) * cos(fwd) = SEAT_H (game.js crouch drops the body by leg - that) */
 export const LEG_LEN = .86;            /* m: game.js LEG_LEN, the standing hip height of a k = 1 figure */
