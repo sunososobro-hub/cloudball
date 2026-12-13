@@ -25,8 +25,17 @@ export const WIDEN = .035;                          /* blade width grows 3.5 % p
 
 /* Layers. fade: [outStart, outEnd, inStart, inEnd] lod metres (visible = (1 - smooth(out)) * smooth(in)); centre / reach: where
  * the layer is scattered (metres, field frame); h: tuft height range, m; blades / segs: the tuft mesh. */
-export const NEAR = { name: 'near', blades: 3, segs: 2, width: .13, h: [.035, .13], fade: [34, 48, -2, -1], centre: [0, -16], reach: 42 };
-export const FAR = { name: 'far', blades: 3, segs: 1, width: .28, h: [.08, .24], fade: [400, 500, 24, 40], centre: [0, -40], reach: 120 };
+/* #1669 (owner 2026-12-13: 「好像草不會長這麼高 ?」): the turf is mown. A pro infield is cut to about 2.5-3.5 cm with an even top; the layers
+ * stood 2-18 cm (near), 4-32 cm (far) and 3-19 cm (edge), and single tufts read as weeds on a lawn. Now every tuft of every layer ends
+ * inside its `h` range (tuftH: no multiplier on top of it), no range passes MOW.CAP or is wider than MOW.VAR, and the edge tufts are no
+ * taller than the step they stand on (EDGE.h[1] <= LIP.H). The tuft mesh scales with its height in every axis (turf_mesh.js), so the
+ * footprint that kept the grass readable is given back sideways: `width` = the old mean blade width in metres / the new mean height
+ * (near 9 mm, far 38 mm, edge 10 mm, as before), `foot` = the lean and the spread of the blades. `?off=mow` (dev site) = the tall grass. */
+export const MOW = { CAP: .04, VAR: .01 };   /* m: the tallest tuft of any layer; the widest height range of one layer */
+export const MOWN = !(typeof window !== 'undefined' && window.SITE && window.SITE.dev && /[?&]off=[^&]*\bmow\b/.test(location.search));
+const mown = (L, was) => MOWN ? L : { ...L, ...was, foot: 1, tall: true };
+export const NEAR = mown({ name: 'near', blades: 3, segs: 2, width: .3, foot: 1.5, h: [.025, .035], fade: [34, 48, -2, -1], centre: [0, -16], reach: 42 }, { width: .13, h: [.035, .13] });
+export const FAR = mown({ name: 'far', blades: 3, segs: 1, width: 1.1, foot: 2, h: [.03, .04], fade: [400, 500, 24, 40], centre: [0, -40], reach: 120 }, { width: .28, h: [.08, .24] });
 export const LAYERS = [NEAR, FAR];
 
 /* ---- signed distance to the grass edge ---- */
@@ -81,9 +90,14 @@ export const edgeWobble = (x, z) => EDGE_WOBBLE * vnoise(x * WOBBLE_SCALE + 31, 
 export const edgeKeep = (x, z) => smooth(0, FRINGE, grassDist(x, z) - edgeWobble(x, z));
 
 /* ---- scatter ---- */
+/* one tuft's height, m (#1669): q = its own draw, clump = the clump noise, both 0..1, mixed inside the layer's range; the last FRINGE m
+ * before an edge still taper to half. `tall` (`?off=mow`) = the old product: (h0..h1 by q^2) x (amp[0] + amp[1] x clump). */
+export const TALL_AMP = { near: [.55, .9], edge: [.7, .6] };
+export const tuftH = (L, q, clump, fringe, amp) => { const [h0, h1] = L.h;
+  return (L.tall ? (h0 + (h1 - h0) * q * q) * (amp[0] + amp[1] * clump) : h0 + (h1 - h0) * Math.min(1, Math.max(0, (q * q + clump) / 2))) * (.5 + .5 * fringe); };
 export const TUFT_FLOATS = 7;   /* x, z, yaw, height, tint, dry, ground (part 13: tuftGround) */
 export function placeLayer(layer, n, seed = 1420) {
-  const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [cx, cz] = layer.centre, R = layer.reach, [h0, h1] = layer.h;
+  const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [cx, cz] = layer.centre, R = layer.reach;
   let k = 0;
   for (let guard = 0; k < n && guard < n * 40; guard++) {
     const r = R * Math.sqrt(rnd()), a = rnd() * 2 * Math.PI, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
@@ -91,7 +105,7 @@ export function placeLayer(layer, n, seed = 1420) {
     const clump = fbm(x * CLUMP_SCALE, z * CLUMP_SCALE, 2);
     if (rnd() > .2 + clump * 1.2) continue;
     const q = rnd(), fringe = smooth(0, FRINGE, grassDist(x, z));
-    out.set([x, z, rnd() * 2 * Math.PI, (h0 + (h1 - h0) * q * q) * (.55 + .9 * clump) * (.5 + .5 * fringe),
+    out.set([x, z, rnd() * 2 * Math.PI, tuftH(layer, q, clump, fringe, TALL_AMP.near),
       .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd()), tuftGround(x, z)], k * TUFT_FLOATS);
     k++;
   }
@@ -109,10 +123,10 @@ export const bladeWiden = ld => 1 + WIDEN * ld;
  * tip, colour and wind), idx: Uint16Array }. Normals are all straight up (the blades are lit like the ground). */
 export const BLADE_H = [1, .78, .6], BLADE_LEAN = [.22, .16], BLADE_SPREAD = .09;
 export function tuftGeometry(layer) {
-  const pos = [], t = [], idx = [], w = layer.width;
+  const pos = [], t = [], idx = [], w = layer.width, f = layer.foot || 1;
   for (let b = 0; b < layer.blades; b++) {
-    const yaw = b * 2.1 + .4, hh = BLADE_H[b % BLADE_H.length], lean = BLADE_LEAN[0] + BLADE_LEAN[1] * b, c = Math.cos(yaw), s = Math.sin(yaw);
-    const ox = Math.cos(yaw * 1.7) * BLADE_SPREAD, oz = Math.sin(yaw * 1.7) * BLADE_SPREAD, base = pos.length / 3;
+    const yaw = b * 2.1 + .4, hh = BLADE_H[b % BLADE_H.length], lean = (BLADE_LEAN[0] + BLADE_LEAN[1] * b) * f, c = Math.cos(yaw), s = Math.sin(yaw);
+    const ox = Math.cos(yaw * 1.7) * BLADE_SPREAD * f, oz = Math.sin(yaw * 1.7) * BLADE_SPREAD * f, base = pos.length / 3;
     const push = (x, v) => { const z = lean * v * v; pos.push(x * c - z * s + ox, v * hh, x * s + z * c + oz); t.push(v); };
     if (layer.segs === 1) { push(-w / 2, 0); push(w / 2, 0); push(0, 1); idx.push(base, base + 1, base + 2); }
     else { push(-w / 2, 0); push(w / 2, 0); push(-w * .36, .5); push(w * .36, .5); push(0, 1); idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4); }
@@ -387,7 +401,7 @@ export function groundZoom(fp, tileM, Z = GROUND_ZOOM) {
  * dirt/grass edge (base cut-outs, the infield arc, the grass square's corners). Same fine 3-blade tuft as NEAR, a little taller,
  * fading out later (the high home shot sees the mound at about 57 lod m). Order: the first HERO_N tufts are the hero zone, so any
  * count >= HERO_N keeps it at full density and phones drawing only HERO_N get just it. Same thinning over FRINGE at the dirt edge. */
-export const EDGE = { name: 'edge', blades: 3, segs: 2, width: .12, h: [.05, .15], fade: [70, 95, -2, -1], centre: INF_C, reach: INF_R + 4 };
+export const EDGE = mown({ name: 'edge', blades: 3, segs: 2, width: .4, foot: 2.4, h: [.02, .03], fade: [70, 95, -2, -1], centre: INF_C, reach: INF_R + 4 }, { width: .12, h: [.05, .15] });
 export const EDGE_BAND = .8;      /* m of grass along a dirt edge (~270 m2: ~100 per m2 at the desktop tier 0 count) */
 export const HERO_BAND = 1.4;     /* m of grass round the mound and the home circle */
 export const STRIP_HALF = .9;     /* half width of the mound-to-plate strip, m */
@@ -433,7 +447,7 @@ export function rimPull(x, z, u) {
   return nd > 0 && nd <= RIM.W ? [nx, nz] : null;
 }
 export function placeEdge(n, seed = 14211, rim = false) {
-  const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [h0, h1] = EDGE.h, [bx0, bx1, bz0, bz1] = HERO_BOX;
+  const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [bx0, bx1, bz0, bz1] = HERO_BOX;
   let k = 0;
   const pass = (want, zone, pick) => {
     for (let guard = 0; k < want && guard < want * 60; guard++) {
@@ -443,7 +457,7 @@ export function placeEdge(n, seed = 14211, rim = false) {
       if (rnd() > .55 + clump * .8) continue;   /* lighter clumping than NEAR: the band should read as a solid fringe */
       if (rim && rnd() < RIM.SHARE) { const p = rimPull(x, z, RIM.W * rnd()); if (p && edgeZone(p[0], p[1]) === zone && rnd() < rimKeep(p[0], p[1])) [x, z] = p; }
       const q = rnd(), fringe = smooth(0, FRINGE, rim ? otherDist(x, z) : grassDist(x, z));
-      out.set([x, z, rnd() * 2 * Math.PI, (h0 + (h1 - h0) * q * q) * (.7 + .6 * clump) * (.5 + .5 * fringe),
+      out.set([x, z, rnd() * 2 * Math.PI, tuftH(EDGE, q, clump, fringe, TALL_AMP.edge),
         .72 + .5 * rnd(), smooth(.45, .8, fbm(x * DRY_SCALE + 9, z * DRY_SCALE + 9)) * (.4 + .6 * rnd()), tuftGround(x, z)], k * TUFT_FLOATS);
       k++;
     }
