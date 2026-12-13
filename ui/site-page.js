@@ -8,6 +8,7 @@ import { TRAIN_FILE, mountTrain } from './site/train.js';
 import { SEEN_KEY, lastRoll, RELEASE_ASK } from './site/me.js';
 import { LAST_PICK_KEY, stampBase } from './pick_end.js';
 import { CLIPS_KEY, readBook } from './roll_clip.js';
+import { LAST_KEY as LAST_FRIENDLY_KEY, readLast } from './friendly_log.js';
 import { NEWEST_FILE, newestRows } from './site/newest.js';
 import { sampleOr, mirrorMyId, PREVIEW_NOTE } from './sample-api.js';
 const $ = id => document.getElementById(id);
@@ -30,6 +31,7 @@ function draw() {
   if (onMe) data.rollSeen = Number.isFinite(seenK) ? seenK : 0;
   if (onMe) { try { data.lastPick = JSON.parse(store.load(LAST_PICK_KEY) || 'null'); } catch (e) { data.lastPick = null; } }   /* #1449 part 2 (F3) */
   if (onMe) { const s = stampBase(data.lastPick, mine, myId); if (s) { data.lastPick = s; store.save(LAST_PICK_KEY, JSON.stringify(s)); } }   /* #1449 part 9: his numbers at the first visit after the game */
+  if (onMe) data.lastFriendly = readLast(store.load(LAST_FRIENDLY_KEY));   /* #1634 part 5: the newest 友誼賽 read back, for 上一場 */
   if (onMe) data.rollClips = readBook(store.load(CLIPS_KEY + myId));   /* #1299 part d2: this browser's kept 友誼賽 clips, for 看覺醒 */
   $('view').innerHTML = render(tab, data, myId, ...parts().slice(1));
   if (onMe && lastRoll(mine) > (data.rollSeen || 0)) { data.rollSeen = lastRoll(mine); store.save(SEEN_KEY + myId, String(data.rollSeen)); }

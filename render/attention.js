@@ -19,6 +19,7 @@
  * Yaw = three.js rotation.y, 0 = facing +z (render/u2watch.js turnYaw). Check: tests/attention.check.mjs. */
 import { RELEASE, ARRIVE, FENCE_R, BASES, FIELD_HOME } from '../engine/index.js';
 import { gbPlan, gbPath, gbGlove, GB_GROUND_Y } from './gb_path.js';
+import { ballPlan, ballAt } from './ball_path.js';
 
 export const ATTN_MOUND = [FIELD_HOME.P[0], 1.4, FIELD_HOME.P[1]];   /* the pitcher's chest on the rubber */
 export const ATTN_REL = [0, 1.8, -16.8];        /* pitch release point (tests/pitchtime.check.mjs REL) */
@@ -83,11 +84,14 @@ export function attentionTrack(e) {
     const T = p.hang, dead = p.res === 'HR' || !!p.groundRule, gb = p.type === 'GB', catchT = Number.isFinite(PL.catchT) ? Math.max(PL.catchT, T) : T;
     const land = [p.lx, PL.hit || gb ? GB_GROUND_Y : ATTN_FLY_GLOVE_Y, p.lz];
     if (gb) { const plan = gbPlan(spot, land, T, false); path(ARRIVE + T, u => gbPath(spot, land, T, u - ARRIVE, false, plan), 'ball'); }
-    else { const pk = Number.isFinite(p.peak) ? p.peak : 0; path(ARRIVE + T, u => { const k = sat01((u - ARRIVE) / T), q = mix(spot, land, k); q[1] += pk * 4 * k * (1 - k); return q; }, 'ball'); }
+    const fly = t => { const k = sat01(t / T), q = mix(spot, land, k); q[1] += (Number.isFinite(p.peak) ? p.peak : 0) * 4 * k * (1 - k); return q; };
+    if (!gb) path(ARRIVE + T, u => fly(u - ARRIVE), 'ball');
     if (!dead) {
       /* after it comes down: into the glove (a fielded grounder), or the hit rolls to where the engine has him pick it up */
       const stand = PL.stand || PL.target, pick = PL.hit && PL.target ? xz(PL.target, GB_GROUND_Y) : null;
-      if (pick) line(ARRIVE + catchT, pick, 'ball');
+      /* the roll of a base hit is render/ball_path.js ballAt (hops, friction), the same function the ball mesh reads; not a straight line to the pickup */
+      if (pick && catchT > T) { const B = ballPlan({ p0: spot, land, rollEnd: pick, stand, T, catchT, type: p.type, hit: true, hr: false, pre: gb ? null : fly, restY: GB_GROUND_Y }); path(ARRIVE + catchT, u => ballAt(B, u - ARRIVE) || pick, 'ball'); }
+      else if (pick) line(ARRIVE + catchT, pick, 'ball');
       else if (gb && stand && catchT > T) path(ARRIVE + catchT, u => gbGlove(land, stand, T, catchT, u - ARRIVE), 'ball');
       /* then the engine's own list of who has the ball and where it is thrown */
       const acts = (PL.actions || []).filter(a => Number.isFinite(a.t)).slice().sort((x, y) => x.t - y.t);
