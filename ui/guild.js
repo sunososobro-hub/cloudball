@@ -419,6 +419,7 @@ async function friendlyBox(parent, g) {
 /* 打序: the nine batting slots in batting order + the starting pitcher's rotation slot (#800 part 3); only the 總教練 edits, everyone sees it.
  * #1121: each spot names the member who holds it (league/guild_lineup_view.js, same seating as the game); an empty seat reads 「空缺（替補上場）」 */
 const VACANT = '空缺（替補上場）';
+const CPU_SEAT = '電腦球員';   /* #1637: an unseated batting spot is played by a computer player, not empty */
 const seatText = m => `${m.name}（${POS[m.pos] || m.pos || '球員'}・綜合 ${m.ovr}）`;
 function lineupBox(parent, g, edit) {
   const lu = g.lineup || { batting: [0, 1, 2, 3, 4, 5, 6, 7, 8], sp: 0, saved: false };
@@ -426,10 +427,11 @@ function lineupBox(parent, g, edit) {
   const box = el('div', 'lineup'); parent.append(el('h3', null, '打序與先發'), box);
   const draw = () => {
     box.replaceChildren(el('p', 'left', lu.saved ? '已儲存的打序。' : '還沒排打序，開賽時由電腦自動排。'));
+    if (seats && order.some(slot => seats.bat[slot] && !seats.bat[slot].member)) box.appendChild(el('p', 'left', '沒有球員的棒次由電腦球員上場。'));
     const ol = el('ol', 'roster');
     order.forEach((slot, i) => {
       const seat = seats && seats.bat[slot], li = el('li', 'p');
-      li.appendChild(el('b', null, seat ? `第 ${i + 1} 棒：${seat.member ? seatText(seat.member) : `${VACANT}・${POS[seat.pos] || seat.pos}`}` : `第 ${i + 1} 棒：位置 ${slot + 1}`));
+      li.appendChild(el('b', null, seat ? `第 ${i + 1} 棒：${seat.member ? seatText(seat.member) : `${CPU_SEAT}・${POS[seat.pos] || seat.pos}`}` : `第 ${i + 1} 棒：位置 ${slot + 1}`));
       if (edit) for (const [label, d] of [['上移', -1], ['下移', 1]]) {
         const b = el('button', 'btn', label); b.type = 'button'; b.disabled = i + d < 0 || i + d >= order.length;
         b.onclick = () => { [order[i], order[i + d]] = [order[i + d], order[i]]; draw(); };
