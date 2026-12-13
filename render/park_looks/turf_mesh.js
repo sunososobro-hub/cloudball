@@ -7,7 +7,7 @@
  * ground); root = the turf's dark green, tip lighter, dry patches toward straw. */
 import * as THREE from 'three/webgpu';
 import { vec2, vec3, float, int, mix, max, min, sin, cos, smoothstep, attribute, positionLocal, uniform, uniformArray, varying, time, distance, cameraPosition, normalViewGeometry, texture } from 'three/tsl';
-import { NEAR, FAR, EDGE, EDGE_MAX, placeEdge, edgeFor, placeLayer, tuftGeometry, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND, TINT_FLOOR, FIG_MAX, FIG_FLOATS, packFigs, FIG_BIN, binFigs } from './turf.js';
+import { NEAR, FAR, EDGE, EDGE_MAX, placeEdge, edgeFor, placeLayer, tuftGeometry, TUFT_FLOATS, TUFT_COUNT, farFor, WIDEN, WIND, TINT_FLOOR, FIG_MAX, FIG_FLOATS, packFigs, FIG_BIN, binFigs, LIP } from './turf.js';
 export { lodDist, gameTurfNear, gameTurf } from './turf.js';
 
 export const TUFT_TONE = [.8, 1.45];   /* root = ground colour (linear) x .8, tip x 1.45 */
@@ -23,7 +23,9 @@ const oneSide = idx => new THREE.BufferAttribute(Uint16Array.from(idx), 1);
  * without a recompile; tint = max(TINT_FLOOR, mix(tint, 1, even)) as turf.js tuftTint. Look B1 passes neither (gain 1, even 0). */
 /* part 8: `figs(list)` = the figures' contact patches ([x, z, radius, alpha], turf.js packFigs) shade the tufts under them (figFall,
  * per vertex, shared by both layers); look B1 has no figures and never calls it (all alpha 0 = no change). */
-export function realTurf({ phone = false, grass, gain = vec3(1), even = float(0) }) {
+/* #1619 part 2: `lip` (the game, while the ground draws the grass/clay step) = the edge layer stands right up to the infield clay line with
+ * a dense rim (turf.js placeEdge `rim`) and is raised by LIP.H onto the turf top the ground shader draws. Look B1 passes none. */
+export function realTurf({ phone = false, grass, gain = vec3(1), even = float(0), lip = false }) {
   const C = phone ? TUFT_COUNT.phone : TUFT_COUNT.desktop, uLod = uniform(1), meshes = [];
   /* uFigs has FIG_MAX + 1 entries: the last (FIG_HIDDEN) stays hidden and is what an empty bin slot points at */
   const figBuf = packFigs([]), uFigs = uniformArray(Array.from({ length: FIG_MAX + 1 }, () => new THREE.Vector4(0, 0, 1, 0)), 'vec4');
@@ -41,7 +43,7 @@ export function realTurf({ phone = false, grass, gain = vec3(1), even = float(0)
     return s; };
   /* part 11: a third layer, EDGE (turf.js placeEdge: the hero zone first, then the dirt-edge band), same shader */
   for (const L of [NEAR, FAR, EDGE]) {
-    const T = L === EDGE ? placeEdge(EDGE_MAX[phone ? 'phone' : 'desktop']) : placeLayer(L, (L === NEAR ? C.near : C.far)[2]), n = T.length / TUFT_FLOATS, P = new Float32Array(n * 4), A = new Float32Array(n * 3);
+    const T = L === EDGE ? placeEdge(EDGE_MAX[phone ? 'phone' : 'desktop'], undefined, lip) : placeLayer(L, (L === NEAR ? C.near : C.far)[2]), n = T.length / TUFT_FLOATS, P = new Float32Array(n * 4), A = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { const o = i * TUFT_FLOATS; P.set([T[o], T[o + 1], T[o + 2], T[o + 3]], i * 4); A.set([T[o + 4], T[o + 5], T[o + 6]], i * 3); }
     const g = tuftGeometry(L), geo = new THREE.InstancedBufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(g.pos, 3)); geo.setAttribute('tt', new THREE.BufferAttribute(g.t, 1));
@@ -56,7 +58,7 @@ export function realTurf({ phone = false, grass, gain = vec3(1), even = float(0)
     if (TUFT_ONE_SIDE) { m.side = THREE.DoubleSide; m.normalNode = normalViewGeometry; }
     m.positionNode = vec3(rx.add(aP.x).add(wv.mul(WIND.dir[0])), p.y.mul(k), rz.add(aP.y).add(wv.mul(WIND.dir[1])));
     m.colorNode = mix(vec3(...grass).mul(TUFT_TONE[0]), vec3(...grass).mul(TUFT_TONE[1]), t).mul(mix(vec3(1), vec3(...DRY), aC.y.mul(t).mul(DRY_K))).mul(max(float(TINT_FLOOR), mix(aC.x, float(1), even))).mul(aC.z).mul(gain).mul(varying(figShade(aP.x, aP.y)));
-    const mesh = new THREE.Mesh(geo, m); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; meshes.push({ mesh, geo, n });
+    const mesh = new THREE.Mesh(geo, m); if (lip && L === EDGE) mesh.position.y = LIP.H; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; meshes.push({ mesh, geo, n });
   }
   /* look B1: set(near) (far and edge follow); the game: set(near, far, edge) from turf.js gameTurf */
   const set = (near, far = farFor(near, C), edge = edgeFor(near, C, phone)) => [near, far, edge].forEach((v, i) => { meshes[i].geo.instanceCount = Math.max(0, Math.min(meshes[i].n, v)); });
