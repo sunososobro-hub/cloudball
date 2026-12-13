@@ -21,3 +21,8 @@ export function gameLine(gate, nameOf = id => id) {
   if (!gate || !gate.date || !gate.away || !gate.home) return '';
   return `${md(gate.date)} ${nameOf(gate.away)} VS ${nameOf(gate.home)}`;
 }
+
+/* #1632: the demo game (the locked 2026-11-21 replay, seed #704) under its own honest label on a bare play.html (no t= / f= / x=).
+ *   demoLine(nameA, nameB)  '示範賽 11/21 客隊 VS 主隊'. */
+export const DEMO_DATE = '2026-11-21';
+export const demoLine = (a, b) => `示範賽 ${md(DEMO_DATE.slice(5))} ${a} VS ${b}`;

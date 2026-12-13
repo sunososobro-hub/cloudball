@@ -327,6 +327,8 @@ poster(teamA,teamB);
    (no spoiler): the card says when it opens and offers last night's replay and the demo game (league/hero_game.js entryGate, ui/entry_wait.js).
    window.ENTRY_GATE resolves to the gate (null without t= or when season.json does not load: the replay loader does as before). */
 const tq=new URLSearchParams(location.search).get('t');
+/* #1632: a bare play.html is the demo game: it says so on the entry card and in the in-game tag */
+if(!['t','f','x'].some(k=>new URLSearchParams(location.search).get(k))){import('./ui/entry_wait.js').then(W=>{const line=W.demoLine(teamA.name,teamB.name);for(const id of ['introGame','gameTag','gameTagBr']){const el=document.getElementById(id);if(id!=='gameTagBr')el.textContent=line;el.hidden=false}}).catch(e=>console.warn('demo label off',e))}
 window.ENTRY_GATE=!tq?Promise.resolve(null):(async()=>{try{
   const [H,W,file]=await Promise.all([import('./league/hero_game.js'),import('./ui/entry_wait.js'),fetch('league/site/season.json',{signal:AbortSignal.timeout(6000)}).then(r=>r.ok?r.json():null)]);
   const gate=H.entryGate(file,tq,new Date(Date.now()+8*3600000).toISOString().slice(0,10)),by=id=>LEAGUE_TEAMS.find(T=>T.id===id),A=by(gate.away),B=by(gate.home);

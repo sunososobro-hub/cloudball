@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { combine, render } from '../ui/site-data.js';
 import { heroGame, heroHref, entryGate, HERO_SLOT } from '../league/hero_game.js';
-import { waitCard, gameLine, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
+import { waitCard, gameLine, demoLine, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
 import { parseTrial, trialRecord } from '../league/trial_games.js';
 import { TEAMS } from '../league/teams.js';
 
@@ -84,6 +84,9 @@ if (!nights) bad('season.json: no night checked');
 
 /* the page holds the waiting card and asks the gate before loading a t= replay */
 const html = readFileSync(path.join(ROOT, 'play.html'), 'utf8');
+const dl = demoLine(TEAMS[0].name, TEAMS[1].name);
+if (!html.includes('W.demoLine(')) bad('play.html lost the demo label wiring (#1632)');
+if (dl !== `示範賽 11/21 ${TEAMS[0].name} VS ${TEAMS[1].name}`) bad(`demoLine: the demo game under its own label (got ${JSON.stringify(dl)})`);
 if (!/<div id="introWait" hidden>/.test(html) || !html.includes('window.ENTRY_GATE') || !html.includes('entryGate(file,tq,') || !html.includes('id="introGame"') || !html.includes('id="gameTag"') || !html.includes('W.gameLine(')) bad('play.html lost the #introWait card or the ENTRY_GATE wiring (#1632)');
 
 if (problems.length) { console.error('hero_game.check FAILED\n - ' + problems.join('\n - ')); process.exit(1); }
