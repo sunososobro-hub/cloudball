@@ -6,6 +6,7 @@
  *     the engine fielder's pickup spot), unless the ball is by him before TRY_STEP_T (counted, printed);
  *   - he is on his spot until TRY_REACT, never nearer the ball than TRY_SHORT_M (he cannot look like the man who caught it,
  *     rules 10, 12, 13), never faster than TRY_SPEED, watches the ball once it is by him and is back on his spot at plan.done.
+ * The pitcher is on the list (part 2c): a ball back through the box passes him like any infielder (his delivery is over at contact).
  * The owner's frame of #1671 (studio 1B#1, seed 1: a grounder through the left side, the third baseman stood still) is asserted. */
 import { simGame, fielderStart } from '../engine/index.js';
 import { onDirt } from '../render/dust.js';

@@ -1,4 +1,4 @@
-/* #1671 (rule of #1621): an infielder the batted ball passes makes his play on it. Pure: no three.js, no DOM, no clock
+/* #1671 (rule of #1621): an infielder (the pitcher too, #1671 part 2) the batted ball passes makes his play on it. Pure: no three.js, no DOM, no clock
  * (tests/infield_try.check.mjs). Display only (rules 10, 12, 13): the engine's fielder still makes the pickup at the engine's
  * time; this man never reaches the path (TRY_SHORT_M), so the picture cannot say he caught it.
  *   tryPlan(spot, ret, at, until, stand): spot / ret [x, z] = where he stands at contact / where the frame must leave him;
@@ -16,7 +16,7 @@ export const TRY_SPEED = 6.5;        /* m/s */
 export const TRY_SHORT_M = 1.1;      /* he stays this far from the path: the ball beats his glove */
 export const TRY_CLEAR_M = 3;        /* and this far from the engine fielder's pickup spot */
 export const TRY_GLOVE_T = .3;       /* s before the ball passes: the glove goes out */
-export const TRY_KEYS = ['1B', '2B', 'SS', '3B'];
+export const TRY_KEYS = ['P', '1B', '2B', 'SS', '3B'];
 export const TRY_TURN_T = .2;        /* s to turn from the plate to the ball after the first step */
 export const TRY_HOLD_T = .15;       /* s the glove stays out after the ball is by */
 export const TRY_WATCH_T = .7;       /* s he follows the ball with his eyes after it is by him */
