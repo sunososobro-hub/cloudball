@@ -271,10 +271,10 @@ export function figShadeBinned(x, z, figs, bins) {
 }
 
 /* ---- zoom-aware game ground detail (#1420 part 9) ----
- * game.js fades the ground's fine albedo/normal detail toward flat by eye distance (#132: GROUND_FADE 25..70 m, max .85). By raw
+ * game.js fades the ground's fine albedo/normal detail toward flat by eye distance (#132: GAME_GROUND_FADE, 40..110 m since #1614, max .85; #1624: game.js reads it, so this is the one source). By raw
  * distance the centre-field pitch camera (112 m away, 5.5 deg lens) saw only the flattened ground, the mound and plate dirt included.
  * The fade now runs on lodDist, capped at the raw distance (min(lod, 1)): telephoto shots sharpen, wide shots stay as they were. */
-export const GAME_GROUND_FADE = { near: 25, far: 70, max: .85 };
+export const GAME_GROUND_FADE = { near: 40, far: 110, max: .85 };
 export const gameGroundFade = (d, fovDeg) => GAME_GROUND_FADE.max * smooth(GAME_GROUND_FADE.near, GAME_GROUND_FADE.far, d * Math.min(1, lodDist(1, fovDeg)));
 
 /* ---- crisp field layout on the game ground (#1420 part 10) ----
@@ -282,7 +282,13 @@ export const gameGroundFade = (d, fovDeg) => GAME_GROUND_FADE.max * smooth(GAME_
  * lens (about 8 mm per screen pixel at the centre-field camera) magnified every edge into a ~10x blur. The shader now draws the same
  * shapes analytically (ground_vary.js fieldCrisp mirrors these): signed metres > 0 inside, antialiased over one screen pixel.
  * Every signed distance is continuous (a jump would blur over the pixel footprint). Colours are field_tex.js's (sRGB). The map stays the source of the small white marks (bases, plate, rubber, boxes). */
-export const FIELD_COL = { stripe: ['#317a36', '#27662c'], foul: '#2c6331', diamond: '#3a8440', dirt: '#9c6b42', track: '#7a5a3c', chalk: '#ffffff' };
+/* #1618: clay and grass to the broadcast reference. On the owner's night frame the dirt read ~#c7733d and the grass ~#688e42; a real
+ * broadcast photo of the same shot reads ~#a96333 (watered clay under tower light: darker, less orange) and ~#5a7328 (a little darker,
+ * more yellow-green). The paint below is the old one (FIELD_COL_WAS) times one linear gain per surface (CLAY_TONE, tuned on rendered
+ * frames after ACES by render/tools/claytone_shot.py, not by eye on the hex); chalk is untouched. `?off=claytone` = FIELD_COL_WAS. */
+export const FIELD_COL_WAS = { stripe: ['#317a36', '#27662c'], foul: '#2c6331', diamond: '#3a8440', dirt: '#9c6b42', track: '#7a5a3c', chalk: '#ffffff' };
+export const CLAY_TONE = { dirt: [.67, .735, .65], grass: [.67, .63, .15] };   /* linear gain on the old paint: FIELD_COL = FIELD_COL_WAS x this, to 8 bits */
+export const FIELD_COL = { stripe: ['#276211', '#1f520c'], foul: '#234f0f', diamond: '#2f6a15', dirt: '#825c35', track: '#654d30', chalk: '#ffffff' };
 export const STRIPE_M = 6, STRIPE_Z0 = -150;      /* field_tex.js mowing bands: 6 m along z from z = -150 */
 export const fieldTrack = (x, z) => Math.min(Math.hypot(x, z) - TRACK_R, WALL_R - Math.hypot(x, z), (-z - Math.abs(x)) * S2);
 export const fieldDirt = (x, z) => Math.max(dirtIn(x, z), fieldTrack(x, z));

@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.48';
+export const ENGINE_VERSION = '0.4.49';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -661,3 +661,62 @@ export const PITCH_F_MAX = 1.6;
  * every role; at 0.012 they lose by 1.6-3.4 % and three pitches at his stuff win by 3.4 % (data in the PR). */
 export const VARIETY_PER_PITCH = 0.012;
 export const VARIETY_MAX = 0.08;
+/* #1625 part 1: the flight of a batted ball (engine/rules/flight.js). One launch (exit speed, launch angle, spray, backspin) is
+ * integrated at a fixed step, so distance, hang and peak are one flight instead of three draws. Not used by simGame yet (part 2).
+ * Ball: OBR 3.01 (5 to 5.25 oz, 9 to 9.25 in around): 0.145 kg, radius 0.0366 m (the same numbers as render/game.js airK, #648).
+ * Air: 1.2 kg/m^3 (about 20 C at sea level). Drag coefficient FLIGHT_CD0 + FLIGHT_CD_SPIN per 1000 rpm of spin, lift coefficient
+ * CL = 1 / (FLIGHT_CL_A + FLIGHT_CL_B / S), S = radius x spin / speed: the numbers of A. Nathan's trajectory calculator
+ * (baseball.physics.illinois.edu; lift fit to Sawicki, Hubbard and Stronge 2003 and Nathan 2008; drag 0.35 at 1800 rpm, inside the
+ * 0.30 to 0.37 that Statcast-era fits give). Spin is constant during the flight (its real decay is slow against a 5 s flight); no
+ * drag crisis, no wind, no side spin. Backspin of a typical fly ball: 1800 rpm (estimates run 1500 to 2500); negative = topspin.
+ * Written from the published values as remembered: owner or reviewer to check against the sources. The check it gives:
+ * 100 mph at 28 degrees carries 125.6 m (412 ft), hang 5.3 s; the tracked game has about 400 ft for that ball. */
+export const FLIGHT_DT = 0.01;            /* s, the fixed integration step: the step is part of the result (rule 11), never the frame time */
+export const FLIGHT_G = 9.81;             /* m/s^2 */
+export const BALL_MASS = 0.145;           /* kg */
+export const BALL_R = 0.0366;             /* m; the height of the ball's centre when it lies on the ground */
+export const AIR_RHO = 1.2;               /* kg/m^3 */
+export const FLIGHT_CD0 = 0.3008;
+export const FLIGHT_CD_SPIN = 0.0292;       /* per FLIGHT_CD_SPIN_RPM of spin, either way */
+export const FLIGHT_CD_SPIN_RPM = 1000;
+export const FLIGHT_CL_A = 2.32;
+export const FLIGHT_CL_B = 0.4;
+export const FLIGHT_BACKSPIN_RPM = 1800;
+export const FLIGHT_CONTACT_H = 0.8;      /* m, the ball's height at contact: the middle of the strike zone (about 0.45 to 1.1 m), estimate */
+export const RPM_PER_MIN = 60;            /* revolutions per minute -> per second */
+/* The ground. A touch keeps FLIGHT_BOUNCE_E of the vertical speed (render/roll.js ROLL_E, #646: grass .45, skin .52, warning track .3)
+ * and loses FLIGHT_BOUNCE_MU x (1 + e) x the vertical impact speed of its horizontal speed (sliding friction during the impact),
+ * but never falls under FLIGHT_GRIP_KEEP of it: 5/7, where a solid ball with no spin grips and rolls (R. Cross, Physics of
+ * Baseball and Softball, ch. 7 on the bounce). A hop shorter than FLIGHT_HOP_MIN s is a roll. A rolling ball slows at
+ * FLIGHT_ROLL_DECEL m/s^2 (render/roll.js ROLL_DECEL_*, #646: a hard-hit ball loses ~25-35% of its speed per second on grass).
+ * FLIGHT_BOUNCE_MU and the roll numbers are estimates, not fits. The surface map is the one of render/dust.js (the skin circle
+ * minus the grass diamond, the cut-outs at the mound, plate and bags, the warning track); tests/flight.check.mjs compares them. */
+export const FLIGHT_BOUNCE_E = { grass: 0.45, dirt: 0.52, track: 0.3 };
+export const FLIGHT_BOUNCE_MU = { grass: 0.45, dirt: 0.55, track: 0.55 };
+export const FLIGHT_GRIP_KEEP = 5 / 7;
+export const FLIGHT_HOP_MIN = 0.05;
+export const FLIGHT_ROLL_DECEL = { grass: 3.2, dirt: 2.2, track: 2.2 };
+export const FIELD_SKIN = [0, -18.4, 29];                /* infield dirt circle: x, z, r */
+export const FIELD_INFIELD_GRASS = [0, -19.4, 16.2];     /* grass diamond inside it: |x - cx| + |z - cz| < half */
+export const FIELD_DIRT_CUTS = [[0, -18.4, 2.7], [0, 0, 4], [19.4, -19.4, 2.2], [0, -38.8, 2.2], [-19.4, -19.4, 2.2]];   /* mound, plate, bags: x, z, r */
+export const FIELD_TRACK_W = 4;           /* warning track: the last 4 m in front of the wall (FENCE_R), fair ground only */
+export const FAIR_DEG = 45;               /* the foul lines, degrees either side of the centre-field line */
+/* The outfield wall stands at FENCE_R between the foul lines, FLIGHT_WALL_H high (render/game.js: fence 3 m, yellow line at y = 3).
+ * A ball that reaches it lower comes back with FLIGHT_WALL_E of its horizontal speed (padded wall, estimate); a ball above it is over. */
+export const FLIGHT_WALL_H = 3;
+export const FLIGHT_WALL_E = 0.3;
+export const FLIGHT_MAX_T = 40;           /* s: the integration stops here whatever happens (a ball is at rest long before) */
+
+/* #1625 part 2: a home run is one launch. Its carry is the same draw and pow rule as before (FB_HR_DIST, #1100); the launch angle and
+ * the backspin come from the two draws that used to give hang and apex (the same number of draws, so R keeps its sequence and every
+ * result is unchanged), and `flightForCarry` finds the exit speed; hang, apex and distance are then what that flight gives.
+ * Launch angle of a home run 22 to 34 deg (Statcast: home runs average about 28 deg, 20 to 40 deg), backspin 1500 to 2500 rpm (the
+ * range of estimates for a fly ball, see FLIGHT_BACKSPIN_RPM); both are estimates. The speed bounds are 30 to 55 m/s (67 to 123 mph);
+ * the fastest batted balls are about 120 mph. */
+export const HR_LAUNCH_LA = [22, 12];
+export const HR_LAUNCH_SPIN = [1500, 1000];
+export const FLIGHT_EV_LO = 30;
+export const FLIGHT_EV_HI = 55;
+export const FLIGHT_SOLVE_STEPS = 14;
+export const FLIGHT_EV_NUDGE = 0.5;
+export const FLIGHT_NUDGE_MAX = 20;
