@@ -1518,6 +1518,12 @@ const pitchTipAt=(u,px,pz)=>{const P=fielders.P,sg=P.mirrored?-1:1,k=P.k||1,L=kf
    right-handed: his clip is mirrored onto the throwing side (bones R) and the figure's own mirror makes it right- or left-handed. */
 const PITCH_CLIP_URL='assets/mocap/pitch_124_01.json',PM_START=1.2,PM_KNEE=2.33,PM_KNEE_U=.6,PM_END=4.6,PM_IN=.25,PM_OUT=[2.2,2.8];
 let pitchClip=null,pitchClipP=null;const pmRel=new Map();
+/* #1673 part 1: the clip's performer strides and throws ~24 deg to his glove side of the clip's own forward, so the whole delivery pointed off the
+   plate (chest 63 deg past the plate line at the release, 90 in the follow-through). render/clip_aim.js measures the clip's stride line (pivot ankle
+   at the set -> stride ankle at the release frame) and the clip is turned by that about its start spot, at the clip's own weight (in over PM_IN, out
+   over PM_OUT). Travel, landing spot and release hand are all read with the turn on. ?off=pitchaim (dev) = the clip as recorded */
+let AIM=null;import(new URL('clip_aim.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{AIM=M}).catch(err=>console.warn('clip aim off',err));
+const pmYawOf=new WeakMap(),pmYaw=c=>{if(!AIM||!c||OFF.has('pitchaim'))return 0;let y=pmYawOf.get(c);if(y===undefined){y=AIM.clipAimYaw(c,PM_START,c.release.hand==='right');pmYawOf.set(c,y)}return y};
 /* #186 (owner 11/22 10:33: no gliding back to the rubber). After the release the pitcher finishes on the spot his stride landed on: PM_LAND
    (keyframes) or, with the clip, where the clip's hips stand at PM_END, so blending out of the clip moves nothing. Then he walks back to
    the rubber in PM_STEPS backward steps between PM_BACK[0] and PM_BACK[1] (inside the pitch frame, PK_END): one foot swings (lifted by
@@ -1542,8 +1548,8 @@ const STRIDE_PLANT_U=1.4,pmStrideOff=(u,S)=>DELIV&&pmDel&&!OFF.has('stride')?DEL
 const pmTilt=u=>DELIV&&pmDel&&!OFF.has('slot')?DELIV.trunkTiltAt(u,pmDel,{kneeU:PM_KNEE_U,release:RELEASE,out:PM_OUT[1]}):null;
 function pitchPose(u){const P=fielders.P,y=kf(u,PK.yaw),L=kf(u,PK.lean),th=kf(u,PK.a1),bx=P.g.position.x,bz=P.g.position.z;pmDel=P.dlv||null;
   PR.up.rotation.set(L,y,0);PR.hg.rotation.y=-y*.9;P.legs[0].rotation.x=kf(u,PK.l0)*(pmDel?pmDel.kick:1);P.legs[1].rotation.x=kf(u,PK.l1);P.arms[0].rotation.x=kf(u,PK.a0);P.arms[1].rotation.x=th;
-  const mo=P.setMocap&&!OFF.has('mocap'),c=mo?pitchClip:null,mkey=[bx,bz,P.buildKey,P.throws,P.k].join();
-  let S=PM_LAND;if(c&&P.moTravel){S=pmLand.get(mkey);if(S===undefined){S=P.moTravel(c,PM_END,PM_START);pmLand.set(mkey,S)}}
+  const mo=P.setMocap&&!OFF.has('mocap'),c=mo?pitchClip:null,yw=pmYaw(c),mkey=[bx,bz,P.buildKey,P.throws,P.k,yw].join();
+  let S=PM_LAND;if(c&&P.moTravel){S=pmLand.get(mkey);if(S===undefined){S=P.moTravel(c,PM_END,PM_START,yw,c.release.hand==='right');pmLand.set(mkey,S)}}
   pbS=S;const PB=pbOn&&pbM&&!OFF.has('pbback')?pbM.pbAt(u,BALL_BACK_AT+BALL_BACK_DUR,S):null,dz=(u<PM_OUT[0]?kf(u,PK.dz):S)+(c?pmStrideOff(u,S):0),B=PB?(PB.moving?{z:PB.z,leg:[PB.swing,-PB.swing],sc:[1,1]}:null):pmBack(u,S,P.k||1);P.legs[0].scale.y=P.legs[1].scale.y=1;
   if(B){P.legs[0].rotation.x=B.leg[0];P.legs[1].rotation.x=B.leg[1];P.legs[0].scale.y=B.sc[0];P.legs[1].scale.y=B.sc[1]}
   /* #274: both feet leave the ground as soon as the hand-off starts moving them (each used to slide 13-14 cm along the ground first):
@@ -1560,15 +1566,15 @@ function pitchPose(u){const P=fielders.P,y=kf(u,PK.yaw),L=kf(u,PK.lean),th=kf(u,
     if(Q.set>0){P.auto=false;pbArm(P.rig.a1,T_SX,pbM.PB_SET_T,Q.set,W.setT);pbArm(P.rig.a0,G_SX,pbM.PB_SET_G,Q.set,W.setG)}}
   let rel=pitchTipAt(RELEASE,bx,bz);
   if(mo){if(!pitchClipP&&window.PL&&PL.loadClip)pitchClipP=PL.loadClip(PITCH_CLIP_URL).then(c=>{pitchClip=c}).catch(e=>console.warn('mocap',e));
-    if(c){const mir=c.release.hand==='right',tR=pmTilt(RELEASE),key=[bx,bz,P.buildKey,P.throws,tR?tR.x+'/'+tR.z:0].join();let r=pmRel.get(key);
-      if(!r){const z=P.g.position.z,dR=kf(RELEASE,PK.dz)+pmStrideOff(RELEASE,S);P.g.position.z=bz+dR;P.setMocap(c,pmTime(RELEASE,c),1,mir,PM_START,dR,null,tR);const q=P.handWorld(1);r=[q.x,q.y,q.z];pmRel.set(key,r);P.g.position.z=z}
-      const w=pmW(u);P.setMocap(c,pmTime(u,c),w,mir,PM_START,dz,[pmStrideW(u),w],pmTilt(u));if(w>0)rel=r}}
+    if(c){const mir=c.release.hand==='right',tR=pmTilt(RELEASE),key=[bx,bz,P.buildKey,P.throws,tR?tR.x+'/'+tR.z:0,yw].join();let r=pmRel.get(key);
+      if(!r){const z=P.g.position.z,dR=kf(RELEASE,PK.dz)+pmStrideOff(RELEASE,S);P.g.position.z=bz+dR;P.setMocap(c,pmTime(RELEASE,c),1,mir,PM_START,dR,null,tR,yw);const q=P.handWorld(1);r=[q.x,q.y,q.z];pmRel.set(key,r);P.g.position.z=z}
+      const w=pmW(u);P.setMocap(c,pmTime(u,c),w,mir,PM_START,dz,[pmStrideW(u),w],pmTilt(u),yw);if(w>0)rel=r}}
   return{tip:pitchTipAt(u,bx,bz),rel}}
 /* #643: the release time of this pitch from its shown km/h (render/pitchtime.js); the hand is measured at the clip's release frame, which is
    the same point whatever the warp, so one call at RELEASE gives it. Cached per event; balk / pickoff / module not loaded: RELEASE. */
 const prCache=new WeakMap();
 function pitchRel(e){if(!PTM||e.bk||e.po||!e.kmh||e.r==='ibb')return RELEASE;let r=prCache.get(e);if(r!==undefined)return r;
-  const hbp=e.r==='hbp',T=hbp?hbpSpot(e):[e.zx,.45+e.zy*.75,.6],P=fielders.P,z0=P.g.position.z,h=pitchPose(RELEASE).rel;P.g.position.z=z0;r=PTM.pitchRelease(Math.hypot(T[0]-h[0],T[1]-h[1],T[2]-h[2]),e.kmh,RELEASE,ARRIVE);if(pitchClip||!fielders.P.setMocap||OFF.has('mocap'))prCache.set(e,r);return r}/* the mocap hand is known only once the clip is in: no cache before it */
+  const hbp=e.r==='hbp',T=hbp?hbpSpot(e):[e.zx,.45+e.zy*.75,.6],P=fielders.P,z0=P.g.position.z,h=pitchPose(RELEASE).rel;P.g.position.z=z0;r=PTM.pitchRelease(Math.hypot(T[0]-h[0],T[1]-h[1],T[2]-h[2]),e.kmh,RELEASE,ARRIVE);if((pitchClip&&(AIM||OFF.has('pitchaim')))||!fielders.P.setMocap||OFF.has('mocap'))prCache.set(e,r);return r}/* the mocap hand is known only once the clip is in: no cache before it */
 /* #274 item 2: a pitcher who fields the ball or covers a bag used to drop the clip at ARRIVE (the run code moves his proxies, which
    unkeys setMocap): a snap from the follow-through to the proxy pose. Now the clip stays on, at pmW(u) times a fade from 1 at ARRIVE to
    0 after PF_FADE s (FIELD_REACT + P_RUN_BLEND, the same span his trunk and limbs grow into the run) or at his first plan action (tP,
@@ -1578,8 +1584,8 @@ const pmFieldW=(u,tP)=>{const T=pfFade(tP);return T>0?pmW(u)*(1-ease(sat01((u-AR
 let pmField=null;
 function pmFieldSet(e,u){pmField=null;const P=fielders.P,c=pitchClip;if(!c||!P.setMocap||OFF.has('mocap')||u<ARRIVE)return;
   const tP=Math.min(...((e.plan&&e.plan.actions)||[]).filter(a=>a.f==='P').map(a=>a.t)),w=pmFieldW(u,tP);
-  if(w>0)pmField={c,t:pmTime(u,c),w,mir:c.release.hand==='right',dz:kf(ARRIVE,PK.dz),tilt:pmTilt(u)}}
-function pmFieldApply(){const m=pmField;if(m)fielders.P.setMocap(m.c,m.t,m.w,m.mir,PM_START,m.dz,null,m.tilt)}
+  if(w>0)pmField={c,t:pmTime(u,c),w,mir:c.release.hand==='right',dz:kf(ARRIVE,PK.dz),tilt:pmTilt(u),yaw:pmYaw(c)}}
+function pmFieldApply(){const m=pmField;if(m)fielders.P.setMocap(m.c,m.t,m.w,m.mir,PM_START,m.dz,null,m.tilt,m.yaw)}
 /* #1621 part 2: a thrown ball = the one throw formula of render/ball_path.js (`?off=ballpath`: the old arc) */
 function thrownAt(rel,to,TT,t0,u){return BPTH?BPTH.throwArc(rel,to,TT,u-t0):arc(rel,to,throwPeak(TT),(u-t0)/TT)}
 function arc(p0,p1,peak,t){return[lerp(p0[0],p1[0],t),lerp(p0[1],p1[1],t)+peak*4*t*(1-t),lerp(p0[2],p1[2],t)]}

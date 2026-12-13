@@ -1223,7 +1223,7 @@ function capLogoSpot(cg) {
 const capGeoCache = new Map();
 const V3 = a => new THREE.Vector3(...a);
 const _q3 = new THREE.Quaternion(), _q4 = new THREE.Quaternion(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
-const _Y = new THREE.Vector3(0, -1, 0);
+const _Y = new THREE.Vector3(0, -1, 0), _UP = new THREE.Vector3(0, 1, 0);
 /* ---------- #186 mocap clips (assets/mocap/*.json, format cloudball-mocap/1, see assets/mocap/README.md) ----------
  * The pose is a pure function of (clip, clip time): frames are slerped, nothing is integrated. Retarget per joint by world rotation:
  * source world = parent world * local (source rest = identity, T-pose); target world = source world * FIX, where FIX turns the target
@@ -1490,11 +1490,13 @@ function makeRealPlayer(opts, A) {
        The clip holds only while the proxies stay as they were at this call: any later pose (another event, resetPose) drops it. */
     /* lw (optional, #274): [legs[0], legs[1]] clip weights for the leg bones (thigh to toe), in place of w; the rest of the body keeps w */
     /* tilt (optional, #941 part 8): { x, z } rad, a turn of the trunk (spine bone) about the rig's x / z axes on top of the clip, times w */
-    setMocap(clip, t, w, mirror, t0 = 0, dz = 0, lw = null, tilt = null) { f.mo = clip && w > 0 ? { clip, t, w, mirror, t0, dz, lw, tilt, key: proxyKey() } : null },
+    /* yaw (#1673): the whole clip turned about +y around its start spot (rad, render/clip_aim.js clipAimYaw), so a clip that throws off its own forward throws down +z */
+    setMocap(clip, t, w, mirror, t0 = 0, dz = 0, lw = null, tilt = null, yaw = 0) { f.mo = clip && w > 0 ? { clip, t, w, mirror, t0, dz, lw, tilt, yaw, key: proxyKey() } : null },
     /* Metres the clip's hips travel along z (toward the plate) from clip time t0 to t on this figure: same scale as setMocap's root move.
        A caller that hands back from the clip to its own pose stands the figure there, so the hand-off moves nothing (#186, no glide). */
-    moTravel(clip, t, t0 = 0) { const o = { q: clip.names.map(() => new THREE.Quaternion()), p: new THREE.Vector3() };
-      clipSample(clip, t0, false, o); const z0 = o.p.z; clipSample(clip, t, false, o); return (o.p.z - z0) * pelvisAt.y * (f.k || 1) },
+    moTravel(clip, t, t0 = 0, yaw = 0, mirror = false) { const o = { q: clip.names.map(() => new THREE.Quaternion()), p: new THREE.Vector3() };
+      clipSample(clip, t0, mirror, o); const x0 = o.p.x, z0 = o.p.z; clipSample(clip, t, mirror, o);
+      return ((o.p.z - z0) * Math.cos(yaw) - (o.p.x - x0) * Math.sin(yaw)) * pelvisAt.y * (f.k || 1) },   /* #1673: along +z after the clip's turn */
     setName(nm) { const fn = familyName(nm); if (f.nameN === fn) return; f.nameN = fn; if (fn) nameBack.material = nameMat(fn) },
     handWorld(i, out = new THREE.Vector3()) { g.updateMatrixWorld(true); return (i ? sockets.handR : sockets.handL).getWorldPosition(out) },
     /* Change handedness: 'R' mirrors the inner node (old keyframes -> right-handed), 'L' does not. Batters unchanged */
@@ -1558,7 +1560,7 @@ function makeRealPlayer(opts, A) {
     clipSample(c, m.t0, m.mirror, moS); moS.p0.copy(moS.p); clipSample(c, m.t, m.mirror, moS);
     moSet.fill(false);
     for (let j = 0; j < c.nj; j++) {   /* clip joints come parent first */
-      const pj = c.parent[j]; moW[j].copy(pj < 0 ? moS.q[j] : _ml.copy(moW[pj]).multiply(moS.q[j]));
+      const pj = c.parent[j]; moW[j].copy(pj < 0 ? (m.yaw ? _ml.setFromAxisAngle(_UP, m.yaw).multiply(moS.q[j]) : moS.q[j]) : _ml.copy(moW[pj]).multiply(moS.q[j]));   /* #1673: the clip's turn rides the root joint, so every bone gets it */
       const bi = F.tb[j]; if (bi >= 0) { moT[bi].copy(moW[j]).multiply(F.fix[j]); moSet[bi] = true }
     }
     for (const i of MO_ORDER) {   /* bones the clip does not drive (pelvis, forearm twist) keep rest under their parent */
@@ -1572,7 +1574,7 @@ function makeRealPlayer(opts, A) {
     /* Hips travel in hip heights, measured from the clip's start spot; the caller's own stride (dz) comes back off */
     /* The root bone sits on the floor: its turn (the hips') pivots about the pelvis joint instead */
     const hh = pelvisAt.y, k = f.k || 1;
-    _v3.set((moS.p.x - moS.p0.x) * hh, (moS.p.y - moS.p0.y) * hh, (moS.p.z - moS.p0.z) * hh - m.dz / k);
+    _v3.set((moS.p.x - moS.p0.x) * hh, (moS.p.y - moS.p0.y) * hh, (moS.p.z - moS.p0.z) * hh); if (m.yaw) _v3.applyAxisAngle(_UP, m.yaw); _v3.z -= m.dz / k;   /* #1673: the travel turns with the clip, about its start spot */
     bones[0].position.copy(rootRest).addScaledVector(_v3, m.w).add(pelvisAt).sub(_v2.copy(pelvisAt).applyQuaternion(bones[0].quaternion));
     moDirty = true;
   }
