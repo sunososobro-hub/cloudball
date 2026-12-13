@@ -35,7 +35,7 @@ import { sampleOr, mirrorOdds, PREVIEW_WHY, PREVIEW_NOTE, SAMPLE_FREE_Q } from '
 import { freeMine, isFreeGuildId } from '../league/friendly_free.js';
 import { isMemberView, memberTitle, foldMember } from './guild_member.js';   /* #1449 F5: a member's page = team name, 友誼賽, the rest folded */
 import { startControl } from './friendly_start.js';   /* #1634 part 1: 開始 waits for the odds; no 預測 picked = asked once */
-import { LOG_KEY, readLog, keepGame, cardOf, rowText, resultCard, logList } from './friendly_log.js';   /* #1634 part 3: the result card + the last few 友誼賽 */
+import { LOG_KEY, LAST_KEY, readLog, keepGame, cardOf, rowText, resultCard, logList, lastFriendly } from './friendly_log.js';   /* #1634 part 3: the result card + the last few 友誼賽 */
 import { friendlyResultAt } from '../league/friendly_result.js';
 import { engineUrl, localHost, isServedCommit } from '../league/replay.js';
 import { FRIENDLY_ANCHOR } from './friendly_cta.js';   /* #1449 F1: 打友誼賽 lands on guild.html#friendly; the block is first on the page */   /* #1307 part 3b: a guildless player's 友誼賽 */
@@ -410,6 +410,7 @@ async function friendlyResults(card, list, g) {
   for (const [i, e] of log.entries()) {
     let r = null;
     try { const a = await friendlyResultAt(e.link, { load: linkEngine, base: ROSTERS }); r = a.status === 'ok' ? a.result : null; } catch (err) { r = null; }   /* a game that cannot be read back is left out */
+    if (r && i === 0 && !isMirror()) { try { localStorage.setItem(LAST_KEY, JSON.stringify(lastFriendly(e, r))); } catch (err) { /* storage blocked */ } }   /* #1634 part 5: 我的 上一場 */
     if (r && i === 0) card.replaceChildren(resultCard(document, cardOf(e, r, { today: dayKey(), left: getKey() && !isMirror() ? EFFORT_GAMES_FULL - sweat.n : null }), e.link));
     else if (r) rows.push({ text: rowText(e, r), href: e.link });
     await new Promise(done => setTimeout(done, 0));   /* one game a task: the page stays live */

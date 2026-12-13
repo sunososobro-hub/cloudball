@@ -41,12 +41,32 @@ export function legAt(legs, t) {
   if (legs) for (const L of legs) if (t >= L.t0 && t < L.t0 + L.TT) return throwArc(L.rel, L.to, L.TT, t - L.t0);
   return null;
 }
+/* part 6: game.js reads each throw's release off the thrower's hand when the frame gets there; it hands the leg in once (keyed by t0) and the ball is
+ * then ballAt's, like the rest of the play. Returns the thrown ball at t, or null outside the leg. */
+export function legPut(B, rel, to, TT, t0, t) {
+  const L = B.legs || (B.legs = []);
+  if (!L.some(x => x.t0 === t0)) L.push({ t0, TT, rel, to });
+  return ballAt(B, t);
+}
+/* part 7: a ball held in a hand (after the catch, the transfer, the cover's catch): game.js hands in the window once (pri = its place in the chain,
+ * the lowest pri that holds the time wins) and `at(t)` reads the hand; ballAt then answers for it like for a throw. Returns the ball at t. */
+export function holdAt(H, t) {
+  if (H) for (const h of H) if (t >= h.t0 && t < h.t1) return h.at(t);
+  return null;
+}
+export function holdPut(B, pri, t0, t1, at, t) {
+  const H = B.holds || (B.holds = []);
+  if (!H.some(x => x.pri === pri && x.t0 === t0)) { H.push({ pri, t0, t1, at }); H.sort((a, b) => a.pri - b.pri) }
+  return ballAt(B, t);
+}
 export function ballAt(B, t) {
   if (!(t > 0)) return null;
   if (t < B.T) return B.pre ? B.pre(t) : gbPath(B.p0, B.land, B.T, t, false, B.gb);
   if (B.hr) return null;
   const th = t >= B.catchT ? legAt(B.legs, t) : null;
   if (th) return th;
+  const hd = t >= B.catchT ? holdAt(B.holds, t) : null;
+  if (hd) return hd;
   if (B.drop) { const q = B.drop(t); if (q) return q }
   if (B.grd) return grdAt(B.grd, t - B.T);
   if (B.hit) return t < B.T + B.roll.dur ? rollAt(B.roll, B.land, B.rollEnd, t - B.T) : [B.rollEnd[0], B.rollEnd[1], B.rollEnd[2]];
