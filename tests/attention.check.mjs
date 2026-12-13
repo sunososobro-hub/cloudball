@@ -16,7 +16,7 @@ import { simGame, RELEASE, ARRIVE, FIELD_HOME, FIELDER_KEYS } from '../engine/in
 import { attentionAt, attentionOf, attentionTrack, frameAt, gazeWant, gazeStep, gazeYaw, gazeWeight, gazeFigure, ATTN_NEAR, ATTN_MOVE, ATTN_CLIP_YAW, ATTN_TWIST, ATTN_RELEASE_K, ATTN_ROLE, ATTN_MOUND, ATTN_PARK_R, ATTN_Y_MAX, ATTN_VMAX, ATTN_TORSO_RATE_K } from '../render/attention.js';
 import { ballPlan, ballAt } from '../render/ball_path.js';
 import { BASES } from '../engine/index.js';
-import { ATTN_FOUL_TO, ATTN_FOUL_DUR } from '../render/attention.js';
+import { ATTN_FOUL_TO, ATTN_FOUL_DUR, ATTN_WP, wpPlan } from '../render/attention.js';
 import { foulBuntBall, FB_T } from '../render/foul_bunt.js';
 import { GB_GROUND_Y } from '../render/gb_path.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
@@ -199,6 +199,31 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
   const f = ev.find(e => e.r === 'foul'), fb = { ...f, bunt: true }, spot = [f.zx, .45 + f.zy * .75, .6];
   if (d3(attentionAt(fb, ARRIVE + FB_T).p, foulBuntBall(spot, f.foulDir, FB_T, GB_GROUND_Y)) > 1e-6 || attentionAt(fb, ARRIVE + FB_T / 2).kind !== 'ball') b('a foul bunt is not the foul_bunt.js ball');
   console.log(`attention part 4: ${fouls} fouls into the stands, ${pos} pickoffs and ${sbs} steals follow the throw to the bag`); }
+
+/* #1620 part 5: a wild pitch / passed ball is watched to the backstop and into the catcher's hand; a dropped third strike to the pickup, then the
+ * throw to first (or the tag run). Seed 704 has wild pitches only, so a few more seeds supply the rest (seed 26: the one dropped-third tag). */
+{ let wps = 0, pbs = 0, k3s = 0, k3t = 0;
+  for (const s of [704, 3, 4, 5, 8, 26]) for (const e of (s === SEED ? ev : simGame(s, {}).ev)) {
+    const PL = e.plan;
+    if (e.k === 'P' && e.wp) { e.pb ? pbs++ : wps++;
+      const P = wpPlan(e), rolled = attentionAt(e, ARRIVE + ATTN_WP.skip + ATTN_WP.roll), held = attentionAt(e, (P.reach + P.back) / 2);
+      if (rolled.kind !== 'ball' || d3(rolled.p, P.rest) > 1e-6 || !(rolled.p[2] > 10)) b(`seed ${s} ${e.pb ? 'passed ball' : 'wild pitch'} t ${e.t}: not on the ball at the backstop after the roll (${rolled.kind} ${rolled.p.map(x => x.toFixed(1))})`);
+      if (held.kind !== 'hold' || Math.hypot(held.p[0] - P.rest[0], held.p[2] - P.rest[2]) > 1e-6) b(`seed ${s} wild pitch t ${e.t}: not on the catcher picking it up (${held.kind})`);
+      if (attentionAt(e, ARRIVE + ATTN_WP.skip / 2).kind !== 'ball') b(`seed ${s} wild pitch t ${e.t}: the skip is not watched as the ball`);
+      for (let u = ARRIVE; u < P.back; u += DT) { const a = attentionAt(e, u).p, c = attentionAt(e, u + DT).p; if (d3(a, c) / DT > ATTN_VMAX + 1e-6) { b(`seed ${s} wild pitch t ${e.t}: point jumps at ${u.toFixed(2)}`); break; } }
+    } else if (e.k === 'P' && e.k3 && PL && PL.k3) {
+      const pick = attentionAt(e, PL.t0 - .05);
+      if (pick.kind !== 'ball' || !(pick.p[2] > 1.5)) b(`seed ${s} dropped third t ${e.t}: not on the loose ball behind the plate before the pickup (${pick.kind} ${pick.p.map(x => x.toFixed(1))})`);
+      if (PL.k3tag) { k3t++; const tg = attentionAt(e, PL.tagAt).p, h = BASES[0], f = BASES[1], n = Math.hypot(f[0] - h[0], f[1] - h[1]);
+        const off = Math.abs((f[0] - h[0]) * (tg[2] - h[1]) - (f[1] - h[1]) * (tg[0] - h[0])) / n;
+        if (!(off < 1e-6) || !(Math.hypot(tg[0] - h[0], tg[2] - h[1]) > 1)) b(`seed ${s} dropped third tag t ${e.t}: the tag is not watched up the first-base line (${tg.map(x => x.toFixed(1))})`); }
+      else { k3s++; const at = attentionAt(e, PL.arrive), bag = BASES[1];
+        if (Math.hypot(at.p[0] - bag[0], at.p[2] - bag[1]) > 1e-6) b(`seed ${s} dropped third t ${e.t}: the throw does not end on first at plan.arrive (${at.p.map(x => x.toFixed(1))})`);
+        if (attentionAt(e, (PL.t0 + PL.arrive) / 2).kind !== 'throw') b(`seed ${s} dropped third t ${e.t}: the throw to first is not watched`); }
+    }
+  }
+  if (!(wps > 0) || !(pbs > 0) || !(k3s > 0) || !(k3t > 0)) b(`part 5 cases missing: wild pitches ${wps}, passed balls ${pbs}, dropped thirds ${k3s}, dropped-third tags ${k3t}`);
+  console.log(`attention part 5: ${wps} wild pitches and ${pbs} passed balls watched to the backstop, ${k3s} dropped thirds to the throw at first, ${k3t} tag run`); }
 
 const src = readFileSync(new URL('../render/attention.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 if (/Math\.random|Date\b|document|window|three/.test(src)) b('attention.js is not pure (Math.random / Date / DOM / three)');
