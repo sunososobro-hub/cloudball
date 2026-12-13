@@ -17,7 +17,8 @@ import { friendlyLink } from '../league/friendly_link.js';
 import { pickParam } from './pick_end.js';
 import { myMemberIndex } from '../league/practice_guild.js';   /* #1299 part c: his seat in the 友誼賽 link (me=), for 「看他的精華」 */
 import { memberKey, shardUrl, memberText, GUILD_NONE } from '../league/guild_lines.js';
-import { guildRecord, recordText, entryText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, standingsRows, seasonUrl, closedSeasonOf, seasonEndText } from '../league/guild_record.js';
+import { nightGameUrl } from '../league/night_game.js';
+import { guildRecord, recordText, entryText, STANDINGS_URL, nightUrl, lockUrlOf, lastNightText, lastNightGameIndex, standingsRows, seasonUrl, closedSeasonOf, seasonEndText } from '../league/guild_record.js';
 import { lockUrl, versusOpponents } from '../league/guild_versus.js';
 import { logLines } from '../league/guild_log.js';
 import { recruitRows, recruitPages, positionsOf, inviteText } from '../league/guild_recruit.js';
@@ -157,7 +158,12 @@ async function recordBox(parent, g) {
   const end = seasonEndText(st, lock, closed, closedLock, g.id);
   if (end) more.appendChild(el('p', 'left season-end', end));
   const last = lastNightText(night, lock, g.id);
-  if (last) more.appendChild(el('p', 'left last-night', last));
+  if (last) {
+    const p = el('p', 'left last-night', last), k = lastNightGameIndex(night, lock, g.id);
+    /* #1636 part 2: the line opens that game's replay and its highlights, as on night.html */
+    if (k >= 0) { const url = nightGameUrl(night.date, k), a = el('a', null, '看重播'), hl = el('a', null, '看精華'); a.href = url; hl.href = `${url}&hl=1`; p.append(' ', a, ' ', hl); }
+    more.appendChild(p);
+  }
   const rows = standingsRows(st, lock, g.id);
   if (!rows.length) return;
   const ul = el('ul', 'left standings');
