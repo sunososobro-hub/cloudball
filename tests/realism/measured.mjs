@@ -2,7 +2,7 @@
  * plus the action studio's seed bank (render/game.js STUDIO_SEEDS: seeds 1..40) go through the pure render-side modules (no GPU, no
  * three.js, no DOM), and every rule counts the samples that pass and fail. (Sibling list: rules.mjs = baseball logic of the engine plan.)
  *   Output: one line per rule `name PASS|FAIL pass <n> fail <n>`, then `total: <pass> pass / <fail> fail / <total> rules`.
- *   REPORT-ONLY: a failing rule prints, it does not fail CI. A rule turns blocking (`blocking: true`) once its baseline is clean.
+ *   Blocking rules (`blocking: true`) fail CI; the rest are REPORT-ONLY (they print) until their baseline is clean, then they turn blocking.
  *   HARD CAP: REALISM_MAX_RULES measured rules (owner: this must not grow into a pipeline). To add one see tests/realism/HANDOFF.md.
  * Part 2: walk_on_off = the walks of a pitching change, a mound visit and a pinch runner (visit.js, chgwalk.js, subjog.js).
  * Part 3: walk_on_off also follows the defensive replacement (subjog.js dsJog) and the catcher's mound visit (catchervisit.js).
@@ -28,7 +28,7 @@ import { oldAt, newAt, bullpenGate, bullpenExit } from '../../render/chgwalk.js'
 import { prJog, dsJog, dsDoor } from '../../render/subjog.js';
 import { catcherVisitPlan, catcherVisitAt } from '../../render/catchervisit.js';
 import { brkEnds, brkJog, BRK_JOG_GAP, BRK_OFF_AT, BRK_ON_AT } from '../../render/brkjog.js';
-import { RUN_PH_PER_M, RUN_LEG } from '../../render/gait.js';
+import { legSwing, phasePerM } from '../../render/gait.js';
 import { LEG_LEN } from '../../render/rest.js';
 
 export const REALISM_MAX_RULES = 10;
@@ -53,20 +53,19 @@ export const FOOT_SLIDE_M = .1;          /* m per step a planted foot may skate:
 export const BODY_R = .2;                /* m: a fielder's torso half-width (shoulders ~40 cm across); a ball closer than this to his axis, below BODY_H, is inside him */
 export const BODY_H = 1.9;               /* m: standing height of the rig (render/rest.js LEG_LEN rig, tall end of a fielder); above it the ball clears his head */
 export const ANIM_SPEED_CAP = 9;         /* game.js animate: sp = min(s, 9) */
-export const ANIM_FULL_SWING = 6;        /* game.js animate: leg swing grows with speed up to full at 6 m/s (min(1, sp / 6)) */
 
 /* name: printed; unit: what one sample is; min: share of passing samples the rule needs (1 = every sample); blocking: fails CI when true */
 export const MEASURED = [
-  { name: 'ball_above_ground', unit: 'frames', min: 1, blocking: false },   /* drawn ball centre never lower than its radius */
-  { name: 'ball_no_jump', unit: 'frames', min: 1, blocking: false },        /* frame-to-frame ball speed <= BALL_SPEED_MAX */
-  { name: 'glove_to_ball', unit: 'catches', min: 1, blocking: false },      /* fielder within GLOVE_REACH_M of the ball at every catch / pickup */
-  { name: 'fielder_speed', unit: 'runs', min: 1, blocking: false },         /* start -> catch spot never faster than FIELDER_SPEED_MAX */
-  { name: 'runner_speed', unit: 'legs', min: 1, blocking: false },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
-  { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: false },   /* locked game: fans facing the live ball */
+  { name: 'ball_above_ground', unit: 'frames', min: 1, blocking: true },   /* drawn ball centre never lower than its radius */
+  { name: 'ball_no_jump', unit: 'frames', min: 1, blocking: true },        /* frame-to-frame ball speed <= BALL_SPEED_MAX */
+  { name: 'glove_to_ball', unit: 'catches', min: 1, blocking: true },      /* fielder within GLOVE_REACH_M of the ball at every catch / pickup */
+  { name: 'fielder_speed', unit: 'runs', min: 1, blocking: true },         /* start -> catch spot never faster than FIELDER_SPEED_MAX */
+  { name: 'runner_speed', unit: 'legs', min: 1, blocking: true },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
+  { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: true },   /* locked game: fans facing the live ball */
   { name: 'walk_on_off', unit: 'walks', min: 1, blocking: false },          /* every man coming on / going off walks door <-> spot, no pop-in */
   { name: 'ball_in_body', unit: 'catches', min: 1, blocking: false },      /* at a catch / pickup the ball is outside the fielder's torso cylinder (BODY_R, BODY_H) */
-  { name: 'foot_slide', unit: 'runs', min: 1, blocking: false },            /* planted foot skates <= FOOT_SLIDE_M per step at the run's speed */
-  { name: 'watchers_in_reach', unit: 'figure-moments', min: WATCH_SHARE_MIN, blocking: false },   /* non-acting fielders + umpires: the live ball is inside their gaze reach */
+  { name: 'foot_slide', unit: 'runs', min: 1, blocking: true },            /* planted foot skates <= FOOT_SLIDE_M per step at the run's speed */
+  { name: 'watchers_in_reach', unit: 'figure-moments', min: WATCH_SHARE_MIN, blocking: true },   /* non-acting fielders + umpires: the live ball is inside their gaze reach */
 ];
 
 const tally = new Map(MEASURED.map(r => [r.name, { pass: 0, fail: 0, worst: '' }]));
@@ -154,12 +153,12 @@ export function walkFault(w, d) {
 }
 
 /* Metres the planted foot skates over one step of game.js animate at ground speed v (m/s) for gait g ({ cadence, leg }; render/gait.js).
- * animate swings both legs from the hip by theta = A sin(ph), A = min(1, v / ANIM_FULL_SWING) * RUN_LEG * g.leg, while ph advances
- * RUN_PH_PER_M * g.cadence rad per metre: over one step (half a cycle, pi / (RUN_PH_PER_M * cadence) m of ground) the foot under the body
- * sweeps 2 LEG_LEN sin(A) back relative to the hip. The difference is the skate (rig at scale 1). */
+ * animate swings both legs from the hip by theta = swing sin(ph), swing = legSwing(sp, g), while ph advances phasePerM(sp, g) rad per metre:
+ * over one step (half a cycle, pi / phasePerM m of ground) the foot under the body sweeps 2 LEG_LEN sin(swing) back relative to the hip.
+ * The difference is the skate (rig at scale 1). #1681: both functions are render/gait.js's, the ones animate calls. */
 export function stepSlide(v, g = { cadence: 1, leg: 1 }) {
-  const sp = Math.min(Math.max(0, v), ANIM_SPEED_CAP), A = Math.min(1, sp / ANIM_FULL_SWING) * RUN_LEG * g.leg;
-  return Math.abs(2 * LEG_LEN * Math.sin(A) - Math.PI / (RUN_PH_PER_M * g.cadence));
+  const sp = Math.min(Math.max(0, v), ANIM_SPEED_CAP);
+  return Math.abs(2 * LEG_LEN * Math.sin(legSwing(sp, g)) - Math.PI / phasePerM(sp, g));
 }
 
 const fans = seatCrowd(), DEG = 180 / Math.PI;
@@ -222,11 +221,15 @@ const POP = { who: 'pop', door: null, post: [0, 0], from: 'post', to: 'post', at
 const LATE = { who: 'late', door: [26, -6], post: [0, 0], from: 'door', to: 'post', at: u => [26 - u, -6] };
 if (!/jumps/.test(walkFault(POP, 3) || '') || !/not on his spot/.test(walkFault(LATE, 3) || '')) broken.push('walkFault passes a broken walk');
 /* the slide ruler must see a jog skate and pass a full-speed stride of the unit gait (2 * .86 * sin(.9) = 1.35 m vs pi / 2.4 = 1.31 m) */
-if (!(stepSlide(2) > FOOT_SLIDE_M) || !(stepSlide(8) <= FOOT_SLIDE_M)) broken.push('stepSlide misjudges a jog or a sprint');
+/* the judge itself: the pre-#1681 law (swing min(1, v / 6) RUN_LEG, 2.4 rad per metre) skated at a jog; the shipped one does not, at any speed or gait */
+const legacySlide = v => Math.abs(2 * LEG_LEN * Math.sin(Math.min(1, v / 6) * .9) - Math.PI / 2.4);
+if (!(legacySlide(2) > FOOT_SLIDE_M) || !(legacySlide(8) <= FOOT_SLIDE_M)) broken.push('the slide judge misses the old jog skate');
+for (let v = 0; v <= ANIM_SPEED_CAP; v += .1) for (const g of [{ cadence: 1, leg: 1 }, { cadence: .8, leg: 1.2 }, { cadence: 1.2, leg: .75 }])
+  if (stepSlide(v, g) > FOOT_SLIDE_M) { broken.push(`stepSlide ${stepSlide(v, g).toFixed(2)} m at ${v.toFixed(1)} m/s, gait ${JSON.stringify(g)}`); break; }
 if (MEASURED.length > REALISM_MAX_RULES) broken.push(`${MEASURED.length} rules: the cap is ${REALISM_MAX_RULES} (#1622)`);
 if (new Set(MEASURED.map(r => r.name)).size !== MEASURED.length) broken.push('two rules share a name');
 let nPass = 0, nFail = 0;
-console.log(`realism_measured (report-only): locked game seed ${rec.seed} + studio seeds 1-${STUDIO_SEEDS}`);
+console.log(`realism_measured (blocking rules fail CI, the rest report): locked game seed ${rec.seed} + studio seeds 1-${STUDIO_SEEDS}`);
 for (const r of MEASURED) {
   const t = tally.get(r.name), n = t.pass + t.fail, ok = n > 0 && t.pass / n >= r.min;
   if (!n) broken.push(`rule ${r.name} measured nothing`);

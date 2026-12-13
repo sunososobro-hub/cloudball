@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { combine, render } from '../ui/site-data.js';
 import { heroGame, heroHref, entryGate, HERO_SLOT } from '../league/hero_game.js';
-import { waitCard, gameLine, demoLine, DEMO_DATE, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
+import { waitCard, gameLine, demoLine, farmLine, DEMO_DATE, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
 import { parseTrial, trialRecord } from '../league/trial_games.js';
 import { TEAMS } from '../league/teams.js';
 
@@ -69,6 +69,9 @@ if (waitCard(entryGate(made, '0-0', dateAt(made.start, 2))) || waitCard({ state:
 const pg = entryGate(made, '0-0', dateAt(made.start, 2)), gl = gameLine(pg, nameOf);
 if (gl !== `12/10 ${nameOf(ids[0])} VS ${nameOf(ids[1])}` || gameLine({ state: 'unknown' }, nameOf) !== '' || gameLine(null) !== '') bad(`gameLine: date + teams for a known game, '' otherwise (got ${JSON.stringify(gl)})`);
 
+/* #1632: a 二軍 replay names its own game: record night -> date, team indexes -> names; '' when anything is missing */
+const fl = farmLine({ day: 2, teams: [1, 0] }, made.start, ids, nameOf);
+if (fl !== `12/12 ${nameOf(ids[1])} VS ${nameOf(ids[0])}` || farmLine({ day: 2, teams: [1, 9] }, made.start, ids, nameOf) !== '' || farmLine({ day: 2, teams: [1, 0] }, undefined, ids, nameOf) !== '' || farmLine(null, made.start, ids) !== '') bad(`farmLine: date + teams of the record, '' when incomplete (got ${JSON.stringify(fl)})`);
 /* #1632: the frozen demo under its own label: the recording's own teams and date, never a ticket game; '' without two teams */
 const opening = JSON.parse(readFileSync(path.join(ROOT, 'league/preseason/opening.json'), 'utf8'));
 const dl = demoLine(opening, nameOf), [oa, oh] = opening.teams;
@@ -85,7 +88,7 @@ if (!dl.includes('台北房貸帝雉') || !dl.includes('新竹爆肝貓頭鷹'))
     const body = m[0].replace("await import('./ui/entry_wait.js')", 'W0').replace("await import('./league/teams.js')", 'T0');
     const runBlock = async (opening, frozen, gate, friendly) => {
       const els = {}; for (const id of ['introGame', 'gameTag', 'gameTagBr']) els[id] = { textContent: 'before', hidden: true };
-      const window = { OPENING: opening, FRIENDLY: friendly || null, ENTRY_GATE: Promise.resolve(gate) }, document = { getElementById: id => els[id] };
+      const window = { OPENING: opening, FRIENDLY: friendly || null, ENTRY_GATE: Promise.resolve(gate), POSTER: (A, H) => { els.poster = [A.id, H.id] } }, document = { getElementById: id => els[id] };
       await new Function('window', 'document', 'FROZEN', 'W0', 'T0', 'console', `return (async()=>{${body}})()`)(window, document, frozen, W, T, console);
       return els;
     };
@@ -95,7 +98,12 @@ if (!dl.includes('台北房貸帝雉') || !dl.includes('新竹爆肝貓頭鷹'))
     if (waiting.introGame.textContent !== 'before' || waiting.gameTag.textContent !== dl) bad('play.html: a waiting night lost its card line or its in-game tag is not the demo');
     const failed = await runBlock(fz, fz, { state: 'played' });
     if (failed.introGame.textContent !== dl) bad('play.html: a t= replay that fell back to the demo still names the ticket game');
+    /* the poster (logos + names) names the demo after a fallback, a bare play.html too; a waiting night keeps tonight's poster with its card */
+    const pz = JSON.stringify(opening.teams);
+    if (JSON.stringify(failed.poster) !== pz || JSON.stringify(bare.poster) !== pz) bad(`play.html: a replay that fell back to the demo keeps the failed game's poster (got ${JSON.stringify(failed.poster)})`);
+    if (waiting.poster) bad('play.html: a waiting night lost its own poster to the demo');
     const loaded = await runBlock({ teams: opening.teams }, fz, { state: 'played' }), fr = await runBlock(fz, fz, null, {});
+    if (loaded.poster || fr.poster) bad('play.html: a loaded replay or a 友誼賽 got the demo poster');
     if (loaded.gameTag.textContent !== 'before' || fr.gameTag.textContent !== 'before') bad('play.html: a loaded replay or a 友誼賽 got the demo label');
   }
 }
@@ -115,7 +123,7 @@ if (!nights) bad('season.json: no night checked');
 
 /* the page holds the waiting card and asks the gate before loading a t= replay */
 const html = readFileSync(path.join(ROOT, 'play.html'), 'utf8');
-if (!/<div id="introWait" hidden>/.test(html) || !html.includes('window.ENTRY_GATE') || !html.includes('entryGate(file,tq,') || !html.includes('id="introGame"') || !html.includes('id="gameTag"') || !html.includes('W.gameLine(')) bad('play.html lost the #introWait card or the ENTRY_GATE wiring (#1632)');
+if (!/<div id="introWait" hidden>/.test(html) || !html.includes('window.ENTRY_GATE') || !html.includes('entryGate(file,tq,') || !html.includes('id="introGame"') || !html.includes('id="gameTag"') || !html.includes('W.gameLine(') || !html.includes('W.farmLine(')) bad('play.html lost the #introWait card or the ENTRY_GATE wiring (#1632)');
 
 if (problems.length) { console.error('hero_game.check FAILED\n - ' + problems.join('\n - ')); process.exit(1); }
 console.log(`hero_game.check OK: ticket, 進球場 and the play.html entry name the same game on 4 made-up nights and ${nights} published nights`);
