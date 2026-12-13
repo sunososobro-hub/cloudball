@@ -574,6 +574,7 @@ const MAX_SHADOW_MAP=4096,MAX_SHADOW_RADIUS=2.5,TIER_SHADOW_RADIUS=1,MAX_AO_RES=
 let maxWish=false;try{if(IS_DEV){const q=new URLSearchParams(location.search).get('q');localStorage.removeItem('zu_max');maxWish=window.MAXGUARD?MAXGUARD.wish(q):q==='max'}}catch(e){}
 let gfxMax=maxWish&&IS_GPU&&HQ&&!gfxLow&&postOn&&!OFF.has('post');
 if(window.PL&&PL.setCleats&&OFF.has('cleat'))PL.setCleats(false);/* #1421 part 10: ?off=cleat = shoes all dark (before) */
+if(window.PL&&PL.setCapPanels&&OFF.has('cappanels'))PL.setCapPanels(false);/* #1678 part 3: ?off=cappanels = smooth cap dome (before) */
 if(window.PL&&PL.setBeltLoops&&OFF.has('beltloops'))PL.setBeltLoops(false);if(window.PL&&PL.setFigCull&&OFF.has('figcull'))PL.setFigCull(false);if(window.PL&&PL.setTrimSock&&OFF.has('trimsock'))PL.setTrimSock(false);if(window.PL&&PL.setSlotPairs&&OFF.has('slotpair'))PL.setSlotPairs(false);if(window.PL&&PL.setJerseyPants&&OFF.has('jerseypants'))PL.setJerseyPants(false);if(window.PL&&PL.setSoleJoin&&OFF.has('solejoin'))PL.setSoleJoin(false);if(window.PL&&PL.setSkinHair&&OFF.has('skinhair'))PL.setSkinHair(false);/* #1465 D1(b) step 5: ?off=skinhair = hair as its own draw (before) *//* #1465 D1(b) step 4: ?off=solejoin = shoe sole as its own draw (before) *//* #1465 D1(b) step 3: ?off=jerseypants = jersey and pants as two draws (before) *//* #1465 D1(b) step 2: ?off=slotpair = shoe/belt and eye white/iris as separate draws (before) *//* #1465 D1(b): ?off=trimsock = trim and socks as two draws (before) *//* #1516: ?off=figcull = bodies drawn even off screen (before) *//* #1421 part 17: ?off=beltloops = belt without loops (before) */
 if(window.PL&&PL.SKIN)PL.SKIN.on=()=>gfxMax;/* #207: the real skin maps follow max (players.js polls it; nothing extra loads while max is off) */
 const maxSave=v=>{maxWish=v};/* #236: no longer remembered (see maxWish) */
@@ -1591,9 +1592,14 @@ let pmField=null;
 function pmFieldSet(e,u){pmField=null;const P=fielders.P,c=pitchClip;if(!c||!P.setMocap||OFF.has('mocap')||u<ARRIVE)return;
   const tP=Math.min(...((e.plan&&e.plan.actions)||[]).filter(a=>a.f==='P').map(a=>a.t)),w=pmFieldW(u,tP);
   if(w>0)pmField={c,t:pmTime(u,c),w,mir:c.release.hand==='right',dz:kf(ARRIVE,PK.dz),tilt:pmTilt(u),yaw:pmYaw(c)}}
+/* #1621 part 9: the pitcher backs up a throw home (fielder_react.js BACKUP[4]); he leaves the follow-through the same way as when he fields */
+const pBackHome=e=>!!(FREACT&&FREACT.backupKey&&e.plan&&e.plan.CV&&e.plan.CV.key&&!e.plan.solo&&FREACT.backupKey(e.plan.CV.base)==='P'&&![e.play.fielder,e.plan.CV.key,e.plan.PV].includes('P')&&!OFF.has('freact'));
 function pmFieldApply(){const m=pmField;if(m)fielders.P.setMocap(m.c,m.t,m.w,m.mir,PM_START,m.dz,null,m.tilt,m.yaw)}
 /* #1621 part 2: a thrown ball = the one throw formula of render/ball_path.js (`?off=ballpath`: the old arc) */
-function thrownAt(rel,to,TT,t0,u){return BPTH?BPTH.throwArc(rel,to,TT,u-t0):arc(rel,to,throwPeak(TT),(u-t0)/TT)}
+let BBcur=null;/* #1621 part 6: this play's ball plan, so its throws become legs of ballAt */
+/* #1621 part 7: a held ball is a window of `ballAt` too: the hand it sits in is read when the frame gets there (pri = the order of the chain below) */
+function heldAt(pri,t0,t1,fn,u){const g=t=>{const q=fn(t);return[q.x,q.y,q.z]};if(BPTH&&BBcur){const q=BPTH.holdPut(BBcur,pri,t0,t1,g,u);if(q)return q}return g(u)}
+function thrownAt(rel,to,TT,t0,u){if(BPTH&&BBcur){const q=BPTH.legPut(BBcur,rel,to,TT,t0,u);if(q)return q}return BPTH?BPTH.throwArc(rel,to,TT,u-t0):arc(rel,to,throwPeak(TT),(u-t0)/TT)}
 function arc(p0,p1,peak,t){return[lerp(p0[0],p1[0],t),lerp(p0[1],p1[1],t)+peak*4*t*(1-t),lerp(p0[2],p1[2],t)]}
 const THROW_G=9.81,throwPeak=TT=>THROW_G*TT*TT/8; /* #647: a throw is a gravity parabola over its flight time TT: peak above the chord = g*TT^2/8 */
 /* #644: pitch break by type. Metres at the plate beyond the old straight-plus-hump line (the fastball look): [vertical, arm-side horizontal]
@@ -2149,7 +2155,7 @@ function poseScene(e,u,dt,ei){
   const pr=pitchRel(e),pp=pitchPose(e.bk?bkU(u):e.po?0:PTM&&pr!==RELEASE?PTM.pitchU(u,pr,RELEASE):u),tip=pp.tip;
   /* A pitcher who fields the ball or covers first starts from where his delivery stride left him at contact (not from the rubber, which
      was a ~1 m jump), and his limbs and trunk grow out of the follow-through into the run over P_RUN_BLEND s (P.mix, read by animate) */
-  if(e.r==='inplay'&&(e.play.fielder==='P'||e.plan.CV.key==='P')&&u>=ARRIVE){pmFieldSet(e,u);const k=1-ease(sat01((u-ARRIVE-FIELD_REACT)/P_RUN_BLEND));
+  if(e.r==='inplay'&&(e.play.fielder==='P'||e.plan.CV.key==='P'||pBackHome(e))&&u>=ARRIVE){pmFieldSet(e,u);const k=1-ease(sat01((u-ARRIVE-FIELD_REACT)/P_RUN_BLEND));
     P.pos=[P.pos[0],P.pos[1]+kf(ARRIVE,PK.dz)];P.noAnim=false;PR.up.rotation.x*=k;PR.up.rotation.y*=k;PR.hg.rotation.y*=k;
     P.mix={k,l0:P.legs[0].rotation.x,l1:P.legs[1].rotation.x,a0:P.arms[0].rotation.x,a1:wrapA(P.arms[1].rotation.x)}}
   const hand=pp.rel,plate=[e.zx,.45+e.zy*.75,.6],bunt=e.r==='inplay'&&e.play.bunt,hbp=e.r==='hbp',fbunt=e.r==='foul'&&!!e.bunt;
@@ -2223,7 +2229,7 @@ function poseScene(e,u,dt,ei){
     const CV=PL.CV,tagPlay=PL.tagPlay,tagA=PL.actions.find(a=>a.a==='tag'&&a.f===CV.key),tg=tagA?{t:tagA.t,out:true}:tagPlay?{t:PL.arrive+TAG_LATE_SWEEP,out:false}:null,solo=PL.solo,dp=PL.dp,PV=PL.PV,PVspot=PL.PVspot,pv=dp?fielders[PV]:null,PIVOT_XFER=PL.pxfer,tp=!!PL.tp,B3=PL.bag3,touch3=PL.touch3;/* #775: 5-4-3, 3B steps on third (touch3), then throws from the bag */
     const catchT=PL.catchT,D=PL.D,cx=PL.stand[0],cz=PL.stand[1];
     const DR0=IFD&&PL.drop?IFD.dropPlan(e):null,armT=DR0?DR0.at:catchT;/* #739: a dropped infield fly: he gets there when it comes down (dropAt), picks it up at catchT */
-    const BB=BPTH&&hit0?BPTH.ballPlan({p0:hit0,land,rollEnd,stand:PL.stand,T,catchT,type:p.type,hit,hr,grd:!!p.groundRule,dirt:!!(DUST&&DUST.onDirt(p.lx,p.lz)),flat:bunt,restY:bunt&&BCL?land[1]:.15,pre:p.type==='GB'?(bunt&&BCL?t=>BCL.buntRoll(hit0,land,T,t):null):flyPath(e,hit0,land,T),drop:DR0?t=>IFD.dropAt(DR0,t):null}):null;/* #1621: the one path of the batted ball until someone holds it */
+    const BB=BPTH&&hit0?BPTH.ballPlan({p0:hit0,land,rollEnd,stand:PL.stand,T,catchT,type:p.type,hit,hr,grd:!!p.groundRule,dirt:!!(DUST&&DUST.onDirt(p.lx,p.lz)),flat:bunt,restY:bunt&&BCL?land[1]:.15,pre:p.type==='GB'?(bunt&&BCL?t=>BCL.buntRoll(hit0,land,T,t):null):flyPath(e,hit0,land,T),drop:DR0?t=>IFD.dropAt(DR0,t):null}):null;/* #1621: the one path of the batted ball until someone holds it */BBcur=BB;
     const CH=BB?BPTH.chasePlan(D,armT,FIELD_REACT,RUN_ACCEL):null,chFin=CH?BPTH.chaseFinal(BB,PL.stand,armT,hit?[land[0],land[2]]:[hit0[0],hit0[2]]):0;/* #1621: his run is there at armT whatever the distance; he squares up to where the ball comes from */
     const R3=rd3On(e),tgt=R3?[rd3M.HOME_SPOT[0],1.4,rd3M.HOME_SPOT[1]]:[CV.spot[0],PL.wild?.15:1.4,CV.spot[1]],tgtF=dp?[PVspot[0],1.4,PVspot[1]]:tgt,TD=PL.TD,TH={v:PL.v,xfer:tp?PL.t0-PL.touch3:PL.xfer},TD2=PL.TD2,V2=PL.V2,TT2=PL.TT2;
     const BAG=[BASES[1][0],BASES[1][1]],DB=Math.hypot(BAG[0]-cx,BAG[1]-cz),soloAt=PL.soloAt;
@@ -2264,9 +2270,13 @@ function poseScene(e,u,dt,ei){
         else if(solo){if(LT&&u2>=LTR){face(f,LTX[0]-fx,LTX[2]-fz);throwPose(f,u2-LTR,XFER_RUSH,LTX)}else if(u2>=soloAt-.05){f.noAnim=true;gloveTo(f,1,null)}}/* Glove raised holding the ball while touching the base */
         else if(tp&&u2<touch3){f.noAnim=u2>=touch3-.15;gloveTo(f,1,null)}/* #775: runs to third with the ball in the glove */
         else throwPose(f,tp?u2-touch3:u2-catchT,TH.xfer,tgtF)}}
+    const BK=FREACT&&FREACT.backupKey&&!solo&&CV.key&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)?FREACT.backupKey(CV.base):null;/* #1621 part 7: the outfielder behind the base thrown to backs the throw up (display only, added on top of the walk to the next spot) */
+    if(BK&&!busyK(BK)&&fielders[BK].pos&&!fielders[BK].armsHeld){const g=fielders[BK],o=FREACT.backupAt(FREACT.backupPlan(g.pos,PL.stand,CV.spot,FIELD_REACT,a1,e.d-ARRIVE),u2);
+      if(o){g.g.position.x+=o.dx;g.g.position.z+=o.dz;if(Math.hypot(o.dx,o.dz)>.05)face(g,o.face[0],o.face[1])}}
+    function busyK(k){return [p.fielder,CV.key,PV,LT&&LT.key].includes(k)}
     if(FREACT&&u2>0&&u2<catchT&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)){/* #1621 part 2: bystanders (not the fielder, the cover, the pivot man, the second cover): one rule table, display only, back on the spot at catchT */
       const busy=[p.fielder,CV.key,PV,LT&&LT.key];
-      for(const k of FIELDER_KEYS){if(busy.includes(k))continue;const g=fielders[k],o=g.pos&&!g.armsHeld?FREACT.reactAt(k,g.pos,[p.lx,p.lz],u2,FIELD_REACT,catchT):null;
+      for(const k of FIELDER_KEYS){if(busy.includes(k)||k===BK)continue;const g=fielders[k],o=g.pos&&!g.armsHeld?FREACT.reactAt(k,g.pos,[p.lx,p.lz],u2,FIELD_REACT,catchT):null;
         if(o){g.g.position.set(g.pos[0]+o.dx,0,g.pos[1]+o.dz);if(Math.hypot(o.dx,o.dz)>.05)face(g,o.face[0],o.face[1])}}}
     if(BB&&u2>0&&u2<BB.until)bp=BPTH.ballAt(BB,u2);/* #1621: the same function the glove and the fielder read */
     else if(u2>0&&u2<T)bp=p.type==='GB'?gbAt(u2):flyPath(e,hit0,land,T)(u2);
@@ -2276,15 +2286,15 @@ function poseScene(e,u,dt,ei){
       if(hit&&u2<T+rollDur)bp=rollBall(u2-T);
       else{const fx=f.g.position.x,fz=f.g.position.z,c=CV.key&&fielders[CV.key];
         if(u2<catchT)bp=hit?[rollEnd[0],rollEnd[1],rollEnd[2]]:gbHop?GBP.gbGlove(land,PL.stand,T,catchT,u2):[p.lx,bunt&&BCL?land[1]:.15,p.lz];
-        else if(LT&&u2>=LT.t0){if(u2<LT.arrive)bp=thrownAt(throwRelease({t:e.t+.75},solo?f:c,LTAT,XFER_RUSH,LTX),LTX,LT.TT,LT.t0,u2);else if(u2<LT.arrive+3.2){const q=fielders[LT.key].handWorld(u2-LT.arrive<.25?0:1);bp=[q.x,q.y,q.z]}}/* #822: the second throw, then held on the other bag */
-        else if(solo&&u2>=catchT){if(u2<rt+.3){const q=f.handWorld(0);bp=[q.x,q.y,q.z]}}
-        else if(u2>=catchT&&u2<t0){const q=f.handWorld((tp?u2-touch3:u2-catchT)<TH.xfer*.45?0:1);bp=[q.x,q.y,q.z]}/* In the glove first, in the throwing hand after the transfer */
+        else if(LT&&u2>=LT.t0){if(u2<LT.arrive)bp=thrownAt(throwRelease({t:e.t+.75},solo?f:c,LTAT,XFER_RUSH,LTX),LTX,LT.TT,LT.t0,u2);else if(u2<LT.arrive+3.2)bp=heldAt(0,LT.arrive,LT.arrive+3.2,t=>fielders[LT.key].handWorld(t-LT.arrive<.25?0:1),u2)}/* #822: the second throw, then held on the other bag */
+        else if(solo&&u2>=catchT){if(u2<rt+.3)bp=heldAt(1,catchT,rt+.3,t=>f.handWorld(0),u2)}
+        else if(u2>=catchT&&u2<t0)bp=heldAt(2,catchT,t0,t=>f.handWorld((tp?t-touch3:t-catchT)<TH.xfer*.45?0:1),u2)/* In the glove first, in the throwing hand after the transfer */
         else if(u2>=t0&&u2<a1){const rel=throwRelease(e,f,tp?B3:[cx,cz],TH.xfer,tgtF);bp=thrownAt(rel,tgtF,TT,t0,u2)}
-        else if(dp&&u2<t1){const q=pv.handWorld(u2-a1<PIVOT_XFER*.45?0:1);bp=[q.x,q.y,q.z]}
+        else if(dp&&u2<t1)bp=heldAt(3,a1,t1,t=>pv.handWorld(t-a1<PIVOT_XFER*.45?0:1),u2)
         else if(dp&&u2<arrive){const rel=throwRelease({t:e.t+.5},pv,PVspot,PIVOT_XFER,tgt);bp=thrownAt(rel,tgt,TT2,t1,u2)}
         else if(RB&&u2>=RB.t0&&u2<RB.arrive){const rel=throwRelease({t:e.t+.5},c,RB.from,RB.xfer,RBX);bp=thrownAt(rel,RBX,RB.TT,RB.t0,u2)}/* cutoff man -> pitcher */
-        else if(RB&&u2>=RB.arrive&&u2<RB.arrive+3.2){const q=fielders.P.handWorld(u2-RB.arrive<.25?0:1);bp=[q.x,q.y,q.z]}
-        else if(u2<arrive+3.2){if(c){const q=c.handWorld(tg||u2-arrive<.25?0:1);bp=[q.x,q.y,q.z]}else bp=tgt}}}
+        else if(RB&&u2>=RB.arrive&&u2<RB.arrive+3.2)bp=heldAt(4,RB.arrive,RB.arrive+3.2,t=>fielders.P.handWorld(t-RB.arrive<.25?0:1),u2)
+        else if(u2<arrive+3.2){if(c)bp=heldAt(5,dp?arrive:a1,arrive+3.2,t=>c.handWorld(tg||t-arrive<.25?0:1),u2);else bp=tgt}}}
     if(u2>0&&rd2On(e))bp=rd2Field(e,u2,bp);/* #890 */
     if(u2>0&&R3)bp=rd3Field(e,u2,bp);/* #868 */
     if(hr&&u2>0&&u2<T+.2&&!bp)bp=null;
