@@ -2,9 +2,9 @@
 ## Done
 - `rules.mjs` + `check.mjs` (#1597, shim `tests/realism.check.mjs`): baseball logic of the engine plan, one line per rule, blocking.
 - `measured.mjs` (#1622 part 1, shim `tests/realism_measured.check.mjs`): measured rules of the picture over the locked game (seed 704) and
-  studio seeds 1-40, report-only. Seven rules: ball_above_ground, ball_no_jump, glove_to_ball, fielder_speed, runner_speed, fans_face_ball,
+  studio seeds 1-40, report-only. Nine rules: ball_above_ground, ball_no_jump, glove_to_ball, fielder_speed, runner_speed, fans_face_ball,
   walk_on_off (`drawnWalks`: manager, old pitcher, reliever, pinch runner, defensive replacement (`defSubPos`), catcher visit; `walkFault`),
-  foot_slide (`stepSlide`: game.js animate's leg swing vs ground per step, unit gait; 82% on dev: runs under ~6 m/s skate, swing shrinks, phase does not).
+  ball_in_body (part 5: ball vs the fielder's torso cylinder `BODY_R` / `BODY_H` at every catch / pickup; 38.7% on dev, the glove ball ends 0.15 m from his feet), foot_slide (`stepSlide`: game.js animate's leg swing vs ground per step, unit gait; 82% on dev: runs under ~6 m/s skate, swing shrinks, phase does not).
 ## Add a measured rule (hard cap REALISM_MAX_RULES = 10, owner #1622)
 - One entry in `MEASURED` (`name`, `unit`, `min` share, `blocking: false`), its limit as a named `export const` with the real-world source in
   the comment, and one `mark('<name>', ok, () => 'where')` per sample inside `measure()`. Put the new table in the PR body.
@@ -12,7 +12,7 @@
 ## Next
 - #1621 (d2) one ball path module: sample fly-ball frames too (today only grounders, rolls, ground-rule and dropped-fly balls are pure).
 - walk_on_off: inning-break / opening jogs need `game.js brkSwap` (path, `JOG_SPEED`, `BRK_ON_AT`) moved into `render/brkjog.js` first.
-- Unmeasured from #1622: ball inside a body (bat boy: blocking in `tests/batboy.check.mjs`); 2 slots left. foot_slide copies game.js animate's literals (2.4, .9, 6, 9): change both; walks not sampled.
+- Unmeasured from #1622: bat boy / loose bat vs a body (blocking in `tests/batboy.check.mjs`); 1 slot left; ball_in_body samples the catch moment only, not the frames before. foot_slide copies game.js animate's literals (2.4, .9, 6, 9): change both; walks not sampled.
 - #1620 (d1) attention point: add the non-acting fielder / umpire share against their limits (`gazeWant(...).within`).
 ## Traps
 - fans_face_ball reads the facing the crowd cards show (`render/attention.js` gazeYaw, #1620 part 1): 67.1% -> 99.8%. It measures the card's yaw against the drawn ball, not a GPU frame; `?off=attn` is the old row-front crowd.
