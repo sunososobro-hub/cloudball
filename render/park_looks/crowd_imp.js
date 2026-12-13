@@ -5,14 +5,17 @@
  * This file: atlas layout, which view a camera sees, a fan's fixed variant and its pose for an excitement. Wiring into look_b1.js is the next part. */
 export const IMP_VIEWS = 8;                         /* views around the fan; view 0 = seen from straight in front */
 export const IMP_FIGS = 4;                          /* figure variants (build, clothes cut) */
-export const IMP_POSES = ['sit', 'stand', 'wave', 'lean', 'cross', 'mouth'];
+export const IMP_POSES = ['sit', 'stand', 'wave', 'lean', 'cross', 'mouth', 'drink', 'phone'];
 /* #1674 part 3 (owner 12-13: every fan sits the same upright way): a second seated pose, 'lean' (elbows on the knees, trunk pitched forward). Seated =
  * sit or lean, fixed per fan by hash (IMP_LEAN_SHARE of fans lean); standing = stand or wave, from excitement only. The atlas holds IMP_FIGS * 4 rows
  * x 112 px = 1792 px of the 2048 px height cap, so the next poses needed a two-column atlas first.
  * #1674 part 4: that atlas. Poses sit side by side in IMP_POSE_COLS column groups of IMP_VIEWS views (pose p: group p % 2, row p >> 1 of its figure), so six
  * poses cost IMP_FIGS * 3 rows (1344 px) and 2 * IMP_VIEWS columns (1024 px). Two more seated poses, 'cross' (arms crossed) and 'mouth' (a hand to the
- * mouth), by hash: of the fans who do not lean, IMP_CROSS_SHARE cross their arms and IMP_MOUTH_SHARE hold a hand to the mouth, the rest sit as before. */
-export const IMP_SEATED = [0, 3, 4, 5], IMP_LEAN_SHARE = .3, IMP_LEAN_RAD = .5, IMP_CROSS_SHARE = .25, IMP_MOUTH_SHARE = .15, IMP_POSE_COLS = 2;
+ * mouth), by hash: of the fans who do not lean, IMP_CROSS_SHARE cross their arms and IMP_MOUTH_SHARE hold a hand to the mouth, the rest sit as before.
+ * #1674 part 6: two seated poses with a prop, 'drink' (a paper cup at the mouth) and 'phone' (head down over a phone in both hands), taken from
+ * the plain sitters only (IMP_DRINK_SHARE / IMP_PHONE_SHARE of the non-leaners), so no fan of parts 3-4 changes pose. Eight poses: IMP_FIGS * 4
+ * rows x 112 px = 1792 px, still under the 2048 px cap. The prop hangs on the hand socket (crowd_cards.js); bodyPose names it. */
+export const IMP_SEATED = [0, 3, 4, 5, 6, 7], IMP_DRINK_SHARE = .08, IMP_PHONE_SHARE = .1, IMP_PHONE_RAD = .22, IMP_LEAN_SHARE = .3, IMP_LEAN_RAD = .5, IMP_CROSS_SHARE = .25, IMP_MOUTH_SHARE = .15, IMP_POSE_COLS = 2;
 export const isStanding = p => p === 1 || p === 2;
 export const IMP_CELL = [64, 112], IMP_CELL_PHONE = [32, 56];  /* cell size in px (w, h); the phone step halves it; aspect = cardSpan() */
 /* Part 14 (owner 12-08 08:48: 「他們可以晃動但不要跳來跳去」): at rest nobody changes pose; fans only sway (crowd_cards.js shader,
@@ -59,7 +62,7 @@ export function viewHold(prev, x, z, yaw, cx, cz) {
 }
 /* A fan's fixed variant from its index in the seat list: figure, phase in the cycle, and a rank deciding who stands first. */
 /* His own seated pose from two hashes: u < IMP_LEAN_SHARE leans (as part 3); else w picks cross, mouth or the plain sit. */
-const seatedPose = (u, w) => u < IMP_LEAN_SHARE ? 3 : w < IMP_CROSS_SHARE ? 4 : w < IMP_CROSS_SHARE + IMP_MOUTH_SHARE ? 5 : 0;
+const seatedPose = (u, w, M = IMP_CROSS_SHARE + IMP_MOUTH_SHARE) => u < IMP_LEAN_SHARE ? 3 : w < IMP_CROSS_SHARE ? 4 : w < M ? 5 : w < M + IMP_DRINK_SHARE ? 6 : w < M + IMP_DRINK_SHARE + IMP_PHONE_SHARE ? 7 : 0;
 export function fanVariant(i, seed = 1421) {
   return { fig: Math.floor(hash(i, seed) * IMP_FIGS), phase: hash(i, seed + 1) * TAU, rank: hash(i, seed + 2), wave: hash(i, seed + 3) < IMP_WAVE_SHARE, lean: hash(i, seed + 4) < IMP_LEAN_SHARE, seat: seatedPose(hash(i, seed + 4), hash(i, seed + 5)) };
 }
@@ -100,11 +103,12 @@ const SEAT_Y = .35, SKIN_I = [0, 2, 1, 3];          /* seat surface above the ro
  * The baker turns each into a mesh; 'shirt' is drawn white and also marks the shirt mask (the card tints it per fan). */
 export function figureParts(fig, p) {
   const wide = [1, 1.12, .92, 1.25][fig], cap = fig === 1, long = fig === 2, out = [], P = (k, m, c, s, rx = 0) => out.push({ k, m, c, s, rx });
-  const lean = p === 3, cross = p === 4, mouth = p === 5, sit = p === 0 || lean || cross || mouth, hipY = sit ? SEAT_Y + .08 : .86, tw = .34 * wide, td = .2 * wide, th = .5;
+  const lean = p === 3, cross = p === 4, mouth = p === 5, drink = p === 6, phone = p === 7, sit = p === 0 || p >= 3, hipY = sit ? SEAT_Y + .08 : .86, tw = .34 * wide, td = .2 * wide, th = .5;
   const ck = lean ? Math.cos(IMP_LEAN_RAD) : 1, sk = lean ? Math.sin(IMP_LEAN_RAD) : 0, neck = hipY + th * ck, nz = th * sk;   /* the pitched trunk moves the neck forward and down */
   P('box', 'shirt', [0, hipY + th / 2 * ck, (sit ? -.02 : 0) + nz / 2], [tw, th, td], lean ? IMP_LEAN_RAD : sit ? -.08 : 0);   /* torso */
-  P('ball', 'skin', [0, neck + .14, (sit ? .01 : 0) + nz], [.105]);                                    /* head */
-  P('ball', 'hair', [0, neck + .18, (sit ? -.01 : -.02) + nz], [.1]);                                  /* hair cap (behind / over the face) */
+  const hz = phone ? .05 : 0, hy = phone ? -.03 : 0;                                                  /* phone: the head bowed over the hands */
+  P('ball', 'skin', [0, neck + .14 + hy, (sit ? .01 : 0) + nz + hz], [.105]);                          /* head */
+  P('ball', 'hair', [0, neck + .18 + hy, (sit ? -.01 : -.02) + nz + hz], [.1]);                                  /* hair cap (behind / over the face) */
   if (cap) P('box', 'shirt', [0, neck + .25, .05 + nz], [.2, .05, .22]);                               /* ball cap, in the shirt colour */
   if (long) P('box', 'hair', [0, neck + .06, -.07 + nz], [.2, .2, .06]);                               /* long hair down the back */
   for (const s of [-1, 1]) {
@@ -121,6 +125,8 @@ export function figureParts(fig, p) {
     if (wave) { P('box', 'shirt', [shX, neck + .12, 0], [.1, .26, .1]); P('box', 'skin', [shX + s * .02, neck + .38, 0], [.08, .26, .08]); }
     else if (lean) { P('box', 'shirt', [shX, neck - .1, nz * .8], [.1, .26, .1], .9); P('box', 'skin', [shX * .8, SEAT_Y + .3, .24], [.08, .08, .26]); }   /* forearm on the knee */
     else if (cross) { P('box', 'shirt', [shX, neck - .14, .02], [.1, .26, .1], -.3); P('box', 'skin', [-s * .04, neck - .2, .12], [.22, .07, .07]); }   /* forearms folded across the chest */
+    else if (drink && s > 0) { P('box', 'shirt', [shX, neck - .08, .04], [.1, .26, .1], -.6); P('box', 'skin', [shX * .6, neck - .02, .14], [.07, .2, .07]); P('box', 'cup', [shX * .4, neck + .06, .18], [.07, .1, .07]); }   /* right hand holds a cup at the mouth */
+    else if (phone) { P('box', 'shirt', [shX, neck - .14, .02], [.1, .26, .1], -.2); P('box', 'skin', [s * .06, SEAT_Y + .26, .24], [.08, .08, .2]); if (s > 0) P('box', 'phone', [0, SEAT_Y + .3, .32], [.08, .02, .14]); }   /* both hands hold a phone over the lap */
     else if (mouth && s > 0) { P('box', 'shirt', [shX, neck - .08, .04], [.1, .26, .1], -.6); P('box', 'skin', [shX * .5, neck + .02, .12], [.07, .2, .07]); }   /* right hand up to the mouth */
     else if (sit) { P('box', 'shirt', [shX, neck - .14, 0], [.1, .26, .1]); P('box', 'skin', [shX * .8, SEAT_Y + .16, .14], [.08, .08, .26]); }
     else { P('box', 'shirt', [shX, neck - .14, 0], [.1, .26, .1]); P('box', 'skin', [shX, neck - .4, 0], [.08, .28, .08]); }
@@ -183,14 +189,14 @@ export function cardGain(S) {
 export const BODY = { REF_H: 1.86, HIP_Y: .86, THIGH: .40, SHIN: .38, LEG_LEN: .86, FOOT_H: .08, SH_Y: 1.52, ARM_LEN: .6, HEAD_TOP: 1.875 };
 export const IMP_BUILDS = ['normal', 'power', 'slim', 'heavy'], IMP_BUILD_H = { normal: 1.82, power: 1.88, slim: 1.78, heavy: 1.85 };
 export const IMP_HEADS = ['none', 'cap', 'none', 'none'];   /* figure 1 wears a ball cap (shirt colour), as the box figure */
-export const SIT_ARM = [-.6, .8], STAND_ARM = [0, 1], WAVE_ARM = [-2.6, .95], LEAN_ARM = [-1.2, .75], CROSS_ARM = [-1.3, .55], MOUTH_ARM = [-2.1, .5];   /* [rotation.x, scale.y] */
+export const SIT_ARM = [-.6, .8], STAND_ARM = [0, 1], WAVE_ARM = [-2.6, .95], LEAN_ARM = [-1.2, .75], CROSS_ARM = [-1.3, .55], MOUTH_ARM = [-2.1, .5], DRINK_ARM = [-2.0, .5], PHONE_ARM = [-.95, .6];   /* [rotation.x, scale.y] */
 export function bodyPose(fig, p) {
-  const B = BODY, build = IMP_BUILDS[fig], k = IMP_BUILD_H[build] / B.REF_H, sit = p === 0 || p >= 3, lean = p === 3 ? IMP_LEAN_RAD : 0;
+  const B = BODY, build = IMP_BUILDS[fig], k = IMP_BUILD_H[build] / B.REF_H, sit = p === 0 || p >= 3, lean = p === 3 ? IMP_LEAN_RAD : p === 7 ? IMP_PHONE_RAD : 0;
   const ankle = Math.hypot(B.THIGH, B.SHIN);
   const leg = sit ? [-Math.atan2(B.THIGH, B.SHIN), (ankle + B.FOOT_H) / B.LEG_LEN] : [0, 1];
   const drop = sit ? B.HIP_Y - B.SHIN - B.FOOT_H : 0;      /* body units; the baker moves the figure down by drop * k */
-  const arms = p === 3 ? [LEAN_ARM, LEAN_ARM] : p === 4 ? [CROSS_ARM, CROSS_ARM] : p === 5 ? [SIT_ARM, MOUTH_ARM] : [sit ? SIT_ARM : STAND_ARM, p === 2 ? WAVE_ARM : sit ? SIT_ARM : STAND_ARM];
-  return { build, head: IMP_HEADS[fig], k, leg, arms, drop, lean };   /* lean = the trunk's forward pitch (rig.up.rotation.x), 0 unless pose 3 */
+  const arms = p === 3 ? [LEAN_ARM, LEAN_ARM] : p === 4 ? [CROSS_ARM, CROSS_ARM] : p === 5 ? [SIT_ARM, MOUTH_ARM] : p === 6 ? [SIT_ARM, DRINK_ARM] : p === 7 ? [PHONE_ARM, PHONE_ARM] : [sit ? SIT_ARM : STAND_ARM, p === 2 ? WAVE_ARM : sit ? SIT_ARM : STAND_ARM];
+  return { build, head: IMP_HEADS[fig], k, leg, arms, drop, lean, prop: p === 6 ? 'cup' : p === 7 ? 'phone' : null };   /* lean = the trunk's forward pitch (rig.up.rotation.x): pose 3, a little for 7; prop on arms[1]'s hand */
 }
 /* Highest point of a posed body (m above the row floor): head top, or the raised hand's tip (arm length x scale.y along the arm line). */
 export function bodyTop(fig, p) {
