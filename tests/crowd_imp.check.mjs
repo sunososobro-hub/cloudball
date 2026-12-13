@@ -2,7 +2,7 @@
  * in front of a fan sees view 0, behind it view IMP_VIEWS/2, and views step evenly around; variants are fixed per fan; the crowd mostly
  * never changes pose at rest (part 14, owner 12-08: sway, no jumping), stands ~IMP_STAND_HOT when excited, eased over ~IMP_EASE s, waves
  * are part of standing, more excitement never sits anyone down, the view is held near a boundary, and the render-target v runs down. static.mjs runs this file. Usage: node tests/crowd_imp.check.mjs */
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_EX, IMP_STAND_HOT, IMP_EASE, IMP_SWAY, IMP_VIEW_HOLD, atlasSize, atlasCell, viewIndex, viewHold, fanVariant, fanPose, isStanding, IMP_SEATED, IMP_LEAN_SHARE, IMP_CROSS_SHARE, IMP_MOUTH_SHARE, IMP_POSE_COLS, atlasSlot, easeExcite, fanSway, rtV, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx, fanWeight, crowdOrder, FAN_NEAR, FAN_FAR, FAN_FAR_W, CARD_CUT, crowdCastsShadow } from '../render/park_looks/crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_STAND_EX, IMP_STAND_HOT, IMP_EASE, IMP_SWAY, IMP_VIEW_HOLD, atlasSize, atlasCell, viewIndex, viewHold, fanVariant, fanPose, isStanding, IMP_SEATED, IMP_LEAN_SHARE, IMP_CROSS_SHARE, IMP_MOUTH_SHARE, IMP_DRINK_SHARE, IMP_PHONE_SHARE, IMP_POSE_COLS, atlasSlot, easeExcite, fanSway, rtV, IMP_CARD, figureParts, fanCell, gameFans, cardGain, CARD_LIGHT_MIN, BODY, bodyPose, bodyTop, IMP_BUILDS, IMP_FOOT, IMP_BLEED_MIN_PX, cardSpan, bleedPx, fanWeight, crowdOrder, FAN_NEAR, FAN_FAR, FAN_FAR_W, CARD_CUT, crowdCastsShadow } from '../render/park_looks/crowd_imp.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 const near = (a, c, e = 1e-9) => Math.abs(a - c) < e;
@@ -48,15 +48,21 @@ for (let i = 0; i < 500; i++) { const v = V[i]; let prev = 0;
   for (const [i, v] of V.slice(0, 800).entries()) for (let ex = 0; ex <= 1; ex += .1) { const p = fanPose(v, ex); if (!isStanding(p) && p !== fanPose(v, 0)) { b(`fan ${i} seated pose changes with excitement ${ex.toFixed(1)}`); break; } }
   /* part 4: arms crossed and hand to mouth, by hash, among the fans who do not lean; six poses in the two-column atlas (1024 x 1344 px, under the 2048 cap) */
   const rest0 = V.filter(v => fanPose(v, 0) !== 3).length, crossShare = V.filter(v => fanPose(v, 0) === 4).length / rest0, mouthShare = V.filter(v => fanPose(v, 0) === 5).length / rest0;
-  if (IMP_POSES.length !== 6 || IMP_POSES[4] !== 'cross' || IMP_POSES[5] !== 'mouth') b(`poses ${IMP_POSES}`);
+  if (IMP_POSES.length !== 8 || IMP_POSES[4] !== 'cross' || IMP_POSES[5] !== 'mouth' || IMP_POSES[6] !== 'drink' || IMP_POSES[7] !== 'phone') b(`poses ${IMP_POSES}`);
   if (Math.abs(crossShare - IMP_CROSS_SHARE) > .03 || Math.abs(mouthShare - IMP_MOUTH_SHARE) > .03) b(`cross ${crossShare.toFixed(3)} / mouth ${mouthShare.toFixed(3)} not ~${IMP_CROSS_SHARE} / ${IMP_MOUTH_SHARE}`);
-  const shirtsAt = p => new Set(V.filter(v => fanPose(v, 0) === p).map(v => v.fig)).size; if (shirtsAt(4) < IMP_FIGS || shirtsAt(5) < IMP_FIGS) b('a pose is missing for some figure');
-  for (const f of [0, 3]) for (const p of [4, 5]) { const t = bodyTop(f, p); if (!(t > 1 && t < bodyTop(f, 0) + .2)) b(`body figure ${f} pose ${p} top ${t.toFixed(3)} not a seated height`); }
+  const shirtsAt = p => new Set(V.filter(v => fanPose(v, 0) === p).map(v => v.fig)).size; if ([4, 5, 6, 7].some(p => shirtsAt(p) < IMP_FIGS)) b('a pose is missing for some figure');
+  for (const f of [0, 3]) for (const p of [4, 5, 6, 7]) { const t = bodyTop(f, p); if (!(t > 1 && t < bodyTop(f, 0) + .2)) b(`body figure ${f} pose ${p} top ${t.toFixed(3)} not a seated height`); }
   if (JSON.stringify(figureParts(0, 4)) === JSON.stringify(figureParts(0, 0)) || JSON.stringify(figureParts(0, 5)) === JSON.stringify(figureParts(0, 0))) b('cross / mouth look like plain sit');
-  { const a = atlasSlot(0, 4), c = atlasSlot(0, 5), d = atlasSlot(1, 5); if (a.row !== 2 || a.col0 !== 0 || c.row !== 2 || c.col0 !== IMP_VIEWS || d.row !== 5) b(`atlasSlot ${JSON.stringify([a, c, d])}`); }
-  if (isStanding(0) || isStanding(3) || isStanding(4) || isStanding(5) || !isStanding(1) || !isStanding(2)) b('isStanding wrong');
+  { const a = atlasSlot(0, 4), c = atlasSlot(0, 5), d = atlasSlot(1, 5), e = atlasSlot(1, 7); if (a.row !== 2 || a.col0 !== 0 || c.row !== 2 || c.col0 !== IMP_VIEWS || d.row !== 6 || e.row !== 7 || e.col0 !== IMP_VIEWS) b(`atlasSlot ${JSON.stringify([a, c, d])}`); }
+  if (IMP_SEATED.some(isStanding) || !isStanding(1) || !isStanding(2)) b('isStanding wrong');
   const seatedLow = bodyTop(0, 3) < bodyTop(0, 0) && bodyTop(0, 3) > 1; if (!seatedLow) b(`lean top ${bodyTop(0, 3)} vs sit ${bodyTop(0, 0)}: leaning must sit lower than upright`);
-  if (!(bodyPose(0, 3).lean > 0 && bodyPose(0, 0).lean === 0 && bodyPose(0, 1).lean === 0)) b('only pose 3 pitches the trunk'); }
+  if (!(bodyPose(0, 3).lean > 0 && bodyPose(0, 0).lean === 0 && bodyPose(0, 1).lean === 0)) b('only pose 3 pitches the trunk');
+  /* part 6: drink (cup at the mouth) and phone (head bowed over a phone) come only from the plain sitters, so parts 3-4 keep every fan's pose */
+  const drinkShare = V.filter(v => fanPose(v, 0) === 6).length / rest0, phoneShare = V.filter(v => fanPose(v, 0) === 7).length / rest0;
+  if (Math.abs(drinkShare - IMP_DRINK_SHARE) > .03 || Math.abs(phoneShare - IMP_PHONE_SHARE) > .03) b(`drink ${drinkShare.toFixed(3)} / phone ${phoneShare.toFixed(3)} not ~${IMP_DRINK_SHARE} / ${IMP_PHONE_SHARE}`);
+  for (const [p, m] of [[6, 'cup'], [7, 'phone']]) { if (bodyPose(0, p).prop !== m || !figureParts(0, p).some(q => q.m === m)) b(`pose ${p} holds no ${m}`); }
+  if ([0, 1, 2, 3, 4, 5].some(p => bodyPose(0, p).prop)) b('a pose without a prop names one');
+  const headZ = p => figureParts(0, p).find(q => q.m === 'skin' && q.k === 'ball').c[2]; if (!(headZ(7) > headZ(0) && bodyPose(0, 7).lean > 0)) b('the phone fan does not bow his head'); }
 /* a game at rest: cards updated 4x a second for 60 s with look_b1's ambient excitement and play.html's quiet 0: no cell ever changes */
 { let flips = 0; const cam = t => [Math.sin(t / 7) * .4, 3 + Math.cos(t / 5) * .3];   /* a drifting, slightly shaking camera */
   for (const exf of [() => 0, t => .15 + .15 * Math.sin(t / 23)]) for (let i = 0; i < 300; i++) {
