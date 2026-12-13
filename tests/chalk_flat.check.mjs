@@ -50,8 +50,11 @@ for(const k of ['box end','box side','catcher side','catcher back'])if(!count[k]
 const inPiece=(x,z)=>P.some(p=>{const c=Math.cos(p.ang),s=Math.sin(p.ang),u=(x-p.x)*c+(z-p.z)*s,v=-(x-p.x)*s+(z-p.z)*c;return Math.abs(u)<=p.len/2+EPS&&Math.abs(v)<=p.w/2+EPS});
 for(const sx of [-1,1])for(const cx of [x0,x1])for(const cz of [-z1,z1])for(const [dx,dz] of [[-1,-1],[1,-1],[-1,1],[1,1]]){const x=sx*cx+dx*B.half*.9,z=cz+dz*B.half*.9;
   if(!inPiece(x,z))b(`box corner not chalked at ${x.toFixed(3)},${z.toFixed(3)}`)}
+/* 4b. rulebook size (#1668 part 3): 4 ft x 6 ft, inner line 6 in off the plate's edge (plate half 8.5 in) */
+if(Math.abs(2*B.hx-1.219)>.02||Math.abs(2*B.hz-1.829)>.02||Math.abs(x0-(.2159+.1524))>.01)b(`batter's box ${(2*B.hx).toFixed(3)} x ${(2*B.hz).toFixed(3)} m, inner line at ${x0.toFixed(3)}; rulebook 1.219 x 1.829, .368`);
 /* 5. the catcher's box: side lines continue the boxes' inner lines from their back corners; nothing crosses behind the plate in front of its back line */
-if(!near(hw,x0)||!near(cz0,z1))b(`catcher's box starts at |x| ${hw}, z ${cz0}; the boxes' inner back corners are at ${x0}, ${z1}`);
+if(!(hw>x0&&hw<x1)||!near(cz0,z1))b(`catcher's box starts at |x| ${hw}, z ${cz0}; it must start on the boxes' back line z ${z1} between their lines ${x0} .. ${x1}`);
+if(!near(hw,.546,.005))b(`catcher's box is ${2*hw} m wide, rulebook 43 in = 1.092 m`);
 {const across=P.find(p=>Math.abs(p.x)<x0-B.half&&p.z>-z1&&p.z<cz1-B.half);if(across)b(`chalk between the boxes at ${across.x.toFixed(2)},${across.z.toFixed(2)}`)}
 /* 6. wiring: the chalk mesh is built from these quads and is drawn over the decal and the powder */
 if(!/chalkGeo\(\)\{const \{pos,idx\}=chalkQuads\(\)/.test(raw))b('mound.js: chalkGeo does not build from chalkQuads');
