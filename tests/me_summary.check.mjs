@@ -3,6 +3,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { summaryOf, summaryHtml, KICKOFF_TEXT, SUM_LABEL, OVR_LO, OVR_HI, GUILD_COPY_KEY, packGuild, readGuild, TIER_SEEN_KEY, packTier, tierMove } from '../ui/site/me_summary.js';
 import { view as homeView, MY_PLAYER } from '../ui/site/home.js';
+import { PLAYER_ID_KEY, guildOfAnswer, copyStep } from '../ui/guild_copy.js';
+import { MY_PLAYER_KEY } from '../ui/site/shared.js';
 import { view, MORE_LABEL } from '../ui/site/me.js';
 import { FRIENDLY_HREF } from '../ui/friendly_cta.js';
 import { LIFT_MAX } from '../league/training.js';
@@ -100,6 +102,15 @@ if (KICKOFF_TEXT !== '20:00') bad(`kickoff reads 20:00 Taipei, got ${KICKOFF_TEX
   same(['', null, '{', '[]', '7', '{"id":"g1","pid":"me"}', '{"id":7,"name":"x","pid":"me"}'].map(t => readGuild(t, 'me')), [null, null, null, null, null, null, null], 'guild copy: broken text reads nothing');
   same(readGuild(packGuild(G, 36), '36'), { id: G.id, name: G.name, lead: false }, 'guild copy: a numeric id matches its text');
   if (!/^cloudball\./.test(GUILD_COPY_KEY)) bad('guild copy: the key is in the site namespace'); }
+/* part 4: guild.html settles the same copy from its GET / create / join answers (ui/guild.js keepGuildCopy -> copyStep) */
+{ const srv = { id: G.id, name: G.name, members: [{ me: true, leader: true }, { me: false, leader: false }] };
+  same(PLAYER_ID_KEY, MY_PLAYER_KEY, 'guild copy: guild.html reads the player id under the data site\'s key');
+  same(guildOfAnswer(srv), { id: G.id, name: G.name, lead: true }, 'guild answer: his 領隊 seat is read');
+  same(guildOfAnswer({ ...srv, members: [{ me: false, leader: true }] }).lead, false, 'guild answer: another member leading is not his');
+  same(readGuild(copyStep({ ok: true, guild: srv }, '36').save, '36'), { id: G.id, name: G.name, lead: true }, 'guild page: a 球團 answer saves the copy 我的 would');
+  same(copyStep({ ok: true, guild: srv }, '36').save, packGuild(guildOfAnswer(srv), '36'), 'guild page: the same text 我的 writes');
+  same([copyStep({ ok: true }, '36'), copyStep({ ok: true, guild: null, invite: { id: 'g9' } }, '36')], [{ drop: true }, { drop: true }], 'guild page: an answer with no 球團 drops the copy');
+  same([copyStep(null, '36'), copyStep({ ok: false, why: 'closed' }, '36'), copyStep({ ok: true, guild: srv }, ''), copyStep({ ok: true, guild: { id: 'g1' } }, '36')], [null, null, null, null], 'guild page: no answer, no player id or a nameless guild leaves the copy alone'); }
 /* the 首頁: a visitor with a player gets the same tiles, once, inside the 我的球員 strip; with the copy read back the pairing names his 球團; no player = none */
 { const base = { players: players(), teams: [], games: [], today: TODAY, lock, nights: [night('2026-12-12', [2, 5])] };
   const d = { ...base, myGuild: readGuild(packGuild(G, 'me'), 'me') }, h = homeView(d, 'me'), from = h.indexOf(`aria-label="${MY_PLAYER}"`), at = h.indexOf('class="me-sum"');
