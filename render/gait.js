@@ -10,6 +10,7 @@
  * where no other pose owns it (up.rotation.x is 0, or still the value animate() set last frame).
  * Check: tests/gait.check.mjs. */
 import { hashId, playerKey } from './stance.js';
+import { LEG_LEN } from './rest.js';
 
 export { playerKey };
 export const RUN_PH_PER_M = 2.4;  /* leg phase per metre run in game.js animate (rad / m) */
@@ -46,4 +47,11 @@ export function gaitFor(key, body, ht) {
 export const LEAN_FULL_SPEED = 6;
 export const leanAt = (g, sp) => (g && Number.isFinite(g.lean) ? g.lean : 0) * Math.min(1, Math.max(0, num(sp)) / LEAN_FULL_SPEED);
 
+/* #1681: the planted foot must not skate. A step (half a cycle, PI rad) covers PI / phasePerM metres of ground and the foot under the hip sweeps
+ * 2 LEG_LEN sin(swing) back, so the phase per metre is at least PI / (2 LEG_LEN sin(swing)); at a jog the swing is smaller and the legs turn
+ * quicker over the same ground. The swing grows with the square root of speed (a walk at 1.5 m/s: 0.75 m steps, 2 a second; a jog at 3 m/s: ~1 m, 3 a
+ * second; full at SWING_FULL_SPEED). So the stride of a man is his leg swing (cadence and leg move together in BODY_GAIT; at full speed an average man is still ~2.3 rad / m, was 2.4). Used by game.js animate and tests/realism. */
+export const SWING_FULL_SPEED = 6;
+export const legSwing = (sp, g) => Math.sqrt(Math.min(1, Math.max(0, num(sp)) / SWING_FULL_SPEED)) * RUN_LEG * g.leg;
+export const phasePerM = (sp, g) => Math.PI / Math.max(2 * LEG_LEN * Math.sin(legSwing(sp, g)), 1e-3);
 export const strideLen = g => 2 * Math.PI / (RUN_PH_PER_M * g.cadence);
