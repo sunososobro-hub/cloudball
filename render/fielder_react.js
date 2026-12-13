@@ -47,13 +47,32 @@ export const BACKUP_AMP = 25;        /* m: farthest he goes out */
 export const BACKUP_HOLD = .5;       /* s he stays set after the throw arrives */
 const BK_PEAK = 1.5;                 /* top speed of a smoothstep leg = 1.5 x distance / duration */
 const smooth = x => { const k = sat(x); return k * k * (3 - 2 * k) };
-export const backupKey = base => BACKUP[base] || null;
+/* #1621 part 10: relays. An outfielder's throw back in goes to the cutoff man at second (engine plan.rb: CV.key, CV.base null); the other
+ * middle infielder backs that throw up, RELAY_BEHIND m past the cutoff on the throw's line (the side of the bag away from the thrower). */
+export const RELAY_BACKUP = { '2B': 'SS', SS: '2B' };   /* cutoff man -> who backs up the throw to him */
+export const RELAY_BEHIND = 6;       /* m: a few steps past the cutoff, near enough to field a ball that gets by him */
+export const backupKey = (base, cut) => (base ? BACKUP[base] : cut ? RELAY_BACKUP[cut] : null) || null;
+export const backupBehind = base => BACKUP_BEHIND[base] ?? RELAY_BEHIND;
 export function backupPoint(from, to, behind = BACKUP_BEHIND_M) {
   const dx = to[0] - from[0], dz = to[1] - from[1], d = Math.hypot(dx, dz);
   return d > 1e-6 ? [to[0] + dx / d * behind, to[1] + dz / d * behind] : null;
 }
-export function backupPlan(spot, from, to, react, ta, tEnd, behind = BACKUP_BEHIND_M) {
-  const B = spot && from && to && ta > react ? backupPoint(from, to, behind) : null;
+/* Relays: the cutoff man throws the ball on to the pitcher (avoid = [cutoff spot, pitcher]); the backup point is moved off that line, to his own
+ * side, until it is RELAY_CLEAR_M away. His spot is on that side too, so his straight run never comes nearer the throw than that. */
+export const RELAY_CLEAR_M = 2;      /* m between the backup man and the cutoff man's throw to the pitcher */
+export function backupTarget(spot, from, to, behind = BACKUP_BEHIND_M, avoid = null) {
+  const B = backupPoint(from, to, behind);
+  if (!B || !avoid || !spot) return B;
+  const [a, b] = avoid, lx = b[0] - a[0], lz = b[1] - a[1], L = Math.hypot(lx, lz);
+  if (!(L > 1e-6)) return B;
+  const nx = -lz / L, nz = lx / L, side = (spot[0] - a[0]) * nx + (spot[1] - a[1]) * nz >= 0 ? 1 : -1;
+  const sB = ((B[0] - a[0]) * nx + (B[1] - a[1]) * nz) * side, sS = ((spot[0] - a[0]) * nx + (spot[1] - a[1]) * nz) * side;
+  if (sS < RELAY_CLEAR_M) return null;   /* he already stands on the throw's line: he stays put */
+  const push = Math.max(0, RELAY_CLEAR_M - sB) * side;
+  return [B[0] + nx * push, B[1] + nz * push];
+}
+export function backupPlan(spot, from, to, react, ta, tEnd, behind = BACKUP_BEHIND_M, avoid = null) {
+  const B = spot && from && to && ta > react ? backupTarget(spot, from, to, behind, avoid) : null;
   if (!B) return null;
   const bx = B[0] - spot[0], bz = B[1] - spot[1], d = Math.hypot(bx, bz), t2 = ta + BACKUP_HOLD;
   const a = Math.min(d, BACKUP_AMP, BACKUP_V * (ta - react) / BK_PEAK, BACKUP_V * (tEnd - t2) / BK_PEAK);
