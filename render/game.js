@@ -138,7 +138,7 @@ const GROUND_FADE_NEAR=40,GROUND_FADE_FAR=110,GROUND_FADE_MAX=.85,GROUND_CHECK_M
    a phone screen and the #132 anti-carpet fade can be lighter (GROUND_ZOOM_FADE_MAX). Close up (level 0) it is the real-size tile as before.
    `?off=zoomtex` = the fixed-scale ground of part 10. */
 const GROUND_ZOOM_TEXEL=2,GROUND_ZOOM_LMAX=8,GROUND_ZOOM_FADE_MAX=.4,ZOOMTEX=!OFF.has('zoomtex');
-const MAP_GRASS_LO=.01,MAP_GRASS_HI=.05;/* #1618: grass mask from the field map, linear green minus red. The darker paint's grass is .06-.12 (the old one .11-.19, mask .02-.12), dirt and chalk stay <= 0 */
+const MAP_GRASS_LO=.01,MAP_GRASS_HI=.05;/* #1618: grass mask from the field map, linear green minus red. The darker paint's grass is .06-.12 (the old one .10-.19, mask .02-.12), dirt and chalk stay <= 0 */
 const {DIRT_RGB}=window.FIELDTEX;/* #563 part 7: the field map is drawn by render/field_tex.js (shared with the 九宮格 3D field) */
 function fieldTex(){
   const {c,g,X,Y,S}=window.FIELDTEX.drawFieldTex(document);
