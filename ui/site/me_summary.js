@@ -39,14 +39,9 @@ const HOUR_SEC = 3600, DAY_HOURS = 24;
 export const KICKOFF_TEXT = `${String((KICKOFF_UTC_HOUR + TAIPEI_OFFSET_SEC / HOUR_SEC) % DAY_HOURS).padStart(2, '0')}:00`;
 export const SUM_LABEL = { tonight: '今晚', last: '上一場', growth: '成長', none: '沒有比賽', rest: '休兵', noGame: '尚無出賽', wait: '對手開賽前公布', guildGame: '球團賽', friendly: '友誼賽', sweat: '汗水', line: '一軍線', up: '一軍', fin: '終', win: '勝', loss: '敗', tie: '和', free: '沒有球團', moveUp: '升上', moveDown: '降到' };
 
-export const GUILD_COPY_KEY = 'cloudball.myGuild';
-const idText = v => (v == null ? '' : String(v));
-export const packGuild = (g, pid) => (g && typeof g.id === 'string' && g.id && typeof g.name === 'string' && g.name && idText(pid) ? JSON.stringify({ id: g.id, name: g.name, lead: g.lead === true, pid: idText(pid) }) : '');
-export function readGuild(text, pid) {
-  let g = null; try { g = JSON.parse(text || 'null'); } catch (e) { g = null; }
-  return g && typeof g === 'object' && typeof g.id === 'string' && g.id && typeof g.name === 'string' && g.name && idText(pid) && g.pid === idText(pid) ? { id: g.id, name: g.name, lead: g.lead === true } : null;
-}
+export { GUILD_COPY_KEY, packGuild, readGuild } from '../guild_copy.js';   /* #1633 part 4: moved so guild.html can keep the copy too */
 
+const idText = v => (v == null ? '' : String(v));
 export const TIER_SEEN_KEY = 'cloudball.tierSeen';
 const tierOf = p => (p && Number.isInteger(Number(p.tier)) && Number(p.tier) > 0 ? Number(p.tier) : null);
 export const packTier = (p, pid) => (tierOf(p) !== null && idText(pid) ? JSON.stringify({ pid: idText(pid), tier: tierOf(p) }) : '');

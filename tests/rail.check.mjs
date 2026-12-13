@@ -3,14 +3,14 @@
  * and no jump; no scorer, no clap; pure in time; game.js builds the rail. static.mjs runs this file. Usage: node tests/rail.check.mjs */
 import { readFileSync } from 'node:fs';
 import { simGame } from '../engine/index.js';
-import { RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt, SIT, BENCH_Z, SEAT_H, LEG_LEN, FLOOR_MAX, FLOOR_LITE, sitPose, sitPoseAt } from '../render/rail.js';
+import { stepGear, STEP_SLOT, STEP_X, stepSlot, RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt, SIT, BENCH_Z, SEAT_H, LEG_LEN, FLOOR_MAX, FLOOR_LITE, sitPose, sitPoseAt } from '../render/rail.js';
 const bad = [], B = m => { if (bad.length < 30) bad.push(m); };
 const dugout = t => [(t === 0 ? 1 : -1) * 26, -6];
 for (const t of [0, 1]) for (let i = 0; i < RAIL_N; i++) {
   const d = dugout(t), s = railSlot(d, i), th = Math.sign(d[0]) * Math.PI / 4;
   const lx = (s.x - d[0]) * Math.cos(th) - (s.z - d[1]) * Math.sin(th), lz = (s.x - d[0]) * Math.sin(th) + (s.z - d[1]) * Math.cos(th);
-  const wantZ = SIT[i] ? BENCH_Z : RAIL_Z;
-  if (Math.abs(lx - RAIL_X[i]) > 1e-9 || Math.abs(lz - wantZ) > 1e-9) B(`team ${t} slot ${i}: not at the ${SIT[i] ? 'bench' : 'rail'} (${lx}, ${lz})`);
+  const wantZ = SIT[i] ? BENCH_Z : RAIL_Z, wantX = i === STEP_SLOT ? STEP_X : RAIL_X[i];
+  if (Math.abs(lx - wantX) > 1e-9 || Math.abs(lz - wantZ) > 1e-9) B(`team ${t} slot ${i}: not at the ${SIT[i] ? 'bench' : 'rail'} (${lx}, ${lz})`);
   if (!!s.sit !== !!SIT[i]) B(`team ${t} slot ${i}: sit flag`);
   if (Math.abs(lx) > 6.5 || lz < 0 || lz > 1.7) B(`team ${t} slot ${i}: outside the dugout`);
   if (Math.abs(Math.hypot(s.fx, s.fz) - 1) > 1e-9) B('facing not a unit vector');
@@ -53,6 +53,17 @@ for (const t of [0, 1]) {
     for (const key of ['fwd', 'splay', 'shrink', 'lean']) { if (Math.abs(a[key] - s0[key]) > 1e-12) B(`sitPoseAt(${k}, 0).${key} is not the seated pose`); if (z[key] !== 0) B(`sitPoseAt(${k}, 1).${key} is not upright`) }
     for (let w = 0; w <= 1.0001; w += .05) { const q = sitPoseAt(k, w); if (q.fwd > prev + 1e-12) B('standing up is not monotone'); prev = q.fwd }
     if (sitPoseAt(k, -1).fwd !== a.fwd || sitPoseAt(k, 2).fwd !== 0) B('sitPoseAt does not clamp w to 0..1') } }
+/* #1676 part 7: the man due up stands at the steps: a standing slot, clear of the opening, beside (not on) the manager, hands down */
+{ if (SIT[STEP_SLOT]) B('the step slot must be a standing slot'); if (STEP_X <= MGR_X + .8 || STEP_X > 14 / 2 - 2 - .2) B('step slot is not between the manager and the opening');
+  for (const t of [0, 1]) { const d = [(t === 0 ? 1 : -1) * 26, -6], s = railSlot(d, STEP_SLOT), z = stepSlot(d);
+    if (!s.step || s.lean || s.x !== z.x || s.z !== z.z) B(`team ${t}: slot ${STEP_SLOT} is not the step slot`); if (handsAt(s, 0, 0) !== null) B('the man at the steps rests his hands on the rail') } }
+/* #1676 part 8: helmet + bat only for the step man of the batting side; every other slot and the fielding side stay in cap, empty-handed */
+{ const d = [26, -6];
+  for (let i = 0; i < RAIL_N; i++) for (const batting of [true, false]) { const g = stepGear(railSlot(d, i), batting), want = i === STEP_SLOT && batting;
+    if (g.helmet !== want || g.bat !== want) B(`slot ${i} batting=${batting}: gear ${JSON.stringify(g)}, wanted helmet/bat ${want}`) }
+  const none = stepGear(null, true); if (none.helmet || none.bat) B('stepGear(null) dresses nobody');
+  const g = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
+  if (!/R\.stepGear\(sl,/.test(g) || !/odHold\(f,0,1,false\)/.test(g)) B('game.js does not dress the step man with stepGear / odHold') }
 let scorers = 0, claps = 0, quiet = 0;
 for (let seed = 1; seed <= 20; seed++) for (const e of simGame(seed, {}, {}).ev) {
   const arr = scoreTimes(e);

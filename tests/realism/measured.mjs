@@ -25,7 +25,7 @@ import { dropPlan, dropAt } from '../../render/iffdrop.js';
 import { onDirt } from '../../render/dust.js';
 import { seatCrowd } from '../../render/park_looks/crowd_seats.js';
 import { visitPlan, visitAt } from '../../render/visit.js';
-import { oldAt, newAt, bullpenGate, bullpenExit, CW_SIGNAL, CW_JOG } from '../../render/chgwalk.js';
+import { oldAt, newAt, bullpenGate, bullpenExit } from '../../render/chgwalk.js';
 import { prJog, dsJog, dsDoor } from '../../render/subjog.js';
 import { catcherVisitPlan, catcherVisitAt } from '../../render/catchervisit.js';
 import { brkEnds, brkJog, BRK_JOG_GAP, BRK_OFF_AT, BRK_ON_AT } from '../../render/brkjog.js';
@@ -53,8 +53,6 @@ export const WALK_SPEED_MAX = 9.5;       /* m/s; nobody coming on or going off o
 export const FOOT_SLIDE_M = .1;          /* m per step a planted foot may skate: a third of a shoe (~30 cm); a real planted spike does not move */
 export const BODY_R = .2;                /* m: a fielder's torso half-width (shoulders ~40 cm across); a ball closer than this to his axis, below BODY_H, is inside him */
 export const BODY_H = 1.9;               /* m: standing height of the rig (render/rest.js LEG_LEN rig, tall end of a fielder); above it the ball clears his head */
-/* s: a CHG frame shorter than the reliever's gate-to-rubber walk (chgwalk.js CW_SIGNAL + CW_JOG) is from the old engine (14 s in the locked game, #611) and cannot hold the walk: not sampled, counted and printed */
-export const CHG_WALK_S = CW_SIGNAL + CW_JOG;
 export const ANIM_SPEED_CAP = 9;         /* game.js animate: sp = min(s, 9) */
 
 /* name: printed; unit: what one sample is; min: share of passing samples the rule needs (1 = every sample); blocking: fails CI when true */
@@ -65,7 +63,7 @@ export const MEASURED = [
   { name: 'fielder_speed', unit: 'runs', min: 1, blocking: true },         /* start -> catch spot never faster than FIELDER_SPEED_MAX */
   { name: 'runner_speed', unit: 'legs', min: 1, blocking: true },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
   { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: true },   /* locked game: fans facing the live ball */
-  { name: 'walk_on_off', unit: 'walks', min: 1, blocking: true },          /* every man coming on / going off walks door <-> spot, no pop-in */
+  { name: 'walk_on_off', unit: 'walks', min: 1, blocking: true },           /* every man coming on / going off walks door <-> spot, no pop-in */
   { name: 'ball_in_body', unit: 'catches', min: 1, blocking: false },      /* at a catch / pickup the ball is outside the fielder's torso cylinder (BODY_R, BODY_H) */
   { name: 'foot_slide', unit: 'runs', min: 1, blocking: true },            /* planted foot skates <= FOOT_SLIDE_M per step at the run's speed */
   { name: 'watchers_in_reach', unit: 'figure-moments', min: WATCH_SHARE_MIN, blocking: true },   /* non-acting fielders + umpires: the live ball is inside their gaze reach */
@@ -102,7 +100,7 @@ export function drawnWalks(e, pos, ev, i) {
     if (e.k === 'CHG') {
       const gate = bullpenGate(d), exit = bullpenExit(d);
       W.push({ who: 'old pitcher', door: d, post: m, from: 'post', to: 'door', at: u => xz(oldAt(m, d, u, e.d)) });
-      W.push({ who: 'reliever', door: gate, post: m, from: 'door', to: 'post', at: u => xz(newAt(m, gate, u, exit)) });
+      W.push({ who: 'reliever', door: gate, post: m, from: 'door', to: 'post', at: u => xz(newAt(m, gate, u, exit, e.d)) });
     }
   }
   if (e.k === 'SUB' && e.base >= 1 && e.base <= 3) {
@@ -175,11 +173,9 @@ const fans = seatCrowd(), DEG = 180 / Math.PI;
 /* figures at rest that watch the play: the nine fielders facing home, the four umpires facing the plate (tests/attention.check.mjs spots) */
 const toHome = (x, z) => Math.atan2(-x, -z);
 const WATCHERS = [...FIELDER_KEYS.map(k => [k, 'fielder', FIELD_HOME[k][0], FIELD_HOME[k][1]]), ...[[0, 1.6], [21.5, -23.5], [-2.5, -47], [-21.5, -23.5]].map(([x, z], i) => ['umpire' + i, 'umpire', x, z])];
-let legacyChg = 0;
 function measure(ev, tag, withFans, stream) {
   const subPos = defSubPos(stream);
   for (const [i, e] of ev.entries()) {
-    if (e.k === 'CHG' && e.d < CHG_WALK_S) { legacyChg++; continue; }
     for (const w of drawnWalks(e, subPos.get(i), ev, i)) { const f = walkFault(w, e.d); mark('walk_on_off', !f, () => `${tag} t ${Number(e.t).toFixed(1)} ${e.k} (${e.d} s) ${w.who}: ${f}`); }
     if (e.k !== 'P' || e.r !== 'inplay' || !e.play || !e.plan) continue;
     const p = e.play, PL = e.plan, at = () => `${tag} t ${Number(e.t).toFixed(1)} ${p.type} ${p.res}`, B = drawnBall(e);
@@ -249,7 +245,6 @@ for (const r of MEASURED) {
   if (!ok && r.blocking) broken.push(`blocking rule ${r.name} fails: ${t.worst}`);
   console.log(`${r.name.padEnd(18)} ${ok ? 'PASS' : 'FAIL'} pass ${t.pass} fail ${t.fail} ${r.unit}${n ? ` (${(100 * t.pass / n).toFixed(1)}%, needs ${(100 * r.min).toFixed(0)}%)` : ''}${t.worst ? `; first: ${t.worst}` : ''}`);
 }
-console.log(`walk_on_off skipped ${legacyChg} legacy CHG frames shorter than ${CHG_WALK_S} s (old engine, locked game)`);
 console.log(`total: ${nPass} pass / ${nFail} fail / ${MEASURED.length} rules`);
 if (broken.length) { console.error('FAIL realism_measured:\n' + broken.join('\n')); process.exit(1); }
 console.log('ok realism_measured');

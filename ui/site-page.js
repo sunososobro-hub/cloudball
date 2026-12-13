@@ -7,6 +7,7 @@ import { growRoster } from '../league/roster_growth.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
 import { SEEN_KEY, lastRoll, RELEASE_ASK } from './site/me.js';
 import { GUILD_COPY_KEY, packGuild, readGuild, TIER_SEEN_KEY, packTier } from './site/me_summary.js';
+import { guildOfAnswer } from './guild_copy.js';   /* #1633 part 4: one reading of the server's guild for 我的 and guild.html */
 import { LAST_PICK_KEY, stampBase } from './pick_end.js';
 import { CLIPS_KEY, readBook } from './roll_clip.js';
 import { LAST_KEY as LAST_FRIENDLY_KEY, readLast } from './friendly_log.js';
@@ -58,7 +59,7 @@ async function loadGuild() {
   const g = b && b.ok && b.guild;
   /* #1633 part 2: a real answer settles the browser copy the 首頁 reads: kept with the 球團, dropped when the account has none (the mirror's sample is never kept) */
   if (!g || !g.name) { if (!s && b && b.ok === true) { delete data.myGuild; dropGuildCopy(); if (tabOf() === 'me') draw(); } return; }
-  data.myGuild = { id: g.id, name: g.name, lead: Array.isArray(g.members) && g.members.some(m => m && m.me && m.leader) };
+  data.myGuild = guildOfAnswer(g);
   guildLive = !s; keepGuildCopy();
   if (tabOf() === 'me') draw();
 }

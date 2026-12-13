@@ -5,7 +5,7 @@
  * Timing mirrors engine/constants.js: CW_SIGNAL = RELIEF_SIGNAL_DUR (the manager signals the bullpen), CW_JOG = BULLPEN_JOG_M / RELIEF_JOG_SPEED
  * (the reliever's jog in); tests/chgwalk.check.mjs fails when they drift apart.
  *   oldAt(mound, dug, u, d) -> [x, z, faceX, faceZ] | null (null = in the dugout)
- *   newAt(mound, gate, u)   -> [x, z, faceX, faceZ] | null (null = still behind the bullpen gate)
+ *   newAt(mound, gate, u, exit, d) -> [x, z, faceX, faceZ] | null (null = still behind the bullpen gate; d = frame length, part 11)
  * mound = [x, z] of the rubber spot, dug = the fielding team's dugout [x, z], gate = bullpenGate(dug). */
 export const CW_SIGNAL = 14;     /* s into the frame when the reliever leaves the bullpen gate */
 export const CW_JOG = 25;        /* s from the gate to the rubber */
@@ -39,13 +39,24 @@ export function oldAt(mound, dug, u, d) {
 
 /* #611 part 6: with `exit` (bullpenExit) he jogs inside the pen first: gate -> along the aisle between the lanes to the exit -> over foul ground to the
  * rubber; the pace is even over the whole route and he is on the rubber at the same time as before (CW_SIGNAL + CW_JOG). No exit -> the old straight line. */
-export function newAt(mound, gate, u, exit) {
-  if (!(u >= CW_SIGNAL)) return null;
-  const k = sat((u - CW_SIGNAL) / CW_JOG);
-  if (k >= 1) return [mound[0], mound[1], -mound[0], -mound[1]];/* on the rubber, facing home */
+/* #1622 part 11: a frame shorter than CW_SIGNAL + CW_JOG (the locked game's old-engine 14 s CHG frames) used to end with the reliever still at
+ * the gate, so he popped onto the rubber on the next frame. With the frame length d he now runs the same route at CW_SHORT_V, leaving the gate
+ * so that he is on the rubber CW_OLD_END_GAP s before the frame ends (from u = 0, faster, when even that does not fit). Full frames are unchanged.
+ *   newWindow(L, d) -> [start, arrive] s into the frame for a route of L m */
+export const CW_SHORT_V = 7;     /* m/s: a hurried run in from the pen, under a sprinter's ~9.5 m/s (tests/realism WALK_SPEED_MAX) */
+export function newWindow(L, d) {
+  if (!(d < CW_SIGNAL + CW_JOG)) return [CW_SIGNAL, CW_SIGNAL + CW_JOG];
+  const arrive = Math.max(d - CW_OLD_END_GAP, 1e-3);
+  return [Math.max(0, arrive - L / CW_SHORT_V), arrive];
+}
+export function newAt(mound, gate, u, exit, d) {
   const pts = exit ? [gate, exit, mound] : [gate, mound], seg = [];
   let L = 0;
   for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); L += l; }
+  const [t0, t1] = newWindow(L, d);
+  if (!(u >= t0)) return null;
+  const k = sat((u - t0) / (t1 - t0));
+  if (k >= 1) return [mound[0], mound[1], -mound[0], -mound[1]];/* on the rubber, facing home */
   let r = k * L;
   for (let i = 0; i < seg.length; i++) {
     if (r <= seg[i] || i === seg.length - 1) {

@@ -7,7 +7,7 @@ REPO=sys.argv[1];LOOKS=(sys.argv[2] if len(sys.argv)>2 else 'a,b1').split(',');T
 OUT=os.environ.get('OUT','/tmp');CAM=os.environ.get('CAM','')  # CAM=low: the eye-height shot, CAM=cf: the centre-field hero (B1)
 TURF=os.environ.get('TURF','')  # TURF=0: the old blades (#1420 before/after); the file name gets _turf0
 TH=os.environ.get('THREE_DIR','node_modules/three/')
-SIZES=[('390',390,844,2),('1280',1280,720,1)]
+SIZES=[('390',390,844,2),('1280',1280,720,1)] if not os.environ.get('ONLY1280') else [('1280',1280,720,1)]
 async def shot(b,look,name,w,h,dpr,res):
   pg=await b.new_page(viewport={'width':w,'height':h},device_scale_factor=dpr);errs=[];pg.on('pageerror',lambda e:errs.append(str(e)))
   pg.on('console',lambda m:m.type=='error' and errs.append(m.text[:160]))
@@ -32,7 +32,7 @@ async def shot(b,look,name,w,h,dpr,res):
   res.append({'look':look,'size':name,'cam':CAM,'turf':TURF,'ms':round(ft or 0,1),'hud':hud,'errs':errs[:4]});await pg.close()
 async def main():
   async with async_playwright() as p:
-    b=await p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
+    b=await p.chromium.launch(executable_path=os.environ.get('CHROME','/usr/bin/google-chrome'),args=(['--use-angle=d3d11','--enable-gpu','--ignore-gpu-blocklist'] if os.environ.get('GPU') else ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']))
     res=[]
     for look in LOOKS:
       for (n,w,h,d) in SIZES: await shot(b,look,n,w,h,d,res);print(json.dumps(res[-1],ensure_ascii=False),flush=True)
