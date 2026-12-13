@@ -41,3 +41,15 @@ export function farmLine(rec, start, teamIds, nameOf = id => id) {
   if (!t || t.length !== 2 || !ids[t[0]] || !ids[t[1]]) return '';
   return gameLine({ date: nightDate(start, rec.day), away: ids[t[0]], home: ids[t[1]] }, nameOf);
 }
+
+/* #1632: an official ledger replay (play.html?g=<season>-<id>) names its own game: the record's two team indexes (default [0, 1], as league/replay.js) -> ids,
+ * its date from the record (`date`, 'YYYY-MM-DD') or from league/site/games.json (the row whose `ledger` is `<season>-<id>`, or `season` + numeric `id`).
+ *   ledgerLine(rec, rows, param, teamIds, nameOf)  'MM/DD 客隊 VS 主隊'; '' when no date is known (nothing is invented), a team is unknown or rec is missing. */
+export function ledgerLine(rec, rows, param, teamIds, nameOf = id => id) {
+  if (!rec || typeof rec !== 'object') return '';
+  const t = Array.isArray(rec.teams) ? rec.teams : [0, 1], ids = Array.isArray(teamIds) ? teamIds : [];
+  if (t.length !== 2 || !ids[t[0]] || !ids[t[1]]) return '';
+  const row = (Array.isArray(rows) ? rows : []).find(r => r && (r.ledger === param || `${r.season}-${r.id}` === param)), d = String((rec.date || (row && row.date)) || '');
+  const m = /^\d{4}-(\d{2}-\d{2})$/.exec(d);
+  return m ? gameLine({ date: m[1], away: ids[t[0]], home: ids[t[1]] }, nameOf) : '';
+}

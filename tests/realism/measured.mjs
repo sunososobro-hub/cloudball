@@ -8,6 +8,7 @@
  * Part 3: walk_on_off also follows the defensive replacement (subjog.js dsJog) and the catcher's mound visit (catchervisit.js).
  * Part 4: foot_slide = how far the planted foot skates over one step of game.js animate's run cycle (stepSlide), per runner leg and fielder run.
  * Part 7: walk_on_off also follows the half-inning jogs (BRK frame, render/brkjog.js brkJog as game.js brkSwap draws it).
+ * Part 8: walk_on_off also follows the opening jog (PRE frame, brkJog as game.js's PRE branch now draws it).
  * Part 5: ball_in_body = at every catch / pickup the drawn ball is outside the fielder's torso cylinder (BODY_R, BODY_H).
  * Part 6: watchers_in_reach = the fielders not in the play and the four umpires, at rest, have the live ball inside their head + torso reach (gazeWant).
  * Measured here is what a pure module draws today. A fly ball in the air is still drawn inside game.js (`flyPath`), so its frames are
@@ -126,6 +127,13 @@ export function drawnWalks(e, pos, ev, i) {
       const be = brkEnds(ev, i, k, fielderStart), r = JOG_ORDER.indexOf(k) * BRK_JOG_GAP, tOff = BRK_OFF_AT + r, tOn = BRK_ON_AT + r;
       W.push({ who: `old ${k}`, door: dOld, post: be.from, from: 'post', to: 'door', at: u => { if (u >= BRK_ON_AT) return null; const J = brkJog(false, be.from, dOld, tOff, u); return J.visible ? [J.x, J.z] : null; } });
       W.push({ who: `new ${k}`, door: dNew, post: be.to, from: 'door', to: 'post', at: u => { if (u < BRK_ON_AT) return null; const J = brkJog(true, dNew, be.to, tOn, u); return J.visible ? [J.x, J.z] : null; } });
+    }
+  }
+  if (e.k === 'PRE' && ev) {   /* game.js PRE branch: the fielding side jogs its dugout -> the spot the first pitch poses it on, from jogRank * JOG_GAP */
+    const d = dug(1 - e.s0.half), nx = ev[i + 1] && ev[i + 1].s0;
+    for (const k of FIELDER_KEYS) {
+      const post = nx ? brkEnds(ev, i, k, fielderStart).to : FIELD_HOME[k], t0 = JOG_ORDER.indexOf(k) * BRK_JOG_GAP;
+      W.push({ who: `opening ${k}`, door: d, post, from: 'door', to: 'post', at: u => { const J = brkJog(true, d, post, t0, u); return J.visible ? [J.x, J.z] : null; } });
     }
   }
   return W;
