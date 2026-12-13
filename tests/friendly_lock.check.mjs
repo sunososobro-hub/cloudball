@@ -71,7 +71,7 @@ for (const ap of Object.keys(PRESETS.pit)) {
 
 /* 後援 (#1299 b1 rest): a team pick replays the game he played in relief; a starter pick is not offered (void) */
 {
-  const pen = { ...spLock('balanced'), band: 'pen' }, a = applyChoice(m, { slot: null, isSP: true }, { band: 'pen' });
+  const a = applyChoice(m, { slot: null, isSP: true }, { band: 'pen' }), pen = { ...spLock('balanced'), band: 'pen', ovr: ratingsHash(a.rosters[0]) };   /* #1654: ovr of the roster he played */
   const e = replayLock(lockOf(pen, ++n), R);
   if (e.outcome === null || JSON.stringify(e.outcome) !== direct(a, n)) fail('後援: replay is not the game he played');
   const kPick = g => ({ ...lockOf(g, n), pick: { id: 'k-over-4.5', p: 0.5, game: g } });
