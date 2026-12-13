@@ -1842,6 +1842,12 @@ const SLIDE_HOLD=.6,SLIDE_UP=.45;
    LEAD_WALK_DUR s; never past the end of the event. leadWalk = metres off the bag toward the next base at u. */
 const LEAD_WALK_WAIT=SLIDE_HOLD+SLIDE_UP+.2,LEAD_WALK_DUR=2;
 const leadWalk=(u,from,end)=>{const t1=Math.min(from+LEAD_WALK_WAIT+LEAD_WALK_DUR,end),t0=Math.max(from,t1-LEAD_WALK_DUR);return LEAD_PRIMARY*ease(sat01((u-t0)/Math.max(t1-t0,.01)))};
+/* #1671 part 3: head-first dive, the mirror of slidePose: trunk pitched forward to the grass, arms out past the head, legs trailing */
+const DIVE_TRUNK=1.35,DIVE_HIPS=.35,DIVE_LEG=[.75,1.05],DIVE_KNEE=.5,DIVE_ARM=[-2.9,-2.6],DIVE_HEAD=-.7,DIVE_DROP=.6;
+function divePose(f,k){const R=f.rig;f.noAnim=true;f.auto=false;R.up.rotation.set(DIVE_TRUNK*k,0,0);R.hips.rotation.set(DIVE_HIPS*k,0,0);
+  R.l0.rotation.set(DIVE_LEG[0]*k,0,0);R.l1.rotation.set(DIVE_LEG[1]*k,0,0);if(f.bend){f.bend.knee[0]=DIVE_KNEE*k;f.bend.knee[1]=DIVE_KNEE*k}
+  R.a0.quaternion.identity();R.a1.quaternion.identity();R.a0.scale.y=R.a1.scale.y=1;R.a0.rotation.set(DIVE_ARM[0]*k,0,-.15*k);R.a1.rotation.set(DIVE_ARM[1]*k,0,.15*k);R.hg.rotation.set(DIVE_HEAD*k,0,0);
+  f.g.position.y=-DIVE_DROP*k*(f.k||1)}
 function slidePose(f,k){const R=f.rig;f.noAnim=true;f.auto=false;R.up.rotation.set(lerp(0,-1.05,k),0,0);R.hips.rotation.set(lerp(0,-.5,k),0,0);
   R.l0.rotation.set(lerp(0,-1.4,k),0,0);R.l1.rotation.set(lerp(0,-.75,k),0,lerp(0,.25,k));if(f.bend){f.bend.knee[0]=0;f.bend.knee[1]=1.5*k}
   R.a0.quaternion.identity();R.a1.quaternion.identity();R.a0.scale.y=R.a1.scale.y=1;R.a0.rotation.set(lerp(0,-2.5,k),0,lerp(0,-.3,k));R.a1.rotation.set(lerp(0,-2.2,k),0,lerp(0,.3,k));R.hg.rotation.set(lerp(0,.6,k),0,0);
@@ -2316,7 +2322,8 @@ function poseScene(e,u,dt,ei){
       for(const k of ITRY.TRY_KEYS){const Q=itryC.P[k],g=fielders[k];if(!Q||g.armsHeld||u2>=Q.done)continue;const o=ITRY.tryAt(Q,u2);
         g.g.position.x+=o.x-Q.spot[0];g.g.position.z+=o.z-Q.spot[1];/* on top of retDrift's walk to the next pitch's spot */
         if(o.look){const w=u2<BB.until&&bp?bp:[f.g.position.x,0,f.g.position.z],dx=w[0]-g.g.position.x,dz=w[2]-g.g.position.z;if(Math.hypot(dx,dz)>.6)g.g.rotation.y+=wrapA(Math.atan2(dx,dz)-g.g.rotation.y)*(1-o.home)*ease(sat01((u2-ITRY.TRY_REACT)/ITRY.TRY_TURN_T))}
-        if(u2>Q.tN-ITRY.TRY_GLOVE_T&&u2<Q.tN+ITRY.TRY_HOLD_T){g.noAnim=true;reachGlove(g,u2<Q.tN&&ballAt(u2+.04)||Q.q)}}
+        if(o.dive>0){g.g.rotation.y+=wrapA(Math.atan2(Q.ux,Q.uz)-g.g.rotation.y)*o.dive;divePose(g,o.dive)}/* #1671 part 3: lays out toward the path */
+        else if(u2>Q.tN-ITRY.TRY_GLOVE_T&&u2<Q.tN+ITRY.TRY_HOLD_T){g.noAnim=true;reachGlove(g,u2<Q.tN&&ballAt(u2+.04)||Q.q)}}
       if(u2<BB.until&&ITRY.watchAt){const bq=ballAt(u2);if(bq)for(const k of [CV.key,PV,LT&&LT.key]){const g=k&&k!==p.fielder&&fielders[k];if(!g||g.armsHeld||g.noAnim)continue;/* #1671 part 2: the run stays the engine's; he turns to the ball and puts the glove out */
         const w=ITRY.watchAt(Math.hypot(bq[0]-g.g.position.x,bq[2]-g.g.position.z),bq[1],true);if(w.look>0){const a=Math.atan2(bq[0]-g.g.position.x,bq[2]-g.g.position.z);g.g.rotation.y+=wrapA(a-g.g.rotation.y)*.6*w.look}
         if(w.reach>.5){g.noAnim=true;reachGlove(g,bq)}}}}
