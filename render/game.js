@@ -129,7 +129,11 @@ const skyU={horizon:TSL.uniform(new THREE.Vector3(...SKY_HORIZON)),zenith:TSL.un
 
 /* field texture */
 const GROUND_REF_FOV=42;/* #1420 part 9: = turf.js REF_FOV (lodDist) */
-const GROUND_FADE_NEAR=40,GROUND_FADE_FAR=110,GROUND_FADE_MAX=.85,GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
+const GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
+/* #1624: the #132 fade range has one source, park_looks/turf.js GAME_GROUND_FADE (near/far m, max), read once into these uniforms
+   (plain script, as lampfade.js); until it loads they hold the same numbers. tests/turf.check.mjs runs gameGroundFade on them. */
+const groundFadeNear=TSL.uniform(40),groundFadeFar=TSL.uniform(110),groundFadeMax=TSL.uniform(.85);
+import(new URL('park_looks/turf.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const F=M.GAME_GROUND_FADE;groundFadeNear.value=F.near;groundFadeFar.value=F.far;groundFadeMax.value=F.max}).catch(err=>console.warn('ground fade defaults',err));
 /* #1420 part 12 (a): zoom-aware ground detail. The grass/dirt tiles (1024 px over 2.6 / 3.2 m) were sampled at a fixed scale, so under the
    broadcast lens (2-5 cm of ground per pixel) the GPU averaged 10-20 texels per pixel and the grain went to mush. Now the tile scale follows
    the pixel footprint (the finer of the two screen-axis derivatives of the ground position): level L = log2(footprint x GROUND_ZOOM_TEXEL x 1024 / tile m), clamped to
@@ -174,9 +178,9 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const gC=zG?zG('grass_c',1):mix(texture(tex('grass_c',1),gUV),texture(tex('grass_c',1),gUV2),.35),dC=zD?zD('dirt_c',1):mix(texture(tex('dirt_c',1),dUV),texture(tex('dirt_c',1),dUV2),.35);
   const gK=dot(gC.rgb,LUM).div(GR_MEAN),dK=dot(dC.rgb,LUM).div(DR_MEAN);
   const big=fn(vec3(w.mul(.045),0),3,2,.5).mul(.12);
-  /* #132 item 3: the fine albedo and normal detail fades with distance from the eye (GROUND_FADE_NEAR..FAR m), so the 8 deg look-down
+  /* #132 item 3: the fine albedo and normal detail fades with distance from the eye (turf.js GAME_GROUND_FADE near..far m), so the 8 deg look-down
      from centre field is not carpet; the mowing check (diagonal squares, GROUND_CHECK_K) is seen from any side and survives that shot. */
-  const eyeD=positionWorld.sub(TSL.cameraPosition).length().mul(TSL.min(groundLodU,1)),fade=smoothstep(GROUND_FADE_NEAR,GROUND_FADE_FAR,eyeD).mul(ZOOMTEX&&!ZOOMCAP?GROUND_ZOOM_FADE_MAX:GROUND_FADE_MAX);/* #1420 part 9: zoom-aware (turf.js gameGroundFade), telephoto only sharpens */
+  const eyeD=positionWorld.sub(TSL.cameraPosition).length().mul(TSL.min(groundLodU,1)),fade=smoothstep(groundFadeNear,groundFadeFar,eyeD).mul(ZOOMTEX&&!ZOOMCAP?float(GROUND_ZOOM_FADE_MAX):groundFadeMax);/* #1420 part 9: zoom-aware (turf.js gameGroundFade), telephoto only sharpens */
   const cu=w.x.add(w.y).div(GROUND_CHECK_M),cv=w.x.sub(w.y).div(GROUND_CHECK_M),chk=TSL.sin(cu.mul(Math.PI)).mul(TSL.sin(cv.mul(Math.PI))).sign().mul(GROUND_CHECK_K);
   /* #1420 part 10: build(colour, isGrass, tone) sets the ground's nodes; at load the field map's own colour and mask, then (ground_vary.js loaded)
      the crisp analytic layout and the part 4 variation */
