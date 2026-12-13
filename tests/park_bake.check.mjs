@@ -17,7 +17,7 @@ const names = (J.materials || []).map(m => m.name).sort(), want = [...side.roles
 if (JSON.stringify(names) !== JSON.stringify(want)) b(`glb materials ${names} != roles ${want}`);
 const attrs = (J.meshes || []).flatMap(m => m.primitives.map(p => p.attributes));
 if (!attrs.length || attrs.some(a => !('TEXCOORD_0' in a) || !('TEXCOORD_1' in a) || !('NORMAL' in a))) b('a primitive lacks TEXCOORD_0 (field frame), TEXCOORD_1 (lightmap) or NORMAL');
-if (glb.length > 400e3) b(`glb ${glb.length} bytes > 400 KB`);
+if (glb.length > 3.6e6) b(`glb ${glb.length} bytes > 3.6 MB (real stands + towers, was 155 KB)`);
 const wp = readFileSync(new URL('park_b1_lm.webp', D));
 if (wp.toString('latin1', 0, 4) !== 'RIFF' || wp.toString('latin1', 8, 12) !== 'WEBP') b('lightmap is not a WebP');
 if (statSync(new URL('park_b1_lm.webp', D)).size > 300e3) b('lightmap > 300 KB');

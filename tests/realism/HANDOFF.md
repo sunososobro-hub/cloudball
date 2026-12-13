@@ -2,6 +2,8 @@
 ## Done
 - `rules.mjs` + `check.mjs` (#1597, shim `tests/realism.check.mjs`): baseball logic of the engine plan, one line per rule, blocking.
 - `measured.mjs` (#1622 part 1, shim `tests/realism_measured.check.mjs`): measured rules of the picture over the locked game (seed 704) and
+  studio seeds 1-40, report-only. Ten rules (cap reached): ball_above_ground, ball_no_jump, glove_to_ball, fielder_speed, runner_speed, fans_face_ball,
+  walk_on_off (`drawnWalks`: half-inning jogs (`brkJog`, part 7), opening jog (PRE, `brkJog`, part 8), manager, old pitcher, reliever, pinch runner, defensive replacement (`defSubPos`), catcher visit; `walkFault`),
   studio seeds 1-40, report-only. Seven rules: ball_above_ground, ball_no_jump, glove_to_ball, fielder_speed, runner_speed, fans_face_ball,
   walk_on_off (`drawnWalks`: manager, old pitcher, reliever, pinch runner, defensive replacement (`defSubPos`), catcher visit; `walkFault`),
   foot_slide (`stepSlide`: render/gait.js `legSwing` + `phasePerM`, the ones game.js animate calls; blocking since #1681: 0 skate, stride = leg swing).
@@ -14,6 +16,7 @@
 - Set `blocking: true` only when the rule's baseline on dev is clean (fail 0, or share >= min); never loosen a limit to get there.
 ## Next
 - #1621 (d2) one ball path module: sample fly-ball frames too (today only grounders, rolls, ground-rule and dropped-fly balls are pure).
+- walk_on_off: half-inning and opening jogs are in (parts 7-8, `render/brkjog.js brkJog`; 18 walks per BRK, 9 per PRE, all pass). Not measured: walks / jogs without a pure module.
 - walk_on_off: inning-break / opening jogs need `game.js brkSwap` (path, `JOG_SPEED`, `BRK_ON_AT`) moved into `render/brkjog.js` first.
 - Unmeasured from #1622: ball inside a body (bat boy: blocking in `tests/batboy.check.mjs`); 2 slots left. foot_slide uses gait.js (no literals to keep in step); walks not sampled.
 - #1620 (d1) attention point: add the non-acting fielder / umpire share against their limits (`gazeWant(...).within`).

@@ -355,6 +355,9 @@ window.ENTRY_GATE=!tq?Promise.resolve(null):(async()=>{try{
 <script type="module">
 /* #133: every load starts at once (they used to wait for each other); each finished stage moves the bar (BOOT.N stages counted). */
 const B=window.BOOT,st=(k,p)=>p.then(v=>{B.mark(k);B.step();return v},e=>{B.mark(k+'!');B.step();throw e});/* k = the stage name in BOOT.t (! = failed) */
+/* #1632 part 8: a 熱身賽 night that is not over yet (t=, waiting card) plays nothing here, so nothing 3D starts: no three.js, no GPU init, no park
+   compile behind the card (its links open other pages). Only t= links wait for the gate; every other link boots at once as before. */
+if(new URLSearchParams(location.search).get('t')){const g=await window.ENTRY_GATE;if(g&&(await import('./ui/entry_wait.js')).waiting(g)){B.mark('wait');await new Promise(()=>{})}}
 const pThree=st('three',import('three/webgpu')),pTsl=st('tsl',import('three/tsl')),
   pFx=st('fx',Promise.all([import('three/addons/tsl/display/BloomNode.js'),import('three/addons/tsl/display/GTAONode.js'),import('three/addons/tsl/display/FXAANode.js')])),
   pEngine=st('engine',import('./engine/index.js')),
@@ -405,6 +408,11 @@ if(window.FARM&&window.OPENING!==FROZEN){try{const W=await import('./ui/entry_wa
     line=W.farmLine(window.FARM,f&&f.start,LT.map(T=>T.id),id=>(LT.find(T=>T.id===id)||{}).name||id);
   if(line)for(const id of ['introGame','gameTag','gameTagBr']){const el=document.getElementById(id);if(id!=='gameTagBr')el.textContent=line;el.hidden=false}
   {const t=window.FARM.teams||[],A=LT[t[0]],H=LT[t[1]];if(A&&H&&window.POSTER)window.POSTER(A,H)}}catch(e){console.warn('farm label off',e)}}
+/* #1632: an official ledger replay (?g=) names its own game: date (record or league/site/games.json) and teams on the entry card, the in-game tag and the poster (ui/entry_wait.js ledgerLine). */
+if(window.LEDGER_GAME&&window.OPENING!==FROZEN){try{const W=await import('./ui/entry_wait.js'),{TEAMS:LT}=await import('./league/teams.js'),rows=await fetch('league/site/games.json',{signal:AbortSignal.timeout(6000)}).then(r=>r.ok?r.json():null).catch(()=>null),
+    line=W.ledgerLine(window.LEDGER_GAME,rows,window.OPENING.ledger,LT.map(T=>T.id),id=>(LT.find(T=>T.id===id)||{}).name||id);
+  if(line)for(const id of ['introGame','gameTag','gameTagBr']){const el=document.getElementById(id);if(id!=='gameTagBr')el.textContent=line;el.hidden=false}
+  {const t=window.LEDGER_GAME.teams||[0,1],A=LT[t[0]],H=LT[t[1]];if(A&&H&&window.POSTER)window.POSTER(A,H)}}catch(e){console.warn('ledger label off',e)}}
 window.COMMENTARY=await pComm.catch(halt);window.COMMENTARY_BANK=await pBank;window.HIGHLIGHTS=await pHl;
 await load('render/game.js').catch(halt);B.mark('game');
 /* #125: the park is compiled and drawn behind the poster before the buttons wake up, so pressing enter never lands on a frozen tab */

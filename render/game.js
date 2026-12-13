@@ -910,15 +910,18 @@ function figure(m,pm=pants,glove=false,o={}){
 /* #1670 part 2 (render/stand.js): every figure made by figure() stands on the drawn mound. The poses keep y 0; the mound height under
    each one is added just before the draw and taken off right after. The surface is props/mound.js moundY while that mesh is drawn (max),
    else 0 (the lower tiers paint the mound flat). The ball rolls over it. `?off=stand` = everyone at y 0 as before. */
-const ALL_FIGS=[],STAND_LOOK_MS=1000,STAND_CULL=3.3;let STAND=null,standY=null,standG=null,standLook=0,unStand=null,standC=[0,-18.4];
+const ALL_FIGS=[],STAND_LOOK_MS=1000,STAND_CULL=3.3;let STAND=null,standY=null,standReg=null,standG=null,standLook=0,unStand=null,standC=[0,-18.4],moundLite=null,standMaxReq=false;
 const STAND_BASE=document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/');let standReq=OFF.has('stand');
-function standLoad(){standReq=true;/* max only, like the props: the lower tiers draw no mound mesh and fetch nothing */
-  import(new URL('stand.js',STAND_BASE).href).then(M=>{STAND=M;return import(new URL('props/mound.js',STAND_BASE).href)}).then(M=>{standY=M.moundY;standC=M.MOUND.C}).catch(err=>console.warn('stand off',err))}
+/* #1670 part 4: every tier. stand.js and mound_shape.js are small and pure, fetched at once; props/mound.js (three.js, the max mound) only once max is on. */
+function standLoad(){standReq=true;
+  import(new URL('stand.js',STAND_BASE).href).then(M=>{STAND=M;return import(new URL('mound_shape.js',STAND_BASE).href)}).then(S=>{standReg=S.regMoundY;standC=S.MOUND_REG.C}).catch(err=>console.warn('stand off',err))}
+function standMaxLoad(){standMaxReq=true;import(new URL('props/mound.js',STAND_BASE).href).then(M=>{standY=M.moundY}).catch(err=>console.warn('stand max mound off',err))}
 const standShown=o=>{for(;o;o=o.parent)if(!o.visible)return false;return true};
-function standSurf(x,z){if(!standY||!standG||Math.hypot(x-standC[0],z-standC[1])>STAND_CULL)return 0;return standY(x,z)}
-function standOn(now){if(unStand)unStand();/* a frame that threw before its draw: take its lift off first */if(!standReq&&gfxMax)standLoad();if(!STAND||!standY)return;
-  if(!standG&&now-standLook>STAND_LOOK_MS){standLook=now;standG=scene.getObjectByName('mound')||null}
-  if(standG&&!standShown(standG))return;
+/* the surface is whichever mound mesh is drawn: the max one (moundY, with its trench and digs) or the cheap one (regMoundY); none drawn = 0 */
+function standSurf(x,z){if(Math.hypot(x-standC[0],z-standC[1])>STAND_CULL)return 0;
+  if(standG&&standY&&standShown(standG))return standY(x,z);if(moundLite&&standReg&&standShown(moundLite))return standReg(x,z);return 0}
+function standOn(now){if(unStand)unStand();/* a frame that threw before its draw: take its lift off first */if(!standReq)standLoad();if(gfxMax&&!standMaxReq&&!OFF.has('stand'))standMaxLoad();if(!STAND||!standReg)return;
+  if(!standG&&gfxMax&&now-standLook>STAND_LOOK_MS){standLook=now;standG=scene.getObjectByName('mound')||null}
   const undo=STAND.liftFigures(ALL_FIGS,standSurf,scene);let bl=0;
   if(ball.visible){bl=STAND.ballFloor(ball.position.y,ball.position.x,ball.position.z,BALL_R*ball.scale.y,standSurf);ball.position.y+=bl}
   unStand=()=>{undo();ball.position.y-=bl;unStand=null}}
@@ -1294,12 +1297,17 @@ function poseRail(e,u){const R=railM;for(const t of [0,1]){const n=!R||OFF.has('
   if(R)paintKit(matBn[t],t);
   railFigs[t].forEach((f,i)=>{f.g.visible=i<n;if(i>=n)return;const sl=R.railSlot(dugout(t),i),h=R.handsAt(sl,c.w,c.phase),b=P[i];
     resetPose(f);f.noAnim=true;f.g.position.set(sl.x,0,sl.z);face(f,sl.fx,sl.fz);setNum(f,b?b.num:undefined);
-    if(h){f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else f.armsHeld=false;
-    if(REST&&!OFF.has('rest'))f.g.position.y=-REST.blendStand(f.rig,1,{key:b?String(b.name):`rail-${t}-${i}`,keepArms:f.armsHeld})*(f.k||1)});
+    {const G=R.stepGear(sl,!!(e&&e.bat&&e.bat[0]===t));if(sl.step&&f.setHead){const hk=G.helmet?'helmet':'cap';if(f.headKindR!==hk){f.setHead(hk);f.headKindR=hk}/* #1676 part 8: due-up man = helmet + bat on the shoulder (odHold rest) */
+      if(!f.batP&&G.bat)odBatOf(f);if(f.batP)f.batP.visible=G.bat}}
+    if(f.batP&&f.batP.visible)odHold(f,0,1,false);/* bat on his shoulder, hands on it: no clap while he holds it */
+    else if(h){f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else f.armsHeld=false;
+    if(sl.sit){const q=R.sitPoseAt(f.k,c.w);f.auto=false;crouch(f,f.rig,1,q.fwd,q.splay,q.lean,q.shrink)}/* #1676 part 5: odd slots sit on the bench (rail.js sitPose: hips on the bench top) */
+    else if(REST&&!OFF.has('rest'))f.g.position.y=-REST.blendStand(f.rig,1,{key:b?String(b.name):`rail-${t}-${i}`,keepArms:f.armsHeld})*(f.k||1);
+    f.g.position.y+=gfxMax?R.FLOOR_MAX:R.FLOOR_LITE});/* on the dugout floor slab, not under it */
   const m=dugMgr[t],S=staffM&&staffM.STAFF||[],q=S.find(x=>x.id===`${teamIdOf(t)}-manager`);m.g.visible=!!(R&&e&&gfxMax&&!OFF.has('rail'));if(!m.g.visible)continue;
-  const sl=R.mgrSlot(dugout(t)),h=R.handsAt(sl,c.w,c.phase);resetPose(m);m.noAnim=true;m.g.position.set(sl.x,0,sl.z);face(m,sl.fx,sl.fz);setNum(m,q?q.num:undefined);if(m.setName)m.setName(q&&q.name);paintKit(matDm[t],t);
+  const sl=R.mgrSlot(dugout(t)),h=R.handsAt(sl,c.w,c.phase);resetPose(m);m.noAnim=true;m.g.position.set(sl.x,R.FLOOR_MAX,sl.z);face(m,sl.fx,sl.fz);setNum(m,q?q.num:undefined);if(m.setName)m.setName(q&&q.name);paintKit(matDm[t],t);
   if(h){m.auto=false;m.armsHeld=true;aimArm(m.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(m.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else m.armsHeld=false;
-  if(REST&&!OFF.has('rest'))m.g.position.y=-REST.blendStand(m.rig,1,{key:'dugmgr-'+t,keepArms:m.armsHeld})*(m.k||1)}}/* #1421 part 5: weight on one leg at the rail */
+  if(REST&&!OFF.has('rest'))m.g.position.y=R.FLOOR_MAX-REST.blendStand(m.rig,1,{key:'dugmgr-'+t,keepArms:m.armsHeld})*(m.k||1)}}/* #1421 part 5: weight on one leg at the rail */
 /* #612 part 4 (render/pen.js): two relievers and a bullpen catcher in each pen (max tier only, like the pen props). From a pitching vote (VOTE kind P) one reliever walks to the
    rubber, throws to the crouched catcher until the change or a "stay", then walks back / on to the gate where the reliever of #611 takes over. Off with ?off=pen. */
 let penM=null;import(new URL('pen.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{penM=M}).catch(err=>console.warn('pen people off',err));
@@ -1723,6 +1731,10 @@ import(new URL('dugout_lite.js',document.currentScript&&document.currentScript.s
   let key='';const paint=()=>{const k=[0,1].map(t=>tm(t).color).join();if(k===key)return;key=k;
     pads.forEach((pd,t)=>{const [dx,dz]=dugout(t);pd.geometry.dispose();pd.geometry=geo(M.liteDugout(dx,dz,{pad:tm(t).color}).parts.filter(p=>p.pad))})};
   paint();const was=parkHook;parkHook=()=>{if(was)was();paint()}}).catch(err=>console.warn('lite dugouts off',err));
+/* #1670 part 4 (render/mound_lite.js): the cheap regulation mound every tier draws (one Lambert mesh, clay colour of the painted map); props/mound.js hides it while max draws its own (named old:mound). Everyone stands on it (stand.js). */
+import(new URL('mound_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const D=M.liteMound(),g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(D.pos,3));g.setIndex(new THREE.BufferAttribute(D.idx,1));g.computeVertexNormals();
+  const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:M.LITE_MOUND.COLOR}));m.name='old:mound';m.receiveShadow=true;m.visible=!gfxMax;scene.add(m);moundLite=m}).catch(err=>console.warn('lite mound off',err));
 /* #392: the cheap on-deck circles every tier draws (a mat disc and a trim-colour ring each, 4 meshes, no textures); props/index.js hides them while max shows the polished ones (named old:ondeck). applyPark recolours the rings. */
 var deckRings=[];
 import(new URL('ondeck_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const trim=(PARKS[parkCur&&parkCur.id]||PARK_DEFAULT).trim;for(const side of [-1,1])for(const p of M.liteOnDeck(side)){
@@ -2138,9 +2150,9 @@ function dsFielders(e,u,ei,def){const L=luOf();if(!sjM||!sjM.dsJog||!L||ei<1)ret
    already carrying the new number) comes in from his bullpen gate and stops on the rubber; paths and pace in render/chgwalk.js; module not in yet -> old swap */
 let cwM=null;import(new URL('chgwalk.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{cwM=M}).catch(err=>console.warn('pitching change walk off',err));
 function chgPitchers(e,u,def){const R=ROSTERS[def],i=curPit[def],od=R.pit[i],nw=R.pit[i+1];if(!cwM||!od||!nw)return;
-  const f=fielders.P,m=f.pos,dug=dugout(def),bob=Math.abs(Math.sin(u*9))*.07,O=cwM.oldAt(m,dug,u,e.d),N=cwM.newAt(m,cwM.bullpenGate(dug),u,cwM.bullpenExit?cwM.bullpenExit(dug):null);
+  const f=fielders.P,m=f.pos,dug=dugout(def),bob=Math.abs(Math.sin(u*9))*.07,O=cwM.oldAt(m,dug,u,e.d),N=cwM.newAt(m,cwM.bullpenGate(dug),u,cwM.bullpenExit?cwM.bullpenExit(dug):null,e.d);
   if(O){resetPose(dsOut);dsOut.noAnim=false;dsOut.g.visible=true;dsOut.g.position.set(O[0],u>cwM.CW_OLD_GO?bob:0,O[1]);setNum(dsOut,od.num);dress(dsOut,od);face(dsOut,O[2],O[3])}
-  if(N){f.g.visible=true;f.g.position.set(N[0],u<cwM.CW_SIGNAL+cwM.CW_JOG?bob:0,N[1]);face(f,N[2],N[3])}else f.g.visible=false}
+  if(N){f.g.visible=true;f.g.position.set(N[0],N[0]!==m[0]||N[1]!==m[1]?bob:0,N[1]);face(f,N[2],N[3])}else f.g.visible=false}
 /* #613 end of the game: render/finale.js plans it from the END frame (winner from the final score, walk-off = the winners were batting).
    Winners on the field jog to the ring between mound and plate and slap hands, walk-off winners (the runners' six, the two on-deck men) run
    out of their dugout and mob the scorer at the plate; then the winners line up behind the plate, bow to the stands, and leave; the losers
@@ -2185,8 +2197,9 @@ function poseScene(e,u,dt,ei){
   if(e.k==='BRK')brkSwap(e,u,off,def,ei);
   const P=fielders.P;P.arms[1].rotation.x=0;PR.up.rotation.set(0,0,0);PR.hg.rotation.set(0,0,0);P.noAnim=e.k==='P';
   /* opening ceremony: defenders jog in from the 1B-side dugout one by one */
-  if(e.k==='PRE'){const ev=game&&game.ev&&game.ev[ei]===e?game.ev:null;FIELDER_KEYS.forEach((k,i)=>{const f=fielders[k],h=preEndOf(ev,ei,k)||f.home,d0=jogRank(k)*JOG_GAP,sx=dugout(def)[0],sz=INTRO_Z,tt=sat01((u-d0)/(Math.hypot(h[0]-sx,h[1]-sz)/JOG_SPEED));
-    f.g.visible=u>=d0;f.g.position.set(lerp(sx,h[0],tt),tt>0&&tt<1?Math.abs(Math.sin(u*9+i))*.07:0,lerp(sz,h[1],tt));
+  if(e.k==='PRE'){const ev=game&&game.ev&&game.ev[ei]===e?game.ev:null;FIELDER_KEYS.forEach((k,i)=>{const f=fielders[k],h=preEndOf(ev,ei,k)||f.home,d0=jogRank(k)*JOG_GAP,sx=dugout(def)[0],sz=INTRO_Z,
+    J=bjM?bjM.brkJog(true,[sx,sz],h,d0,u,JOG_SPEED):null,tt=J?J.k:sat01((u-d0)/(Math.hypot(h[0]-sx,h[1]-sz)/JOG_SPEED));/* #1622 part 7: the opening jog is render/brkjog.js brkJog too (measured) */
+    f.g.visible=J?J.visible:u>=d0;f.g.position.set(J?J.x:lerp(sx,h[0],tt),tt>0&&tt<1?Math.abs(Math.sin(u*9+i))*.07:0,J?J.z:lerp(sz,h[1],tt));
     if(tt<1)face(f,h[0]-sx,h[1]-sz);else face(f,-h[0],-h[1])})}
   batter.g.visible=e.k==='P';runners.forEach(r=>r.g.visible=false);ball.visible=false;looseBat.visible=false;
   batter.g.position.set(-.9,0,.15);batter.g.rotation.y=Math.PI/2;
@@ -2306,7 +2319,7 @@ function poseScene(e,u,dt,ei){
       if(dp){const D3=Math.hypot(PVspot[0]-pv.pos[0],PVspot[1]-pv.pos[1]),kp=D3<.3?1:clamp(runDist(u2-FIELD_REACT,PIVOT_SPEED)/D3,0,1),D3b=Math.hypot(PVspot[0]-pv.ret[0],PVspot[1]-pv.ret[1]),bp2=D3b<.3?0:clamp(runDist(u2-(t1+1.5),6.5)/D3b,0,1);
         pv.g.position.set(lerp(lerp(pv.pos[0],PVspot[0],kp),pv.ret[0],bp2),0,lerp(lerp(pv.pos[1],PVspot[1],kp),pv.ret[1],bp2));
         if(bp2===0&&u2>a1-.6){pv.noAnim=true;if(u2<a1){face(pv,(tp?B3[0]:cx)-pv.g.position.x,(tp?B3[1]:cz)-pv.g.position.z);gloveTo(pv,ease(sat01((u2-(a1-.45))/.3)),null)}
-          else{face(pv,tgt[0]-pv.g.position.x,tgt[2]-pv.g.position.z);throwPose(pv,u2-a1,PIVOT_XFER,tgt)}}else if(kp<1)face(pv,PVspot[0]-pv.g.position.x,PVspot[1]-pv.g.position.z)}
+          else{const PTP=TFC&&!tp&&PIVOT_XFER>0?TFC.turnPlan(TFC.yawTo(PVspot,[cx,cz]),TFC.yawTo(PVspot,[tgt[0],tgt[2]]),a1,a1+PIVOT_XFER):null;/* #1673 part 4: the pivot man plants, turns and throws (was a one-frame snap onto first at the catch) */if(PTP&&u2<a1+PIVOT_XFER)pv.g.rotation.y=TFC.turnYaw(PTP,u2);else face(pv,tgt[0]-pv.g.position.x,tgt[2]-pv.g.position.z);throwPose(pv,u2-a1,PIVOT_XFER,tgt)}}else if(kp<1)face(pv,PVspot[0]-pv.g.position.x,PVspot[1]-pv.g.position.z)}
       const [sx0,sz0]=solo&&u2>=rt?[BAG[0],BAG[1]]:tp&&u2>=catchT?tpStand(cx,cz,B3,catchT,touch3,u2):[tx,tz],DR=Math.hypot(f.ret[0]-sx0,f.ret[1]-sz0),back=DR<.5?0:clamp(runDist(u2-rtF,6.5)/DR,0,1);f.g.position.set(lerp(sx0,f.ret[0],back),0,lerp(sz0,f.ret[1],back));/* Back to position: walk back from wherever he last stood; #42: a pitcher who fielded walks back to the rubber (f.ret), not to his stride spot, so the next frame does not jump ~1 m */
       if(solo&&u2>catchT+.15&&back===0){const k2=DB<.3?1:clamp(runDist(u2-catchT-.15,6.5)/DB,0,1);f.g.position.set(lerp(tx,BAG[0],k2),0,lerp(tz,BAG[1],k2));if(k2<1){face(f,BAG[0]-cx,BAG[1]-cz);f.noAnim=false}}
       const fx=f.g.position.x,fz=f.g.position.z;
