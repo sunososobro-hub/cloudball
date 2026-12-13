@@ -217,7 +217,7 @@ const asMat = (v, rough) => v && v.isMaterial ? v : stdMat(v, rough);
 /* ---------- Uniforms (#204): one shared kit per side, recoloured when the side changes team or home/road ----------
  * Home: white jersey and pants, team colour on trim (sleeve hems, collar, placket piping), cap, socks, belt.
  * Road: jersey in the team colour, grey pants, trim in the team's second colour, cap and socks in the team colour. */
-export const KIT_WHITE = 0xf4f3ee, KIT_ROAD_PANTS = 0xa9acb3, KIT_BELT_ROAD = 0x1c1d22;
+export const KIT_WHITE = 0xf4f3ee, KIT_ROAD_JERSEY = 0xe2e5ea, KIT_ROAD_PANTS = 0xcdd0d6, KIT_BELT_ROAD = 0x1c1d22;
 export const KIT_HELMET_ROUGH = .3, KIT_GEAR_ROUGH = .45;
 /* #204 item 3: luminance contrast (WCAG ratio) decides what may sit on what. Piping below KIT_TRIM_MIN on its jersey falls back to the next colour,
  * letters (numbers, back name) below KIT_INK_MIN likewise; the letter outline is whichever kit colour stands out most from the letter fill */
@@ -229,9 +229,9 @@ const best = (on, cs) => cs.reduce((a, c) => contrast(c, on) > contrast(a, on) ?
 const firstOk = (on, cs, min) => cs.find(c => contrast(c, on) >= min) ?? best(on, cs);
 /* kitInk(team, home): jersey, trim, letter fill and outline for one side (pure; the studio prints it) */
 export function kitInk(team, home) {
-  const tc = team.color, t2 = team.color2 ?? tc, jersey = home ? KIT_WHITE : tc;
-  const trim = firstOk(jersey, home ? [tc, t2] : [t2, KIT_WHITE], KIT_TRIM_MIN);
-  const fill = firstOk(jersey, home ? [tc, t2, KIT_INK_DARK] : [KIT_WHITE, t2, KIT_INK_DARK], KIT_INK_MIN);
+  const tc = team.color, t2 = team.color2 ?? tc, jersey = home ? KIT_WHITE : KIT_ROAD_JERSEY;   /* #1599: both sides wear a light uniform (a dark team-colour jersey read as a black silhouette at phone size); the team colour stays on trim, cap, socks, belt, letters */
+  const trim = firstOk(jersey, [tc, t2], KIT_TRIM_MIN);
+  const fill = firstOk(jersey, [tc, t2, KIT_INK_DARK], KIT_INK_MIN);
   const stroke = best(fill, [KIT_WHITE, tc, t2, KIT_INK_DARK].filter(c => c !== fill && c !== jersey));
   return { jersey, trim, fill, stroke, key: fill.toString(16) + '/' + stroke.toString(16) };
 }
