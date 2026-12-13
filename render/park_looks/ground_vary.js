@@ -3,7 +3,7 @@
  * grassToneRaw (same hash, noise, constants; divided by GROUND_MEAN). `lod` = a uniform holding lodDist(1, fov), set per frame, so the
  * fine grain is zoom-aware (the telephoto centre-field pitch camera sees it on the mound and plate). */
 import { vec2, vec3, float, dot, smoothstep, distance, cameraPosition, positionWorld, Fn, fract, floor, mod, mix, min, max, abs, length, clamp, fwidth } from 'three/tsl';
-import { GROUND, GROUND_MEAN, HASH_P, FIELD_COL, STRIPE_M, STRIPE_Z0, DIAMOND_R, DIAMOND_Z, CHALK_HALF, BAGS } from './turf.js';
+import { GROUND, GROUND_MEAN, HASH_P, FIELD_COL, FIELD_COL_WAS, STRIPE_M, STRIPE_Z0, DIAMOND_R, DIAMOND_Z, CHALK_HALF, BAGS } from './turf.js';
 import { WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R } from './tour.js';
 
 const tH21 = Fn(([q]) => { const p = fract(mod(q, HASH_P).mul(vec2(123.34, 456.21))).toVar(); p.addAssign(dot(p, p.add(45.32))); return fract(p.x.mul(p.y)); });
@@ -35,8 +35,8 @@ const aa = d => clamp(d.div(max(fwidth(d), 1e-4)).add(.5), 0, 1);
 const MARK = { box: [1.05, .45, .06], base: .22 * Math.SQRT2 };   /* box centre x, half width, half stroke; base half-diagonal */
 const box = (p, cx, cz, hx, hz) => { const q = abs(p.sub(vec2(cx, cz))).sub(vec2(hx, hz)); return length(max(q, vec2(0, 0))).add(min(max(q.x, q.y), 0)); };   /* signed, < 0 inside */
 const circ = (p, cx, cz, r) => float(r).sub(length(p.sub(vec2(cx, cz))));
-export function fieldCrisp(p, map) {
-  const C = FIELD_COL, ax = abs(p.x), r = length(p), off = p.y.negate().sub(ax).mul(Math.SQRT1_2), along = ax.sub(p.y).mul(Math.SQRT1_2);
+export function fieldCrisp(p, map, was = false) {   /* was: the paint before #1618 (`?off=claytone`) */
+  const C = was ? FIELD_COL_WAS : FIELD_COL, ax = abs(p.x), r = length(p), off = p.y.negate().sub(ax).mul(Math.SQRT1_2), along = ax.sub(p.y).mul(Math.SQRT1_2);
   const sq = float(DIAMOND_R).sub(ax.add(abs(p.y.sub(DIAMOND_Z)))).mul(Math.SQRT1_2);
   let dirt = min(circ(p, INF_C[0], INF_C[1], INF_R), sq.negate());
   dirt = max(dirt, max(circ(p, 0, 0, HOME_R), circ(p, INF_C[0], INF_C[1], MOUND_R)));
