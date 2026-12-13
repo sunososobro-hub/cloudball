@@ -8,7 +8,7 @@
  *   Every sample is an independent draw, so any prefix is an even thinning (the frame-time budget only shortens the draw range).
  * - `lodDist(d, fovDeg)`: camera distance scaled by the zoom, so the telephoto centre-field pitch camera (fov 5.5 at 113 m) sees
  *   the mound-to-plate grass as near grass. Fades and widening run on this distance. */
-import { WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R, FOUL_GRASS, BACK_Z } from './tour.js';
+import { WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_C, MOUND_R, BAG_R, FOUL_GRASS, BACK_Z } from './tour.js';
 import { mulberry32 } from '../../engine/rng.js';
 
 const S2 = Math.SQRT1_2;
@@ -50,7 +50,7 @@ function areaIn(x, z) {
 function dirtIn(x, z) {
   const sq = (DIAMOND_R - (Math.abs(x) + Math.abs(z - DIAMOND_Z))) * S2;
   let d = Math.min(circleIn(x, z, INF_C[0], INF_C[1], INF_R), -sq);
-  d = Math.max(d, circleIn(x, z, 0, 0, HOME_R), circleIn(x, z, INF_C[0], INF_C[1], MOUND_R));
+  d = Math.max(d, circleIn(x, z, 0, 0, HOME_R), circleIn(x, z, MOUND_C[0], MOUND_C[1], MOUND_R));
   for (const [bx, bz] of BAGS) d = Math.max(d, circleIn(x, z, bx, bz, BAG_R));
   return d;
 }
@@ -406,12 +406,12 @@ export const EDGE_BAND = .8;      /* m of grass along a dirt edge (~270 m2: ~100
 export const HERO_BAND = 1.4;     /* m of grass round the mound and the home circle */
 export const STRIP_HALF = .9;     /* half width of the mound-to-plate strip, m */
 export const HERO_N = 6000;       /* hero-zone tufts, placed first (about 110 per m2 over its ~55 m2) */
-export const HERO_BOX = [-HOME_R - HERO_BAND, HOME_R + HERO_BAND, INF_C[1] - MOUND_R - HERO_BAND, HOME_R + HERO_BAND];   /* x0, x1, z0, z1 */
+export const HERO_BOX = [-HOME_R - HERO_BAND, HOME_R + HERO_BAND, MOUND_C[1] - MOUND_R - HERO_BAND, HOME_R + HERO_BAND];   /* x0, x1, z0, z1 */
 /* 2 = hero zone, 1 = other edge band, 0 = elsewhere (grass only; dirt and chalk are 0) */
 export function edgeZone(x, z) {
   const d = grassDist(x, z);
   if (!(d > 0)) return 0;
-  const dm = Math.hypot(x - INF_C[0], z - INF_C[1]) - MOUND_R, dh = Math.hypot(x, z) - HOME_R;
+  const dm = Math.hypot(x - MOUND_C[0], z - MOUND_C[1]) - MOUND_R, dh = Math.hypot(x, z) - HOME_R;
   if (dm < HERO_BAND || dh < HERO_BAND || (Math.abs(x) < STRIP_HALF && z < 0 && z > INF_C[1])) return 2;
   return d < EDGE_BAND ? 1 : 0;
 }
@@ -422,7 +422,7 @@ export function edgeWeight(x, z) {
   const zn = edgeZone(x, z); if (!zn) return 0;
   const taper = (v, w) => 1 - smooth(w * (1 - EDGE_SOFT), w, v);
   if (zn === 1) return taper(grassDist(x, z), EDGE_BAND);
-  const dm = Math.hypot(x - INF_C[0], z - INF_C[1]) - MOUND_R, dh = Math.hypot(x, z) - HOME_R;
+  const dm = Math.hypot(x - MOUND_C[0], z - MOUND_C[1]) - MOUND_R, dh = Math.hypot(x, z) - HOME_R;
   const strip = z < 0 && z > INF_C[1] ? taper(Math.abs(x), STRIP_HALF) : 0;
   return Math.max(taper(dm, HERO_BAND), taper(dh, HERO_BAND), strip);
 }
@@ -444,7 +444,7 @@ export function rimPull(x, z, u) {
   const d = -dirtIn(x, z); if (!(d > 0 && d < RIM.REACH)) return null;
   const e = LIP.EPS, gx = dirtIn(x + e, z) - dirtIn(x - e, z), gz = dirtIn(x, z + e) - dirtIn(x, z - e), l = Math.hypot(gx, gz); if (!(l > 0)) return null;
   const nx = x + gx / l * (d - u), nz = z + gz / l * (d - u), nd = -dirtIn(nx, nz);
-  return nd > 0 && nd <= RIM.W ? [nx, nz] : null;
+  return nd > 0 && nd <= RIM.W + 1e-9 ? [nx, nz] : null;   /* + 1e-9: u = RIM.W lands on the rim up to rounding */
 }
 export function placeEdge(n, seed = 14211, rim = false) {
   const rnd = mulberry32(seed), out = new Float32Array(n * TUFT_FLOATS), [bx0, bx1, bz0, bz1] = HERO_BOX;

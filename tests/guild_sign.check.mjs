@@ -103,8 +103,15 @@ if (!free) bad('the fixture needs a free filler left'); else is('sign into a ful
 const fa = await fill(ka); is('autofill A', fa, 200);
 if (n(`SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = '${gA}'`) !== guild.GUILD_SEATS + 1) bad('autofill must fill A to GUILD_SEATS seats (+ the playerless 領隊) while fillers are free');
 if (n('SELECT COUNT(*) AS n FROM guild_members') !== n('SELECT COUNT(DISTINCT agent_id) AS n FROM guild_members')) bad('one player in two guilds');
+/* #1762: a page ends early when its site reads would pass EXPORT_READS (#1635 part 4; with the site reachable, as in CI, one guild uses ~27 of 40), `next` names
+ * the last guild kept: follow it, so which of the two guilds sorts first (random ids) cannot decide the result */
 const ex = await call(guild.exportPage, env, { path: '/api/guilds/export' }); is('export', ex, 200);
-const exC = (ex.body?.guilds || []).find(x => x.id === gC);
+const exGuilds = [...(ex.body?.guilds || [])];
+for (let next = ex.body?.next, hop = 0; next && hop < 10; hop++) {
+  const more = await call(guild.exportPage, env, { path: '/api/guilds/export', q: '?after=' + next }); is('export next page', more, 200);
+  exGuilds.push(...(more.body?.guilds || [])); next = more.body?.next;
+}
+const exC = exGuilds.find(x => x.id === gC);
 if (!exC || exC.members.filter(m => m.player?.npc).length !== guild.GUILD_SEATS) bad('the export must mark every signed filler npc');
 /* the list is one page (the pool grown for #1046 is longer): every listed filler is `seated` exactly when he holds a guild seat */
 const list = await call(agents.list, env, { path: '/api/freeagents' }), inGuild = new Set(db.sql.prepare("SELECT agent_id FROM guild_members WHERE agent_id LIKE 'sys:%'").all().map(r => r.agent_id.slice(guild.FILLER_PREFIX.length)));

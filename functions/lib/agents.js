@@ -356,6 +356,21 @@ export const followGuild = async (db, guildId, getJson, now = Date.now()) => {
   return steps.length;
 };
 
+/* #1635 part 5: the follow for the guildless rows of the nightly export's `free` list (自由市場 players with 預測 locks, functions/lib/guild.js freeRows).
+ * No guild, so no 比賽經驗 map and no site read: the same growth as his card (GET /api/player with no guild). Same rules as followOvr: one batch of small
+ * guarded column writes, never the player JSON, never a row still without its roll secret; a row that cannot grow or a failed batch keeps its stored
+ * number. Rows need pid, ovr, player, ratings, created_at. Returns the rows with the overall now stored. */
+export const followRows = async (db, rows, now = Date.now()) => {
+  const steps = [], out = rows.map(r => {
+    let s = null; try { s = grow(r, now, null).save; } catch (e) { return r; }
+    if (!s || s.mint || s.ovr === r.ovr) return r;
+    steps.push(saveStep(db, { pid: r.pid, ovr: s.ovr, abils: s.abils, was: r.ovr, follow: true }));
+    return { ...r, ovr: s.ovr };
+  });
+  if (!steps.length) return out;
+  try { await db.batch(steps); return out; } catch (e) { return rows; }
+};
+
 /* #628 part 2 / #807: the daily sweep of inactive fans. Every fan player whose agent made no keyed call for INACTIVE_DAYS (no row in agent_seen:
  * his created day) is released by league/inactive.js releaseInactive, the same way as `release` below (row stays, agent_id -> free:<pid>,
  * `releases` note, new agent seed). 系統 and already free players are never touched; an empty store is a no-op.
