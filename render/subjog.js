@@ -44,7 +44,21 @@ export function prJog(base, dug, u, d, face) {
   return { out, in: inn };
 }
 
+/* #1655: nobody outruns a sprinter. A defensive replacement whose walk from the dugout would need more than DS_V_MAX m/s (LF / CF / RF: 69-95 m
+   in the engine's 8 s DS_DUR frame; the frame length stays, rules 10, 11) comes in and goes off through the outfield wall instead: the door is
+   the point DS_DOOR_R from home straight behind his position, just behind the wall (engine FENCE_R 110, 3 m high), so he is out of sight there. */
+export const DS_V_MAX = 9;      /* m/s, the fastest a replacement jogs (tests/realism WALK_SPEED_MAX is 9.5, a sprinter) */
+export const DS_DOOR_R = 111;   /* m from home: the wall door behind the outfield positions (FENCE_R + 1) */
+
+/* the door a defensive replacement uses: the dugout when the walk fits in the frame at DS_V_MAX, else the wall door behind his position */
+export function dsDoor(pos, dug, d) {
+  const L = Math.hypot(dug[0] - pos[0], dug[1] - pos[1]);
+  if (L / Math.max(d - PR_IN_GO - PR_HOLD, 1e-3) <= DS_V_MAX) return dug;
+  const r = Math.hypot(pos[0], pos[1]) || 1;
+  return [pos[0] / r * DS_DOOR_R, pos[1] / r * DS_DOOR_R];
+}
+
 /* #611 part 2: a defensive replacement (SUB frame with role 'defensive', engine DS_DUR long) is the same walk: the new fielder jogs
-   from his dugout to the position, the replaced one jogs off to the dugout. pos = [x, z] of the position (the fielder's start spot);
+   from his door to the position, the replaced one jogs off to it. pos = [x, z] of the position (the fielder's start spot);
    he faces home while he waits. Same result shape as prJog: { out, in }, each [x, z, faceX, faceZ] or null. */
-export const dsJog = (pos, dug, u, d) => prJog(pos, dug, u, d);
+export const dsJog = (pos, dug, u, d) => prJog(pos, dsDoor(pos, dug, d), u, d);

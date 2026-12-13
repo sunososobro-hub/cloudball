@@ -21,7 +21,7 @@ import { onDirt } from '../../render/dust.js';
 import { seatCrowd } from '../../render/park_looks/crowd_seats.js';
 import { visitPlan, visitAt } from '../../render/visit.js';
 import { oldAt, newAt, bullpenGate, bullpenExit } from '../../render/chgwalk.js';
-import { prJog, dsJog } from '../../render/subjog.js';
+import { prJog, dsJog, dsDoor } from '../../render/subjog.js';
 import { catcherVisitPlan, catcherVisitAt } from '../../render/catchervisit.js';
 
 export const REALISM_MAX_RULES = 10;
@@ -95,9 +95,9 @@ export function drawnWalks(e, pos) {
   if (e.k === 'SUB' && e.role === 'defensive') {   /* game.js dsFielders: the new man jogs dugout -> position, the old one position -> dugout */
     const spot = pos && fielderStart(pos, e.s0.b, e.s0.outs), d = dug(1 - e.s0.half);
     if (Array.isArray(spot)) {
-      const J = u => dsJog(spot, d, u, e.d);
-      W.push({ who: `replaced ${pos}`, door: d, post: spot, from: 'post', to: 'door', at: u => xz(J(u).out) });
-      W.push({ who: `new ${pos}`, door: d, post: spot, from: 'door', to: 'post', at: u => xz(J(u).in) });
+      const J = u => dsJog(spot, d, u, e.d), door = dsDoor(spot, d, e.d);
+      W.push({ who: `replaced ${pos}`, door, post: spot, from: 'post', to: 'door', at: u => xz(J(u).out) });
+      W.push({ who: `new ${pos}`, door, post: spot, from: 'door', to: 'post', at: u => xz(J(u).in) });
     }
   }
   if (e.k === 'CVIS') {   /* game.js cvisitOf: plate spot -> mound -> plate spot, always drawn (no door); a frame too short has no visit */
