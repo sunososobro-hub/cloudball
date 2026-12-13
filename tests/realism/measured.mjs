@@ -8,7 +8,8 @@
  * not sampled until #1621 (d2) moves the ball path into a module.
  * tests/realism_measured.check.mjs imports this file (static.mjs runs it). Usage: node tests/realism/measured.mjs */
 import { readFileSync } from 'node:fs';
-import { simGame, BASE_PATH } from '../../engine/index.js';
+import { simGame, BASE_PATH, ARRIVE } from '../../engine/index.js';
+import { attentionAt, gazeYaw, ATTN_ROLE } from '../../render/attention.js';
 import { parseRecording } from '../../league/recording.js';
 import { gbPlan, gbPath, gbGlove, GB_GROUND_Y } from '../../render/gb_path.js';
 import { rollPlan, rollAt, ROLL_Y, ROLL_G, ROLL_VIN_MAX } from '../../render/roll.js';
@@ -71,7 +72,9 @@ function measure(ev, tag, withFans) {
         if (t > pt) { const v = Math.hypot(q[0] - prev[0], q[1] - prev[1], q[2] - prev[2]) / (t - pt); mark('ball_no_jump', v <= BALL_SPEED_MAX, () => `${at()}: ${v.toFixed(1)} m/s at ${t.toFixed(2)} s`); }
         prev = q; pt = t;
         if (withFans && i % Math.round(FPS / FAN_HZ) === 0) for (let k = 0; k < fans.length; k += 6 * FAN_STEP) {
-          const dx = q[0] - fans[k], dz = q[2] - fans[k + 2], yaw = fans[k + 3];   /* a fan faces (sin yaw, cos yaw): the row normal toward the field */
+          /* a fan faces (sin yaw, cos yaw): the row normal toward the field, turned toward the park's attention point as the crowd cards show it
+           * (#1620: render/attention.js gazeYaw, the fan's reaction delay and seat limit included); the angle is still measured against the drawn ball */
+          const dx = q[0] - fans[k], dz = q[2] - fans[k + 2], yaw = gazeYaw('fan', fans[k], fans[k + 2], fans[k + 3], attentionAt(e, ARRIVE + t - ATTN_ROLE.fan.delay).p);
           const a = Math.acos(Math.max(-1, Math.min(1, (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / (Math.hypot(dx, dz) || 1)))) * DEG;
           mark('fans_face_ball', a <= FAN_FACE_DEG, () => `${at()}: seat (${fans[k].toFixed(0)}, ${fans[k + 2].toFixed(0)}) is ${a.toFixed(0)} deg off the ball`);
         }

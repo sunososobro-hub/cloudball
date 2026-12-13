@@ -9,8 +9,8 @@
 - Set `blocking: true` only when the rule's baseline on dev is clean (fail 0, or share >= min); never loosen a limit to get there.
 ## Next
 - #1621 (d2) one ball path module: sample fly-ball frames too (today only grounders, rolls, ground-rule and dropped-fly balls are pure).
-- #1620 (d1) attention point: fans_face_ball reads the blended facing; add the non-acting fielder / umpire share against their limits.
+- #1620 (d1) attention point: add the non-acting fielder / umpire share against their limits (`gazeWant(...).within`).
 - Still unmeasured from #1622: nobody appears or vanishes on the field, feet sliding per step, ball inside a body.
 ## Traps
-- fans_face_ball fails on dev on purpose (67.1%): seats face their row front only. It is the baseline #1620 has to move.
+- fans_face_ball reads the facing the crowd cards show (`render/attention.js` gazeYaw, #1620 part 1): 67.1% -> 99.8%. It measures the card's yaw against the drawn ball, not a GPU frame; `?off=attn` is the old row-front crowd.
 - Only pure modules are measured; anything composed inside `render/game.js` (fly arc, fielder facing) is invisible here until it moves out.
