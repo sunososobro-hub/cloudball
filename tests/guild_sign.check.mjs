@@ -35,6 +35,10 @@ const growPool = db => {
   for (let c = 1; c <= POOL_COPIES; c++) for (const r of rows) ins.run(...cols.map(k => (k === 'agent_id' ? `sys:${r.pid}c${c}` : k === 'pid' ? `${r.pid}c${c}` : k === 'name' ? `${r.name}${c}` : r[k])));
 };
 const HOST = 'https://dev.cloudball-3uy.pages.dev';
+/* #1760: the handlers read site files (standings.json, line shards) from HOST; the check never goes to the network. A fixed standings file and no shards
+ * make the export's read budget (EXPORT_READS) end a page after one full guild, the way the live site did, so the export is read page by page via `next`. */
+const asked = [];
+globalThis.fetch = async u => { asked.push(String(u)); return /\/standings\.json$/.test(new URL(u).pathname) ? new Response(JSON.stringify({ season: 1 }), { status: 200 }) : new Response('', { status: 404 }); };
 const key = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
 let ipN = 0;
 const call = async (handler, env, { method = 'GET', k, body, path = '/api/guild', q = '' } = {}) => {
@@ -103,8 +107,15 @@ if (!free) bad('the fixture needs a free filler left'); else is('sign into a ful
 const fa = await fill(ka); is('autofill A', fa, 200);
 if (n(`SELECT COUNT(*) AS n FROM guild_members WHERE guild_id = '${gA}'`) !== guild.GUILD_SEATS + 1) bad('autofill must fill A to GUILD_SEATS seats (+ the playerless 領隊) while fillers are free');
 if (n('SELECT COUNT(*) AS n FROM guild_members') !== n('SELECT COUNT(DISTINCT agent_id) AS n FROM guild_members')) bad('one player in two guilds');
-const ex = await call(guild.exportPage, env, { path: '/api/guilds/export' }); is('export', ex, 200);
-const exC = (ex.body?.guilds || []).find(x => x.id === gC);
+const exAll = [];
+for (let after = '', i = 0; i < 10; i++) {
+  const ex = await call(guild.exportPage, env, { path: '/api/guilds/export', q: after ? `?after=${after}` : '' }); is(`export page ${i + 1}`, ex, 200);
+  exAll.push(...(ex.body?.guilds || []));
+  if (!ex.body?.next) break;
+  after = ex.body.next;
+}
+const exC = exAll.find(x => x.id === gC);
+if (!asked.some(u => new URL(u).origin === HOST)) bad('setup: the export must read its site files through the stubbed fetch');
 if (!exC || exC.members.filter(m => m.player?.npc).length !== guild.GUILD_SEATS) bad('the export must mark every signed filler npc');
 /* the list is one page (the pool grown for #1046 is longer): every listed filler is `seated` exactly when he holds a guild seat */
 const list = await call(agents.list, env, { path: '/api/freeagents' }), inGuild = new Set(db.sql.prepare("SELECT agent_id FROM guild_members WHERE agent_id LIKE 'sys:%'").all().map(r => r.agent_id.slice(guild.FILLER_PREFIX.length)));
