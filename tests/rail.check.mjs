@@ -3,7 +3,7 @@
  * and no jump; no scorer, no clap; pure in time; game.js builds the rail. static.mjs runs this file. Usage: node tests/rail.check.mjs */
 import { readFileSync } from 'node:fs';
 import { simGame } from '../engine/index.js';
-import { STEP_SLOT, STEP_X, stepSlot, RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt, SIT, BENCH_Z, SEAT_H, LEG_LEN, FLOOR_MAX, FLOOR_LITE, sitPose, sitPoseAt } from '../render/rail.js';
+import { dueUp, stepBat, STEP_BAT_DX, STEP_BAT_LEAN, STEP_SLOT, STEP_X, stepSlot, RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt, SIT, BENCH_Z, SEAT_H, LEG_LEN, FLOOR_MAX, FLOOR_LITE, sitPose, sitPoseAt } from '../render/rail.js';
 const bad = [], B = m => { if (bad.length < 30) bad.push(m); };
 const dugout = t => [(t === 0 ? 1 : -1) * 26, -6];
 for (const t of [0, 1]) for (let i = 0; i < RAIL_N; i++) {
@@ -73,5 +73,15 @@ for (const lean of [true, false]) { const s = { lean }, c = handsAt(s, 1, 0), r 
   if (!c || c.some(v => !Number.isFinite(v))) B('bad clap hands');
   if (lean && !r) B('a leaning player has no rail pose'); if (!lean && r) B('a standing player should keep the default arms') }
 if (!/from '\.\.\/render\/rail\.js'|rail\.js/.test(readFileSync(new URL('../render/game.js', import.meta.url), 'utf8'))) B('game.js does not load rail.js');
+/* #1676 part 8: the step man is due up (helmet, bat on the rail) only while his team bats; the bat stands beside him, behind the rail, leaning to the field */
+{ const e0 = { s0: { half: 0 } }, e1 = { s0: { half: 1 } };
+  if (!dueUp(e0, 0) || dueUp(e0, 1) || !dueUp(e1, 1) || dueUp(e1, 0) || dueUp(null, 0) || dueUp({}, 0)) B('dueUp is not the batting side');
+  for (const t of [0, 1]) { const d = dugout(t), s = stepSlot(d), q = stepBat(d), th = Math.sign(d[0]) * Math.PI / 4;
+    const lx = (q.x - d[0]) * Math.cos(th) - (q.z - d[1]) * Math.sin(th), lz = (q.x - d[0]) * Math.sin(th) + (q.z - d[1]) * Math.cos(th);
+    if (Math.abs(lx - (STEP_X + STEP_BAT_DX)) > 1e-9 || lz <= RAIL_Z) B(`team ${t} step bat: not beside the man behind the rail (${lx}, ${lz})`);
+    if (lx + .2 > 14 / 2 - 2 + .2 || Math.hypot(q.x - s.x, q.z - s.z) < .3) B(`team ${t} step bat: in the opening or on the man`);
+    if (Math.abs(Math.hypot(q.fx, q.fz) - 1) > 1e-9 || !(q.lean > 0 && q.lean < .5) || q.lean !== STEP_BAT_LEAN) B(`team ${t} step bat: bad lean`) }
+  const g = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
+  if (!/stepBats=\[0,1\]\.map/.test(g) || !/R\.dueUp\(e,t\)/.test(g) || !/R\.stepBat\(dugout\(t\)\)/.test(g)) B('game.js does not stand the due-up helmet and bat at the steps') }
 if (bad.length) { console.error('rail.check FAILED\n' + bad.join('\n')); process.exit(1) }
 console.log(`rail.check ok (2 dugouts x ${RAIL_N} slots, ${scorers} scoring events clap, ${quiet} quiet)`);

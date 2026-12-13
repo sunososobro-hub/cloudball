@@ -1292,11 +1292,17 @@ function coachBackPose(f,e,u){if(!csigM||OFF.has('coachsig')||!e||e.k!=='P'||!e.
   f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h.r[0],h.r[1],h.r[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h.l[0],h.l[1],h.l[2])}
 const railFigs=[0,1].map(t=>[0,1,2,3].map(()=>figure(matBn[t],pants,false)));
 /* #1676 part 4 (re-land of part 3, which broke the 300 draw-call smoke budget): one manager per dugout, max tier only like the pen people at the plate end of the rail (rail.js mgrSlot), his STAFF number and name, in his team's kit; he is hidden only while the walking `mgr` below is out on a visit for his team (it starts from the same dugout) */
+/* #1676 part 8 (rail.js dueUp / stepBat): the step man wears the batting helmet and a bat leans on the rail beside him while his team bats; max tier only like the slot itself, one bat mesh per dugout (one drawn at a time) */
+const stepBats=[0,1].map(()=>{const g=new THREE.Group(),b=window.PL?PL.makeBat(0xc9a06a):new THREE.Mesh(new THREE.CylinderGeometry(.04,.022,.85,8),SM(0xc9a06a,.45));if(!window.PL)b.position.y=.42;b.castShadow=true;g.add(b);g.visible=false;scene.add(g);return g});
 const dugMgr=[0,1].map(t=>{const f=figure(matDm[t],pants,false);f.restKey='dugmgr-'+t;return f});
+const _stepAx=new THREE.Vector3(),R_N_STEP=3;/* slots 0..2 drawn: rail.js STEP_SLOT 2 */
 function poseRail(e,u){const R=railM;for(const t of [0,1]){const n=!R||OFF.has('rail')?0:gfxMax?R.RAIL_N:2,P=ROSTERS[t].bench||[],c=R&&e&&e.s0&&e.s0.half===t?R.clapAt(R.scoreTimes(e),u):{w:0,phase:0};
   if(R)paintKit(matBn[t],t);
+  if(n<R_N_STEP)stepBats[t].visible=false;
   railFigs[t].forEach((f,i)=>{f.g.visible=i<n;if(i>=n)return;const sl=R.railSlot(dugout(t),i),h=R.handsAt(sl,c.w,c.phase),b=P[i];
     resetPose(f);f.noAnim=true;f.g.position.set(sl.x,0,sl.z);face(f,sl.fx,sl.fz);setNum(f,b?b.num:undefined);
+    if(sl.step){const up=R.dueUp(e,t)&&!OFF.has('stepbat'),sb=stepBats[t];if(f.setHead&&f.hk!==up){f.hk=up;f.setHead(up?'helmet':'cap')}/* #1676 part 8: helmet + bat for the man due up */
+      sb.visible=up;if(up){const q=R.stepBat(dugout(t));sb.position.set(q.x,gfxMax?R.FLOOR_MAX:R.FLOOR_LITE,q.z);sb.quaternion.setFromAxisAngle(_stepAx.set(q.fz,0,-q.fx),q.lean)}}
     if(h){f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else f.armsHeld=false;
     if(sl.sit){const q=R.sitPoseAt(f.k,c.w);f.auto=false;crouch(f,f.rig,1,q.fwd,q.splay,q.lean,q.shrink)}/* #1676 part 5: odd slots sit on the bench (rail.js sitPose: hips on the bench top) */
     else if(REST&&!OFF.has('rest'))f.g.position.y=-REST.blendStand(f.rig,1,{key:b?String(b.name):`rail-${t}-${i}`,keepArms:f.armsHeld})*(f.k||1);
@@ -3077,7 +3083,7 @@ function flyFrame(dt){if(flyT<0||warming||!flyM||renderer.xr&&renderer.xr.isPres
   rig.position.set(lerp(f.x,rp.x,k),lerp(f.y,rp.y,k),lerp(f.z,rp.z,k));camera.rotation.set(lerp(p,camera.rotation.x,k),lerp(y,camera.rotation.y,k),0);
   const fov=fitFov(lerp(f.fov,camera.fov,k));if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}}
 function introScene(now){if($('intro').hidden||!introM||renderer.xr&&renderer.xr.isPresenting)return;
-  for(const f of [...Object.values(fielders),...runners,batter,ump,odNext,odDeck,...umpB,...coaches,...railFigs.flat(),...dugMgr])f.g.visible=false;
+  for(const f of [...Object.values(fielders),...runners,batter,ump,odNext,odDeck,...umpB,...coaches,...railFigs.flat(),...dugMgr])f.g.visible=false;stepBats.forEach(b=>{b.visible=false});
   const c=introM.introShot(now/1000),[y,p]=look(c.x,c.y,c.z,c.tx,c.ty,c.tz);rig.position.set(c.x,c.y,c.z);camera.rotation.set(p,y,0);
   const fov=fitFov(c.fov);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}}
 /* #209 item 2, part 3 (render/wear.js): on max the scuffs of the game so far are painted on the field canvas, a function of the pitch count before the current event
