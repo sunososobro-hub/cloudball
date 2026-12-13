@@ -17,11 +17,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # The required PR check: 200 games + static + commentary. Rates and the browser are left to `full`.
-  # Runs took up to ~610 s of the last 30 (#1159), so the limit is 20 min (>= 30% headroom, one run was cancelled at 10).
+  # The whole job took 15-19 min on 2026-12-13 (static.mjs 850-1061 s, 370+ checks; ci runs 49135875920, 49137179364, 49137597801; #1705),
+  # so the limit is 30 min (>= 50% headroom; at 20 min runs were cancelled inside static.mjs).
   test:
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
