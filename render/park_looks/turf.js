@@ -288,6 +288,11 @@ export const gameGroundFade = (d, fovDeg) => GAME_GROUND_FADE.max * smooth(GAME_
  * frames after ACES by render/tools/claytone_shot.py, not by eye on the hex); chalk is untouched. `?off=claytone` = FIELD_COL_WAS. */
 export const FIELD_COL_WAS = { stripe: ['#317a36', '#27662c'], foul: '#2c6331', diamond: '#3a8440', dirt: '#9c6b42', track: '#7a5a3c', chalk: '#ffffff' };
 export const CLAY_TONE = { dirt: [.67, .735, .65], grass: [.67, .63, .15] };   /* linear gain on the old paint: FIELD_COL = FIELD_COL_WAS x this, to 8 bits */
+/* #1630: colours picked against the old dirt paint (props/mound.js CLAY / DRY, props/bullpens.js CLAY / DRY / WET) take the same linear
+ * dirt gain, so they keep their ratio to the paint round them (no lighter orange disc on max). sRGB 0..1 in and out; `was` = unchanged. */
+const toLin = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, toSrgb = v => v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055;
+export const toneDirt = (rgb, was) => was ? rgb.slice() : rgb.map((v, i) => toSrgb(toLin(v) * CLAY_TONE.dirt[i]));
+export const toneDirtHex = (hex, was) => { const t = toneDirt([hex >> 16 & 255, hex >> 8 & 255, hex & 255].map(v => v / 255), was).map(v => Math.round(v * 255)); return t[0] << 16 | t[1] << 8 | t[2]; };
 export const FIELD_COL = { stripe: ['#276211', '#1f520c'], foul: '#234f0f', diamond: '#2f6a15', dirt: '#825c35', track: '#654d30', chalk: '#ffffff' };
 export const STRIPE_M = 6, STRIPE_Z0 = -150;      /* field_tex.js mowing bands: 6 m along z from z = -150 */
 export const fieldTrack = (x, z) => Math.min(Math.hypot(x, z) - TRACK_R, WALL_R - Math.hypot(x, z), (-z - Math.abs(x)) * S2);
