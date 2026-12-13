@@ -136,8 +136,13 @@ const GROUND_FADE_NEAR=40,GROUND_FADE_FAR=110,GROUND_FADE_MAX=.85,GROUND_CHECK_M
    0..GROUND_ZOOM_LMAX, the two neighbouring power-of-two scales blended by fract(L) (no pop), each level offset so they do not line up.
    A texel then always covers ~GROUND_ZOOM_TEXEL pixels: grain at every zoom and tier, and the finer level repeats only every 1000-2000 px (the coarser 2000-4000, offset), so no tile repeat lines up across
    a phone screen and the #132 anti-carpet fade can be lighter (GROUND_ZOOM_FADE_MAX). Close up (level 0) it is the real-size tile as before.
-   `?off=zoomtex` = the fixed-scale ground of part 10. */
-const GROUND_ZOOM_TEXEL=2,GROUND_ZOOM_LMAX=8,GROUND_ZOOM_FADE_MAX=.4,ZOOMTEX=!OFF.has('zoomtex');
+   `?off=zoomtex` = the fixed-scale ground of part 10.
+   #1615: the level is capped at GROUND_ZOOM_LCAP (1 = the tile drawn at most 2x its real size). Uncapped, the tile was drawn 2^L times its size
+   (6x at 1 cm of ground per pixel, 25x at 4 cm), so a 5 cm clod became a 30 cm - 1 m blob of the same screen size at every distance: blotchy
+   clay. Past the cap the GPU mips average the grain out, so it shrinks to nothing with distance (a far uniform colour is the real look) and
+   the far interest is the real-scale layers (ground_vary.js, ground_relief.js, props/field.js). The tile repeat is back on screen there, so
+   the #132 fade is the full GROUND_FADE_MAX again. `?off=zoomcap` = the uncapped part 12 ground (levels to GROUND_ZOOM_LMAX, lighter fade). */
+const GROUND_ZOOM_TEXEL=2,GROUND_ZOOM_LMAX=8,GROUND_ZOOM_LCAP=1,GROUND_ZOOM_FADE_MAX=.4,ZOOMTEX=!OFF.has('zoomtex'),ZOOMCAP=!OFF.has('zoomcap');
 const MAP_GRASS_LO=.01,MAP_GRASS_HI=.05;/* #1618: grass mask from the field map, linear green minus red. The darker paint's grass is .06-.12 (the old one .10-.19, mask .02-.12), dirt and chalk stay <= 0 */
 const {DIRT_RGB}=window.FIELDTEX;/* #563 part 7: the field map is drawn by render/field_tex.js (shared with the 九宮格 3D field) */
 function fieldTex(){
@@ -162,7 +167,7 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const gUV=w.div(2.6),gUV2=w.div(9.1).add(vec2(.37,.71)),dUV=w.div(3.2),dUV2=w.div(11.3).add(vec2(.13,.52));
   /* #1420 part 12: zs(T0) -> sample(name, srgb) at the footprint level for a tile of T0 m (see GROUND_ZOOM_TEXEL) */
   const fp=TSL.max(TSL.min(TSL.length(TSL.dFdx(w)),TSL.length(TSL.dFdy(w))),float(1e-5));/* the finer screen axis: on the grazing broadcast view the depth axis is many times coarser and scaling by it smeared the tile into streaks; anisotropic filtering covers that axis */
-  const zs=T0=>{const L=tc(TSL.log2(fp.mul(GROUND_ZOOM_TEXEL*1024/T0)),0,GROUND_ZOOM_LMAX),lf=TSL.floor(L),t=TSL.fract(L),
+  const zs=T0=>{const L=tc(TSL.log2(fp.mul(GROUND_ZOOM_TEXEL*1024/T0)),0,ZOOMCAP?GROUND_ZOOM_LCAP:GROUND_ZOOM_LMAX),lf=TSL.floor(L),t=TSL.fract(L),
       lvl=n=>w.div(TSL.exp2(n).mul(T0)).add(TSL.fract(vec2(n.mul(.37),n.mul(.71)))),u0=lvl(lf),u1=lvl(lf.add(1));
     return (name,srgb)=>mix(texture(tex(name,srgb),u0),texture(tex(name,srgb),u1),t)};
   const zG=ZOOMTEX&&zs(2.6),zD=ZOOMTEX&&zs(3.2);
@@ -171,7 +176,7 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const big=fn(vec3(w.mul(.045),0),3,2,.5).mul(.12);
   /* #132 item 3: the fine albedo and normal detail fades with distance from the eye (GROUND_FADE_NEAR..FAR m), so the 8 deg look-down
      from centre field is not carpet; the mowing check (diagonal squares, GROUND_CHECK_K) is seen from any side and survives that shot. */
-  const eyeD=positionWorld.sub(TSL.cameraPosition).length().mul(TSL.min(groundLodU,1)),fade=smoothstep(GROUND_FADE_NEAR,GROUND_FADE_FAR,eyeD).mul(ZOOMTEX?GROUND_ZOOM_FADE_MAX:GROUND_FADE_MAX);/* #1420 part 9: zoom-aware (turf.js gameGroundFade), telephoto only sharpens */
+  const eyeD=positionWorld.sub(TSL.cameraPosition).length().mul(TSL.min(groundLodU,1)),fade=smoothstep(GROUND_FADE_NEAR,GROUND_FADE_FAR,eyeD).mul(ZOOMTEX&&!ZOOMCAP?GROUND_ZOOM_FADE_MAX:GROUND_FADE_MAX);/* #1420 part 9: zoom-aware (turf.js gameGroundFade), telephoto only sharpens */
   const cu=w.x.add(w.y).div(GROUND_CHECK_M),cv=w.x.sub(w.y).div(GROUND_CHECK_M),chk=TSL.sin(cu.mul(Math.PI)).mul(TSL.sin(cv.mul(Math.PI))).sign().mul(GROUND_CHECK_K);
   /* #1420 part 10: build(colour, isGrass, tone) sets the ground's nodes; at load the field map's own colour and mask, then (ground_vary.js loaded)
      the crisp analytic layout and the part 4 variation */

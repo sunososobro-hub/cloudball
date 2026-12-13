@@ -321,12 +321,16 @@ export function tuftGround(x, z) {
 /* ---- zoom-aware tile scale on the game ground (#1420 part 12 (a)) ----
  * Pure mirror of game.js `zs` (GROUND_ZOOM_*): the grass/dirt tile (TILE_PX texels over tileM metres) is sampled at the power-of-two scale
  * that makes one texel cover `texel` screen pixels for a pixel footprint fp (metres per pixel), two neighbouring levels blended by the
- * fraction. Returns { L, lf, t, texelPx: [px per texel at lf, at lf + 1], periodPx: on-screen tile repeat at lf }. */
-export const GROUND_ZOOM = { texel: 2, lmax: 8, tilePx: 1024 };
+ * fraction. Returns { L, lf, t, texelPx: [px per texel at lf, at lf + 1], periodPx: on-screen tile repeat at lf, mag: drawn size over
+ * real size (the blend of the two levels' scales) }.
+ * #1615: the level stops at lmax 1 (game.js GROUND_ZOOM_LCAP), so nothing on the tile is drawn more than 2x its real size; past it the
+ * texel goes under a pixel and the mips average the grain away. GROUND_ZOOM_UNCAPPED = part 12 as it was (`?off=zoomcap`, GROUND_ZOOM_LMAX). */
+export const GROUND_ZOOM = { texel: 2, lmax: 1, tilePx: 1024 };
+export const GROUND_ZOOM_UNCAPPED = { texel: 2, lmax: 8, tilePx: 1024 };
 export function groundZoom(fp, tileM, Z = GROUND_ZOOM) {
   const L = Math.min(Math.max(Math.log2(fp * Z.texel * Z.tilePx / tileM), 0), Z.lmax), lf = Math.floor(L), t = L - lf;
   const texM = n => 2 ** n * tileM / Z.tilePx;
-  return { L, lf, t, texelPx: [texM(lf) / fp, texM(lf + 1) / fp], periodPx: 2 ** lf * tileM / fp };
+  return { L, lf, t, texelPx: [texM(lf) / fp, texM(lf + 1) / fp], periodPx: 2 ** lf * tileM / fp, mag: 2 ** lf * (1 - t) + 2 ** (lf + 1) * t };
 }
 /* ---- dense edge band + mound-to-plate strip (#1420 part 11) ----
  * The even scatter put 1-2 tufts per m2 on the game ground, invisible from the game cameras (owner, 12-08: 「球場還是跟之前一樣」).
