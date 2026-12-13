@@ -13,6 +13,9 @@ fall from the thigh with a gentle taper (G_LEG_SLOPE) instead of following the c
 Part 4 (#1678): the two jersey sleeves (jersey vertices whose strongest old bone group is the shoulder), around the shoulder -> elbow line (the arm hangs
 about 40 deg off vertical, so the slices are taken across that line, not across y): a straight fall from just under the shoulder cap (G_SLEEVE_SLOPE) and a
 pouch over the cuff (G_BLOUSE_H above the cuff seam), settled by the same cloth sim with ('line', shoulder, elbow) as the axis.
+Part 5 (#1678): cloth thickness at the cuffs and the collar. Their seams stay on the skin, so the cloth used to run onto the arm / neck with no
+edge. Now the first ring of free cloth vertices next to the cuff seam and the collar seam stands at least G_HEM_LIP off the old surface (along its
+normal) and the second ring half of it, after the sim: the trim strip between the seam and that ring becomes the hem's edge (a lip), no new faces.
 Usage: python3 garment_pass.py <assets folder> --from <players.b64.txt as build_players.py / pack_players.py wrote it>   (needs `pip install bpy`)"""
 import sys, json, base64, struct, numpy as np
 sys.path.insert(0, __import__('os').path.dirname(__file__))
@@ -36,6 +39,8 @@ G_KEEP_OFF = .004      # A fold's valley stays this far outside the old surface 
 G_SLEEVE_SLOPE = .02   # Sleeves: max inward run per metre along the arm
 G_SLEEVE_TOP = .04     # A sleeve's fall starts this far along the arm below its highest point (the cap stays as it was)
 G_SLEEVE_RING = .02    # Seam vertices of a sleeve this close to its far end (m) are the cuff (the armhole is at the other end)
+G_HEM_LIP = .005       # Cuff / collar: the first cloth ring off the seam stands this far off the old surface (m): G_KEEP_OFF + ~1 mm of doubled hem
+G_COLLAR_W = .12       # Collar seam: jersey / skin seam vertices above the fall's top within this half width (the neck opening; the armholes are wider)
 SLEEVE_BONES = {'L': 'shL', 'R': 'shR'}
 LEG_BONES = {'L': ('thL', 'knL'), 'R': ('thR', 'knR')}
 PIECE_BONES = ('spine', 'pelvis')   # Old 16-bone groups whose jersey vertices are the torso piece
@@ -132,6 +137,10 @@ def main(assets, src):
     border = {i for e, c in edge.items() if c == 1 for i in e} | (set(map(int, F[~jf].ravel())) & sel)
     free = np.array([i not in border for i in tors], float)
     J = H['joints']; ax = (0., J['spine'][2]); y_top = (J['shL'][1] + J['shR'][1]) / 2 - G_TOP
+    # Part 5: the collar seam = torso vertices another (non-jersey) part also uses, above the fall's top (the belt line is far below)
+    # (most of the collar band is neck-weighted jersey, outside every piece: its lip vertices are moved by the lip alone)
+    oth = np.zeros(n, bool); oth[F[~jf].ravel()] = True; Py = lo[1] + Pq[:, 1] * ps[1]; Px = lo[0] + Pq[:, 0] * ps[0]
+    hem_rings = [np.flatnonzero(jer & oth & (Py > y_top) & (np.abs(Px) < G_COLLAR_W))]
     # Part 3: the pant legs, one piece per leg (pants vertices whose strongest old bone group is the thigh or the knee)
     pan = np.zeros(n, bool)
     for st, c, nm in H['groups']:
@@ -159,8 +168,15 @@ def main(assets, src):
         sb_ = {i for e, c in sedge.items() if c == 1 for i in e} | (set(map(int, F[~jf].ravel())) & ss_); allb |= sb_
         sh, el = np.array(J['sh' + side]), np.array(J['el' + side]); u = (el - sh) / np.linalg.norm(el - sh); sfar = ((P0[sl] - sh) @ u).max()
         sfree = np.array([i not in sb_ for i in sl], float); sring = (sfree == 0) & (((P0[sl] - sh) @ u) > sfar - G_SLEEVE_RING)
-        pieces.append(('sleeve' + side, sl, sfree, ('line', sh, el), None, sring, None, None))
-    fixed = np.array(sorted(allb)); moved = np.concatenate([p[1] for p in pieces]); bump = np.concatenate([p[1] for p in pieces if not p[0].startswith('sleeve')])
+        pieces.append(('sleeve' + side, sl, sfree, ('line', sh, el), None, sring, None, None)); hem_rings.append(sl[sring])
+    fixed = np.array(sorted(allb)); nb = [set() for _ in range(n)]
+    for f in faces:
+        for a in f: nb[a].update(f)
+    lip1, lip2 = set(), set(); cloth = (set(map(int, np.concatenate([p[1] for p in pieces]))) | set(map(int, np.flatnonzero(jer & ~oth)))) - allb
+    for rg in hem_rings:
+        r1 = {j for i in rg for j in nb[int(i)] if j in cloth}; lip1 |= r1; lip2 |= {j for i in r1 for j in nb[i] if j in cloth} - r1
+    lip2 -= lip1; lip1, lip2 = np.array(sorted(lip1), int), np.array(sorted(lip2), int)
+    moved = np.unique(np.concatenate([p[1] for p in pieces] + [lip1, lip2])); bump = np.concatenate([p[1] for p in pieces if not p[0].startswith('sleeve')])
     builds = [P0] + [P0 + d * ds for d in D]; new = []
     for kind, P in zip(H['kinds'], builds):
         Ps = P.copy(); N = vnormals(P, F)
@@ -172,6 +188,9 @@ def main(assets, src):
             sim = cloth_settle(Ps, body, faces, idx, axp, ytop, None, G_SHRINK, G_SIM_MAX, True, frames=G_FRAMES, in_max=room)
             Ps[fixed] = P[fixed]
             print(kind, name, 'pattern max %.1f mm, sim max %.1f mm, moved > 5 mm: %d of %d' % (pat * 1e3, sim * 1e3, (np.linalg.norm(Ps[idx] - P[idx], axis=1) > .005).sum(), len(idx)))
+        for ix, h in ((lip1, G_HEM_LIP), (lip2, G_HEM_LIP / 2)):   # part 5: the hem lip (push-out only, along the old normal)
+            out = ((Ps[ix] - P[ix]) * N[ix]).sum(1); Ps[ix] += N[ix] * np.maximum(h - out, 0)[:, None]
+        print(kind, 'hem lip: %d + %d vertices on %d seam vertices (collar + cuffs)' % (len(lip1), len(lip2), sum(len(r) for r in hem_rings)))
         new.append(Ps)
     tors = moved; full = P0.copy(); full[tors] = new[0][tors]
     for k in range(3):   # an axis the looser jersey outgrows (the back of the jersey was the pack's z minimum) gets a new range: all of it is requantised, < 4 um
@@ -180,7 +199,7 @@ def main(assets, src):
     Pq[tors] = np.floor((full[tors] - lo) / ps + .5).astype(np.uint16); base = lo + Pq[tors] * ps; H['lo'], H['ps'] = lo.tolist(), ps.tolist()
     for d, Pk in zip(D, new[1:]):
         v = np.floor((Pk[tors] - base) / ds + .5); assert np.abs(v).max() < 32767; d[tors] = v.astype(np.int16)
-    H['garment'] = {'v': 3, 'piece': 'jersey torso + sleeves + pant legs', 'sleeveSlope': G_SLEEVE_SLOPE, 'legSlope': G_LEG_SLOPE, 'slope': G_SLOPE, 'blouse': G_BLOUSE_H, 'shrink': G_SHRINK, 'frames': G_FRAMES}
+    H['garment'] = {'v': 4, 'piece': 'jersey torso + sleeves + pant legs + hem lip', 'hemLip': G_HEM_LIP, 'sleeveSlope': G_SLEEVE_SLOPE, 'legSlope': G_LEG_SLOPE, 'slope': G_SLOPE, 'blouse': G_BLOUSE_H, 'shrink': G_SHRINK, 'frames': G_FRAMES}
     open(assets + '/players.b64.txt', 'w').write(repack(H, Pq, D, tail))
     # The torso's old fold heights belonged to the old shape, and this sim's folds are in the shape itself (in_max): its bump channel is
     # cleared (at this vertex spacing a centimetre-deep bump only shows facets); every other vertex keeps its value
