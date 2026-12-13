@@ -1384,7 +1384,7 @@ let attnM=null;import(new URL('attention.js',stHere||location.href.replace(/[^/]
    torso (a twist above the hips, the feet for the rest), after the role's reaction delay, no faster than the role turns. Runs after the poses and animate() of
    the frame, on top of the facing they left (every figure here is reset and faced again each frame, so nothing piles up). Acting = his pose holds his arms or
    his body (armsHeld / auto off: glove, throw, tag, signal, habit; noAnim is no sign, rest.js sets it on every man who stands), he is on the move, or the point is on him: his own clip wins and the turn is given back. The rail men
-   never turn their feet: head, and a twist only while the hands are off the rail. Battery, plate umpire, batter, runners, on-deck batter: their own poses.
+   never turn their feet: head, and a twist only while the hands are off the rail. Part 3 adds the battery (not in a pitch frame), the plate umpire and the on-deck batter; batter and runners keep their own poses.
    `?off=gaze` = figures as before (the crowd keeps watching); `?off=attn` = nobody watches. */
 function gazeOne(f,role,e,u,dt,jump,busy,feet,pts){if(!f.g.visible||!f.rig||!f.rig.hg){f.gz=null;f.gzx=undefined;return}
   const R=f.rig,P=f.g.position,pt=pts[role]||(pts[role]=attnM.attentionAt(e,u-attnM.ATTN_ROLE[role].delay).p);
@@ -1394,6 +1394,10 @@ function gazeOne(f,role,e,u,dt,jump,busy,feet,pts){if(!f.g.visible||!f.rig||!f.r
   R.hg.rotation.y+=sg*g.head;if(feet||!f.armsHeld)R.up.rotation.y+=sg*g.twist;f.g.rotation.y+=g.feet}
 function gazeTick(e,u,dt,jump){if(!attnM||!attnM.gazeFigure||!e||OFF.has('attn')||OFF.has('gaze'))return;const pts={},held=f=>f.armsHeld||!f.auto;
   for(const k of FIELDER_KEYS)if(k!=='P'&&k!=='C'){const f=fielders[k];gazeOne(f,'fielder',e,u,dt,jump,held(f),true,pts)}
+  if(e.k!=='P'){/* #1620 part 3: after the pitch the battery and the plate umpire watch too; during it their pitch / crouch poses win */
+    for(const k of['P','C']){const f=fielders[k];gazeOne(f,'fielder',e,u,dt,jump,held(f),true,pts)}
+    gazeOne(ump,'umpire',e,u,dt,jump,held(ump),true,pts)}
+  if(odDeck.g.visible)gazeOne(odDeck,'ondeck',e,u,dt,jump,held(odDeck),true,pts);/* the man on the circle: his walk to the plate is the speed term */
   for(const f of umpB)gazeOne(f,'umpire',e,u,dt,jump,held(f),true,pts);
   for(const f of coaches)gazeOne(f,'coach',e,u,dt,jump,held(f),true,pts);
   for(const t of railFigs)for(const f of t)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts)}
