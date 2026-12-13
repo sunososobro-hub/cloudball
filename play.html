@@ -135,6 +135,10 @@ button:focus-visible{outline:2px solid #f2c230;outline-offset:2px}
 .acts button{flex:1 1 220px;min-height:58px;font-size:18px;border-radius:99px;background:transparent;color:#f1b441;border:1.5px solid #f1b441}
 .card .go{background:#f1b441;color:#0d1512;border-color:#f1b441;font-weight:700;padding:0 22px}
 .acts button:disabled{opacity:.55}
+#introWait{display:grid;gap:18px;justify-items:center}#introWait[hidden]{display:none}#introWait p{margin:0;font-size:18px;color:#f3ead2;text-wrap:balance}
+#introWait .acts a{flex:1 1 220px;min-height:58px;display:grid;place-items:center;font-size:18px;border-radius:99px;color:#f1b441;border:1.5px solid #f1b441;text-decoration:none}
+#introWait .acts a.go{background:#f1b441;color:#0d1512}
+#intro.wait .card>:is(.acts,#introStatus,#introTeam,#landLine,#bootStall){display:none!important}body:has(#intro.wait) #warmBar{display:none!important}
 .card small{display:block;color:var(--muted);font-size:13px}
 .card .guide{color:var(--muted);text-underline-offset:3px;display:inline-block;padding:8px 6px}
 #vote{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);width:min(520px,calc(100vw - 24px));padding:12px 14px;border-color:rgba(242,194,48,.55)}
@@ -273,6 +277,7 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
       <figure class="side" id="sideB"><div class="mark"></div><figcaption></figcaption></figure>
     </div>
     <p id="introStatus" hidden></p>
+    <div id="introWait" hidden><p></p><div class="acts"></div></div>
     <p id="bootStall" hidden role="status"><span></span> <button id="bootRetry">重試</button></p>
     <div class="pick" id="introTeam" hidden><button data-t="0"></button><button data-t="1"></button><button data-t="-1">中立看球</button></div>
     <div class="acts">
@@ -311,11 +316,25 @@ import {TEAMS as LEAGUE_TEAMS} from './league/teams.js';
 const xm=/^(\d+)-(\d+)-/.exec(new URLSearchParams(location.search).get('x')||''),[teamA,teamB]=xm&&LEAGUE_TEAMS[+xm[1]]&&LEAGUE_TEAMS[+xm[2]]?[LEAGUE_TEAMS[+xm[1]],LEAGUE_TEAMS[+xm[2]]]:LEAGUE_TEAMS;
 const pick=document.getElementById('introTeam').children;pick[0].textContent=`我挺${teamA.short}`;pick[1].textContent=`我挺${teamB.short}`;
 /* Poster: away team left, home team right (same order as render/game.js). A logo that fails to load leaves a team-colour tile with the short name. */
-for(const [id,T] of [['sideA',teamA],['sideB',teamB]]){
-  const side=document.getElementById(id),mark=side.firstElementChild;side.style.setProperty('--tc',T.css);side.lastElementChild.textContent=T.name;
+const poster=(A,B)=>{for(const [id,T] of [['sideA',A],['sideB',B]]){
+  const side=document.getElementById(id),mark=side.firstElementChild;side.style.setProperty('--tc',T.css);side.lastElementChild.textContent=T.name;side.classList.remove('nologo');
   const img=new Image();img.alt=T.name;img.draggable=false;
   img.onerror=()=>{img.remove();side.classList.add('nologo');mark.textContent=T.short};
-  img.src=`assets/logos/${T.id}_512.webp`;mark.appendChild(img)}
+  img.src=`assets/logos/${T.id}_512.webp`;mark.replaceChildren(img)}};
+poster(teamA,teamB);
+/* #1632: a 熱身賽 link (t=<day>-<slot>, the 首頁 ticket's 進球場) names its own teams on the poster. A night that is not over yet gets no replay
+   (no spoiler): the card says when it opens and offers last night's replay and the demo game (league/hero_game.js entryGate, ui/entry_wait.js).
+   window.ENTRY_GATE resolves to the gate (null without t= or when season.json does not load: the replay loader does as before). */
+const tq=new URLSearchParams(location.search).get('t');
+window.ENTRY_GATE=!tq?Promise.resolve(null):(async()=>{try{
+  const [H,W,file]=await Promise.all([import('./league/hero_game.js'),import('./ui/entry_wait.js'),fetch('league/site/season.json',{signal:AbortSignal.timeout(6000)}).then(r=>r.ok?r.json():null)]);
+  const gate=H.entryGate(file,tq,new Date(Date.now()+8*3600000).toISOString().slice(0,10)),by=id=>LEAGUE_TEAMS.find(T=>T.id===id),A=by(gate.away),B=by(gate.home);
+  if(A&&B)poster(A,B);
+  const card=W.waitCard(gate);
+  if(card){const box=document.getElementById('introWait'),acts=box.lastElementChild;box.firstElementChild.textContent=card.line;
+    acts.replaceChildren(...card.links.map(l=>{const a=document.createElement('a');a.href=l.href;a.textContent=l.text;if(l.go)a.className='go';return a}));
+    box.hidden=false;document.getElementById('intro').classList.add('wait')}
+  return gate}catch(e){console.warn('entry gate off',e);return null}})();
 </script>
 <script type="module">
 /* #133: every load starts at once (they used to wait for each other); each finished stage moves the bar (BOOT.N stages counted). */
@@ -346,7 +365,7 @@ const WAIT=window.BOOTWAIT,inTime=(p,what)=>WAIT?WAIT.deadline(p,WAIT.OPTIONAL_M
 {const fid=new URLSearchParams(location.search).get('f');if(fid){B.mark('farm0');try{const r=await inTime((async()=>{const [F,list]=await Promise.all([import('./league/farm.js'),fetch('league/site/farm_games.json').then(r=>r.ok?r.json():[])]);return F.farmOpening(list,fid)})(),'farm replay');if(r.opening){window.OPENING=r.opening;window.FARM=r.rec}else{window.FARM_NOTE=`找不到這場二軍比賽的重播（${r.status}）`;console.warn('二軍重播失敗',r.status,r.reason)}}catch(e){window.FARM_NOTE=/no answer/.test(e&&e.message)?'二軍重播載入逾時，先播熱身賽':'二軍重播載入失敗';console.warn('二軍重播載入失敗',e)}B.mark('farm')}}
 /* #751: play.html?x=<away>-<home>-<awaySP>-<homeSP>-<seed> plays a 友誼賽 arranged on friendly.html, computed here with the page's own engine (league/friendly.js). Never official; silent, feed only. Failure: a note, then the frozen game as usual. */
 /* #743 part 4: play.html?t=<day>-<slot> replays a 一軍 試跑 game (league/site/trial_games.json) with the engine of its own commit. Failure: a note, then the frozen game. */
-{const tp=new URLSearchParams(location.search).get('t');if(tp){B.mark('trial0');try{const r=await inTime((async()=>{const [T,file]=await Promise.all([import('./league/trial_games.js'),fetch('league/site/trial_games.json').then(r=>r.ok?r.json():null)]);return T.trialOpening(file,tp)})(),'trial replay');if(r.opening){window.OPENING=r.opening;window.TRIAL_GAME=r.rec}else{window.FARM_NOTE=`找不到這場一軍熱身賽的重播（${r.status}）`;console.warn('一軍試跑重播失敗',r.status,r.reason)}}catch(e){window.FARM_NOTE=/no answer/.test(e&&e.message)?'一軍熱身賽重播載入逾時，先播熱身賽':'一軍熱身賽重播載入失敗';console.warn('一軍試跑重播載入失敗',e)}B.mark('trial')}}
+{const tp=new URLSearchParams(location.search).get('t'),gate=tp?await window.ENTRY_GATE:null;if(tp&&!(gate&&(gate.state==='tonight'||gate.state==='later'))){B.mark('trial0');try{const r=await inTime((async()=>{const [T,file]=await Promise.all([import('./league/trial_games.js'),fetch('league/site/trial_games.json').then(r=>r.ok?r.json():null)]);return T.trialOpening(file,tp)})(),'trial replay');if(r.opening){window.OPENING=r.opening;window.TRIAL_GAME=r.rec}else{window.FARM_NOTE=`找不到這場一軍熱身賽的重播（${r.status}）`;console.warn('一軍試跑重播失敗',r.status,r.reason)}}catch(e){window.FARM_NOTE=/no answer/.test(e&&e.message)?'一軍熱身賽重播載入逾時，先播熱身賽':'一軍熱身賽重播載入失敗';console.warn('一軍試跑重播載入失敗',e)}B.mark('trial')}}
 /* #804 part 8: `&p=<player id>` on a 二軍 (?f=) or 一軍 試跑 (?t=) replay starts it at his first plate appearance (a pitcher: his first pitch); render/pa_start.js reads the record's own rosters. Not in the game or a bad id: the replay starts at the top as usual. */
 {const pid=new URLSearchParams(location.search).get('p'),rec=window.TRIAL_GAME||window.FARM;if(pid&&rec&&window.OPENING){try{const M=await import('./render/pa_start.js');window.PA_JUMP=M.paJump(window.OPENING.game,rec.opts&&rec.opts.rosters,pid,rec.teams)}catch(e){console.warn('看他的打席 off',e)}}}
 /* Part 2: `&e=<commit>` pins the engine (jsDelivr, as #600); a bad pin or an engine that cannot be loaded gives the note and the frozen game, never a different game. */
