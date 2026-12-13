@@ -50,7 +50,7 @@ const fan = async (choice, days, leave = false) => {
   sql.prepare('UPDATE players SET created_at = created_at - ? WHERE agent_id = ?').run(days * DAY, id);
   return { k, id, days, leave };
 };
-const col = f => sql.prepare('SELECT pid, name, kind, ovr, a_con, a_stuff, player FROM players WHERE agent_id = ?').get(f.id);
+const col = f => sql.prepare(`SELECT pid, name, kind, ovr, a_con, a_stuff, player, json_extract(ratings, '$.ovr') AS born FROM players WHERE agent_id = ?`).get(f.id);
 const exportAll = async () => {
   const pages = [];
   for (let after = ''; ;) {
@@ -74,10 +74,10 @@ for (const [i, f] of SET.entries()) {
   const ovr = card.body && card.body.player && card.body.player.ovr;
   if (!Number.isInteger(ovr)) { bad(`${tag}: the card has no overall`); continue; }
   if (ovr !== card.body.player.ratings.ovr) bad(`${tag}: the card row ovr ${ovr} is not its ratings.ovr ${card.body.player.ratings.ovr}`);
-  if (ovr !== before.ovr) grown++;
+  if (ovr !== before.born) grown++;   /* against the creation number: a teammate's guild page (followGuild) may already have moved his column */
   if (card.body.player.player.place === DEFAULT_PLACE && DEFAULT_PLACE === 'second') second++;
   if (before.kind === 'pit') pits++;
-  if (f.days > CKPT_EVERY) ckpts += i % 2 ? 10 : 1; else if (ovr !== before.ovr) followed++;
+  if (f.days > CKPT_EVERY) ckpts += i % 2 ? 10 : 1; else if (ovr !== before.born) followed++;
   const now = col(f);
   if (now.ovr !== ovr) bad(`${tag}: stored overall ${now.ovr}, the card shows ${ovr} (was ${before.ovr})`);
   const sortCol = before.kind === 'pit' ? ['a_stuff', 'stuff'] : ['a_con', 'con'];
@@ -105,6 +105,34 @@ const pages = await exportAll(), members = pages.flatMap(p => p.guilds.flatMap(x
 for (const f of SET.filter(x => !x.leave)) {
   const c = col(f), card = (await call(agents.mine, { method: 'GET', k: f.k })).body.player.ovr, m = members.filter(x => x.player.name === c.name);
   if (m.length !== 1 || m[0].player.ovr !== card) bad(`${c.name}: the export carries ${JSON.stringify(m.map(x => x.player.ovr))}, the card shows ${card}`);
+}
+/* #1635 part 2: a teammate who never opens anything. Fan T (grown 20 days, nothing read since) sits in V's guild; V opens his guild page:
+ * T's row in V's member list, his stored column and the export must already be T's card number. The site is served (standings + empty line shards)
+ * so the per-member shard path is walked; one guild page read fetches no URL twice and at most 1 + GUILD_SEATS site files for the follow. */
+{
+  const V = await fan(BAT, 3), T = await fan(PIT, 0);
+  const gid = sql.prepare('SELECT guild_id FROM guild_members WHERE agent_id = ?').get(V.id).guild_id;
+  sql.prepare('UPDATE guild_members SET guild_id = ? WHERE agent_id = ?').run(gid, T.id);
+  sql.prepare('UPDATE players SET created_at = created_at - ? WHERE agent_id = ?').run(20 * DAY, T.id);
+  const before = col(T), seen = [], plain = globalThis.fetch;
+  globalThis.fetch = async u => { const s = String(u); seen.push(s);
+    return s.endsWith('/standings.json') ? Response.json({ season: 1, date: '2026-12-01' }) : s.includes('/lines/') ? Response.json({}) : new Response('', { status: 404 }); };
+  const g = await call(guild.mine, { method: 'GET', k: V.k });
+  globalThis.fetch = plain;
+  is('teammate: V guild page', g, 200);
+  const follow = seen.filter(u => u.endsWith('/standings.json') || u.includes('/lines/'));
+  if (follow.length !== new Set(follow).size) bad(`teammate: one guild page read fetched a site file twice: ${follow.join(', ')}`);
+  const seats = (await import('../league/guild_seats.js')).GUILD_SEATS;
+  if (follow.length > 1 + seats) bad(`teammate: ${follow.length} site reads for the follow, budget ${1 + seats}`);
+  if (!follow.some(u => u.includes('/lines/'))) bad('teammate: no line shard was read: the per-member 比賽經驗 path was not walked');
+  const stored = col(T), card = (await call(agents.mine, { method: 'GET', k: T.k })).body.player.ovr;
+  if (card === before.ovr) bad(`teammate: ${before.name} did not grow in 20 days: the check proves nothing`);
+  if (stored.ovr !== card) bad(`teammate: ${before.name}'s stored overall after V's guild page is ${stored.ovr}, his card shows ${card} (was ${before.ovr})`);
+  if (stored.player !== before.player) bad('teammate: V\'s guild page wrote T\'s player JSON');
+  const row = g.body && g.body.guild && g.body.guild.members.find(m => m.player && m.player.name === before.name);
+  if (!row || row.player.ovr !== card) bad(`teammate: V's member list shows ${before.name} at ${row && row.player.ovr}, his card shows ${card}`);
+  const ex = (await exportAll()).flatMap(p => p.guilds.flatMap(x => x.members)).filter(m => m.player && m.player.name === before.name);
+  if (ex.length !== 1 || ex[0].player.ovr !== card) bad(`teammate: the export carries ${JSON.stringify(ex.map(x => x.player.ovr))}, his card shows ${card}`);
 }
 if (grown < 3) bad(`only ${grown} of ${SET.length} players grew: the check proves nothing`);
 if (!second) bad('no 二軍 player in the set');
