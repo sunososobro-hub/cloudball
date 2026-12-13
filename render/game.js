@@ -1493,6 +1493,12 @@ function batterWalk(e,u){
 let DELIV=null;import(new URL('delivery.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{DELIV=M}).catch(err=>console.warn('delivery off',err));
 const delivCache=new Map(),DELIV_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='delivery'}catch(err){return false}})();
 function deliveryOf(b){if(!DELIV||!b||DELIV_OFF)return null;const h=b.throws==='L'?'L':'R',ck=DELIV.playerKey(b)+'|'+h;let d=delivCache.get(ck);if(!d){d=DELIV.deliveryFor(DELIV.playerKey(b),h);delivCache.set(ck,d)}return d}
+/* #1673 part 1: the clip's performer strides and throws ~24 deg to his glove side of the clip's own forward, so the whole delivery pointed off the
+   plate (chest 63 deg past the plate line at the release, 90 in the follow-through). render/clip_aim.js measures the clip's stride line (pivot ankle
+   at the set -> stride ankle at the release frame) and the clip is turned by that about its start spot, at the clip's own weight (in over PM_IN, out
+   over PM_OUT). Travel, landing spot and release hand are all read with the turn on. ?off=pitchaim (dev) = the clip as recorded */
+let AIM=null;import(new URL('clip_aim.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{AIM=M}).catch(err=>console.warn('clip aim off',err));
+const pmYawOf=new WeakMap(),pmYaw=c=>{if(!AIM||!c||OFF.has('pitchaim'))return 0;let y=pmYawOf.get(c);if(y===undefined){y=AIM.clipAimYaw(c,PM_START,c.release.hand==='right');pmYawOf.set(c,y)}return y};
 let pmDel=null;
 const kf=(u,K)=>{const n=K.length;if(u<=K[0][0])return K[0][1];if(u>=K[n-1][0])return K[n-1][1];let i=1;while(u>K[i][0])i++;
   const [t0,v0]=K[i-1],[t1,v1]=K[i],h=t1-t0,s=(u-t0)/h,m=j=>j<=0||j>=n-1?0:(K[j+1][1]-K[j-1][1])/(K[j+1][0]-K[j-1][0]),m0=m(i-1)*h,m1=m(i)*h,s2=s*s,s3=s2*s;
@@ -1518,12 +1524,6 @@ const pitchTipAt=(u,px,pz)=>{const P=fielders.P,sg=P.mirrored?-1:1,k=P.k||1,L=kf
    right-handed: his clip is mirrored onto the throwing side (bones R) and the figure's own mirror makes it right- or left-handed. */
 const PITCH_CLIP_URL='assets/mocap/pitch_124_01.json',PM_START=1.2,PM_KNEE=2.33,PM_KNEE_U=.6,PM_END=4.6,PM_IN=.25,PM_OUT=[2.2,2.8];
 let pitchClip=null,pitchClipP=null;const pmRel=new Map();
-/* #1673 part 1: the clip's performer strides and throws ~24 deg to his glove side of the clip's own forward, so the whole delivery pointed off the
-   plate (chest 63 deg past the plate line at the release, 90 in the follow-through). render/clip_aim.js measures the clip's stride line (pivot ankle
-   at the set -> stride ankle at the release frame) and the clip is turned by that about its start spot, at the clip's own weight (in over PM_IN, out
-   over PM_OUT). Travel, landing spot and release hand are all read with the turn on. ?off=pitchaim (dev) = the clip as recorded */
-let AIM=null;import(new URL('clip_aim.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{AIM=M}).catch(err=>console.warn('clip aim off',err));
-const pmYawOf=new WeakMap(),pmYaw=c=>{if(!AIM||!c||OFF.has('pitchaim'))return 0;let y=pmYawOf.get(c);if(y===undefined){y=AIM.clipAimYaw(c,PM_START,c.release.hand==='right');pmYawOf.set(c,y)}return y};
 /* #186 (owner 11/22 10:33: no gliding back to the rubber). After the release the pitcher finishes on the spot his stride landed on: PM_LAND
    (keyframes) or, with the clip, where the clip's hips stand at PM_END, so blending out of the clip moves nothing. Then he walks back to
    the rubber in PM_STEPS backward steps between PM_BACK[0] and PM_BACK[1] (inside the pitch frame, PK_END): one foot swings (lifted by
