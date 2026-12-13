@@ -750,7 +750,7 @@ function skinAttrs(P0, n, DG, J) {
 }
 /* players.b64.txt (base64 of players.bin): shared topology/skeleton/weights + normal positions + slim/power/heavy offsets (made by tools/pack_players.py, replaces 4 gltf files).
  * Builds can be blended: pass a string like 'slim', or weights like {slim:.3,power:.5} (relative to normal). */
-let PACK = null, CLOTH_H = null, CLOTH_M = null;
+let PACK = null, CLOTH_H = null, CLOTH_M = null, KAO_H = null, KAO_M = null;
 export async function loadPlayerAssets(base = './assets/') {
   LOGO_BASE = base;
   /* Hosting only accepts common extensions, so the binary is stored as base64 text (.b64.txt, about 800 KB) */
@@ -770,6 +770,9 @@ export async function loadPlayerAssets(base = './assets/') {
   /* #1421 part 25: the cloth sim's fold heights (optional file; missing or stale = zeros, the analytic folds stay) */
   CLOTH_M = await import('./cloth_folds.js').catch(() => null);
   CLOTH_H = CLOTH_M && CLOTH_M.decodeClothFolds(await fetch(base + 'cloth_folds.b64.txt').then(r => r.ok ? r.text() : '').catch(() => ''), n);
+  /* #1678 part 1: the uniform's baked occlusion (optional file; missing or stale = zeros = today's light) */
+  KAO_M = await import('./kit_ao.js').catch(() => null);
+  KAO_H = KAO_M && !KAO_M.KITAO_OFF ? KAO_M.decodeKitAO(await fetch(base + 'kit_ao.b64.txt').then(r => r.ok ? r.text() : '').catch(() => ''), n) : null;
   RAW = { H, P0, SI, SW, WQ, D: Dl, IX, base };
   makePack(H, P0, Dk, SI, SW, Wq, IX, UVJ);
   if (!skinWatch) skinWatch = setInterval(skinTick, SKIN_POLL_MS);
@@ -859,8 +862,9 @@ function realAsset(build, head = 0) {
   /* Topology, weights and index are the same for every build/head: share the attribute objects so the GPU keeps one copy */
   PACK.att = PACK.att || { si: new THREE.Uint16BufferAttribute(SI, 4), sw: new THREE.BufferAttribute(SW, 4), ix: new THREE.BufferAttribute(IX, 1),
     uv: PACK.uv && new THREE.BufferAttribute(PACK.uv, 2), sk: PACK.sk && new THREE.BufferAttribute(PACK.sk, 2),
-    cf: new THREE.BufferAttribute((CLOTH_H && PACK.hs ? growCopies(CLOTH_H, 1, PACK.hs.orig, PACK.hs.n0) : CLOTH_H && CLOTH_M.growClothFolds(CLOTH_H, PACK.seam, PACK.n0)) || new Float32Array(H.n), 1) };
-  geo.setAttribute('skinIndex', PACK.att.si); geo.setAttribute('skinWeight', PACK.att.sw); geo.setAttribute('clothFold', PACK.att.cf);   /* render/cloth_folds.js CLOTH_FOLD_ATTR */
+    cf: new THREE.BufferAttribute((CLOTH_H && PACK.hs ? growCopies(CLOTH_H, 1, PACK.hs.orig, PACK.hs.n0) : CLOTH_H && CLOTH_M.growClothFolds(CLOTH_H, PACK.seam, PACK.n0)) || new Float32Array(H.n), 1),
+    ko: new THREE.BufferAttribute((KAO_H && PACK.hs ? growCopies(KAO_H, 1, PACK.hs.orig, PACK.hs.n0) : KAO_H && CLOTH_M && CLOTH_M.growClothFolds(KAO_H, PACK.seam, PACK.n0)) || new Float32Array(H.n), 1) };   /* render/kit_ao.js KIT_AO_ATTR: copies take their source's value, like cf */
+  geo.setAttribute('skinIndex', PACK.att.si); geo.setAttribute('skinWeight', PACK.att.sw); geo.setAttribute('clothFold', PACK.att.cf); geo.setAttribute('kitOcc', PACK.att.ko);   /* render/cloth_folds.js CLOTH_FOLD_ATTR */
   if (PACK.att.uv) { geo.setAttribute('uv', PACK.att.uv); geo.setAttribute('skinAttr', PACK.att.sk) }
   geo.setIndex(PACK.att.ix);
   const FC = faceColors(P, look, eye, hair, faceParamsOf(roll).eye); if (PACK.hs) { const { orig, n0 } = PACK.hs; for (let e = 0; e < orig.length; e++) FC.copyWithin((n0 + e) * 4, orig[e] * 4, orig[e] * 4 + 4) }   /* hair copies keep the paint their vertex had */
@@ -1360,6 +1364,7 @@ function makeRealPlayer(opts, A) {
   const skinHair = m => pairMat(m, hair, skinHairOn, HAIR_CH);   /* #1465 D1(b) step 5: plain skin + hair in one draw (skin vertices are 0 in HAIR_CH, so an unsplit pack draws skin as before) */
   const mesh = new THREE.SkinnedMesh(A.geo, kit ? [pairMat(kit.jersey, kit.pants, jerseyPantsOn, 3), kit.pants, sk ? skin : skinHair(skin), soleJoin(pairMat(dark, kit.belt, slotPairOn, 1)), kit.sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(kit.trim, kit.sock), kit.belt, soleMaterial()]
     : [pairMat(jersey, pants, jerseyPantsOn, 3), pants, sk ? skin : skinHair(skin), soleJoin(dark), sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(jersey, sock), dark, soleMaterial()]);
+  if (FOLDS && FOLDS.applyKitAO && kit && KAO_H) for (const m of new Set([kit.jersey, kit.pants, mesh.material[0]])) FOLDS.applyKitAO(m);   /* #1678 part 1 */
   if (FOLDS && kit && J && J.knL && J.shL && J.elL) { FOLDS.applyFolds(kit.jersey, 'jersey', J); FOLDS.applyFolds(kit.pants, 'pants', J); const jp = mesh.material[0]; if (jp !== kit.jersey) FOLDS.applyFolds(jp, 'jersey+pants', J, slotSel(3)) }   /* #1421 part 16 */
   bodyVertexColors(mesh.material);
   mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh); cullBody(mesh, bones);
