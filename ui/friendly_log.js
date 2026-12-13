@@ -13,7 +13,7 @@
  *   cardOf(entry, result, o) the card's texts { title, score, verdict, line, pick, gain, turns }. o = { today, left }: today = dayKey now,
  *                            left = counted games left today as the server says (null = not known: then the entry's own of - n, same day only)
  *   rowText(entry, result)   one line of an older game
- *   resultCard(doc, card, href) / logList(doc, rows)   the DOM: div.fr-card, ul.fr-log (rows = [{ text, href }]) */
+ *   resultCard(doc, card, href) / logList(doc, rows)   the DOM: div.fr-card, ul.fr-log (rows = [{ text, href }]); href null = no 看重播 (play.html at 終, #1634 part 4) */
 export const LOG_KEY = 'cloudball.friendlyLog.';
 export const LOG_KEEP = 5;
 const HREF_RE = /^play\.html\?[A-Za-z0-9_.~:%&=,+-]{1,1500}$/;   /* as ui/roll_clip.js: only a play.html link is ever stored or linked */
@@ -77,7 +77,7 @@ export function resultCard(doc, card, href) {
   const el = make(doc), box = el('div', 'fr-card'), score = el('p', 'fr-score');
   box.setAttribute('role', 'group'); box.setAttribute('aria-label', '上一場友誼賽的結果');
   score.append(el('span', 'fr-num', card.score), el('span', 'fr-verdict', card.verdict));
-  box.append(el('p', 'fr-title', card.title), score, ...[card.line, card.pick, card.gain, card.turns].filter(Boolean).map(t => el('p', 'left', t)), replay(el, href));
+  box.append(el('p', 'fr-title', card.title), score, ...[card.line, card.pick, card.gain, card.turns].filter(Boolean).map(t => el('p', 'left', t)), ...(href ? [replay(el, href)] : []));
   return box;
 }
 
