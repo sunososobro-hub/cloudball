@@ -910,15 +910,18 @@ function figure(m,pm=pants,glove=false,o={}){
 /* #1670 part 2 (render/stand.js): every figure made by figure() stands on the drawn mound. The poses keep y 0; the mound height under
    each one is added just before the draw and taken off right after. The surface is props/mound.js moundY while that mesh is drawn (max),
    else 0 (the lower tiers paint the mound flat). The ball rolls over it. `?off=stand` = everyone at y 0 as before. */
-const ALL_FIGS=[],STAND_LOOK_MS=1000,STAND_CULL=3.3;let STAND=null,standY=null,standG=null,standLook=0,unStand=null,standC=[0,-18.4];
+const ALL_FIGS=[],STAND_LOOK_MS=1000,STAND_CULL=3.3;let STAND=null,standY=null,standReg=null,standG=null,standLook=0,unStand=null,standC=[0,-18.4],moundLite=null,standMaxReq=false;
 const STAND_BASE=document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/');let standReq=OFF.has('stand');
-function standLoad(){standReq=true;/* max only, like the props: the lower tiers draw no mound mesh and fetch nothing */
-  import(new URL('stand.js',STAND_BASE).href).then(M=>{STAND=M;return import(new URL('props/mound.js',STAND_BASE).href)}).then(M=>{standY=M.moundY;standC=M.MOUND.C}).catch(err=>console.warn('stand off',err))}
+/* #1670 part 4: every tier. stand.js and mound_shape.js are small and pure, fetched at once; props/mound.js (three.js, the max mound) only once max is on. */
+function standLoad(){standReq=true;
+  import(new URL('stand.js',STAND_BASE).href).then(M=>{STAND=M;return import(new URL('mound_shape.js',STAND_BASE).href)}).then(S=>{standReg=S.regMoundY;standC=S.MOUND_REG.C}).catch(err=>console.warn('stand off',err))}
+function standMaxLoad(){standMaxReq=true;import(new URL('props/mound.js',STAND_BASE).href).then(M=>{standY=M.moundY}).catch(err=>console.warn('stand max mound off',err))}
 const standShown=o=>{for(;o;o=o.parent)if(!o.visible)return false;return true};
-function standSurf(x,z){if(!standY||!standG||Math.hypot(x-standC[0],z-standC[1])>STAND_CULL)return 0;return standY(x,z)}
-function standOn(now){if(unStand)unStand();/* a frame that threw before its draw: take its lift off first */if(!standReq&&gfxMax)standLoad();if(!STAND||!standY)return;
-  if(!standG&&now-standLook>STAND_LOOK_MS){standLook=now;standG=scene.getObjectByName('mound')||null}
-  if(standG&&!standShown(standG))return;
+/* the surface is whichever mound mesh is drawn: the max one (moundY, with its trench and digs) or the cheap one (regMoundY); none drawn = 0 */
+function standSurf(x,z){if(Math.hypot(x-standC[0],z-standC[1])>STAND_CULL)return 0;
+  if(standG&&standY&&standShown(standG))return standY(x,z);if(moundLite&&standReg&&standShown(moundLite))return standReg(x,z);return 0}
+function standOn(now){if(unStand)unStand();/* a frame that threw before its draw: take its lift off first */if(!standReq)standLoad();if(gfxMax&&!standMaxReq&&!OFF.has('stand'))standMaxLoad();if(!STAND||!standReg)return;
+  if(!standG&&gfxMax&&now-standLook>STAND_LOOK_MS){standLook=now;standG=scene.getObjectByName('mound')||null}
   const undo=STAND.liftFigures(ALL_FIGS,standSurf,scene);let bl=0;
   if(ball.visible){bl=STAND.ballFloor(ball.position.y,ball.position.x,ball.position.z,BALL_R*ball.scale.y,standSurf);ball.position.y+=bl}
   unStand=()=>{undo();ball.position.y-=bl;unStand=null}}
@@ -1725,6 +1728,10 @@ import(new URL('dugout_lite.js',document.currentScript&&document.currentScript.s
   let key='';const paint=()=>{const k=[0,1].map(t=>tm(t).color).join();if(k===key)return;key=k;
     pads.forEach((pd,t)=>{const [dx,dz]=dugout(t);pd.geometry.dispose();pd.geometry=geo(M.liteDugout(dx,dz,{pad:tm(t).color}).parts.filter(p=>p.pad))})};
   paint();const was=parkHook;parkHook=()=>{if(was)was();paint()}}).catch(err=>console.warn('lite dugouts off',err));
+/* #1670 part 4 (render/mound_lite.js): the cheap regulation mound every tier draws (one Lambert mesh, clay colour of the painted map); props/mound.js hides it while max draws its own (named old:mound). Everyone stands on it (stand.js). */
+import(new URL('mound_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const D=M.liteMound(),g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(D.pos,3));g.setIndex(new THREE.BufferAttribute(D.idx,1));g.computeVertexNormals();
+  const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:M.LITE_MOUND.COLOR}));m.name='old:mound';m.receiveShadow=true;m.visible=!gfxMax;scene.add(m);moundLite=m}).catch(err=>console.warn('lite mound off',err));
 /* #392: the cheap on-deck circles every tier draws (a mat disc and a trim-colour ring each, 4 meshes, no textures); props/index.js hides them while max shows the polished ones (named old:ondeck). applyPark recolours the rings. */
 var deckRings=[];
 import(new URL('ondeck_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const trim=(PARKS[parkCur&&parkCur.id]||PARK_DEFAULT).trim;for(const side of [-1,1])for(const p of M.liteOnDeck(side)){
