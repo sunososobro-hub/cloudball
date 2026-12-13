@@ -67,7 +67,12 @@ const checks = readdirSync(path.join(ROOT, 'tests')).filter(f => f.endsWith('.ch
  * measure wall time against a budget, so they run one at a time after the others (a busy core must not make them slow). */
 const JOBS = Math.max(1, Math.floor(Number(process.env.CHECK_JOBS)) || availableParallelism());
 const ALONE = new Set(['tests/baseball9.check.mjs', 'tests/bootwait.check.mjs', 'tests/odds.check.mjs', 'tests/warmhold.check.mjs']);
-const SLOWEST_SHOWN = 8;
+const SLOWEST_SHOWN = 16;
+/* #1705 part 3: the longest checks start first (longest-first scheduling), so the pool does not end with one core still
+ * running a 250 s check while the others idle. Order = slowest first, from ci run 49132182221 (4 cores, sorted queue:
+ * 876 s in this step, pinchhit 253 s, pinchrun 181 s, eject_batter 172 s, defsub 167 s, eject 146 s, benchclear 124 s,
+ * agent_engine 121 s, agent_pitch 115 s). Only the start order changes; every check still runs and output stays sorted. */
+const SLOW_FIRST = ['pinchhit', 'pinchrun', 'eject_batter', 'defsub', 'eject', 'benchclear', 'agent_engine', 'agent_pitch'].map(n => `tests/${n}.check.mjs`);
 const runCheck = check => new Promise(done => {
   const t0 = Date.now(), out = [], err = [], end = (status, signal) => done({ check, status, signal, ms: Date.now() - t0, out: Buffer.concat(out), err: Buffer.concat(err) });
   const child = spawn(process.execPath, [path.join(ROOT, check)], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -78,12 +83,13 @@ const runCheck = check => new Promise(done => {
 const results = new Map(); let shown = 0;
 const show = list => { while (shown < list.length && results.has(list[shown])) { const r = results.get(list[shown++]); process.stdout.write(r.out); process.stderr.write(r.err); } };
 const pooled = checks.filter(c => !ALONE.has(c)), alone = checks.filter(c => ALONE.has(c)), order = [...pooled, ...alone], tAll = Date.now();
+const startOrder = [...SLOW_FIRST.filter(c => pooled.includes(c)), ...pooled.filter(c => !SLOW_FIRST.includes(c))];
 { let next = 0;
-  const worker = async () => { while (next < pooled.length) { const r = await runCheck(pooled[next++]); results.set(r.check, r); show(order); } };
+  const worker = async () => { while (next < startOrder.length) { const r = await runCheck(startOrder[next++]); results.set(r.check, r); show(order); } };
   await Promise.all(Array.from({ length: Math.min(JOBS, pooled.length) }, worker)); }
 for (const check of alone) { const r = await runCheck(check); results.set(r.check, r); show(order); }
 for (const check of checks) { const r = results.get(check); if (!r) problems.push(`${check} did not run`); else if (r.status !== 0) problems.push(`${check} failed (exit ${r.status === null ? 'killed by ' + r.signal : r.status})`); }
-console.log(`${checks.length} child checks, ${JOBS} at a time (${alone.length} alone), ${((Date.now() - tAll) / 1000).toFixed(0)} s; slowest: ${[...results.values()].sort((a, b) => b.ms - a.ms).slice(0, SLOWEST_SHOWN).map(r => `${path.basename(r.check, '.check.mjs')} ${(r.ms / 1000).toFixed(0)} s`).join(', ')}`);
+console.log(`${checks.length} child checks, ${JOBS} at a time (${alone.length} alone), ${((Date.now() - tAll) / 1000).toFixed(0)} s; slowest: ${[...results.values()].sort((a, b) => b.ms - a.ms).slice(0, SLOWEST_SHOWN).map(r => `${path.basename(r.check, '.check.mjs')} ${(r.ms / 1000).toFixed(0)} s`).join(', ')}; alone: ${alone.map(c => `${path.basename(c, '.check.mjs')} ${((results.get(c)?.ms ?? 0) / 1000).toFixed(0)} s`).join(', ')}`);
 
 console.log(`${seen.size} files reachable from the page checked`);
 if (problems.length) { console.error(`FAILED: ${problems.length} problem(s)`); for (const p of problems) console.error('  ' + p); process.exit(1); }
