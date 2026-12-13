@@ -4,11 +4,12 @@
  *   Output: one line per rule `name PASS|FAIL pass <n> fail <n>`, then `total: <pass> pass / <fail> fail / <total> rules`.
  *   REPORT-ONLY: a failing rule prints, it does not fail CI. A rule turns blocking (`blocking: true`) once its baseline is clean.
  *   HARD CAP: REALISM_MAX_RULES measured rules (owner: this must not grow into a pipeline). To add one see tests/realism/HANDOFF.md.
+ * Part 2: walk_on_off = the walks of a pitching change, a mound visit and a pinch runner (visit.js, chgwalk.js, subjog.js).
  * Measured here is what a pure module draws today. A fly ball in the air is still drawn inside game.js (`flyPath`), so its frames are
  * not sampled until #1621 (d2) moves the ball path into a module.
  * tests/realism_measured.check.mjs imports this file (static.mjs runs it). Usage: node tests/realism/measured.mjs */
 import { readFileSync } from 'node:fs';
-import { simGame, BASE_PATH } from '../../engine/index.js';
+import { simGame, BASE_PATH, BASES, leadAt, fielderStart } from '../../engine/index.js';
 import { parseRecording } from '../../league/recording.js';
 import { gbPlan, gbPath, gbGlove, GB_GROUND_Y } from '../../render/gb_path.js';
 import { rollPlan, rollAt, ROLL_Y, ROLL_G, ROLL_VIN_MAX } from '../../render/roll.js';
@@ -16,6 +17,9 @@ import { grdPlan, grdAt } from '../../render/grd_path.js';
 import { dropPlan, dropAt } from '../../render/iffdrop.js';
 import { onDirt } from '../../render/dust.js';
 import { seatCrowd } from '../../render/park_looks/crowd_seats.js';
+import { visitPlan, visitAt } from '../../render/visit.js';
+import { oldAt, newAt, bullpenGate, bullpenExit } from '../../render/chgwalk.js';
+import { prJog } from '../../render/subjog.js';
 
 export const REALISM_MAX_RULES = 10;
 export const STUDIO_SEEDS = 40;          /* render/game.js STUDIO_SEEDS: the action studio's seed bank */
@@ -30,6 +34,10 @@ export const FAN_FACE_DEG = 30;          /* a seated fan reads as watching a poi
 export const FAN_SHARE_MIN = .9;         /* share of (fan, moment) pairs that must be watching the live ball */
 export const FAN_STEP = 16;              /* every 16th seat is measured */
 export const FAN_HZ = 10;                /* moments per second of live ball the fans are measured at */
+export const DUGOUT = [26, -6];          /* game.js dugout(team): [+-INTRO_X, INTRO_Z], team 0 on +x; where a man is in or out of sight */
+export const WALK_DOOR_M = 1.5;          /* a man may appear or be gone only within this of a door (dugout point, bullpen gate): the walks keep a lane up to 1 m beside the door line */
+export const WALK_POST_M = .05;          /* m: "on his spot" (rubber, lead spot), where the frames before / after draw him */
+export const WALK_SPEED_MAX = 9.5;       /* m/s; nobody coming on or going off outruns a sprinter (same source as RUNNER_SPEED_MAX) */
 
 /* name: printed; unit: what one sample is; min: share of passing samples the rule needs (1 = every sample); blocking: fails CI when true */
 export const MEASURED = [
@@ -39,6 +47,7 @@ export const MEASURED = [
   { name: 'fielder_speed', unit: 'runs', min: 1, blocking: false },         /* start -> catch spot never faster than FIELDER_SPEED_MAX */
   { name: 'runner_speed', unit: 'legs', min: 1, blocking: false },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
   { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: false },   /* locked game: fans facing the live ball */
+  { name: 'walk_on_off', unit: 'walks', min: 1, blocking: false },          /* every man coming on / going off walks door <-> spot, no pop-in */
 ];
 
 const tally = new Map(MEASURED.map(r => [r.name, { pass: 0, fail: 0, worst: '' }]));
@@ -58,9 +67,48 @@ export function drawnBall(e) {
   return { t0: gb ? 0 : T, t1: Math.max(PL.catchT, T), at: t => t < T ? gbPath(HIT0, land, T, t, false, P) : hit ? rollAt(R, land, end, t - T) : gbGlove(land, PL.stand, T, PL.catchT, t) };
 }
 
+/* Owner rule 2026-11-21 「任何人都要有進有出」. The walks the pure modules draw in a pitching-change (CHG), mound-visit (VIS) or pinch-run
+ * (SUB with `base`) frame, as game.js calls them: [{ who, at(u) -> [x, z] | null (not drawn), door, post, from, to }]. `from` / `to` say
+ * where he has to be when the frame starts / ends: 'post' = on his spot (the frames around draw him there), 'door' = out of sight. */
+export function drawnWalks(e) {
+  const dug = t => [(t === 0 ? 1 : -1) * DUGOUT[0], DUGOUT[1]], xz = p => p && [p[0], p[1]], W = [];
+  if (e.k === 'CHG' || e.k === 'VIS') {
+    const d = dug(e.def !== undefined ? e.def : 1 - e.s0.half), m = fielderStart('P', e.s0.b, e.s0.outs), V = visitPlan(d, m, e.d);
+    if (V) W.push({ who: 'manager', door: d, post: null, from: 'door', to: 'door', at: u => { const a = visitAt(V, u); return a.visible ? [a.x, a.z] : null; } });
+    if (e.k === 'CHG') {
+      const gate = bullpenGate(d), exit = bullpenExit(d);
+      W.push({ who: 'old pitcher', door: d, post: m, from: 'post', to: 'door', at: u => xz(oldAt(m, d, u, e.d)) });
+      W.push({ who: 'reliever', door: gate, post: m, from: 'door', to: 'post', at: u => xz(newAt(m, gate, u, exit)) });
+    }
+  }
+  if (e.k === 'SUB' && e.base >= 1 && e.base <= 3) {
+    const [bx, bz] = BASES[e.base], [nx, nz] = BASES[e.base + 1], L = Math.hypot(nx - bx, nz - bz), ld = leadAt(0);
+    const spot = [bx + (nx - bx) / L * ld, bz + (nz - bz) / L * ld], d = dug(e.s0.half), J = u => prJog(spot, d, u, e.d, [-bx, -bz]);
+    W.push({ who: 'replaced runner', door: d, post: spot, from: 'post', to: 'door', at: u => xz(J(u).out) });
+    W.push({ who: 'pinch runner', door: d, post: spot, from: 'door', to: 'post', at: u => xz(J(u).in) });
+  }
+  return W;
+}
+/* null when the walk is whole, else what is wrong with it: sampled at FPS over the frame [0, d], both ends included */
+export function walkFault(w, d) {
+  const near = (p, q, r) => !!q && Math.hypot(p[0] - q[0], p[1] - q[1]) <= r, n = Math.ceil(d * FPS), xy = p => `(${p[0].toFixed(1)}, ${p[1].toFixed(1)})`;
+  const end = (p, need, when) => need === 'post' ? (p && near(p, w.post, WALK_POST_M) ? null : `${p ? 'at ' + xy(p) : 'not drawn'} ${when}, not on his spot`)
+    : (!p || near(p, w.door, WALK_DOOR_M) ? null : `still out at ${xy(p)} ${when}`);
+  let prev = null, pu = 0;
+  for (let i = 0; i <= n; i++) {
+    const u = Math.min(d, i / FPS), p = w.at(u);
+    if (i === 0) { const f = end(p, w.from, 'when the frame starts'); if (f) return f; }
+    else if (!prev !== !p && !near(p || prev, w.door, WALK_DOOR_M)) return `${p ? 'appears' : 'vanishes'} at ${xy(p || prev)}, ${u.toFixed(2)} s in`;
+    else if (p && prev && Math.hypot(p[0] - prev[0], p[1] - prev[1]) > WALK_SPEED_MAX * (u - pu) + 1e-9) return `jumps ${Math.hypot(p[0] - prev[0], p[1] - prev[1]).toFixed(2)} m in one frame, ${u.toFixed(2)} s in`;
+    prev = p; pu = u;
+  }
+  return end(prev, w.to, 'when the frame ends');
+}
+
 const fans = seatCrowd(), DEG = 180 / Math.PI;
 function measure(ev, tag, withFans) {
   for (const e of ev) {
+    for (const w of drawnWalks(e)) { const f = walkFault(w, e.d); mark('walk_on_off', !f, () => `${tag} t ${Number(e.t).toFixed(1)} ${e.k} (${e.d} s) ${w.who}: ${f}`); }
     if (e.k !== 'P' || e.r !== 'inplay' || !e.play || !e.plan) continue;
     const p = e.play, PL = e.plan, at = () => `${tag} t ${Number(e.t).toFixed(1)} ${p.type} ${p.res}`, B = drawnBall(e);
     if (B) {
