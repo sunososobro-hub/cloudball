@@ -150,6 +150,7 @@ import(new URL('park_looks/turf.js',document.currentScript&&document.currentScri
    the far interest is the real-scale layers (ground_vary.js, ground_relief.js, props/field.js). The tile repeat is back on screen there, so
    the #132 fade is the full GROUND_FADE_MAX again. `?off=zoomcap` = the uncapped part 12 ground (levels to GROUND_ZOOM_LMAX, lighter fade). */
 const GROUND_ZOOM_TEXEL=2,GROUND_ZOOM_LMAX=8,GROUND_ZOOM_LCAP=1,GROUND_ZOOM_FADE_MAX=.4,ZOOMTEX=!OFF.has('zoomtex'),ZOOMCAP=!OFF.has('zoomcap');
+const MAP_GRASS_LO=.01,MAP_GRASS_HI=.05;/* #1618: grass mask from the field map, linear green minus red. The darker paint's grass is .06-.12 (the old one .10-.19, mask .02-.12), dirt and chalk stay <= 0 */
 const {DIRT_RGB}=window.FIELDTEX;/* #563 part 7: the field map is drawn by render/field_tex.js (shared with the 九宮格 3D field) */
 function fieldTex(){
   const {c,g,X,Y,S}=window.FIELDTEX.drawFieldTex(document);
@@ -167,7 +168,7 @@ const groundLodU=TSL.uniform(1);let groundN=null;
 let GREL=null;/* #1566: {M: park_looks/ground_relief.js, dirt, cast: pbr.js relief maps} once loaded (groundReliefReady) */
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {texture,positionWorld,mx_fractal_noise_float:fn,vec2,vec3,float,clamp:tc,mix,smoothstep,uv,dot,normalMap}=TSL;
   const map=fieldTex(),m=new THREE.MeshStandardNodeMaterial({roughness:.95,metalness:0});const base=texture(map,uv()),w=positionWorld.xz;
-  const isGrassMap=smoothstep(.02,.12,base.g.sub(base.r));/* Field map: more green than red = grass */
+  const isGrassMap=smoothstep(MAP_GRASS_LO,MAP_GRASS_HI,base.g.sub(base.r));/* Field map: more green than red = grass */
   const LUM=vec3(.2126,.7152,.0722),GR_MEAN=.118,DR_MEAN=.147;/* Mean texture luminance (linear) */
   /* Sample at two scales to reduce visible tiling */
   const gUV=w.div(2.6),gUV2=w.div(9.1).add(vec2(.37,.71)),dUV=w.div(3.2),dUV2=w.div(11.3).add(vec2(.13,.52));
@@ -461,6 +462,7 @@ function updateBugs(t){const {pos,seed}=bugs;for(let i=0;i<seed.length;i++){cons
   bugs.pts.geometry.attributes.position.needsUpdate=true;if(skyCur.motes&&gfxMax)updateMotes(t)}/* motes ride the bugs' call: tiers 0-1 only (envOn) */
 /* Close-up grass blades: blades only where the camera looks (closer than BLADE_SHOW m), placed by a world-grid hash so they do not jitter as the camera moves. Grass areas of the field map only */
 const BLADE_N=16000,BLADE_R=6,BLADE_SHOW=15,BLADE_CELL=.08,BLADE_SNAP=1;
+const BLADE_TONE=(()=>{const a=new THREE.Color(0x317a36),b=new THREE.Color(OFF.has('claytone')?0x317a36:0x276211);return[b.r/a.r,b.g/a.g,b.b/a.b]})();/* #1618: the close-up blades take the grass tone too: new stripe paint over the old (= turf.js CLAY_TONE.grass); `?off=claytone` = 1 */
 const blades=(()=>{const geo=new THREE.BufferGeometry(),w=.006;geo.setAttribute('position',new THREE.Float32BufferAttribute([-w,0,0,w,0,0,0,1,.15,w,0,0,-w,0,0,0,1,.15],3));geo.setAttribute('normal',new THREE.Float32BufferAttribute([0,1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,1,0],3));/* Two faces, both normals pointing up (with DoubleSide the back normal flips down and goes black) *//* Normals point up: lit like the ground, so individual blades do not turn black */
   const m=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.85});
   const im=new THREE.InstancedMesh(geo,m,BLADE_N);im.count=0;im.frustumCulled=false;im.receiveShadow=true;im.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(BLADE_N*3),3);scene.add(im);return{im,key:''}})();
@@ -475,13 +477,13 @@ function updateBlades(){const cp=camera.getWorldPosition(_cw),dir=camera.getWorl
     const x=(i+hash2(i,j,k))*BLADE_CELL,z=(j+hash2(j,i,k+7))*BLADE_CELL,d=Math.hypot(x-cx*BLADE_SNAP,z-cz*BLADE_SNAP);if(d>BLADE_R||!isGrassAt(x,z))continue;
     const fade=1-sat01((d-BLADE_R*.5)/(BLADE_R*.5)),hgt=(.02+hash2(i,j,k+3)*.03)*fade;if(hgt<.006)continue;
     _be.set((hash2(i,j,k+5)-.5)*.7,hash2(i,j,k+9)*6.28,(hash2(i,j,k+11)-.5)*.5);_bqq.setFromEuler(_be);_bs.set(.6+hash2(j,i,k)*.6,hgt,1);_bp.set(x,0,z);
-    im.setMatrixAt(n,_bm.compose(_bp,_bqq,_bs));const v=.8+hash2(i,j,k+13)*.45;im.setColorAt(n,_bc.setRGB(.085*v,.26*v,.055*v));n++}
+    im.setMatrixAt(n,_bm.compose(_bp,_bqq,_bs));const v=.8+hash2(i,j,k+13)*.45;im.setColorAt(n,_bc.setRGB(.085*v*BLADE_TONE[0],.26*v*BLADE_TONE[1],.055*v*BLADE_TONE[2]));n++}
   im.count=n;im.instanceMatrix.needsUpdate=true;im.instanceColor.needsUpdate=true}
 /* #1420 part 6: real grass on the game ground (render/park_looks/turf_mesh.js, the look B1 tufts): near + far instanced tuft layers on the
    field map's grass, count by tier (turf.js gameTurf, part 11: plus the dense edge band and mound-to-plate strip; tiers 0-1 draw, lower none). While they draw, the close-up blades
    above stay hidden. Zoom-aware (uLod = lodDist(1, fov)), so the centre-field pitch camera sees mound-to-plate grass as near grass.
-   Root/tip colour from the field map's grass stripe (#317a36); part 7: the park's turf uniforms (turfU, applyTurf) recolour them too, and warmUp compiles them. `?off=grass` (dev) = today's ground. */
-const REAL_GRASS_SRGB=0x317a36,IS_MOBILE_TURF=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches;let realGrass=null;
+   Root/tip colour from the field map's grass stripe (turf.js FIELD_COL.stripe[0]); part 7: the park's turf uniforms (turfU, applyTurf) recolour them too, and warmUp compiles them. `?off=grass` (dev) = today's ground. */
+const CLAYTONE=!OFF.has('claytone'),REAL_GRASS_SRGB=CLAYTONE?0x276211:0x317a36,/* #1618: = turf.js FIELD_COL.stripe[0] (FIELD_COL_WAS with ?off=claytone) */IS_MOBILE_TURF=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches;let realGrass=null;
 const REAL_GRASS_WAIT_MS=3000;/* part 7: warmUp waits at most this long for the tuft module before it compiles without them */
 const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_looks/turf_mesh.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
   const g=new THREE.Color(REAL_GRASS_SRGB).toArray(),G=M.realTurf({phone:IS_MOBILE_TURF,grass:g,gain:turfU.grass,even:turfU.even});G.group.visible=false;scene.add(G.group);realGrass={M,G,n:-1}}).catch(err=>console.warn('real grass off',err));
@@ -495,7 +497,7 @@ const groundReliefReady=OFF.has('relief')?Promise.resolve():Promise.all(['park_l
   GREL={M,dirt:P.reliefMaps('dirt'),cast:P.reliefMaps('cast')};if(groundN)groundN.again();
   const S=M.standRelief(TSL,{maps:GREL.cast});standMat.normalNode=S.normal;standMat.roughnessNode=S.rough(standMat.roughnessNode);standMat.needsUpdate=true}).catch(err=>console.warn('ground relief off',err));
 const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
-  if(!groundN)return;const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb,!OFF.has('lip')),isG=F?F.isGrass:TSL.smoothstep(.02,.12,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
+  if(!groundN)return;M.fieldPaint(!CLAYTONE);/* #1618: ?off=claytone = the paint before it */const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb,!OFF.has('lip')),isG=F?F.isGrass:TSL.smoothstep(MAP_GRASS_LO,MAP_GRASS_HI,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
   build(F?F.rgb:base.rgb,isG,TSL.mix(v.dirt,v.grass,isG),F&&F.tilt);m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
 function updateRealGrass(){if(!realGrass)return false;const {M,G}=realGrass,c=M.gameTurf(gfxTier,IS_MOBILE_TURF),k=typeof gCounts==='number'?gCounts:1;/* #1465 part 2: the frame guard's count dial */for(const j in c)c[j]=Math.round(c[j]*k);const n=c.near+c.far+c.edge;/* part 11: edge band + hero zone (turf.js GAME_TURF) */
   if(n!==realGrass.n){realGrass.n=n;G.set(c.near,c.far,c.edge);G.group.visible=n>0}if(n<=0)return false;G.uLod.value=M.lodDist(1,camera.fov);return true}

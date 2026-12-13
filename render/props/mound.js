@@ -36,7 +36,7 @@ export const MOUND={C:[0,-18.4],R:2.74,/* the old painted circle: centre (x, z),
     the clay where his feet go (rubber, push-off, stride, the walk back) is worn down to this; the crown stands round it */
   RIM:[.012,.16],RIM_DRY:.18,/* round 2: kicked-out loose clay piled round the push-off trench and the landing pit: height, ring width; it is drier (lighter) */
   FOOT_DARK:.1,EDGE_FADE:.35,/* round 2: the worn foot channel is a little darker; the clay colour fades to the ground's over this many metres inside the edge */
-  MAP:[-130,-150,260,190],MAP_DIRT:[.612,.42,.259],/* round 2: the field map in game.js (x0, z0, width, depth: uv u=(x-x0)/w, v=(z0+d-z)/d) and its painted dirt #9c6b42 */MAP_R:2.55,/* the map is read no farther out than this (its painted circle is 2.7 m): the ragged edge is clay, never the grass round it */
+  MAP:[-130,-150,260,190],MAP_DIRT:[.510,.361,.208],/* round 2: the field map in game.js (x0, z0, width, depth: uv u=(x-x0)/w, v=(z0+d-z)/d) and its painted dirt #825c35 */MAP_R:2.55,/* the map is read no farther out than this (its painted circle is 2.7 m): the ragged edge is clay, never the grass round it */
   EDGE_Y:.006,/* lift at the grass edge, above the field plane */GRID:.025,/* grid step (m): the rubber edges fall on grid lines */
   PLAT:[0,-18.55,.8],/* plateau centre (x, z) and radius */SLOPE_HOME:1.35,/* the slope toward home is this much longer than the back */
   RUBBER:[-.3,.3,-18.5,-18.35],/* x0, x1, z0, z1 of the painted rubber: cut out */RUBBER_DIP:.14,/* the table dips to EDGE_Y within this of the rubber */
