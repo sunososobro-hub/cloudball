@@ -15,6 +15,9 @@ import { readFileSync } from 'node:fs';
 import { simGame, RELEASE, ARRIVE, FIELD_HOME, FIELDER_KEYS } from '../engine/index.js';
 import { attentionAt, attentionOf, attentionTrack, frameAt, gazeWant, gazeStep, gazeYaw, gazeWeight, gazeFigure, ATTN_NEAR, ATTN_MOVE, ATTN_CLIP_YAW, ATTN_TWIST, ATTN_RELEASE_K, ATTN_ROLE, ATTN_MOUND, ATTN_PARK_R, ATTN_Y_MAX, ATTN_VMAX, ATTN_TORSO_RATE_K } from '../render/attention.js';
 import { ballPlan, ballAt } from '../render/ball_path.js';
+import { BASES } from '../engine/index.js';
+import { ATTN_FOUL_TO, ATTN_FOUL_DUR } from '../render/attention.js';
+import { foulBuntBall, FB_T } from '../render/foul_bunt.js';
 import { GB_GROUND_Y } from '../render/gb_path.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 import { fanCell, fanVariant, IMP_VIEWS } from '../render/park_looks/crowd_imp.js';
@@ -173,6 +176,29 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
   if (!(n > 20)) b('too few base-hit roll samples: ' + n);
   if (!(off > n / 4)) b(`the roll is still a straight line: only ${off} of ${n} samples are off it`);
   console.log(`attention roll: ${n} base-hit roll samples read ballAt (worst ${worst.toExponential(1)} m), ${off} off the old straight line (> 5 cm)`); }
+
+/* #1620 part 4: fouls, pickoffs and steals are watched (before, the point sat on the mitt or the mound) */
+{ let fouls = 0, pos = 0, sbs = 0;
+  for (const e of ev) {
+    if (e.k !== 'P') continue;
+    if (e.r === 'foul' && (e.foulDir === 1 || e.foulDir === -1) && !e.bunt) { fouls++;
+      const mid = attentionAt(e, ARRIVE + ATTN_FOUL_DUR / 2), end = attentionAt(e, ARRIVE + ATTN_FOUL_DUR).p, to = [e.foulDir * ATTN_FOUL_TO[0], ATTN_FOUL_TO[1], ATTN_FOUL_TO[2]];
+      if (mid.kind !== 'ball' || !(Math.sign(mid.p[0]) === e.foulDir) || !(mid.p[1] > 5)) b(`foul t ${e.t}: mid flight is ${mid.kind} at ${mid.p.map(x => x.toFixed(1))}, not the ball up on the ${e.foulDir > 0 ? 'right' : 'left'}`);
+      if (d3(end, to) > 1e-6) b(`foul t ${e.t}: not in the stands at ${ATTN_FOUL_DUR} s (${end.map(x => x.toFixed(1))})`); }
+    const PL = e.plan, acts = PL && PL.actions || [];
+    if ((e.po && PL && PL.po) || (e.sbGo && PL)) {
+      const th = acts.find(a => a.a === 'throw'), rc = th && acts.find(a => a.a === 'receive' && a.f === th.to && a.t >= th.t);
+      if (!th || !rc || rc.base == null) { b(`${e.po ? 'pickoff' : 'steal'} t ${e.t}: no throw to a bag in the plan`); continue; }
+      if (e.po) pos++; else sbs++;
+      const mid = attentionAt(e, (th.t + rc.t) / 2), got = attentionAt(e, rc.t + .01).p, bag = BASES[rc.base];
+      if (mid.kind !== 'throw') b(`${e.po ? 'pickoff' : 'steal'} t ${e.t}: mid throw is '${mid.kind}'`);
+      if (Math.hypot(got[0] - bag[0], got[2] - bag[1]) > .3) b(`${e.po ? 'pickoff' : 'steal'} t ${e.t}: point not on bag ${rc.base} when ${th.to} takes it (${got.map(x => x.toFixed(1))})`);
+      if (e.po && attentionAt(e, th.t / 2).kind === 'dead') b(`pickoff t ${e.t}: the pitcher holding the ball is a dead point`); } }
+  if (!(fouls > 10) || !(pos > 0) || !(sbs > 0)) b(`part 4 cases missing in seed ${SEED}: fouls ${fouls}, pickoffs ${pos}, steals ${sbs}`);
+  /* a bunt that goes foul is the foul_bunt.js ball (no bunt foul in seed 704: the frame of a foul, as a bunt) */
+  const f = ev.find(e => e.r === 'foul'), fb = { ...f, bunt: true }, spot = [f.zx, .45 + f.zy * .75, .6];
+  if (d3(attentionAt(fb, ARRIVE + FB_T).p, foulBuntBall(spot, f.foulDir, FB_T, GB_GROUND_Y)) > 1e-6 || attentionAt(fb, ARRIVE + FB_T / 2).kind !== 'ball') b('a foul bunt is not the foul_bunt.js ball');
+  console.log(`attention part 4: ${fouls} fouls into the stands, ${pos} pickoffs and ${sbs} steals follow the throw to the bag`); }
 
 const src = readFileSync(new URL('../render/attention.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 if (/Math\.random|Date\b|document|window|three/.test(src)) b('attention.js is not pure (Math.random / Date / DOM / three)');

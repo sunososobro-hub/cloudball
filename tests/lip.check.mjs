@@ -6,9 +6,9 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {LIP,lipShift,lipKind,lipFloor,fieldInfield,fieldKind} from '../render/park_looks/turf.js';
-import {INF_C,MOUND_R,TRACK_R} from '../render/park_looks/tour.js';
+import {MOUND_C,MOUND_R,TRACK_R} from '../render/park_looks/tour.js';
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),bad=[],b=m=>bad.push(m);
-const STEP=.001,[mx,mz]=INF_C;
+const STEP=.001,[mx,mz]=MOUND_C;/* #1670 part 3: the mound circle's own centre */
 /* walk the line x = mx across the mound circle (clay inside MOUND_R) and measure each kind, metres */
 function scan(eye,z0,z1){const n={grass:0,wall:0,clay:0};let first=null;for(let z=z0;z<z1;z+=STEP){const k=lipKind(mx,z,eye);n[k]+=STEP;if(k==='clay'&&first===null)first=z}return {...n,first}}
 /* low infield camera on the plate side (+z): the far edge of the mound (z = mz - R) is seen from the clay side, the near edge from the grass side */

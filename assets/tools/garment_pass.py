@@ -10,6 +10,9 @@ Same vertices, weights, faces and header fields; the header gains `garment` (the
 always start from build_players.py's output. Then rerun kit_ao.py.
 Part 3: each pant leg is the same recipe around its own thigh -> knee -> ankle line (cloth_settle takes the axis as a function of height): the pants
 fall from the thigh with a gentle taper (G_LEG_SLOPE) instead of following the calf, and pouch over the hem (G_BLOUSE_H above the seam).
+Part 4 (#1678): the two jersey sleeves (jersey vertices whose strongest old bone group is the shoulder), around the shoulder -> elbow line (the arm hangs
+about 40 deg off vertical, so the slices are taken across that line, not across y): a straight fall from just under the shoulder cap (G_SLEEVE_SLOPE) and a
+pouch over the cuff (G_BLOUSE_H above the cuff seam), settled by the same cloth sim with ('line', shoulder, elbow) as the axis.
 Usage: python3 garment_pass.py <assets folder> --from <players.b64.txt as build_players.py / pack_players.py wrote it>   (needs `pip install bpy`)"""
 import sys, json, base64, struct, numpy as np
 sys.path.insert(0, __import__('os').path.dirname(__file__))
@@ -30,6 +33,10 @@ G_LEG_SLOPE = .02      # Pant legs: max inward run per metre of drop (the thigh 
 G_LEG_TOP = .0         # A leg's fall starts at its highest vertex
 G_LEG_RING = .45       # Seam vertices of a leg lower than this (m) are the hem
 G_KEEP_OFF = .004      # A fold's valley stays this far outside the old surface (m)
+G_SLEEVE_SLOPE = .02   # Sleeves: max inward run per metre along the arm
+G_SLEEVE_TOP = .04     # A sleeve's fall starts this far along the arm below its highest point (the cap stays as it was)
+G_SLEEVE_RING = .02    # Seam vertices of a sleeve this close to its far end (m) are the cuff (the armhole is at the other end)
+SLEEVE_BONES = {'L': 'shL', 'R': 'shR'}
 LEG_BONES = {'L': ('thL', 'knL'), 'R': ('thR', 'knR')}
 PIECE_BONES = ('spine', 'pelvis')   # Old 16-bone groups whose jersey vertices are the torso piece
 
@@ -77,6 +84,30 @@ def pattern(P, idx, free, ax, y_top, ring, slope=None):
     out = np.minimum(np.maximum(tgt - r, 0) * w, G_PATTERN_MAX); s = (r + out) / np.maximum(r, 1e-9)
     R = Q.copy(); R[:, 0] = A[:, 0] + d[:, 0] * s; R[:, 2] = A[:, 1] + d[:, 1] * s; return R
 
+def sleeve_pattern(P, idx, free, sh, el, ring):
+    """pattern() for a sleeve: slices across the shoulder -> elbow line (s = distance down the arm from the sleeve's start), 1 cm each. ring = bool over idx: the cuff seam."""
+    Q = P[idx]; u = (el - sh) / np.linalg.norm(el - sh); s = (Q - sh) @ u; f = sh + np.outer(s, u); d = Q - f; r = np.linalg.norm(d, axis=1)
+    e1 = np.array([1., 0, 0]) - u[0] * u; e1 /= np.linalg.norm(e1); e2 = np.cross(u, e1); a = np.arctan2(d @ e2, d @ e1)
+    b = np.floor((a + np.pi) / (2 * np.pi) * G_BINS).astype(int) % G_BINS; s_top = s.min() + G_SLEEVE_TOP
+    sb = np.array([s[ring & (b == j)].mean() if (ring & (b == j)).any() else np.nan for j in range(G_BINS)]); ok = ~np.isnan(sb)
+    sb[~ok] = np.interp(np.flatnonzero(~ok), np.flatnonzero(ok), sb[ok], period=G_BINS); s_cuff = sb[b]
+    ss = np.arange(s_top, s.max() + 1e-9, .01); prof = np.zeros((len(ss), G_BINS))
+    for k, y in enumerate(ss):
+        m = np.abs(s - y) < .012
+        for j in range(G_BINS): prof[k, j] = r[m & (b == j)].max() if (m & (b == j)).any() else 0
+    for k in range(len(ss)):
+        z = prof[k] == 0
+        if z.any() and (~z).any(): prof[k, z] = np.interp(np.flatnonzero(z), np.flatnonzero(~z), prof[k, ~z], period=G_BINS)
+    fall = prof.copy()
+    for k in range(1, len(ss)): fall[k] = np.maximum(prof[k], fall[k - 1] - G_SLEEVE_SLOPE * .01)
+    for _ in range(G_SMOOTH): fall = (np.roll(fall, 1, 1) + 2 * fall + np.roll(fall, -1, 1)) / 4
+    k = np.clip((s - s_top) / .01, 0, len(ss) - 1); k0 = np.floor(k).astype(int); k1 = np.minimum(k0 + 1, len(ss) - 1); t = k - k0
+    fb = (a + np.pi) / (2 * np.pi) * G_BINS - .5; b0 = np.floor(fb).astype(int) % G_BINS; b1 = (b0 + 1) % G_BINS; u_ = fb - np.floor(fb)
+    tgt = (fall[k0, b0] * (1 - u_) + fall[k0, b1] * u_) * (1 - t) + (fall[k1, b0] * (1 - u_) + fall[k1, b1] * u_) * t
+    w = np.clip((s_cuff - s) / G_BLOUSE_H, 0, 1); w = w * w * (3 - 2 * w) * np.clip((s - s_top) / .03, 0, 1) * free
+    out = np.minimum(np.maximum(tgt - r, 0) * w, G_PATTERN_MAX); sc = (r + out) / np.maximum(r, 1e-9)
+    return f + d * sc[:, None]
+
 def main(assets, src):
     H, Pq, D, tail = unpack(open(src).read())
     if 'garment' in H: sys.exit('this pack already went through garment_pass.py: start from the build_players.py / pack_players.py output (--from)')
@@ -120,13 +151,22 @@ def main(assets, src):
         axf = lambda y, th=th, kn=kn, ft=ft: (np.interp(y, [ft[1], kn[1], th[1]], [ft[0], kn[0], th[0]]), np.interp(y, [ft[1], kn[1], th[1]], [ft[2], kn[2], th[2]]))
         lfree = np.array([i not in lb for i in leg], float); ltop = P0[leg, 1].max() + G_LEG_TOP
         pieces.append(('leg' + side, leg, lfree, axf, ltop, (lfree == 0) & (P0[leg, 1] < G_LEG_RING), ltop, G_LEG_SLOPE))
-    fixed = np.array(sorted(allb)); moved = np.concatenate([p[1] for p in pieces])
+    for side, bn in SLEEVE_BONES.items():
+        sl = np.flatnonzero(jer & (w16.argmax(1) == H['bones'].index(bn))); ss_ = set(map(int, sl)); sedge = {}
+        for f in faces:
+            if all(i in ss_ for i in f):
+                for a in range(3): e = tuple(sorted((f[a], f[(a + 1) % 3]))); sedge[e] = sedge.get(e, 0) + 1
+        sb_ = {i for e, c in sedge.items() if c == 1 for i in e} | (set(map(int, F[~jf].ravel())) & ss_); allb |= sb_
+        sh, el = np.array(J['sh' + side]), np.array(J['el' + side]); u = (el - sh) / np.linalg.norm(el - sh); sfar = ((P0[sl] - sh) @ u).max()
+        sfree = np.array([i not in sb_ for i in sl], float); sring = (sfree == 0) & (((P0[sl] - sh) @ u) > sfar - G_SLEEVE_RING)
+        pieces.append(('sleeve' + side, sl, sfree, ('line', sh, el), None, sring, None, None))
+    fixed = np.array(sorted(allb)); moved = np.concatenate([p[1] for p in pieces]); bump = np.concatenate([p[1] for p in pieces if not p[0].startswith('sleeve')])
     builds = [P0] + [P0 + d * ds for d in D]; new = []
     for kind, P in zip(H['kinds'], builds):
         Ps = P.copy(); N = vnormals(P, F)
         for name, idx, fr, axp, ytop, ring, _, slope in pieces:
             if ring is None: ring = (fr == 0) & (P[idx, 1] < ytop - G_RING_BELOW)
-            Ps[idx] = pattern(P, idx, fr, axp, ytop, ring, slope); pat = np.linalg.norm(Ps[idx] - P[idx], axis=1).max()
+            Ps[idx] = sleeve_pattern(P, idx, fr, axp[1], axp[2], ring) if isinstance(axp, tuple) and axp[0] == 'line' else pattern(P, idx, fr, axp, ytop, ring, slope); pat = np.linalg.norm(Ps[idx] - P[idx], axis=1).max()
             body = P.copy(); body[idx] -= N[idx] * G_COLL_IN
             room = np.zeros(n); room[idx] = np.maximum(np.linalg.norm(Ps[idx] - P[idx], axis=1) - G_KEEP_OFF, 0)   # folds may dip back toward the body, never into it
             sim = cloth_settle(Ps, body, faces, idx, axp, ytop, None, G_SHRINK, G_SIM_MAX, True, frames=G_FRAMES, in_max=room)
@@ -140,14 +180,14 @@ def main(assets, src):
     Pq[tors] = np.floor((full[tors] - lo) / ps + .5).astype(np.uint16); base = lo + Pq[tors] * ps; H['lo'], H['ps'] = lo.tolist(), ps.tolist()
     for d, Pk in zip(D, new[1:]):
         v = np.floor((Pk[tors] - base) / ds + .5); assert np.abs(v).max() < 32767; d[tors] = v.astype(np.int16)
-    H['garment'] = {'v': 2, 'piece': 'jersey torso + pant legs', 'legSlope': G_LEG_SLOPE, 'slope': G_SLOPE, 'blouse': G_BLOUSE_H, 'shrink': G_SHRINK, 'frames': G_FRAMES}
+    H['garment'] = {'v': 3, 'piece': 'jersey torso + sleeves + pant legs', 'sleeveSlope': G_SLEEVE_SLOPE, 'legSlope': G_LEG_SLOPE, 'slope': G_SLOPE, 'blouse': G_BLOUSE_H, 'shrink': G_SHRINK, 'frames': G_FRAMES}
     open(assets + '/players.b64.txt', 'w').write(repack(H, Pq, D, tail))
     # The torso's old fold heights belonged to the old shape, and this sim's folds are in the shape itself (in_max): its bump channel is
     # cleared (at this vertex spacing a centimetre-deep bump only shows facets); every other vertex keeps its value
     fp = assets + '/cloth_folds.b64.txt'; fr = bytearray(base64.b64decode(open(fp).read().strip())); assert fr[:4] == b'CBF1' and struct.unpack_from('<I', fr, 4)[0] == n
-    h = np.frombuffer(bytes(fr[12:]), np.int8).copy(); h[tors] = 0
+    h = np.frombuffer(bytes(fr[12:]), np.int8).copy(); h[bump] = 0   # the sleeves keep theirs (part 24's sim bump: the only fold heights left in the file, cloth_folds.check.mjs needs some); their shape got only the straight fall + cuff pouch
     open(fp, 'w').write(base64.b64encode(bytes(fr[:12]) + h.tobytes()).decode())
-    print('players.b64.txt + cloth_folds.b64.txt written;', len(tors), 'vertices (torso + legs),', len(fixed), 'on seams')
+    print('players.b64.txt + cloth_folds.b64.txt written;', len(tors), 'vertices (torso + sleeves + legs),', len(fixed), 'on seams')
 
 if __name__ == '__main__':
     a = [x for x in sys.argv[1:] if x != '--from']; main(a[0], a[1] if '--from' in sys.argv else a[0] + '/players.b64.txt')

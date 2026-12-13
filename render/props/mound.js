@@ -249,4 +249,4 @@ export function buildMound(ctx){const M=MOUND,G=new THREE.Group();G.name='mound'
   return G}
 
 /* slot descriptor (render/props/index.js, slot rule #237): the mound and the boxes were paint on the field map, which stays underneath, so there are no old meshes to hide */
-export const PROPS=[{name:'mound',build:c=>buildMound(c),old:()=>[]}];
+export const PROPS=[{name:'mound',build:c=>buildMound(c),old:c=>c.old('mound')}];/* #1670 part 4: the cheap mound of render/mound_lite.js (old:mound) is hidden while max draws this one */
