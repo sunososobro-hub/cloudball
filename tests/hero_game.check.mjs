@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { combine, render } from '../ui/site-data.js';
 import { heroGame, heroHref, entryGate, HERO_SLOT } from '../league/hero_game.js';
-import { waitCard, gameLine, demoLine, farmLine, DEMO_DATE, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
+import { waitCard, gameLine, demoLine, farmLine, ledgerLine, DEMO_DATE, DEMO_HREF, DEMO_TEXT, LAST_TEXT } from '../ui/entry_wait.js';
 import { parseTrial, trialRecord } from '../league/trial_games.js';
 import { TEAMS } from '../league/teams.js';
 
@@ -72,6 +72,12 @@ if (gl !== `12/10 ${nameOf(ids[0])} VS ${nameOf(ids[1])}` || gameLine({ state: '
 /* #1632: a 二軍 replay names its own game: record night -> date, team indexes -> names; '' when anything is missing */
 const fl = farmLine({ day: 2, teams: [1, 0] }, made.start, ids, nameOf);
 if (fl !== `12/12 ${nameOf(ids[1])} VS ${nameOf(ids[0])}` || farmLine({ day: 2, teams: [1, 9] }, made.start, ids, nameOf) !== '' || farmLine({ day: 2, teams: [1, 0] }, undefined, ids, nameOf) !== '' || farmLine(null, made.start, ids) !== '') bad(`farmLine: date + teams of the record, '' when incomplete (got ${JSON.stringify(fl)})`);
+/* #1632: a ledger replay names its own game: date from the record or the games.json row of `<season>-<id>`, team indexes -> names; '' without a date (nothing invented) or with an unknown team */
+{
+  const rows = [{ id: 7, season: '1', date: '2026-12-12' }], ll = ledgerLine({ teams: [1, 0] }, rows, '1-7', ids, nameOf), want = `12/12 ${nameOf(ids[1])} VS ${nameOf(ids[0])}`;
+  if (ll !== want || ledgerLine({ teams: [1, 0], date: '2026-12-12' }, [], '1-7', ids, nameOf) !== want || ledgerLine({}, [{ ledger: '1-7', date: '2026-12-11' }], '1-7', ids, nameOf) !== `12/11 ${nameOf(ids[0])} VS ${nameOf(ids[1])}`) bad(`ledgerLine: date from the record or its games.json row, teams from the record (got ${JSON.stringify(ll)})`);
+  if (ledgerLine({ teams: [1, 0] }, rows, '1-8', ids, nameOf) !== '' || ledgerLine({ teams: [1, 9] }, rows, '1-7', ids, nameOf) !== '' || ledgerLine(null, rows, '1-7', ids) !== '' || ledgerLine({ teams: [1, 0] }, null, '1-7', ids) !== '') bad('ledgerLine: no date, an unknown team or no record must give an empty line');
+}
 /* #1632: the frozen demo under its own label: the recording's own teams and date, never a ticket game; '' without two teams */
 const opening = JSON.parse(readFileSync(path.join(ROOT, 'league/preseason/opening.json'), 'utf8'));
 const dl = demoLine(opening, nameOf), [oa, oh] = opening.teams;
@@ -123,7 +129,7 @@ if (!nights) bad('season.json: no night checked');
 
 /* the page holds the waiting card and asks the gate before loading a t= replay */
 const html = readFileSync(path.join(ROOT, 'play.html'), 'utf8');
-if (!/<div id="introWait" hidden>/.test(html) || !html.includes('window.ENTRY_GATE') || !html.includes('entryGate(file,tq,') || !html.includes('id="introGame"') || !html.includes('id="gameTag"') || !html.includes('W.gameLine(') || !html.includes('W.farmLine(')) bad('play.html lost the #introWait card or the ENTRY_GATE wiring (#1632)');
+if (!/<div id="introWait" hidden>/.test(html) || !html.includes('window.ENTRY_GATE') || !html.includes('entryGate(file,tq,') || !html.includes('id="introGame"') || !html.includes('id="gameTag"') || !html.includes('W.gameLine(') || !html.includes('W.farmLine(') || !html.includes('W.ledgerLine(')) bad('play.html lost the #introWait card or the ENTRY_GATE wiring (#1632)');
 
 if (problems.length) { console.error('hero_game.check FAILED\n - ' + problems.join('\n - ')); process.exit(1); }
 console.log(`hero_game.check OK: ticket, 進球場 and the play.html entry name the same game on 4 made-up nights and ${nights} published nights`);
