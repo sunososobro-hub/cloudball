@@ -1590,6 +1590,8 @@ let pmField=null;
 function pmFieldSet(e,u){pmField=null;const P=fielders.P,c=pitchClip;if(!c||!P.setMocap||OFF.has('mocap')||u<ARRIVE)return;
   const tP=Math.min(...((e.plan&&e.plan.actions)||[]).filter(a=>a.f==='P').map(a=>a.t)),w=pmFieldW(u,tP);
   if(w>0)pmField={c,t:pmTime(u,c),w,mir:c.release.hand==='right',dz:kf(ARRIVE,PK.dz),tilt:pmTilt(u),yaw:pmYaw(c)}}
+/* #1621 part 9: the pitcher backs up a throw home (fielder_react.js BACKUP[4]); he leaves the follow-through the same way as when he fields */
+const pBackHome=e=>!!(FREACT&&FREACT.backupKey&&e.plan&&e.plan.CV&&e.plan.CV.key&&!e.plan.solo&&FREACT.backupKey(e.plan.CV.base)==='P'&&![e.play.fielder,e.plan.CV.key,e.plan.PV].includes('P')&&!OFF.has('freact'));
 function pmFieldApply(){const m=pmField;if(m)fielders.P.setMocap(m.c,m.t,m.w,m.mir,PM_START,m.dz,null,m.tilt,m.yaw)}
 /* #1621 part 2: a thrown ball = the one throw formula of render/ball_path.js (`?off=ballpath`: the old arc) */
 let BBcur=null;/* #1621 part 6: this play's ball plan, so its throws become legs of ballAt */
@@ -2151,7 +2153,7 @@ function poseScene(e,u,dt,ei){
   const pr=pitchRel(e),pp=pitchPose(e.bk?bkU(u):e.po?0:PTM&&pr!==RELEASE?PTM.pitchU(u,pr,RELEASE):u),tip=pp.tip;
   /* A pitcher who fields the ball or covers first starts from where his delivery stride left him at contact (not from the rubber, which
      was a ~1 m jump), and his limbs and trunk grow out of the follow-through into the run over P_RUN_BLEND s (P.mix, read by animate) */
-  if(e.r==='inplay'&&(e.play.fielder==='P'||e.plan.CV.key==='P')&&u>=ARRIVE){pmFieldSet(e,u);const k=1-ease(sat01((u-ARRIVE-FIELD_REACT)/P_RUN_BLEND));
+  if(e.r==='inplay'&&(e.play.fielder==='P'||e.plan.CV.key==='P'||pBackHome(e))&&u>=ARRIVE){pmFieldSet(e,u);const k=1-ease(sat01((u-ARRIVE-FIELD_REACT)/P_RUN_BLEND));
     P.pos=[P.pos[0],P.pos[1]+kf(ARRIVE,PK.dz)];P.noAnim=false;PR.up.rotation.x*=k;PR.up.rotation.y*=k;PR.hg.rotation.y*=k;
     P.mix={k,l0:P.legs[0].rotation.x,l1:P.legs[1].rotation.x,a0:P.arms[0].rotation.x,a1:wrapA(P.arms[1].rotation.x)}}
   const hand=pp.rel,plate=[e.zx,.45+e.zy*.75,.6],bunt=e.r==='inplay'&&e.play.bunt,hbp=e.r==='hbp',fbunt=e.r==='foul'&&!!e.bunt;
