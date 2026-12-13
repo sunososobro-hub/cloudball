@@ -9,7 +9,9 @@ import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, IMP
 import { makePlayer, pairParts } from '../players.js';
 import { SHIRTS } from './crowd_seats.js';
 
-const MAT_C = { shirt: 0xe8e8e8, pants: [0x2c3a52, 0x4a4438, 0x23262b, 0x6b6450], hair: [0x1c1612, 0x3a2a1c, 0x2a1d14, 0x8a8a86], shoe: 0x2a2a2a };
+const MAT_C = { shirt: 0xe8e8e8, pants: [0x2c3a52, 0x4a4438, 0x23262b, 0x6b6450], hair: [0x1c1612, 0x3a2a1c, 0x2a1d14, 0x8a8a86], shoe: 0x2a2a2a, cup: 0xd8d2c4, phone: 0x16181c };
+/* #1674 part 6: the prop a drink / phone fan holds, hung on the +x hand socket (arms[1]); sizes in m, as figureParts' boxes */
+const PROP = { cup: { s: [.07, .1, .07], at: [0, .04, .03] }, phone: { s: [.08, .015, .14], at: [0, -.02, .05] } };
 const SKIN_C = [0xf1c9a5, 0xd9a27a, 0xb8825a, 0x8a5a3c];
 const BAKE_AMB = 1.1, BAKE_KEY = 2.2, BAKE_KEY_DIR = [.3, .9, .6];   /* bake light: soft sky + a high frontal key, so every view reads lit */
 const CELL_DT = .25;                                                  /* s between cell updates */
@@ -22,7 +24,9 @@ function bodyFigure(fig, p, mask, mats) {
   const f = makePlayer({ build: q.build, head: q.head, throws: 'L', jersey: shirt, pants: MAT_C.pants[fig], sock: MAT_C.pants[fig], skin: SKIN_C[[0, 2, 1, 3][fig]], hair: MAT_C.hair[fig] });
   f.legs.forEach(l => { l.rotation.x = q.leg[0]; l.scale.y = q.leg[1]; });
   f.arms.forEach((a, i) => { a.rotation.x = q.arms[i][0]; a.scale.y = q.arms[i][1]; });
-  if (q.lean) f.rig.up.rotation.x = q.lean;   /* #1674 part 3: the leaning fan's trunk pitched forward */
+  if (q.lean) f.rig.up.rotation.x = q.lean;   /* #1674 part 3: the leaning fan's trunk pitched forward (part 6: the phone fan a little) */
+  const hand = q.prop && f.sockets && f.sockets.handR;
+  if (hand) { const P = PROP[q.prop], m = new THREE.Mesh(new THREE.BoxGeometry(...P.s), mats[q.prop] ??= new THREE.MeshStandardMaterial({ color: MAT_C[q.prop], roughness: .6 })); m.position.set(...P.at); hand.add(m); }
   f.g.position.y = -q.drop * q.k;
   if (mask) {
     const W = mats.w ??= new THREE.MeshBasicMaterial({ color: 0xffffff }), K = mats.k ??= new THREE.MeshBasicMaterial({ color: 0x000000 });
