@@ -17,7 +17,7 @@ const {chromium}=createRequire(import.meta.url)('playwright');
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const BASE_DIR=path.join(ROOT,'tests/smoke/frames');
 const PORT=Number(process.env.PORT||8125),UPDATE=process.env.FRAMES_UPDATE==='1',OUT=process.env.FRAMES_OUT||'';
-const READY_MS=180000;                 /* the start button wakes after the park compiles; software GL is slow */
+const READY_MS=Number(process.env.FRAMES_READY_MS||180000);                 /* the start button wakes after the park compiles; software GL is slow */
 const CLOCK0=Date.UTC(2026,11,1,11,0,0);   /* fixed page clock: night game lighting does not depend on the day the check runs */
 const STEP_MS=1000/30;                 /* one fake-clock step = one rendered frame */
 const SHOTS_S=[1,2];                   /* game-clock seconds after 開始 at which a frame is compared */
@@ -30,7 +30,7 @@ const SEED=1588;
 const VIEW_C0=4,VIEW_C1=19,VIEW_R0=3,VIEW_R1=11;
 const FLAT_SHARE=0.95;                 /* the view is blank when at least this share of its cells is within CELL_TOL of its median colour */
 /* tier name -> localStorage before boot (render/game.js: zu_gfx 'low' = tier 2, otherwise desktop tier 0) */
-const ALL_TIERS={t0:{zu_gfx:'high'},t2:{zu_gfx:'low'}};
+const ALL_TIERS={t0:{zu_gfx:'high'},t2:{zu_gfx:'low',zu_tier:'2'}};   /* #1588 part 5: zu_gfx 'low' alone only drops the post pass (gfxLow); the tier comes from zu_tier ('<n>@<ms>@<build>'), stamped with the page's own clock below */
 const TIERS=Object.fromEntries(Object.entries(ALL_TIERS).filter(([k])=>!process.env.FRAMES_TIER||process.env.FRAMES_TIER.split(',').includes(k)));   /* FRAMES_TIER=t0 runs one tier */
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.txt':'text/plain','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.glb':'model/gltf-binary','.bin':'application/octet-stream','.ktx2':'image/ktx2','.hdr':'application/octet-stream','.ogg':'audio/ogg','.mp3':'audio/mpeg','.wav':'audio/wav','.woff2':'font/woff2'};
 const server=createServer(async(req,res)=>{
@@ -59,7 +59,7 @@ const diffShare=(a,b,tol)=>{let n=0;for(let i=0;i<a.length;i+=3)if(Math.max(Math
 
 const runTier=async(name,store)=>{
   const ctx=await browser.newContext({viewport:{width:960,height:540}});const page=await ctx.newPage();const errs=[];
-  await page.addInitScript(([st,seed])=>{for(const k in st)try{localStorage.setItem(k,st[k])}catch(e){}
+  await page.addInitScript(([st,seed])=>{for(const k in st)try{localStorage.setItem(k,k==='zu_tier'?`${st[k]}@${Date.now()}@`:st[k])}catch(e){}
     let s=seed>>>0;Math.random=()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}},[store,SEED]);
   const local=process.env.OFFLINE_THREE;
   if(local)await page.route(u=>!u.href.startsWith(`http://127.0.0.1:${PORT}/`),async r=>{
