@@ -54,10 +54,15 @@ function dirtIn(x, z) {
   for (const [bx, bz] of BAGS) d = Math.max(d, circleIn(x, z, bx, bz, BAG_R));
   return d;
 }
-/* on a chalk foul line (they run from home out to the wall at 45 deg) */
+/* #1668: the batter's boxes (field_tex.js strokeRect, ground_vary.js MARK): centre |x|, half width, half length along z, half stroke. A foul
+ * line is not chalked through a box or between the plate and the box: it starts on the box's front line, where the 45 deg line leaves the box
+ * (FOUL_START metres along the line from home; the square line end lies inside the front line's stroke, so nothing sticks out of the corner). */
+export const BOX_MARK = { cx: 1.05, hx: .45, hz: .9, half: .06 };
+export const FOUL_START = Math.min(BOX_MARK.cx + BOX_MARK.hx, BOX_MARK.hz) * Math.SQRT2;
+/* on a chalk foul line (they run from the batter's box out to the wall at 45 deg) */
 function chalkIn(x, z) {
   const off = (-z - Math.abs(x)) * S2, along = (Math.abs(x) - z) * S2;
-  return along < 0 ? -1 : CHALK_HALF - Math.abs(off);
+  return along < FOUL_START ? -1 : CHALK_HALF - Math.abs(off);
 }
 export function grassDist(x, z) { return Math.min(areaIn(x, z), -dirtIn(x, z), -chalkIn(x, z)); }
 
@@ -311,7 +316,7 @@ export const FIELD_COL = { stripe: ['#276211', '#1f520c'], foul: '#234f0f', diam
 export const STRIPE_M = 6, STRIPE_Z0 = -150;      /* field_tex.js mowing bands: 6 m along z from z = -150 */
 export const fieldTrack = (x, z) => Math.min(Math.hypot(x, z) - TRACK_R, WALL_R - Math.hypot(x, z), (-z - Math.abs(x)) * S2);
 export const fieldDirt = (x, z) => Math.max(dirtIn(x, z), fieldTrack(x, z));
-export const fieldChalk = (x, z) => Math.min(CHALK_HALF - Math.abs((-z - Math.abs(x)) * S2), WALL_R - (Math.abs(x) - z) * S2, (Math.abs(x) - z) * S2);
+export const fieldChalk = (x, z) => Math.min(CHALK_HALF - Math.abs((-z - Math.abs(x)) * S2), WALL_R - (Math.abs(x) - z) * S2, (Math.abs(x) - z) * S2 - FOUL_START);   /* #1668: from the box's front line, not from the plate */
 export const fieldDiamond = (x, z) => (DIAMOND_R - (Math.abs(x) + Math.abs(z - DIAMOND_Z))) * S2;
 /* 'chalk' | 'track' | 'dirt' | 'diamond' | 'stripe0' | 'stripe1' | 'foul' */
 export function fieldKind(x, z) {
