@@ -16,7 +16,7 @@ export const RELIEF = {
   LEAN: .2,              /* horizontal tilt of the grass normal toward the comb direction */
   SHEEN: .12,            /* how much lighter (darker) a band looks when its blades lean straight away from (toward) the eye */
   DIRT_N: .35,           /* strength of the pbr.js dirt relief normal (world tilt per unit of decoded normal) */
-  NEAR: [25, 70],        /* metres from the eye over which the dirt grain fades out (= game.js GROUND_FADE_NEAR/FAR: no ringing far away) */
+  NEAR: [25, 70],        /* metres from the eye over which the dirt grain fades out (was game.js's #132 range before #1614 moved that to 40..110 m; kept: no ringing far away) */
   GRASS_ROUGH: [.78, .9],/* grass roughness clamp after the comb */
   DIRT_ROUGH: [.93, 1],  /* dirt roughness clamp: always above grass */
   STAND_TILE_M: 2,       /* one cast-concrete tile = 2 m of stand */
