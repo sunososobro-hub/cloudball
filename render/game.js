@@ -101,9 +101,12 @@ const LC=h=>new THREE.Color(h);
 /* CC0 textures (ambientCG): assets/tex/<name>_c/_n/_orm.jpg; orm = R:AO G:roughness */
 const TXL=new THREE.TextureLoader(),TX={};
 /* #1600: the grass and clay colour maps are the owner's high-res tiles (assets/tex/<name>_hi_<px>_c.webp, made tileable and tone-matched by
-   assets/tools/make_ground_tex.py); 1024 on touch screens, 2048 elsewhere. If the webp fails to load the old CC0 jpg is swapped in. ?off=hitex turns them off. */
-const HITEX=!OFF.has('hitex')&&{grass_c:'grass_hi',dirt_c:'dirt_hi'},HITEX_PX=(()=>{try{return matchMedia('(pointer:coarse)').matches?1024:2048}catch(e){return 1024}})();
-function tex(name,srgb){if(TX[name])return TX[name];const jpg='assets/tex/'+name+'.jpg',hi=HITEX&&HITEX[name],t=TXL.load(hi?`assets/tex/${hi}_${HITEX_PX}_c.webp`:jpg,undefined,undefined,hi?()=>TXL.load(jpg,im=>{t.image=im.image;t.needsUpdate=true}):undefined);
+   assets/tools/make_ground_tex.py); 1024 on touch screens, 2048 elsewhere. If the webp fails to load the old CC0 jpg is swapped in. ?off=hitex turns them off.
+   #1616: their normal and AO/roughness maps (_n, _orm) are derived from the same tiles and go with them, so the light answers the painted
+   surface; ?off=hitex keeps the whole old ambientCG set. groundTexFile is pure (tests/ground_tex.check.mjs runs it). */
+const groundTexFile=(name,hi,px)=>{const m=hi&&/^(grass|dirt)_(c|n|orm)$/.exec(name);return'assets/tex/'+(m?`${m[1]}_hi_${px}_${m[2]}.webp`:name+'.jpg')};
+const HITEX=!OFF.has('hitex'),HITEX_PX=(()=>{try{return matchMedia('(pointer:coarse)').matches?1024:2048}catch(e){return 1024}})();
+function tex(name,srgb){if(TX[name])return TX[name];const jpg=groundTexFile(name,false),url=groundTexFile(name,HITEX,HITEX_PX),hi=url!==jpg,t=TXL.load(url,undefined,undefined,hi?()=>TXL.load(jpg,im=>{t.image=im.image;t.needsUpdate=true}):undefined);
   t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.wrapS=t.wrapT=THREE.RepeatWrapping;if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(16,renderer.getMaxAnisotropy?renderer.getMaxAnisotropy():renderer.capabilities&&renderer.capabilities.getMaxAnisotropy?renderer.capabilities.getMaxAnisotropy():8);return TX[name]=t}/* r152+ colour management: hex is treated as sRGB and converted to linear */
 $('stage').appendChild(renderer.domElement);
 /* #144: the dip to dark over a covered half-inning cut (compact.js dipAlpha); opacity set per frame from the game time */
@@ -2474,7 +2477,7 @@ function startPractice(){stopTalk();mode='practice';gameStart=Date.now();seedCur
   $('seedTag').textContent=`開發版・種子 #${seedCur.toString(16)}`;$('spd').hidden=false;if(LIVE_ENABLED)$('mode').hidden=false;$('mode').textContent='回到直播'}
 /* The frozen first game (league/preseason/opening.json, loaded by play.html): the recorded stream is played from the top, nothing is simulated. */
 function startOpening(){const O=window.OPENING;stopTalk();mode='opening';gameStart=Date.now();seedCur=O.seed;decisions={};myVotes={};resolving.clear();game=tpFix(O.game);lastIdx=-1;cues.clear();replayT=0;speed=1;voteKey='';subscribeGame();plReset();cpLoad(game);
-  $('seedTag').textContent=`季前熱身賽・重播・引擎 ${O.engine}・種子 #${seedCur}`;$('spd').hidden=false;$('spd').textContent='1×';$('mode').hidden=true}
+  $('seedTag').textContent=`${window.FRIENDLY?'友誼賽（非正式）':'季前熱身賽'}・重播・引擎 ${O.engine}・種子 #${seedCur}`;$('spd').hidden=false;$('spd').textContent='1×';$('mode').hidden=true}
 $('practice').onclick=()=>{startPractice();note('新的一場：兩隊都由你調度，暫停時速度會自動回到 1×')};
 $('spd').onclick=e=>{speed=speed===1?4:speed===4?16:1;e.currentTarget.textContent=speed+'×'};
 /* ---------- player bar (#47): play / pause, elapsed / total, a mark at every half inning, click or drag to move. Frozen game only (mode 'opening').
@@ -2584,27 +2587,29 @@ if(window.SITE&&window.SITE.dev){const b=document.createElement('button');b.id='
  * segment the final score, and the reel stops. Every jump is a seekTo, so it fires 'cloudball:seek' like the bar. */
 const HL_CARD_S=3.2;/* s the card stays up after a jump (real time) */
 let hl=null;/* {segs, i, done, cardT}; segs is null while the booth's lines load */
-const hlCard=$('hlCard'),hlSkip=$('hlSkip');/* #1299 part c: skip button, only while his clip (window.HL_CLIP, play.html &hl=<id>) plays */
+const hlCard=$('hlCard'),hlSkip=$('hlSkip'),hlNext=$('hlNext');/* #1637: 下一段 + 跳到結果 also in the all-game 精華 mode *//* #1299 part c: skip button, only while his clip (window.HL_CLIP, play.html &hl=<id>) plays */
 const hlScore=sc=>`${tm(0).short} ${sc[0]}：${sc[1]} ${tm(1).short}`;
 function hlShow(step,text,end){$('hlStep').textContent=step;$('hlText').textContent=text;$('hlEnd').hidden=!end;hlCard.classList.toggle('end',!!end);
   hlCard.hidden=false;hlCard.classList.remove('off');hl.cardT=end?Infinity:performance.now()+HL_CARD_S*1000}
-function hlStop(){hl=null;if(hlSkip)hlSkip.hidden=true;if(hlCard){hlCard.hidden=true;hlCard.classList.remove('end')}}
+function hlStop(){hl=null;if(hlSkip)hlSkip.hidden=true;if(hlNext)hlNext.hidden=true;if(hlCard){hlCard.hidden=true;hlCard.classList.remove('end')}}
 function hlGo(){const s=hl.segs[hl.i],e=game.ev[s.first];if(Math.abs(replayT-s.start)>SEEK_EPS)seekTo(s.start,s.first);
+  if(hlNext)hlNext.hidden=hl.i+1>=hl.segs.length;
   hlShow(`${hl.clip?'他的精華':'精華'} ${hl.i+1}／${hl.segs.length}`,`${e.s0.inn} 局${e.s0.half?'下':'上'}・${hlScore(e.s0.sc)}`)}
 function startHighlights(){const H=window.HIGHLIGHTS,C=window.HL_CLIP,g=game;if(mode!=='opening'||(!H&&!C))return;hlStop();
   if(C){hl={segs:C,i:0,done:false,cardT:0,clip:true};paused=false;if(hlSkip)hlSkip.hidden=false;hlGo();return}/* #1299 part c: his clip, fixed segments from the record */
   const first=H.highlightSegments(g,[])[0];if(!first)return;/* the starts do not depend on the booth: jump now, play once the ends are known */
   hl={segs:null,i:0,done:false,cardT:0};paused=true;seekTo(first.start,first.first);hlShow('精華','準備中…');
-  const go=lines=>{if(!hl||hl.segs||game!==g)return;hl.segs=H.highlightSegments(g,lines);paused=false;hlGo()};
+  const go=lines=>{if(!hl||hl.segs||game!==g)return;hl.segs=H.highlightSegments(g,lines);paused=false;if(hlSkip)hlSkip.hidden=false;hlGo()};
   loadScript(g.seed).then(sc=>{let ls=[];try{ls=makeBooth(sc).lines}catch(err){console.warn('highlights: no booth lines, fixed tails',err)}go(ls)},()=>go([]))}
 function hlTick(){if(!hl)return;if(mode!=='opening'){hlStop();return}
   if(performance.now()>hl.cardT)hlCard.classList.add('off');
   if(!hl.segs||hl.done||paused||replayT<hl.segs[hl.i].end)return;
   if(hl.i+1<hl.segs.length){hl.i++;hlGo();return}
   hlEnd()}
-function hlEnd(){hl.done=true;if(hlSkip)hlSkip.hidden=true;plSetPaused(true);const fin=game.ev[game.ev.length-1];hlShow('終場',hlScore(fin.s0.sc),true);
+function hlEnd(){hl.done=true;if(hlSkip)hlSkip.hidden=true;if(hlNext)hlNext.hidden=true;plSetPaused(true);const fin=game.ev[game.ev.length-1];hlShow('終場',hlScore(fin.s0.sc),true);
   dispatchEvent(new CustomEvent('cloudball:hlend'))}/* #1449 part 4: play.html shows the 預測 result line with the end card */
 if(hlSkip)hlSkip.onclick=()=>{if(hl&&!hl.done)hlEnd()};
+if(hlNext)hlNext.onclick=()=>{if(hl&&hl.segs&&!hl.done&&hl.i+1<hl.segs.length){hl.i++;hlGo()}};
 $('hlAgain').onclick=()=>startHighlights();
 $('hlFull').onclick=()=>{hlStop();seekTo(0);plSetPaused(false)};
 function statusText(){const now=Date.now(),T=(now-gameStart)/1000,next=gameStart+CYCLE*1000;
