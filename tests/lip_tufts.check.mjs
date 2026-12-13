@@ -7,21 +7,21 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {RIM,LIP,EDGE,HERO_N,GAME_TURF,TUFT_FLOATS,placeEdge,rimKeep,rimPull,edgeKeep,edgeZone,grassDist,fieldInfield,fieldChalk,fieldDiamond,DIAMOND_Z,tuftGeometry} from '../render/park_looks/turf.js';
-import {INF_C,INF_R,MOUND_R} from '../render/park_looks/tour.js';
-const OLD_SUM=-62244331;   /* placeEdge(32000) on dev before this part (e837086c): x, z, yaw, tint, dry of every tuft (#1669: the height is mown, same sum on dev 881f77d2 without it) */
+import {INF_C,INF_R,MOUND_C,MOUND_R} from '../render/park_looks/tour.js';
+const OLD_SUM=-193471647;   /* placeEdge(32000) without rim: x, z, yaw, tint, dry of every tuft (#1669: the height is mown). Was -62244331 (e837086c) until #1670 part 3 moved the mound clay circle to the regulation centre and radius */
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),bad=[],b=m=>bad.push(m);
-const G=tuftGeometry(EDGE),[mx,mz]=INF_C,F=TUFT_FLOATS;
+const G=tuftGeometry(EDGE),[mx,mz]=MOUND_C,[ix,iz]=INF_C,F=TUFT_FLOATS;/* #1670 part 3: mound circle and infield arc have their own centres */
 /* a blade vertex of the tuft over the clay (the shader's footprint: geometry x height, turned by yaw; no distance widening) */
 const over=(x,z,yaw,h)=>{const c=Math.cos(yaw),s=Math.sin(yaw);for(let i=0;i<G.pos.length;i+=3){const px=G.pos[i],pz=G.pos[i+2];if(fieldInfield(x+(px*c-pz*s)*h,z+(px*s+pz*c)*h)>0)return true}return false};
 /* per metre of line: roots within RIM.W of three edges, tufts with a blade over the clay at the mound, and the mound rim by 30 degree sector */
 function measure(T){const m={mound:0,sq:0,arc:0,over:0,sect:new Array(12).fill(0),minClay:Infinity,chalk:0},k=T.length/F;
-  for(let o=0;o<T.length;o+=F){const x=T[o],z=T[o+1],d=-fieldInfield(x,z),dm=Math.hypot(x-mx,z-mz)-MOUND_R,ds=fieldDiamond(x,z),da=Math.hypot(x-mx,z-mz)-INF_R;
+  for(let o=0;o<T.length;o+=F){const x=T[o],z=T[o+1],d=-fieldInfield(x,z),dm=Math.hypot(x-mx,z-mz)-MOUND_R,ds=fieldDiamond(x,z),da=Math.hypot(x-ix,z-iz)-INF_R;
     m.minClay=Math.min(m.minClay,d);if(fieldChalk(x,z)>-.05)m.chalk++;
     if(dm>0&&dm<=RIM.W){m.mound++;m.sect[Math.floor((Math.atan2(z-mz,x-mx)+Math.PI)/(Math.PI/6))%12]++}
     if(dm>0&&dm<.1&&over(x,z,T[o+2],T[o+3]))m.over++;
     if(ds>0&&ds<=RIM.W&&x>=4&&x<12&&z>DIAMOND_Z)m.sq++;   /* the grass square's edge between home and first, x 4..12 m */
     if(da>0&&da<=RIM.W&&d===da&&z<-40)m.arc++}       /* the outfield side of the infield arc behind second */
-  const Lm=2*Math.PI*MOUND_R,Ls=8*Math.SQRT2,La=2*INF_R*Math.acos((-40-mz)/-INF_R);
+  const Lm=2*Math.PI*MOUND_R,Ls=8*Math.SQRT2,La=2*INF_R*Math.acos((-40-iz)/-INF_R);
   return {k,mound:m.mound/Lm,sq:m.sq/Ls,arc:m.arc/La,over:m.over/Lm,sect:m.sect,minClay:m.minClay,chalk:m.chalk}}
 const n0=GAME_TURF.desktop[0].edge,T=placeEdge(n0,undefined,true),T2=placeEdge(n0,undefined,true),k=T.length/F,old=placeEdge(n0),R=measure(T),O=measure(old);
 if(k!==n0)b(`rim scatter placed ${k} of ${n0}`);if(T.some((v,i)=>v!==T2[i]))b('rim scatter not the same every load');
@@ -36,7 +36,10 @@ if(!(R.mound>=30))b(`mound rim ${R.mound.toFixed(1)} roots per m`);if(!(R.sq>=20
 if(!(R.arc>=20))b(`infield arc rim ${R.arc.toFixed(1)} roots per m`);if(!(R.over>=15))b(`${R.over.toFixed(1)} tufts per m hang over the mound line`);
 /* tidy: no root on or past the line, and the fringe is even along it (every 30 degree sector of the mound within 30 % of the mean) */
 if(!(R.minClay>0))b(`a root on the clay (${R.minClay})`);
-{const mean=R.sect.reduce((a,v)=>a+v,0)/12;for(const [i,v] of R.sect.entries())if(Math.abs(v/mean-1)>.3)b(`mound rim sector ${i}: ${v} against a mean of ${mean.toFixed(1)}`)}
+/* #1670 part 3: summed over the default seed and seeds 1-7 (one seed's ~75 roots per sector is sampling noise: the mound moved .51 m and seed
+   14211 alone swung to 35 %), so the bar is tighter: within 20 % of the mean */
+{const sect=R.sect.slice();for(let sd=1;sd<8;sd++)measure(placeEdge(n0,sd,true)).sect.forEach((v,i)=>sect[i]+=v);
+  const mean=sect.reduce((a,v)=>a+v,0)/12;for(const [i,v] of sect.entries())if(Math.abs(v/mean-1)>.2)b(`mound rim sector ${i}: ${v} against a mean of ${mean.toFixed(1)} (8 seeds)`)}
 /* the phone's hero-only count keeps the same fringe round the mound (the hero zone is placed first); the tier 1 band keeps a thinner one */
 {const P=measure(placeEdge(HERO_N,undefined,true)),D1=measure(placeEdge(GAME_TURF.desktop[1].edge,undefined,true));
   if(Math.abs(P.mound-R.mound)>1e-9)b('hero-only count has another mound fringe');if(!(D1.arc>=5))b(`tier 1 arc rim ${D1.arc.toFixed(1)} roots per m`)}
