@@ -129,7 +129,11 @@ const skyU={horizon:TSL.uniform(new THREE.Vector3(...SKY_HORIZON)),zenith:TSL.un
 
 /* field texture */
 const GROUND_REF_FOV=42;/* #1420 part 9: = turf.js REF_FOV (lodDist) */
-const GROUND_FADE_NEAR=40,GROUND_FADE_FAR=110,GROUND_FADE_MAX=.85,GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
+const GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
+/* #1624: the #132 fade range has one source, park_looks/turf.js GAME_GROUND_FADE (near/far m, max), read once into these uniforms
+   (plain script, as lampfade.js); until it loads they hold the same numbers. tests/turf.check.mjs runs gameGroundFade on them. */
+const groundFadeNear=TSL.uniform(40),groundFadeFar=TSL.uniform(110),groundFadeMax=TSL.uniform(.85);
+import(new URL('park_looks/turf.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const F=M.GAME_GROUND_FADE;groundFadeNear.value=F.near;groundFadeFar.value=F.far;groundFadeMax.value=F.max}).catch(err=>console.warn('ground fade defaults',err));
 /* #1420 part 12 (a): zoom-aware ground detail. The grass/dirt tiles (1024 px over 2.6 / 3.2 m) were sampled at a fixed scale, so under the
    broadcast lens (2-5 cm of ground per pixel) the GPU averaged 10-20 texels per pixel and the grain went to mush. Now the tile scale follows
    the pixel footprint (the finer of the two screen-axis derivatives of the ground position): level L = log2(footprint x GROUND_ZOOM_TEXEL x 1024 / tile m), clamped to
@@ -174,13 +178,13 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
     return (name,srgb)=>mix(sm[0](tex(name,srgb)),sm[1](tex(name,srgb)),t)};
   const zG=ZOOMTEX&&zs(2.6),zD=ZOOMTEX&&zs(3.2);
   const big=fn(vec3(w.mul(.045),0),3,2,.5).mul(.12);
-  /* #132 item 3: the fine albedo and normal detail fades with distance from the eye (GROUND_FADE_NEAR..FAR m), so the 8 deg look-down
+  /* #132 item 3: the fine albedo and normal detail fades with distance from the eye (turf.js GAME_GROUND_FADE near..far m), so the 8 deg look-down
      from centre field is not carpet; the mowing check (diagonal squares, GROUND_CHECK_K) is seen from any side and survives that shot. */
-  const eyeD=positionWorld.sub(TSL.cameraPosition).length().mul(TSL.min(groundLodU,1)),fade=smoothstep(GROUND_FADE_NEAR,GROUND_FADE_FAR,eyeD).mul(ZOOMTEX&&!ZOOMCAP?GROUND_ZOOM_FADE_MAX:GROUND_FADE_MAX);/* #1420 part 9: zoom-aware (turf.js gameGroundFade), telephoto only sharpens */
+  const eyeD=positionWorld.sub(TSL.cameraPosition).length().mul(TSL.min(groundLodU,1)),fade=smoothstep(groundFadeNear,groundFadeFar,eyeD).mul(ZOOMTEX&&!ZOOMCAP?float(GROUND_ZOOM_FADE_MAX):groundFadeMax);/* #1420 part 9: zoom-aware (turf.js gameGroundFade), telephoto only sharpens */
   const cu=w.x.add(w.y).div(GROUND_CHECK_M),cv=w.x.sub(w.y).div(GROUND_CHECK_M),chk=TSL.sin(cu.mul(Math.PI)).mul(TSL.sin(cv.mul(Math.PI))).sign().mul(GROUND_CHECK_K);
   /* #1420 part 10: build(colour, isGrass, tone) sets the ground's nodes; at load the field map's own colour and mask, then (ground_vary.js loaded)
      the crisp analytic layout and the part 4 variation */
-  let lastG=null,stileN=0;const build=(rgb,isGrass,tone)=>{lastG=[rgb,isGrass,tone];stileN=STILE_M&&zG?STILE_M.stileTaps(gfxTier,IS_MOBILE_TURF):0;/* #1617: taps of this build (0 until the module is in: the first build runs before gfxTier exists) */
+  let lastG=null,stileN=0;const build=(rgb,isGrass,tone,lipTilt)=>{lastG=[rgb,isGrass,tone,lipTilt];stileN=STILE_M&&zG?STILE_M.stileTaps(gfxTier,IS_MOBILE_TURF):0;/* #1617: taps of this build (0 until the module is in: the first build runs before gfxTier exists) */
     const gC=zG?zG('grass_c',1):mix(texture(tex('grass_c',1),gUV),texture(tex('grass_c',1),gUV2),.35),dC=zD?zD('dirt_c',1):mix(texture(tex('dirt_c',1),dUV),texture(tex('dirt_c',1),dUV2),.35);
     const gK=dot(gC.rgb,LUM).div(GR_MEAN),dK=dot(dC.rgb,LUM).div(DR_MEAN);
     const kRaw=mix(dK.add(big),mix(gK.add(big),float(1),turfU.even),isGrass);
@@ -188,6 +192,7 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
     m.colorNode=rgb.mul(k).mul(mix(dC.rgb.div(vec3(.20,.14,.08)).mul(.25).add(.75),vec3(1),isGrass)).mul(mix(turfU.dirt,turfU.grass,isGrass)).mul(tone);
     const nG=zG?zG('grass_n'):texture(tex('grass_n'),gUV),nD=zD?zD('dirt_n'):texture(tex('dirt_n'),dUV);
     m.normalNode=normalMap(mix(nD,nG,isGrass),vec2(mix(float(1.2),float(.8),isGrass)).mul(float(1).sub(fade)));
+    if(lipTilt)m.normalNode=TSL.normalize(m.normalNode.add(TSL.cameraViewMatrix.mul(TSL.vec4(lipTilt,0)).xyz));/* #1619: ridge and turf roll-over at the grass/clay step (ground_vary.js fieldCrisp) */
     const oG=zG?zG('grass_orm'):texture(tex('grass_orm'),gUV),oD=zD?zD('dirt_orm'):texture(tex('dirt_orm'),dUV);const orm=mix(oD,oG,isGrass);
     m.roughnessNode=tc(orm.g.mul(.3).add(.75),.82,1);/* Grass and dirt must be very matte: too glossy and backlight turns them into a white sheet */m.aoNode=mix(float(1),orm.r,.6);
     /* #1566: comb sheen and tilt on the stripes, pbr.js dirt grain, dirt rougher than grass (park_looks/ground_relief.js, once loaded) */
@@ -483,7 +488,8 @@ const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_loo
 /* #1420 part 9: the part 4 ground variation (look B1's dirt patches, damp areas, raked streaks, near grain; grass patches and grain) on the
    game ground, every tier, phones included (shader cost only). `?off=groundvary` = the ground before part 9.
    Part 10: the grass/dirt/chalk layout and colours from the analytic shapes (fieldCrisp), sharp at any zoom instead of the 8.5 cm/px field map
-   magnified ~10x by the broadcast lens; `?off=crisp` = the field map's colours with the variation. warmUp waits for it with the tufts. */
+   magnified ~10x by the broadcast lens; `?off=crisp` = the field map's colours with the variation. warmUp waits for it with the tufts.
+   #1619 part 1: the infield grass/clay edge reads as a 3 cm step on every tier (turf.js LIP, fieldCrisp's third argument); `?off=lip` = the flat edge. */
 /* #1566 (part 2 of #1564): pbr.js reliefs on the non-max ground and stand concrete (park_looks/ground_relief.js); `?off=relief` = before */
 const groundReliefReady=OFF.has('relief')?Promise.resolve():Promise.all(['park_looks/ground_relief.js','pbr.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([M,P])=>{
   GREL={M,dirt:P.reliefMaps('dirt'),cast:P.reliefMaps('cast')};if(groundN)groundN.again();
@@ -492,8 +498,8 @@ const groundReliefReady=OFF.has('relief')?Promise.resolve():Promise.all(['park_l
 const groundStileReady=OFF.has('stile')?Promise.resolve():import(new URL('park_looks/ground_stile.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{STILE_M=M;stileSync()}).catch(err=>console.warn('ground stochastic tiling off',err));
 function stileSync(){if(STILE_M&&groundN&&groundN.taps()!==(ZOOMTEX?STILE_M.stileTaps(gfxTier,IS_MOBILE_TURF):0))groundN.again()}/* the tap count follows the tier: rebuild the ground material only when it changes */
 const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
-  if(!groundN)return;const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb),isG=F?F.isGrass:TSL.smoothstep(.02,.12,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
-  build(F?F.rgb:base.rgb,isG,TSL.mix(v.dirt,v.grass,isG));m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
+  if(!groundN)return;const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb,!OFF.has('lip')),isG=F?F.isGrass:TSL.smoothstep(.02,.12,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
+  build(F?F.rgb:base.rgb,isG,TSL.mix(v.dirt,v.grass,isG),F&&F.tilt);m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
 function updateRealGrass(){if(!realGrass)return false;const {M,G}=realGrass,c=M.gameTurf(gfxTier,IS_MOBILE_TURF),k=typeof gCounts==='number'?gCounts:1;/* #1465 part 2: the frame guard's count dial */for(const j in c)c[j]=Math.round(c[j]*k);const n=c.near+c.far+c.edge;/* part 11: edge band + hero zone (turf.js GAME_TURF) */
   if(n!==realGrass.n){realGrass.n=n;G.set(c.near,c.far,c.edge);G.group.visible=n>0}if(n<=0)return false;G.uLod.value=M.lodDist(1,camera.fov);return true}
 
