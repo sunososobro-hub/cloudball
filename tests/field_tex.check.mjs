@@ -36,5 +36,26 @@ const THREE = { Group: class extends Obj {}, Mesh: class extends Obj { construct
   const S2 = new Obj(); F3.buildPark(THREE, S2, undefined, fakeDoc());
   if (S2.children.filter(o => o.name === 'field-ground').length !== 1) fail('buildPark with canvas must add the field ground once');
   if (!(S2.children.length < S.children.length)) fail('painted ground replaces the flat dirt / infield / foul-line meshes'); }
+/* #1618: one paint for both pictures and the game ground. The field map fills with turf.js FIELD_COL (stripes, foul grass, infield square,
+   dirt, track) and no longer with the paint before it; FIELD_COL is that old paint times CLAY_TONE (linear, 8-bit); the tone goes the way
+   the broadcast reference asks: dirt darker and less orange, grass darker and more yellow-green, grass shades keep their order, chalk as it was. */
+{ const T = await import('../render/park_looks/turf.js'), C = T.FIELD_COL, O = T.FIELD_COL_WAS, d = fakeDoc(); FT.drawFieldTex(d);
+  const fills = new Set(d.log.filter(o => o[0] === '=fillStyle').map(o => String(o[1]).toLowerCase()));
+  const flat = P => [...P.stripe, P.foul, P.diamond, P.dirt, P.track], now = flat(C), was = flat(O);
+  for (const h of now) if (!fills.has(h)) fail(`field map does not paint FIELD_COL ${h}`);
+  for (const h of was) if (fills.has(h) && !now.includes(h)) fail(`field map still paints the old ${h}`);
+  const lin = h => [1, 3, 5].map(i => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
+  const enc = v => Math.round(255 * (v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055));
+  const toned = (h, g) => '#' + lin(h).map((v, k) => enc(v * g[k]).toString(16).padStart(2, '0')).join('');
+  was.forEach((h, i) => { const want = toned(h, i < 4 ? T.CLAY_TONE.grass : T.CLAY_TONE.dirt); if (now[i] !== want) fail(`FIELD_COL ${now[i]} is not ${h} x CLAY_TONE (${want})`); });
+  const [dr, dg, db] = lin(C.dirt), [or, og, ob] = lin(O.dirt), [gr, gg, gb] = lin(C.stripe[0]), [pr, pg, pb] = lin(O.stripe[0]);
+  const kD = T.lumHex(C.dirt) / T.lumHex(O.dirt), kG = T.lumHex(C.stripe[0]) / T.lumHex(O.stripe[0]);
+  if (!(kD > .5 && kD < .9)) fail(`dirt luminance x${kD.toFixed(2)}: the watered clay must be clearly darker, not black`);
+  if (!(dr / dg < or / og)) fail('dirt must be less orange (red over green falls)');
+  if (!(kG > .5 && kG < .95)) fail(`grass luminance x${kG.toFixed(2)}: a little darker`);
+  if (!(gb / gg < pb / pg && gr / gg > pr / pg)) fail('grass must be more yellow-green (blue falls, red rises against green)');
+  if (!(T.lumHex(C.dirt) > T.lumHex(C.track))) fail('the warning track stays the darker dirt');
+  if (!(T.lumHex(C.diamond) > T.lumHex(C.stripe[0]) && T.lumHex(C.stripe[0]) > T.lumHex(C.stripe[1]))) fail('grass shades must keep their order (square > light band > dark band)');
+  if (C.chalk !== O.chalk) fail('chalk must stay as it was'); }
 if (bad.length) { console.error('FAIL field_tex:\n - ' + bad.join('\n - ')); process.exit(1); }
 console.log('field_tex ok: shared field map, deterministic, on the 3D field bases');
