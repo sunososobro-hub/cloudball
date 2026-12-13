@@ -3,7 +3,7 @@
  * grassToneRaw (same hash, noise, constants; divided by GROUND_MEAN). `lod` = a uniform holding lodDist(1, fov), set per frame, so the
  * fine grain is zoom-aware (the telephoto centre-field pitch camera sees it on the mound and plate). */
 import { vec2, vec3, float, dot, smoothstep, distance, cameraPosition, positionWorld, Fn, fract, floor, mod, mix, min, max, abs, length, clamp, fwidth } from 'three/tsl';
-import { GROUND, GROUND_MEAN, HASH_P, FIELD_COL, FIELD_COL_WAS, STRIPE_M, STRIPE_Z0, DIAMOND_R, DIAMOND_Z, CHALK_HALF, BAGS, LIP } from './turf.js';
+import { GROUND, GROUND_MEAN, HASH_P, FIELD_COL, FIELD_COL_WAS, STRIPE_M, STRIPE_Z0, DIAMOND_R, DIAMOND_Z, CHALK_HALF, BAGS, LIP, BOX_MARK, FOUL_START } from './turf.js';
 import { WALL_R, TRACK_R, INF_C, INF_R, HOME_R, MOUND_R, BAG_R } from './tour.js';
 
 const tH21 = Fn(([q]) => { const p = fract(mod(q, HASH_P).mul(vec2(123.34, 456.21))).toVar(); p.addAssign(dot(p, p.add(45.32))); return fract(p.x.mul(p.y)); });
@@ -37,7 +37,7 @@ export function groundVary(p, lod) {
  * edge steps too (clay = infield shapes or track, turf.js fieldDirt); the seam and ridge darken / lighten the track paint there. */
 const lin = hex => { const n = parseInt(hex.slice(1), 16); return vec3(...[n >> 16, (n >> 8) & 255, n & 255].map(c => { c /= 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; })); };
 const aa = d => clamp(d.div(max(fwidth(d), 1e-4)).add(.5), 0, 1);
-const MARK = { box: [1.05, .45, .06], base: .22 * Math.SQRT2 };   /* box centre x, half width, half stroke; base half-diagonal */
+const MARK = { box: [BOX_MARK.cx, BOX_MARK.hx, BOX_MARK.half], base: .22 * Math.SQRT2 };   /* box centre x, half width, half stroke (turf.js BOX_MARK); base half-diagonal */
 const box = (p, cx, cz, hx, hz) => { const q = abs(p.sub(vec2(cx, cz))).sub(vec2(hx, hz)); return length(max(q, vec2(0, 0))).add(min(max(q.x, q.y), 0)); };   /* signed, < 0 inside */
 const circ = (p, cx, cz, r) => float(r).sub(length(p.sub(vec2(cx, cz))));
 const sqAt = q => float(DIAMOND_R).sub(abs(q.x).add(abs(q.y.sub(DIAMOND_Z)))).mul(Math.SQRT1_2);   /* infield grass square, > 0 inside */
@@ -58,7 +58,7 @@ export function fieldCrisp(p, map, lip = false) {
   const sh = lip ? cameraPosition.xz.sub(p).mul(min(float(LIP.H).div(max(cameraPosition.y, LIP.EYE_MIN)), 1)) : null;
   const q = lip ? p.add(sh.mul(min(float(LIP.SHIFT_MAX).div(max(length(sh), 1e-5)), 1))) : p, sq = sqAt(q);
   const fair = aa(off), track = min(min(r.sub(TRACK_R), float(WALL_R).sub(r)), off);   /* every distance stays continuous: a jump blurs over fwidth */
-  const chalk = min(min(float(CHALK_HALF).sub(abs(off)), float(WALL_R).sub(along)), along);
+  const chalk = min(min(float(CHALK_HALF).sub(abs(off)), float(WALL_R).sub(along)), along.sub(FOUL_START));   /* #1668: the foul line starts on the box's front line (turf.js fieldChalk) */
   const sw = p.y.sub(STRIPE_Z0).div(STRIPE_M * 2), sd = abs(fract(sw.sub(.25)).mul(2).sub(1)).sub(.5).mul(STRIPE_M);   /* triangle wave, metres; > 0: band 0 (even) */
   const grassC = mix(lin(C.foul), mix(lin(C.stripe[1]), lin(C.stripe[0]), aa(sd)), fair.mul(aa(float(TRACK_R).sub(r))));
   const kDia = aa(sq), kTrack = aa(track), kP = aa(dirt), kChalk = aa(chalk);
@@ -79,7 +79,7 @@ export function fieldCrisp(p, map, lip = false) {
   /* the small white marks of field_tex.js, also analytic: plate, rubber, the three bases (.44 m squares at 45 deg), batter's box outlines */
   const ax2 = abs(p.x), plate = min(min(float(.22).sub(ax2), p.y.add(.22)), float(.22).sub(ax2).sub(p.y).mul(Math.SQRT1_2));
   const rub = box(p, 0, -18.425, .3, .075).negate();
-  let marks = max(plate, max(rub, float(MARK.box[2]).sub(abs(box(vec2(ax2, p.y), MARK.box[0], 0, MARK.box[1], .9)))));
+  let marks = max(plate, max(rub, float(MARK.box[2]).sub(abs(box(vec2(ax2, p.y), MARK.box[0], 0, MARK.box[1], BOX_MARK.hz)))));
   for (const [bx, bz] of BAGS) marks = max(marks, float(MARK.base).sub(abs(p.x.sub(bx)).add(abs(p.y.sub(bz)))));
   const white = aa(marks).mul(float(1).sub(kChalk));
   return { rgb: mix(rgb, lin(C.chalk), white), isGrass: float(1).sub(max(max(max(kDirt, wall), kT), max(kChalk, white))), tilt };
