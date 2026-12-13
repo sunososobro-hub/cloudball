@@ -9,10 +9,12 @@
  *                   a computer team side (`cpu:<team>`, #1308) shows its league name + 🖥 (guild_night.js sideName)
  *       'mismatch'  label '', note = reason, rows as 'ok' (the published night does not follow from this lock + beacon: show it, say so)
  *       'none'      no lock to replay: note only
- *   ownLine(box, name)           #1636 part 3: the batting line of the viewer's own player in one game's box (boxFromStream), or null when he has no plate
- *                                appearance there (a pitcher the engine never sends to bat, a bench seat, another name); display only, the box is the engine's (rule 10) */
+ *   ownLine(box, name, pitching) #1636 part 3: the batting line of the viewer's own player in one game's box (boxFromStream); part 5: his pitching line from
+ *                                `pitching` (player_stats.js pitchingFromStream of the same stream) when he faced a batter, after the batting line if he has
+ *                                both; null when he neither batted nor pitched there (a bench seat, another name); display only, the counts are the engine's (rule 10) */
 import { lockPaths } from './practice_lock.js';
 import { sideName } from './guild_night.js';
+import { inningsText } from './player_stats.js';
 
 export const NONE_NOTE = '還沒有今晚的球團名單。';
 
@@ -34,11 +36,14 @@ export function nightView(res, lock) {
   return { state: res.state, label: '', note: res.state === 'mismatch' ? res.reason || '' : '', rows };
 }
 
-/* "<name> 4打數 2安打 1全壘打 3打點 1三振"; zero counts of the optional pieces are left out. Both sides are searched: a name plays on one side only (guild_night gameAgents). */
-export function ownLine(box, name) {
-  if (!box || !Array.isArray(box.players) || typeof name !== 'string' || !name) return null;
-  const s = box.players.map(side => side && side[name]).find(x => x && x.pa > 0);
-  if (!s) return null;
+/* "<name> 4打數 2安打 1全壘打 3打點 1三振"; zero counts of the optional pieces are left out. Both sides are searched: a name plays on one side only (guild_night gameAgents).
+ * A pitcher: "<name> 投6局 失2分 7三振 1保送" (innings as 6 / 6.1 / 6.2; 失0分 is said, a zero 三振 / 保送 is left out); bf > 0 = he faced a batter. */
+export function ownLine(box, name, pitching) {
+  if (typeof name !== 'string' || !name) return null;
   const part = (n, unit) => (n ? ` ${n}${unit}` : '');
-  return `${name} ${s.ab}打數 ${s.h}安打${part(s.hr, '全壘打')}${part(s.rbi, '打點')}${part(s.bb, '保送')}${part(s.k, '三振')}`;
+  const s = box && Array.isArray(box.players) ? box.players.map(side => side && side[name]).find(x => x && x.pa > 0) : null;
+  const p = Array.isArray(pitching) ? pitching.map(side => side && side[name]).find(x => Array.isArray(x) && x[0] > 0) : null;
+  const bat = s ? `${s.ab}打數 ${s.h}安打${part(s.hr, '全壘打')}${part(s.rbi, '打點')}${part(s.bb, '保送')}${part(s.k, '三振')}` : '';
+  const pit = p ? `投${inningsText(p[1])}局 失${p[4]}分${part(p[2], '三振')}${part(p[3], '保送')}` : '';
+  return bat || pit ? `${name} ${[bat, pit].filter(Boolean).join('　')}` : null;
 }

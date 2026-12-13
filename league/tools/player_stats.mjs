@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
-import { COLS, PCOLS, SCOLS } from '../player_stats.js';
+import { COLS, PCOLS, SCOLS, pitchingFromStream } from '../player_stats.js';
 import { ratingsOf } from '../ratings.js';
 import { trialRecord, trialParam } from '../trial_games.js';
 
@@ -19,19 +19,8 @@ export const OUT = site('player_stats.json');
 const block = m => `{\n${Object.keys(m).sort().map(id => `  ${JSON.stringify(id)}:${JSON.stringify(m[id])}`).join(',\n')}\n}`;
 export const serialize = f => JSON.stringify({ ...f, players: {}, pitchers: {}, shape: {} }).replace('"players":{}', `"players":${block(f.players)}`).replace('"pitchers":{}', `"pitchers":${block(f.pitchers)}`).replace('"shape":{}', `"shape":${block(f.shape)}`) + '\n';
 
-/* one game's pitching rows: { <pitcher name>: [bf, outs, k, bb, r] } per side (side = the DEFENDING team). Runs and outs go to the pitcher on the mound. */
-export function pitchingFromStream(stream) {
-  const out = [{}, {}], on = [null, null], row = (side, n) => out[side][n] || (out[side][n] = [0, 0, 0, 0, 0]);
-  for (const x of stream) {
-    const d = x.team == null ? null : 1 - x.team;
-    if (x.type === 'game_start') x.starters.forEach((n, side) => { on[side] = n; row(side, n); });
-    else if (x.type === 'substitution' && x.role === 'pitcher') { on[x.team] = x.in; row(x.team, x.in); }
-    else if (x.type === 'pa_end') { const r = row(d, x.pitcher); on[d] = x.pitcher; r[0]++; if (x.result === 'strikeout') r[2]++; if (x.result === 'walk' || x.result === 'intentional_walk') r[3]++; }
-    else if (x.type === 'out' && on[d]) row(d, on[d])[1]++;
-    else if (x.type === 'run_scored' && on[d]) row(d, on[d])[4]++;
-  }
-  return out;
-}
+/* #1636 part 5: pitchingFromStream lives in league/player_stats.js (pure, the night page reads it too); re-exported for the tools and checks */
+export { pitchingFromStream };
 
 const seasonOfDay = (seasons, day) => (seasons.filter(s => s.firstDay <= day).pop() || seasons[0]).n;
 
