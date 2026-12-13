@@ -13,6 +13,8 @@ import * as K from '../constants.js';
 import { mulberry32 } from '../rng.js';
 import { FIELDER_KEYS, OUTFIELD_KEYS, HOME, BASES, spotXZ, dist, clamp, runnerTimeline, fielderStart, runPace } from '../rules/field.js';
 import { flightForCarry } from '../rules/flight.js';
+/* a fly that stays in the park (#1625 part 2b) */
+const flyFlight = (la, spin, spray, carry) => flightForCarry({ la, spin, spray, carry: carry < K.FLY_MAX_CARRY ? carry : K.FLY_MAX_CARRY, lo: K.FLY_EV_LO, clear: false });
 import { strikeout, isForced } from '../rules/outs.js';
 import { resolveGround, resolveFly, resolveHit, resolveSteal, resolvePickoff, resolveRundown, resolveDroppedThird, resolveTriple, resolveDoubledOff, resolveRundownHome, resolveRundownThird } from '../rules/fielding.js';
 import { TEAMS } from '../../league/teams.js';
@@ -169,8 +171,8 @@ export function simGame(seed, decisions, opts) {
       if (e.r === 'inplay') add('contact', e.t + K.ARRIVE, { ...who, ball: e.play.type, bunt: !!e.play.bunt, spray: round3(e.play.spray), dist: round3(e.play.dist), hang: round3(e.play.hang), launch: e.play.launch ? { ev: round3(e.play.launch.ev), la: round3(e.play.launch.la), spin: round3(e.play.launch.spin) } : undefined, land: [round3(e.play.lx), round3(e.play.lz)], fielder: e.play.fielder, foul: e.play.foul ? true : undefined, infieldFly: e.play.infieldFly ? true : undefined, dropped: e.play.iffDrop ? true : undefined });
       else {
         /* #614 part 6: the catcher points to the base umpire, whose ruling is the call */
-        if (e.chk) add('appeal', e.t + K.ARRIVE + K.CHECK_APPEAL_AT, { ...who, umpire: e.chk.ump === 3 ? 'third_base' : 'first_base', ruling: e.chk.swing ? 'swing' : 'no_swing', count: e.c1 });
-        add('call', e.t + K.ARRIVE + (e.chk ? K.CHECK_APPEAL_AT : K.CALL_LAG), { ...who, call: { ball: 'ball', cstr: 'called_strike', sstr: 'swinging_strike', foul: 'foul', hbp: 'hit_by_pitch', ci: 'catcher_interference' }[e.r], tip: e.tip ? true : undefined, dropped: e.k3 ? true : undefined, bunt: e.bunt ? true : undefined, checkSwing: e.chk ? true : undefined, count: e.c1 });
+        if (e.chk) add('appeal', e.t + (K.ARRIVE + K.CHECK_APPEAL_AT), { ...who, umpire: e.chk.ump === 3 ? 'third_base' : 'first_base', ruling: e.chk.swing ? 'swing' : 'no_swing', count: e.c1 });
+        add('call', e.chk ? e.t + (K.ARRIVE + K.CHECK_APPEAL_AT) : e.t + K.ARRIVE + K.CALL_LAG,   /* same sum as the strikeout's `at` below: a one-ulp tie must not put the out before its call */ { ...who, call: { ball: 'ball', cstr: 'called_strike', sstr: 'swinging_strike', foul: 'foul', hbp: 'hit_by_pitch', ci: 'catcher_interference' }[e.r], tip: e.tip ? true : undefined, dropped: e.k3 ? true : undefined, bunt: e.bunt ? true : undefined, checkSwing: e.chk ? true : undefined, count: e.c1 });
       }
     }
     if (e.plan) for (const a of e.plan.actions) add('fielder_action', e.t + (e.plan.steal || e.plan.po || e.plan.k3 ? a.t : K.ARRIVE + a.t), { action: a.a, fielder: a.f, base: a.base ?? null, to: a.to ?? null, team: 1 - off });
@@ -520,21 +522,42 @@ export function simGame(seed, decisions, opts) {
               const fl = flightForCarry({ la, spin, spray, carry: want });
               d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin };
             }
-            else { const pf = powBall(bat.pow); d = Math.min(K.FENCE_R, span(R, res === 'out' ? K.FB_OUT_DIST : K.FB_HIT_DIST) * pf); hang = span(R, K.FB_HANG) * pf; peak = span(R, K.FB_PEAK) * pf; }
+            else if (res === 'out' || res === 'E') {
+              /* #1625 part 2b: a fly out is one launch (see FB_LAUNCH_LA): the old carry draw, the launch angle and the backspin from the two
+               * draws that gave hang and apex; hang and apex are the flight's. It is fitted to its fielder below. Fly hits keep the old draws
+               * (a hit must also be one nobody can catch, and the ground-rule double timing of render/grd_run.js reads its hang) */
+              const pf = powBall(bat.pow), want = Math.min(K.FENCE_R, span(R, K.FB_OUT_DIST) * pf);
+              const la = span(R, K.FB_LAUNCH_LA), spin = span(R, K.FB_LAUNCH_SPIN);
+              const fl = flyFlight(la, spin, spray, want);
+              d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin };
+            }
+            else { const pf = powBall(bat.pow); d = Math.min(K.FENCE_R, span(R, K.FB_HIT_DIST) * pf); hang = span(R, K.FB_HANG) * pf; peak = span(R, K.FB_PEAK) * pf; }
             /* #815: a share of the grounders the defence fields are slow rollers (choppers, swinging bunts): drawn from `rare`
              * so R keeps its sequence; the timing in resolveGround decides whether the batter beats the throw (infield hit) */
             if (type === 'GB' && res === 'out' && rare() < K.GB_SLOW_P) { d = span(rare, K.GB_SLOW_DIST); hang = d / span(rare, K.GB_SLOW_SPEED); }
-            if (res === '3B') { d = Math.max(d, K.TRIPLE_MIN_DIST); hang = Math.max(hang, d / K.HIT_HORIZ_SPEED_MAX); }
+            if (res === '3B') { const d0 = d, h0 = hang; d = Math.max(d, K.TRIPLE_MIN_DIST); hang = Math.max(hang, d / K.HIT_HORIZ_SPEED_MAX); if (d !== d0 || hang !== h0) launch = null; }
           }
-          const land = spotXZ(spray, d);
+          let land = spotXZ(spray, d);
           /* nearest fielder takes it */
           let fielder = 'P', nearest = Infinity;
+          const pickNearest = () => { nearest = Infinity; for (const k of bunt ? K.BUNT_FIELDERS : FIELDER_KEYS) { if (k === 'C') continue; const dd = dist(fielderStart(k, B, st.outs), land); if (dd < nearest) { nearest = dd; fielder = k; } } };
           if (foulKey) {
             /* the fly stays up until its fielder is under it (FOUL_OUT_HANG_PAD), so the reach pull below never moves it */
             fielder = foulKey; nearest = dist(fielderStart(fielder, B, st.outs), land);
             const v = Math.min(K.FIELD_VAVG, rangeOf(def)(fielder));
             hang = Math.max(hang, nearest / (v * K.AIR_REACH_SAFETY) + K.FIELD_REACT + K.FOUL_OUT_HANG_PAD);
-          } else for (const k of bunt ? K.BUNT_FIELDERS : FIELDER_KEYS) { if (k === 'C') continue; const dd = dist(fielderStart(k, B, st.outs), land); if (dd < nearest) { nearest = dd; fielder = k; } }
+          } else pickNearest();
+          /* #1625 part 2b: a fly out is fitted to its fielder: the carry shrinks and the flight is solved again until he is under it in the
+           * hang (the same reach as the pull below); out of tries = the pull applies and the ball carries no launch */
+          if (launch && type === 'FB' && (res === 'out' || res === 'E')) {
+            const reachOf = () => { const v = Math.min(K.FIELD_VAVG, rangeOf(def)(fielder)); return Math.max(0, v * (hang - K.FIELD_REACT)) * K.AIR_REACH_SAFETY; };
+            for (let n = 0; n < K.FLY_FIT_TRIES && nearest > reachOf(); n++) {
+              const fl = flyFlight(launch.la, launch.spin, spray, d * K.FLY_FIT_SHRINK);
+              d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la: launch.la, spin: launch.spin };
+              land = spotXZ(spray, d); pickNearest();
+            }
+            if (nearest > reachOf()) launch = null;
+          }
           /* a ball that is caught or fielded has to be reachable at a human pace: pull the landing point toward him.
            * A ball caught in the air gets no slack at all (the fielder is under it when it comes down). */
           let lx = land[0], lz = land[1];

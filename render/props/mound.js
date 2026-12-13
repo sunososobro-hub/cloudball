@@ -37,6 +37,7 @@ import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import {mat} from '../pbr.js';
 import {FIELD} from './field.js';
+import {MOUND_REG} from '../mound_shape.js';/* #1670 part 1: the regulation shape (pure). The rubber comes from it; H and the base shape follow in part 2, with the feet */
 import {toneDirt} from '../park_looks/turf.js';/* #1630: CLAY / DRY take the dirt paint's gain (ctx.wasPaint = `?off=claytone` = as picked) *//* round 2: the watering of the polished field (read only), so the draped mound matches the dirt round it */
 
 export const MOUND={C:[0,-18.4],R:2.74,/* the old painted circle: centre (x, z), radius 9 ft */H:.075,/* crown height (round 2: was .035; the feet are dug back down, FOOT) */
@@ -47,7 +48,7 @@ export const MOUND={C:[0,-18.4],R:2.74,/* the old painted circle: centre (x, z),
   MAP:[-130,-150,260,190],MAP_DIRT:[.510,.361,.208],/* round 2: the field map in game.js (x0, z0, width, depth: uv u=(x-x0)/w, v=(z0+d-z)/d) and its painted dirt #825c35 */MAP_R:2.55,/* the map is read no farther out than this (its painted circle is 2.7 m): the ragged edge is clay, never the grass round it */
   EDGE_Y:.006,/* lift at the grass edge, above the field plane */GRID:.025,/* grid step (m): the rubber edges fall on grid lines */
   PLAT:[0,-18.55,.8],/* plateau centre (x, z) and radius */SLOPE_HOME:1.35,/* the slope toward home is this much longer than the back */
-  RUBBER:[-.3,.3,-18.5,-18.35],/* x0, x1, z0, z1 of the painted rubber: cut out */RUBBER_DIP:.14,/* the table dips to EDGE_Y within this of the rubber */
+  RUBBER:MOUND_REG.RUBBER,/* x0, x1, z0, z1 of the painted rubber: cut out */RUBBER_DIP:.14,/* the table dips to EDGE_Y within this of the rubber */
   TRENCH:[.42,.22,.018],/* push-off trench in front of the rubber: half width, length toward home, depth */
   PIT:[.08,-16.8,.42,.022],/* landing pit: x, z, radius, depth */DIGS:70,DIG_R:.06,DIG_D:.008,/* cleat digs round the rubber and the pit */
   RAGGED:.035,/* edge radius wobble (share of R) */NOISE:.004,/* surface lumps (m) */
