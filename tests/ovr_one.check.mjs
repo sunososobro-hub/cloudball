@@ -1,0 +1,116 @@
+/* #1635: one player, one overall. The card (GET /api/player) grows a created player on every read; the guild member list, the batting order, the
+ * 友誼賽 link (`m=1~b.SS.<ovr>.<name>`) and the nightly export read the stored `players.ovr`, which used to move only with a checkpoint (every
+ * CKPT_EVERY days). Real handlers against in-memory SQLite, players back-dated so they have grown. Fails when, after the fan opens his card or his
+ * guild page,
+ *   - his own row in GET /api/guild (member list / batting order) shows another overall than his card, or the 友誼賽 member text carries another one;
+ *   - GET /api/guilds/export (what the nightly games and the 預測 rebuild read) carries another one, or a guildless player's `free` entry does;
+ *   - the stored column or an ability sort column (a_<key>) is not the card's number, or a second read writes again / changes the number;
+ *   - a guild page read writes the player JSON (a checkpoint belongs to the card read; tests that move the clock by hand rely on it);
+ *   - nobody in the set has grown (the check would prove nothing), no 二軍 player or no pitcher is in the set, or the checkpoint path (> CKPT_EVERY
+ *     days) and the plain follow path (< CKPT_EVERY days) are not both walked.
+ * Usage: node tests/ovr_one.check.mjs */
+import { createRequire } from 'node:module';
+import * as agents from '../functions/lib/agents.js';
+import * as guild from '../functions/lib/guild.js';
+import { drawName, DEFAULT_PLACE } from '../league/freeagents.js';
+import { CKPT_EVERY } from '../league/growth.js';
+import { practiceMembers, memberParam } from '../league/practice_guild.js';
+import { freeGuildId } from '../league/friendly_free.js';
+
+const require = createRequire(import.meta.url);
+const { DatabaseSync } = (process.removeAllListeners('warning'), require('node:sqlite'));
+const problems = [], bad = m => problems.push(m), DAY = 86400000;
+globalThis.fetch = async () => new Response('', { status: 404 });   /* no published guild nights: plain training on every read, no network */
+const sql = new DatabaseSync(':memory:');
+const stmt = (text, args = []) => ({ bind: (...a) => stmt(text, a), first: async () => sql.prepare(text).get(...args) ?? null,
+  run: async () => ({ meta: { changes: Number(sql.prepare(text).run(...args).changes) } }), all: async () => ({ results: sql.prepare(text).all(...args) }) });
+const env = { DB: { sql, prepare: t => stmt(t), batch: async list => { const out = []; for (const s of list) out.push(await s.run()); return out; } } };
+const HOST = 'https://dev.cloudball-3uy.pages.dev';
+const key = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
+let ipN = 0;
+const call = async (handler, { method = 'POST', k, body, path = '/api/x' } = {}) => {
+  const headers = { 'CF-Connecting-IP': `10.7.${Math.floor(ipN / 250)}.${ipN++ % 250}` }; if (k) headers.authorization = `Bearer ${k}`;
+  const res = await handler({ request: new Request(HOST + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env });
+  return { status: res.status, body: await res.json().catch(() => null) };
+};
+const is = (what, r, status) => { if (r.status !== status) bad(`${what}: expected ${status}, got ${r.status} ${JSON.stringify(r.body)}`); };
+const sha = async k => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const look = { head: 3, skin: 2, hair: 5 };
+const BAT = { kind: 'bat', pos: 'SS', bats: 'L', build: 'slim', look, points: { con: 70, pow: 40, eye: 65, spd: 70, arm: 60 }, nameDraw: 0 };
+const PIT = { kind: 'pit', role: 'SP', throws: 'R', build: 'power', look, points: { stuff: 66, ctrl: 62, arm: 55 }, nameDraw: 0 };
+/* a fan with a player created `days` days ago, seated in a 系統工會 (#916) unless `leave` */
+const fan = async (choice, days, leave = false) => {
+  const k = key(); is('register', await call(agents.register, { k }), 201);
+  const id = await sha(k), seed = sql.prepare('SELECT seed FROM agents WHERE id = ?').get(id).seed >>> 0;
+  const used = new Set(sql.prepare('SELECT name FROM players').all().map(r => r.name));
+  let d = 0; while (d < 20 && used.has(drawName(seed, d))) d++;
+  is('create', await call(agents.create, { k, body: { ...choice, nameDraw: d } }), 201);
+  is('seat', await call(guild.mine, { method: 'GET', k }), 200);
+  if (leave) is('leave', await call(guild.leave, { k }), 200);
+  sql.prepare('UPDATE players SET created_at = created_at - ? WHERE agent_id = ?').run(days * DAY, id);
+  return { k, id, days, leave };
+};
+const col = f => sql.prepare('SELECT pid, name, kind, ovr, a_con, a_stuff, player FROM players WHERE agent_id = ?').get(f.id);
+const exportAll = async () => {
+  const pages = [];
+  for (let after = ''; ;) {
+    const j = await (await guild.exportPage({ request: new Request(HOST + '/api/guilds/export' + (after ? '?after=' + after : '')), env })).json();
+    pages.push(j); if (!j.next) break; after = j.next;
+  }
+  return pages;
+};
+
+/* even index = the card is read first, odd = the guild page first; one player past a checkpoint on each side */
+const SET = [await fan(BAT, 20), await fan(PIT, 12), await fan(BAT, CKPT_EVERY + 15), await fan(BAT, CKPT_EVERY + 4), await fan(BAT, 17, true), await fan(PIT, 9), await fan(BAT, 0)];
+let grown = 0, second = 0, pits = 0, followed = 0, ckpts = 0;
+for (const [i, f] of SET.entries()) {
+  const before = col(f), tag = `${before.name} (${before.kind}, ${f.days} days${f.leave ? ', no guild' : ''})`;
+  /* odd ones open the guild page first, even ones the card first: either way every reader must end on the card's number */
+  const first = i % 2 ? await call(guild.mine, { method: 'GET', k: f.k }) : await call(agents.mine, { method: 'GET', k: f.k });
+  is(`${tag}: first read`, first, 200);
+  if (i % 2 && sql.prepare('SELECT player FROM players WHERE agent_id = ?').get(f.id).player !== before.player) bad(`${tag}: GET /api/guild wrote the player JSON`);
+  const card = await call(agents.mine, { method: 'GET', k: f.k }), g = await call(guild.mine, { method: 'GET', k: f.k });
+  is(`${tag}: card`, card, 200); is(`${tag}: guild`, g, 200);
+  const ovr = card.body && card.body.player && card.body.player.ovr;
+  if (!Number.isInteger(ovr)) { bad(`${tag}: the card has no overall`); continue; }
+  if (ovr !== card.body.player.ratings.ovr) bad(`${tag}: the card row ovr ${ovr} is not its ratings.ovr ${card.body.player.ratings.ovr}`);
+  if (ovr !== before.ovr) grown++;
+  if (card.body.player.player.place === DEFAULT_PLACE && DEFAULT_PLACE === 'second') second++;
+  if (before.kind === 'pit') pits++;
+  if (f.days > CKPT_EVERY) ckpts += i % 2 ? 10 : 1; else if (ovr !== before.ovr) followed++;
+  const now = col(f);
+  if (now.ovr !== ovr) bad(`${tag}: stored overall ${now.ovr}, the card shows ${ovr} (was ${before.ovr})`);
+  const sortCol = before.kind === 'pit' ? ['a_stuff', 'stuff'] : ['a_con', 'con'];
+  if (now[sortCol[0]] !== card.body.player.ratings[sortCol[1]]) bad(`${tag}: sort column ${sortCol[0]} ${now[sortCol[0]]}, the card shows ${card.body.player.ratings[sortCol[1]]}`);
+  if (f.leave) {
+    const free = g.body && g.body.free, p = free && free.members && free.members[0] && free.members[0].player;
+    if (!p || p.ovr !== ovr) bad(`${tag}: the guildless 友誼賽 entry carries ${p && p.ovr}, the card shows ${ovr}`);
+    if (free && free.id !== freeGuildId(now.pid)) bad(`${tag}: free entry id ${free.id}`);
+  } else {
+    const view = g.body && g.body.guild, me = view && view.members.find(m => m.me);
+    if (!me || !me.player) { bad(`${tag}: no own row in the guild view`); continue; }
+    if (me.player.ovr !== ovr) bad(`${tag}: the guild list shows 綜合 ${me.player.ovr}, the card shows ${ovr}`);
+    /* the 友誼賽 link: the member text the browser game is built from (league/practice_guild.js) */
+    const text = memberParam({ side: 1, members: practiceMembers(view) }), want = `.${ovr}.${before.name}`;
+    if (!text.split('~').some(x => x.endsWith(want))) bad(`${tag}: the 友誼賽 member text has no "${want}" (${text.split('~').find(x => x.endsWith('.' + before.name))})`);
+  }
+  /* a second read of both pages: same number, nothing written */
+  const snap = JSON.stringify(sql.prepare('SELECT ovr, player FROM players WHERE agent_id = ?').get(f.id));
+  const card2 = await call(agents.mine, { method: 'GET', k: f.k }); await call(guild.mine, { method: 'GET', k: f.k });
+  if (card2.body.player.ovr !== ovr) bad(`${tag}: a second card read shows ${card2.body.player.ovr}, the first ${ovr}`);
+  if (JSON.stringify(sql.prepare('SELECT ovr, player FROM players WHERE agent_id = ?').get(f.id)) !== snap) bad(`${tag}: a second read wrote the row again`);
+}
+/* what the engine receives at night: the export's member rows (and nothing else) for every guild member of the set */
+const pages = await exportAll(), members = pages.flatMap(p => p.guilds.flatMap(x => x.members)).filter(m => m.player);
+for (const f of SET.filter(x => !x.leave)) {
+  const c = col(f), card = (await call(agents.mine, { method: 'GET', k: f.k })).body.player.ovr, m = members.filter(x => x.player.name === c.name);
+  if (m.length !== 1 || m[0].player.ovr !== card) bad(`${c.name}: the export carries ${JSON.stringify(m.map(x => x.player.ovr))}, the card shows ${card}`);
+}
+if (grown < 3) bad(`only ${grown} of ${SET.length} players grew: the check proves nothing`);
+if (!second) bad('no 二軍 player in the set');
+if (!pits) bad('no pitcher in the set');
+if (!followed) bad(`no player under ${CKPT_EVERY} days moved his overall: the follow write was not walked`);
+if (ckpts < 11) bad('the set needs a player past a checkpoint read card-first and one read guild-first');
+
+if (problems.length) { console.error(`ovr_one check FAILED: ${problems.length} problem(s)\n- ${problems.join('\n- ')}`); process.exit(1); }
+console.log(`ovr_one ok: ${SET.length} players (${grown} grown, ${second} 二軍, ${pits} pitchers, ${followed} by the follow write, ${ckpts % 10 + Math.floor(ckpts / 10)} past a checkpoint): card = guild list = 友誼賽 text = export = stored column`);
