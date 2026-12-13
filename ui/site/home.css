@@ -91,7 +91,7 @@ a.vid:hover{border-color:var(--gold)}
 @media (min-width:700px){.front{grid-template-columns:1fr 1fr;align-items:center;column-gap:40px}.front .pin{grid-row:1 / span 2;grid-column:2;height:340px}.front .head{align-self:end}.front .cta{align-self:start;max-width:420px}}
 /* 我的球員 strip: his slip and the ink "do it now" bar */
 .mine{display:grid;gap:12px;padding-top:20px;border-top:2px dashed var(--rule)}
-.mine h2{margin:0;font:900 var(--t3,17px)/1 var(--serif)}
+.mine h2{margin:0;font:900 var(--t3,17px)/1 var(--serif)}.mine .me-sum{margin:0}
 .slip{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;padding:12px;border:1.5px solid var(--rule);border-radius:12px;background:var(--card);color:var(--ink);text-decoration:none}
 .slip .no{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:var(--field);color:var(--paper);font:700 28px/1 var(--cond)}
 .slip b{font:900 var(--t3,17px)/1.2 var(--serif)}.slip span span{display:block;font-size:var(--t5,13px);color:var(--soft-ink)}.slip span span b{font:700 15px/1 var(--cond);color:var(--field)}

@@ -15,7 +15,11 @@
  *              on a later day than the 球團's newest night comes first (#1634 part 5).
  *     growth   { sweat: { n, max } | null, line: { pos, line, ovr, gap } | null, up }   `up` = already 一軍; `gap` = whole points below the line (0 = at it)
  *   summaryHtml(d, s)  the three tiles (今晚 / 上一場 / 成長); '' for null.
- * `d.nights` = the public night files of the last nights, newest first, and `d.lock` = today's lock (ui/site-page.js; absent = not loaded: 'wait'). */
+ * `d.nights` = the public night files of the last nights, newest first, and `d.lock` = today's lock (ui/site-page.js; absent = not loaded: 'wait').
+ * #1633 part 2: the 首頁 draws the same tiles under 我的球員 (ui/site/home.js). The 球團 comes from GET /api/guild, asked only on 我的, so the page keeps
+ * a copy in the browser (GUILD_COPY_KEY) and the front page costs no Functions call:
+ *   packGuild(g, pid) -> the text to store ('' = nothing worth keeping: no 球團 or no player)
+ *   readGuild(text, pid) -> { id, name, lead } | null (broken text, or a copy kept for another player) */
 import { esc, teamName } from './shared.js';
 import { KICKOFF_UTC_HOUR, TAIPEI_OFFSET_SEC } from '../../league/guild_nightly.js';
 import { sideName } from '../../league/guild_night.js';
@@ -29,6 +33,14 @@ export const OVR_LO = 40, OVR_HI = 80;   /* the page scale of 綜合 (the ball c
 const HOUR_SEC = 3600, DAY_HOURS = 24;
 export const KICKOFF_TEXT = `${String((KICKOFF_UTC_HOUR + TAIPEI_OFFSET_SEC / HOUR_SEC) % DAY_HOURS).padStart(2, '0')}:00`;
 export const SUM_LABEL = { tonight: '今晚', last: '上一場', growth: '成長', none: '沒有比賽', rest: '休兵', noGame: '尚無出賽', wait: '對手開賽前公布', guildGame: '球團賽', friendly: '友誼賽', sweat: '汗水', line: '一軍線', up: '一軍', fin: '終', win: '勝', loss: '敗', tie: '和', free: '沒有球團' };
+
+export const GUILD_COPY_KEY = 'cloudball.myGuild';
+const idText = v => (v == null ? '' : String(v));
+export const packGuild = (g, pid) => (g && typeof g.id === 'string' && g.id && typeof g.name === 'string' && g.name && idText(pid) ? JSON.stringify({ id: g.id, name: g.name, lead: g.lead === true, pid: idText(pid) }) : '');
+export function readGuild(text, pid) {
+  let g = null; try { g = JSON.parse(text || 'null'); } catch (e) { g = null; }
+  return g && typeof g === 'object' && typeof g.id === 'string' && g.id && typeof g.name === 'string' && g.name && idText(pid) && g.pid === idText(pid) ? { id: g.id, name: g.name, lead: g.lead === true } : null;
+}
 
 const num = v => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
 const mmdd = date => (/^\d{4}-\d{2}-\d{2}$/.test(String(date)) ? `${+date.slice(5, 7)}/${+date.slice(8, 10)}` : '');
