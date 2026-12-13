@@ -3,7 +3,7 @@
  * and no jump; no scorer, no clap; pure in time; game.js builds the rail. static.mjs runs this file. Usage: node tests/rail.check.mjs */
 import { readFileSync } from 'node:fs';
 import { simGame } from '../engine/index.js';
-import { RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt, SIT, BENCH_Z, SEAT_H, LEG_LEN, FLOOR_MAX, FLOOR_LITE, sitPose } from '../render/rail.js';
+import { RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt, SIT, BENCH_Z, SEAT_H, LEG_LEN, FLOOR_MAX, FLOOR_LITE, sitPose, sitPoseAt } from '../render/rail.js';
 const bad = [], B = m => { if (bad.length < 30) bad.push(m); };
 const dugout = t => [(t === 0 ? 1 : -1) * 26, -6];
 for (const t of [0, 1]) for (let i = 0; i < RAIL_N; i++) {
@@ -47,7 +47,12 @@ for (const t of [0, 1]) {
   for (const t of [0, 1]) { const d = [(t === 0 ? 1 : -1) * 26, -6], S = [...Array(RAIL_N).keys()].map(i => railSlot(d, i)).concat([mgrSlot(d)]);
     for (let a = 0; a < S.length; a++) for (let b = a + 1; b < S.length; b++) if (Math.hypot(S[a].x - S[b].x, S[a].z - S[b].z) < .8) B(`team ${t}: bench people ${a} and ${b} on one spot`) }
   const g = rf(new URL('../render/game.js', import.meta.url), 'utf8');
-  if (!/sl\.sit\)\{const q=R\.sitPose\(f\.k\)/.test(g)) B('game.js does not seat the sit slots with sitPose'); }
+  if (!/sl\.sit\)\{const q=R\.sitPoseAt\(f\.k,c\.w\)/.test(g)) B('game.js does not seat the sit slots with sitPoseAt(k, clap weight)');
+  /* #1676 part 6: the seated bench stands up on a run: w 0 is the seated pose, w 1 upright, in between a smooth, monotone fade */
+  for (const k of [.9, 1, 1.1]) { const s0 = sitPose(k), a = sitPoseAt(k, 0), z = sitPoseAt(k, 1); let prev = Infinity;
+    for (const key of ['fwd', 'splay', 'shrink', 'lean']) { if (Math.abs(a[key] - s0[key]) > 1e-12) B(`sitPoseAt(${k}, 0).${key} is not the seated pose`); if (z[key] !== 0) B(`sitPoseAt(${k}, 1).${key} is not upright`) }
+    for (let w = 0; w <= 1.0001; w += .05) { const q = sitPoseAt(k, w); if (q.fwd > prev + 1e-12) B('standing up is not monotone'); prev = q.fwd }
+    if (sitPoseAt(k, -1).fwd !== a.fwd || sitPoseAt(k, 2).fwd !== 0) B('sitPoseAt does not clamp w to 0..1') } }
 let scorers = 0, claps = 0, quiet = 0;
 for (let seed = 1; seed <= 20; seed++) for (const e of simGame(seed, {}, {}).ev) {
   const arr = scoreTimes(e);
