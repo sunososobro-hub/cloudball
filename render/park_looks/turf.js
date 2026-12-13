@@ -271,10 +271,10 @@ export function figShadeBinned(x, z, figs, bins) {
 }
 
 /* ---- zoom-aware game ground detail (#1420 part 9) ----
- * game.js fades the ground's fine albedo/normal detail toward flat by eye distance (#132: GROUND_FADE 25..70 m, max .85). By raw
+ * game.js fades the ground's fine albedo/normal detail toward flat by eye distance (#132: GAME_GROUND_FADE, 40..110 m since #1614, max .85; #1624: game.js reads it, so this is the one source). By raw
  * distance the centre-field pitch camera (112 m away, 5.5 deg lens) saw only the flattened ground, the mound and plate dirt included.
  * The fade now runs on lodDist, capped at the raw distance (min(lod, 1)): telephoto shots sharpen, wide shots stay as they were. */
-export const GAME_GROUND_FADE = { near: 25, far: 70, max: .85 };
+export const GAME_GROUND_FADE = { near: 40, far: 110, max: .85 };
 export const gameGroundFade = (d, fovDeg) => GAME_GROUND_FADE.max * smooth(GAME_GROUND_FADE.near, GAME_GROUND_FADE.far, d * Math.min(1, lodDist(1, fovDeg)));
 
 /* ---- crisp field layout on the game ground (#1420 part 10) ----
