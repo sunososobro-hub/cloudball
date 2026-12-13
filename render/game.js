@@ -178,7 +178,7 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const zs=T0=>{const L=tc(TSL.log2(fp.mul(GROUND_ZOOM_TEXEL*1024/T0)),0,ZOOMCAP?GROUND_ZOOM_LCAP:GROUND_ZOOM_LMAX),lf=TSL.floor(L),t=TSL.fract(L),
       lvl=n=>w.div(TSL.exp2(n).mul(T0)).add(TSL.fract(vec2(n.mul(.37),n.mul(.71)))),u0=lvl(lf),u1=lvl(lf.add(1));
     /* #1617: with stochastic tiling on (stileN taps) each level is read through ground_stile.js; the gradients are those of the level's own unshifted UV */
-    const sm=[[u0,lf],[u1,lf.add(1)]].map(([u,n])=>{let S=null;return tx=>stileN?(S||(S=STILE_M.stileSampler(TSL,u,...[TSL.dFdx(w),TSL.dFdy(w)].map(d=>d.div(TSL.exp2(n).mul(T0))))))(tx):texture(tx,u)});
+    const sm=[[u0,lf],[u1,lf.add(1)]].map(([u,n])=>{let S=null;return tx=>stileN?(S||(S=STILE_M.stileSampler(TSL,u,...[TSL.dFdx(w),TSL.dFdy(w)].map(d=>d.div(TSL.exp2(n).mul(T0))),stileN)))(tx):texture(tx,u)});
     return (name,srgb)=>mix(sm[0](tex(name,srgb)),sm[1](tex(name,srgb)),t)};
   const zG=ZOOMTEX&&zs(2.6),zD=ZOOMTEX&&zs(3.2);
   const big=fn(vec3(w.mul(.045),0),3,2,.5).mul(.12);
@@ -500,7 +500,7 @@ const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_loo
 const groundReliefReady=OFF.has('relief')?Promise.resolve():Promise.all(['park_looks/ground_relief.js','pbr.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([M,P])=>{
   GREL={M,dirt:P.reliefMaps('dirt'),cast:P.reliefMaps('cast')};if(groundN)groundN.again();
   const S=M.standRelief(TSL,{maps:GREL.cast});standMat.normalNode=S.normal;standMat.roughnessNode=S.rough(standMat.roughnessNode);standMat.needsUpdate=true}).catch(err=>console.warn('ground relief off',err));
-/* #1617: stochastic (hex) tiling of the ground tiles on the non-max tiers, taps by tier (park_looks/ground_stile.js stileTaps; touch screens off); `?off=stile` = the plain repeat */
+/* #1617: stochastic tiling of the ground tiles on the non-max tiers, taps by tier (park_looks/ground_stile.js stileTaps: 3 = hex on tiers 0-1, part 2: 2 = noise bands on tier 2, 0 on tier 3; touch screens off); `?off=stile` = the plain repeat */
 const groundStileReady=OFF.has('stile')?Promise.resolve():import(new URL('park_looks/ground_stile.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{STILE_M=M;stileSync()}).catch(err=>console.warn('ground stochastic tiling off',err));
 function stileSync(){if(STILE_M&&groundN&&groundN.taps()!==(ZOOMTEX?STILE_M.stileTaps(gfxTier,IS_MOBILE_TURF):0))groundN.again()}/* the tap count follows the tier: rebuild the ground material only when it changes */
 const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
