@@ -1,0 +1,116 @@
+/* #1620 part 1: the park's one attention point (render/attention.js), plain Node over the locked game (seed 704). The module is run:
+ *   - inside every frame the point never moves faster than ATTN_VMAX (no jump) at 60 Hz, and never leaves the park (r <= ATTN_PARK_R, 0 <= y <= ATTN_Y_MAX)
+ *   - a pitch frame starts on the pitcher, the point is at the plate at ARRIVE, on the engine's land point at the hang time of a batted ball,
+ *     and back on the mound when the frame is long enough; dead frames (PRE, BRK, CHG, ...) stay on the mound
+ *   - opt.ball (the renderer's drawn ball) is followed in flight, eased in and out without a jump
+ *   - the consumer rule: head first then torso, inside the role limits; gazeStep never turns faster than the role's rate; an acting figure (w 0) goes back to rest
+ *   - crowd cards: the view a card shows follows the gazed yaw (crowd_imp.js fanCell), and game.js / crowd_cards.js pass it on
+ *   - reports the share of seated fans / fielders / umpires / base coaches whose reach covers the point (while it is not on the mound)
+ * Usage: node tests/attention.check.mjs */
+import { readFileSync } from 'node:fs';
+import { simGame, RELEASE, ARRIVE, FIELD_HOME, FIELDER_KEYS } from '../engine/index.js';
+import { attentionAt, attentionOf, attentionTrack, frameAt, gazeWant, gazeStep, gazeYaw, ATTN_ROLE, ATTN_MOUND, ATTN_PARK_R, ATTN_Y_MAX, ATTN_VMAX, ATTN_TORSO_RATE_K } from '../render/attention.js';
+import { seatCrowd } from '../render/park_looks/crowd_seats.js';
+import { fanCell, fanVariant, IMP_VIEWS } from '../render/park_looks/crowd_imp.js';
+
+const bad = [], b = m => { if (bad.length < 25) bad.push(m); };
+const SEED = 704, DT = 1 / 60, SPAN = 40, d3 = (a, c) => Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]);
+const ev = simGame(SEED, {}).ev;
+
+/* figures at rest: every 7th seat, the nine fielders facing home, four umpires and two base coaches facing the plate */
+const seats = seatCrowd(1), fans = []; for (let i = 0; i < seats.length; i += 6 * 7) fans.push(['fan', seats[i], seats[i + 2], seats[i + 3]]);
+const toHome = (x, z) => Math.atan2(-x, -z), fig = (role, x, z) => [role, x, z, toHome(x, z)];
+const fielders = FIELDER_KEYS.map(k => [k, fig('fielder', FIELD_HOME[k][0], FIELD_HOME[k][1])]);
+const others = [fig('umpire', 0, 1.6), fig('umpire', 21.5, -23.5), fig('umpire', -2.5, -47), fig('umpire', -21.5, -23.5), fig('coach', 24, -14), fig('coach', -24, -14)];
+const share = {}, tally = (role, ok) => { const s = share[role] || (share[role] = [0, 0]); s[0] += ok ? 1 : 0; s[1]++; };
+
+let vmax = 0, live = 0, kinds = {}, gaps = 0, gapMax = 0, prevEnd = null;
+for (const e of ev) {
+  const span = Math.min(Number.isFinite(e.d) && e.d < 1e6 ? e.d : 5, SPAN), a0 = attentionAt(e, 0);
+  if (d3(a0.p, ATTN_MOUND) > 1e-9) b(`frame t ${e.t} (${e.k}) does not start on the pitcher`);
+  if (prevEnd) { const g = d3(prevEnd, a0.p); if (g > 1) { gaps++; gapMax = Math.max(gapMax, g); } }
+  const acting = new Set(e.plan ? [e.plan.fielder, ...(e.plan.actions || []).flatMap(a => [a.f, a.to])] : []);
+  let prev = a0.p, n = 0;
+  for (let u = DT; u <= span + 1e-9; u += DT, n++) {
+    const { p, kind } = attentionAt(e, u), v = d3(p, prev) / DT;
+    if (!p.every(Number.isFinite)) { b(`frame t ${e.t} u ${u}: not a point`); break; }
+    if (v > ATTN_VMAX + 1e-6) b(`frame t ${e.t} (${e.play ? e.play.type + ' ' + e.play.res : e.r || e.k}) u ${u.toFixed(3)} ${kind}: ${v.toFixed(1)} m/s > ATTN_VMAX`);
+    if (Math.hypot(p[0], p[2]) > ATTN_PARK_R + 1e-6 || p[1] < -1e-9 || p[1] > ATTN_Y_MAX + 1e-9) b(`frame t ${e.t} u ${u.toFixed(3)}: point ${p.map(x => x.toFixed(1))} outside the park`);
+    vmax = Math.max(vmax, v); prev = p;
+    if (kind !== 'dead' && kind !== 'set') { live++; kinds[kind] = (kinds[kind] || 0) + 1; }
+    if (n % 6 === 0 && kind !== 'dead' && kind !== 'set' && kind !== 'back') {
+      for (const f of fans) tally('fan', gazeWant('fan', f[1], f[2], f[3], p).within);
+      for (const [k, f] of fielders) if (!acting.has(k)) tally('fielder', gazeWant('fielder', f[1], f[2], f[3], p).within);
+      for (const f of others) tally(f[0], gazeWant(f[0], f[1], f[2], f[3], p).within);
+    }
+  }
+  prevEnd = Number.isFinite(e.d) && e.d < 1e6 ? attentionAt(e, e.d).p : null;
+  if (e.k !== 'P') { if (attentionAt(e, span / 2).kind !== 'dead' || d3(attentionAt(e, span / 2).p, ATTN_MOUND) > 1e-9) b(`dead frame ${e.k} t ${e.t} is not on the mound`); continue; }
+  if (e.r === 'ibb' || e.bk || e.po) continue;
+  const at = attentionAt(e, ARRIVE).p;
+  if (Math.abs(at[2] - .6) > 1e-6 || Math.abs(at[0] - e.zx) > 1e-6) b(`pitch t ${e.t}: not at the plate at ARRIVE (${at})`);
+  if (attentionAt(e, (RELEASE + ARRIVE) / 2).kind !== 'pitch') b(`pitch t ${e.t}: kind at mid flight is not 'pitch'`);
+  if (e.r === 'inplay' && e.play) {
+    const q = attentionAt(e, ARRIVE + e.play.hang).p, r = Math.hypot(e.play.lx, e.play.lz), k = r > ATTN_PARK_R ? ATTN_PARK_R / r : 1;
+    if (Math.hypot(q[0] - e.play.lx * k, q[2] - e.play.lz * k) > .05) b(`play t ${e.t} ${e.play.type}: not on the engine's land point at the hang time (${q} vs ${e.play.lx},${e.play.lz})`);
+    if (attentionAt(e, ARRIVE + e.play.hang / 2).kind !== 'ball') b(`play t ${e.t}: kind in flight is not 'ball'`);
+    for (const s of attentionTrack(e)) if (!(s.b > s.a)) b(`play t ${e.t}: empty segment ${s.kind}`);
+  }
+}
+if (!(live > 1000)) b('too few live samples: ' + live);
+for (const k of ['pitch', 'mitt', 'ball', 'hold', 'throw', 'back']) if (!kinds[k]) b(`kind '${k}' never happens in seed ${SEED}`);
+
+/* attentionOf / frameAt agree with the per-frame call */
+for (const e of ev.slice(0, 60)) { if (frameAt(ev, e.t + .01) !== e) b(`frameAt misses frame t ${e.t}`); if (d3(attentionOf(ev, e.t + 1.9).p, attentionAt(e, 1.9).p) > 1e-9) b(`attentionOf differs at t ${e.t}`); }
+if (frameAt(ev, -5) !== ev[0] || frameAt([], 1) !== null) b('frameAt edges');
+
+/* the renderer's ball wins in flight and is eased in and out (no jump): a ball 3 m off the module's own path */
+{ const e = ev.find(x => x.play && x.play.type === 'FB'), T = e.play.hang, ball = (f, u) => { const p = attentionAt(f, u).p; return [p[0] + 3, p[1], p[2]]; };
+  const mid = attentionAt(e, ARRIVE + T / 2, { ball }).p, own = attentionAt(e, ARRIVE + T / 2).p;
+  if (Math.abs(mid[0] - own[0] - 3) > 1e-6) b('opt.ball is not followed in flight');
+  let prev = attentionAt(e, 0, { ball }).p;
+  for (let u = DT; u < ARRIVE + T + 3; u += DT) { const p = attentionAt(e, u, { ball }).p; if (d3(p, prev) / DT > ATTN_VMAX) b(`opt.ball jump at u ${u.toFixed(3)}`); prev = p; }
+  if (d3(attentionAt(e, 1, { ball: () => [NaN, 0, 0] }).p, attentionAt(e, 1).p) > 1e-9) b('a broken opt.ball is not ignored'); }
+
+/* consumer rule */
+for (const role of Object.keys(ATTN_ROLE)) {
+  const L = ATTN_ROLE[role];
+  if (!(L.delay > 0 && L.rate > 0 && L.head > 0 && L.torso > 0)) b(`role ${role}: bad limits`);
+  for (let a = -3.1; a <= 3.1; a += .1) {
+    const p = [Math.sin(a) * 10, 1, Math.cos(a) * 10], g = gazeWant(role, 0, 0, 0, p);
+    if (Math.abs(g.head) > L.head + 1e-9 || Math.abs(g.torso) > L.torso + 1e-9) b(`${role}: over the limit at ${a}`);
+    if (Math.abs(a) <= L.head && Math.abs(g.torso) > 1e-9) b(`${role}: torso turns before the head is used up at ${a}`);
+    if (g.within && Math.abs(g.head + g.torso - a) > 1e-6) b(`${role}: inside the reach but not facing the point at ${a}`);
+    if (g.within !== (Math.abs(a) <= L.head + L.torso + 1e-9)) b(`${role}: within flag wrong at ${a}`);
+    if (Math.abs(gazeYaw(role, 0, 0, 0, p) - (g.head + g.torso)) > 1e-12 || gazeYaw(role, 0, 0, .3, p, 0) !== .3) b(`${role}: gazeYaw`);
+  }
+  let cur = { head: 0, torso: 0 }; const want = gazeWant(role, 0, 0, 0, [10, 1, -2]);
+  for (let i = 0; i < 600; i++) { const nx = gazeStep(cur, want, role, DT);
+    if (Math.abs(nx.head - cur.head) > L.rate * DT + 1e-9 || Math.abs(nx.torso - cur.torso) > L.rate * ATTN_TORSO_RATE_K * DT + 1e-9) b(`${role}: turns faster than its rate`); cur = nx; }
+  if (Math.abs(cur.head - want.head) > 1e-6 || Math.abs(cur.torso - want.torso) > 1e-6) b(`${role}: never reaches the wanted turn`);
+  for (let i = 0; i < 600; i++) cur = gazeStep(cur, want, role, DT, 0);
+  if (Math.abs(cur.head) > 1e-6 || Math.abs(cur.torso) > 1e-6) b(`${role}: an acting figure does not go back to rest`);
+}
+/* a fan behind home, facing the field, watching a ball in the right-field corner turns right (toward +x), not left */
+{ const yaw0 = Math.PI, y = gazeYaw('fan', 0, 30, yaw0, [60, 1, -70]); const fx = Math.sin(y); if (!(fx > .3)) b('fan turns the wrong way: facing x ' + fx); }
+
+/* crowd cards (crowd_imp.js fanCell is what crowd_cards.js update() calls with the gazed yaw): a camera in centre field sees the fans behind home
+ * from the front at rest; with the ball in a corner they show a turned view, mirrored for the other corner; the far bleachers turn too */
+{ const cam = [0, -100], v = fanVariant(3), rest = fanCell(v, 0, 30, Math.PI, cam[0], cam[1], 0)[2];
+  const vw = p => fanCell(v, 0, 30, gazeYaw('fan', 0, 30, Math.PI, p), cam[0], cam[1], 0)[2], r = vw([75, 1, -75]), l = vw([-75, 1, -75]);
+  if (rest !== 0) b('fan behind home is not seen from the front at rest: view ' + rest);
+  if (r === 0 || l === 0 || (r + l) % IMP_VIEWS !== 0) b(`fan behind home does not turn with the ball: views right ${r}, left ${l}`);
+  if (vw(ATTN_MOUND) !== 0) b('fan behind home facing the mound is not seen from the front');
+  let turned = 0, n = 0; for (let i = 0; i < seats.length; i += 6 * 11) { const x = seats[i], z = seats[i + 2], y = seats[i + 3]; n++;
+    if (fanCell(v, x, z, gazeYaw('fan', x, z, y, [70, 1, -60]), 0, -20, 0)[2] !== fanCell(v, x, z, y, 0, -20, 0)[2]) turned++; }
+  if (!(turned / n > .15)) b(`only ${turned} of ${n} cards change view for a ball in the right-field corner`);
+  const game = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8'), cards = readFileSync(new URL('../render/park_looks/crowd_cards.js', import.meta.url), 'utf8');
+  if (!/attnM\.attentionAt\(e,u-attnM\.ATTN_ROLE\.fan\.delay\)/.test(game) || !/OFF\.has\('attn'\)/.test(game)) b('game.js does not feed the crowd cards the attention point (or lost ?off=attn)');
+  if (!/face \? face\(/.test(cards)) b('crowd_cards.js update() ignores the face function'); }
+
+const src = readFileSync(new URL('../render/attention.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+if (/Math\.random|Date\b|document|window|three/.test(src)) b('attention.js is not pure (Math.random / Date / DOM / three)');
+if (bad.length) { console.error('FAIL attention:\n' + bad.join('\n')); process.exit(1); }
+const pct = r => share[r] ? (100 * share[r][0] / share[r][1]).toFixed(1) + '%' : 'n/a';
+console.log(`ok attention: seed ${SEED}, ${ev.length} frames, ${live} live samples, max ${vmax.toFixed(1)} m/s (cap ${ATTN_VMAX}), frame-boundary gaps > 1 m: ${gaps} (max ${gapMax.toFixed(1)} m); ` +
+  `point within reach: fans ${pct('fan')} (${fans.length} seats), fielders ${pct('fielder')}, umpires ${pct('umpire')}, coaches ${pct('coach')}`);
