@@ -143,9 +143,9 @@ export function rtV(v) { return 1 - v; }
  * front on local +z as viewIndex, k = scale, shirt = sRGB hex). gameFans turns it into crowd_seats.js's layout (x, y, z, yaw, shirt slot, scale)
  * plus the shirt hex per fan (cardCrowd's `hex` option), in the same order, so a tier's prefix of people is a prefix of cards. */
 export function gameFans(people) {
-  const A = new Float32Array(people.length * 6), hex = new Uint32Array(people.length);
-  people.forEach((f, i) => { A.set([f.wx, f.wy, f.wz, f.ry, 0, f.k], i * 6); hex[i] = f.shirt >>> 0; });
-  return { A, hex };
+  const A = new Float32Array(people.length * 6), hex = new Uint32Array(people.length), side = new Uint8Array(people.length);
+  people.forEach((f, i) => { A.set([f.wx, f.wy, f.wz, f.ry, 0, f.k], i * 6); hex[i] = f.shirt >>> 0; side[i] = f.team === 1 ? 1 : 0; });
+  return { A, hex, side };
 }
 /* #1465 B item 4 (crowd overdraw): play.html draws a prefix of its fan list per quality tier and when the frame guard sheds crowd cards
  * (60 % / 35 %). The prefix was a uniform random subset; crowdOrder makes it a weighted one, so the far stands (tiny on screen, every card
