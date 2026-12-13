@@ -8,7 +8,7 @@
  *
  * Plan times are seconds after contact. Out records use seconds into the pitch frame. */
 import * as K from '../constants.js';
-import { BASES, BASE_PATH, HOME, FIELD_HOME, dist, fielderStart, runDist, runTime, runnerTimeline, throwPlan, coverArrival, clamp } from './field.js';
+import { BASES, BASE_PATH, HOME, FIELD_HOME, OUTFIELD_KEYS, dist, fielderStart, runDist, runTime, runnerTimeline, throwPlan, coverArrival, clamp } from './field.js';
 import { forceOut, tagOut, flyCatch, infieldFly, doubledOff, isForced, beats } from './outs.js';
 
 export const HIT_LIKE = ['1B', '2B', '3B', 'E'];   /* results where the ball is not caught or fielded for an out */
@@ -44,6 +44,18 @@ function chase(ctx) {
     arrive: catchT, rt: catchT + K.RETURN_AFTER_CATCH,
     actions: [{ t: catchT, a: hit || p.type === 'GB' ? 'field' : 'catch', f: p.fielder }],
   };
+}
+
+/* Cutoff man for an outfielder's throw in (a real defence never throws it straight to the mound): RF -> 2B, LF / CF -> SS. */
+const cutoffOf = f => (f === 'RF' ? '2B' : 'SS');
+/* The relay man holds the ball at his spot and returns it to the pitcher: plan.rb = the second leg (key, t0, TT, v, xfer, arrive). */
+function relayBack(plan, ctx, key, from) {
+  const TD = dist(from, FIELD_HOME.P), th = throwPlan(ctx.arm(key), key, TD);
+  const t0 = plan.arrive + th.xfer, arrive = t0 + th.flight;
+  plan.rb = { key, t0, TT: th.flight, v: th.v, xfer: th.xfer, arrive, from, to: FIELD_HOME.P };
+  plan.actions.push({ t: t0, a: 'throw', f: key, to: 'P' }, { t: arrive, a: 'receive', f: 'P', base: null });
+  plan.rt = Math.max(plan.rt, arrive + K.RETURN_AFTER_THROW);
+  return plan;
 }
 
 /* One throw from the fielder to `cover` (or back toward the mound when cover.key is null).
@@ -177,6 +189,9 @@ export function resolveFly(ctx, tagUp = null, drop = false) {
     const cover = tagUp.to === HOME ? { key: 'C', spot: K.HOME_TAG_SPOT, base: HOME } : { key: '3B', spot: THIRD_TAG, base: 3 };
     throwTo(plan, ctx, cover, { notBefore: runnerAt + K.TAG_LATE });
     plan.tagPlay = true;
+  } else if (OUTFIELD_KEYS.includes(plan.fielder)) {
+    const key = cutoffOf(plan.fielder);   /* outfielder -> cutoff man -> pitcher, never straight to the mound */
+    throwTo(plan, ctx, { key, spot: SECOND_RELAY, base: null }); relayBack(plan, ctx, key, SECOND_RELAY);
   } else throwTo(plan, ctx, { key: null, spot: FIELD_HOME.P, base: null });
   return { plan, outs: [out] };
 }
@@ -276,7 +291,8 @@ export function resolveHit(ctx, { throwHome = false, sendHome = false, stretch =
     return { plan, outs: [out], safe: false };
   }
   /* bobble (#38) and obstruction (#614 part 15, batter awarded second): ctx.fumble already delays the pickup; the ball comes in to the relay at second only after the batter is there */
-  return { plan: throwTo(plan, ctx, { key, spot: SECOND_RELAY, base: null }, { notBefore: bobble || obstruct ? slideArrival(0, 2, ctx) + K.TAG_LATE : 0 }), outs: [] };
+  throwTo(plan, ctx, { key, spot: SECOND_RELAY, base: null }, { notBefore: bobble || obstruct ? slideArrival(0, 2, ctx) + K.TAG_LATE : 0 });
+  return { plan: relayBack(plan, ctx, key, SECOND_RELAY), outs: [] };
 }
 
 /* Steal of second on a pitch that is not put in play. wantOut: the simulation's draw says the
