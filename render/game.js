@@ -387,7 +387,11 @@ people.forEach((f,i)=>{f.ph=Math.random()*6.28;const home=Math.atan2(-f.wx,-f.wz
   col.setHex(0xc99572);heads.setColorAt(i,col);accMesh.setColorAt(i,col)});
 cheerers.forEach((f,i)=>{f.ui=i;col.setHex(f.shirt);shirtUpA.setXYZ(i,col.r,col.g,col.b)});
 /* #1567: the seeded look per seat (render/crowd_look.js is a module, game.js is a classic script: applied once it loads; until then plain people) */
-import(new URL('crowd_look.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(L=>{
+/* #1674 part 2: team + shirt per seat from the hash (render/crowd_look.js fanShirt), tonight's two team colours; idempotent, so the card bake and this block may run in either order */
+const seatShirts=L=>{const a=TEAMS[tmi(0)].color,h=TEAMS[tmi(1)].color,c=new THREE.Color();people.forEach((f,i)=>{const r=L.fanShirt(f.wx,f.wz,f.side,a,h);f.team=r.team;f.shirt=r.hex;c.setHex(r.hex);shirtA.setXYZ(i,c.r,c.g,c.b)});
+  cheerers.forEach((f,i)=>{c.setHex(f.shirt);shirtUpA.setXYZ(i,c.r,c.g,c.b)});shirtA.needsUpdate=shirtUpA.needsUpdate=true};
+const crowdLookURL=new URL('crowd_look.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href;
+import(crowdLookURL).then(L=>{seatShirts(L);
   people.forEach((f,i)=>{const l=L.fanLook(f.wx,f.wz);col.setHex(l.hair||l.skin);heads.setColorAt(i,col);patA.array[i]=l.pat;if(f.ui!==undefined)patUpA.array[f.ui]=l.pat;
     accMesh.userData.acc.array[i]=l.acc;col.setHex(l.accTint?0xffffff:f.shirt);accMesh.setColorAt(i,col)});
   patA.needsUpdate=patUpA.needsUpdate=accMesh.userData.acc.needsUpdate=true;heads.instanceColor.needsUpdate=accMesh.instanceColor.needsUpdate=true}).catch(err=>console.warn('crowd look off',err));
@@ -400,7 +404,7 @@ const CROWD_DENSITY=[1,.6,.45,.35];let crowdN=people.length;
    (crowd_imp.js gameFans) baked once at load, one camera-facing card per fan, one draw call; the cards stand, sit and wave from `excite`
    instead of the per-fan matrix loop. Unlit cards follow the sky (crowd_imp.js cardGain in applySky). Seats stay. `?off=imp` (dev) = capsules. */
 let impCrowd=null;const impGain=TSL.uniform(1);
-const impReady=OFF.has('imp')?Promise.resolve():Promise.all(['park_looks/crowd_cards.js','park_looks/crowd_imp.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([C,I])=>{
+const impReady=OFF.has('imp')?Promise.resolve():Promise.all(['park_looks/crowd_cards.js','park_looks/crowd_imp.js','crowd_look.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([C,I,L])=>{seatShirts(L);
   const fp=OFF.has('crowdfar')?people:I.crowdOrder(Float32Array.from(people.flatMap(f=>[f.wx,f.wz]))).map(i=>people[i]),{A,hex}=I.gameFans(fp),c=C.cardCrowd(/* #1465 B item 4: the tier / guard prefix thins the far stands first (crowd_imp.js crowdOrder); ?off=crowdfar = uniform */A,IS_MOBILE_TURF,{hex,gain:impGain});c.setAtlas(WARMHOLD.bare(renderer,()=>C.bakeAtlas(renderer,IS_MOBILE_TURF,OFF.has('impbody'))));/* side render into an RT: no scene-pass MRT on it (a warm-up hold left it on: empty WGSL OutputType, a+b / dark+sole / MeshStandardMaterial pipelines failed) *//* #1421 part 9: ?off=impbody = box figures */c.setCount(crowdN);
   c.mesh.name='old:crowd:cards';scene.add(c.mesh);crowd.visible=crowdUp.visible=heads.visible=accMesh.visible=false;impCrowd={c,gain:I.cardGain,shadow:I.crowdCastsShadow};c.mesh.castShadow=I.crowdCastsShadow(gfxTier,renderer.shadowMap.enabled);if(skyCur)impGain.value=I.cardGain(skyCur)}).catch(err=>console.warn('crowd cards off, capsules',err));
 function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads.count=accMesh.count=crowdN;let c=0;while(c<cheerers.length&&cheerers[c].pi<crowdN)c++;crowdUp.count=c;if(impCrowd)impCrowd.c.setCount(crowdN)}
