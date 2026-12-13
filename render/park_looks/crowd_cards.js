@@ -5,7 +5,7 @@
  * camera a few times a second (view held, pose from eased excitement only: crowd_imp.js part 14); the shader sways each card. One draw call. look_b1.js: &imp=0 = the capsule crowd. */
 import * as THREE from 'three/webgpu';
 import { texture, attribute, cameraPosition, vec2, vec3, float, normalize, mix, max, sin, time } from 'three/tsl';
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, IMP_FOOT, IMP_SWAY, cardSpan, atlasSize, CARD_CUT, figureParts, fanVariant, fanCell, bodyPose, easeExcite, swayPeriod } from './crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, IMP_FOOT, IMP_SWAY, cardSpan, atlasSize, atlasSlot, CARD_CUT, figureParts, fanVariant, fanCell, bodyPose, easeExcite, swayPeriod } from './crowd_imp.js';
 import { makePlayer, pairParts } from '../players.js';
 import { SHIRTS } from './crowd_seats.js';
 
@@ -37,7 +37,7 @@ function bodyFigure(fig, p, mask, mats) {
 }
 
 function figureScene(mask, boxes) {
-  const scene = new THREE.Scene(), [cw, ch] = cardSpan(), rows = IMP_FIGS * IMP_POSES.length;
+  const scene = new THREE.Scene(), [cw, ch] = cardSpan(), rows = atlasSize().rows;
   const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(1, 12, 8), mats = {};
   const mat = (m, fig, tone) => {
     const hex = m === 'pants' ? MAT_C.pants[fig] : m === 'hair' ? MAT_C.hair[fig] : m === 'skin' ? SKIN_C[tone ?? fig] : MAT_C[m], key = `${m}${hex}`;
@@ -45,7 +45,7 @@ function figureScene(mask, boxes) {
     return mats[key] ??= new THREE.MeshStandardMaterial({ color: hex, roughness: .9 });
   };
   for (let fig = 0; fig < IMP_FIGS; fig++) for (let p = 0; p < IMP_POSES.length; p++) {
-    const parts = figureParts(fig, p), row = fig * IMP_POSES.length + p;
+    const parts = figureParts(fig, p), { row, col0 } = atlasSlot(fig, p);
     for (let v = 0; v < IMP_VIEWS; v++) {
       const g = new THREE.Group();
       if (!boxes) g.add(bodyFigure(fig, p, mask, mats));
@@ -54,7 +54,7 @@ function figureScene(mask, boxes) {
         m.position.set(...q.c); if (q.k === 'box') m.scale.set(...q.s); else m.scale.setScalar(q.s[0]); m.rotation.x = q.rx; g.add(m);
       }
       g.rotation.y = -v * Math.PI * 2 / IMP_VIEWS;                     /* camera at +z sees view v (crowd_imp.js viewIndex) */
-      g.position.set((v + .5) * cw, (rows - 1 - row) * ch + IMP_FOOT, 0); /* row 0 at the top, as atlasCell; floor IMP_FOOT up the cell */
+      g.position.set((col0 + v + .5) * cw, (rows - 1 - row) * ch + IMP_FOOT, 0); /* row 0 at the top, as atlasCell; floor IMP_FOOT up the cell */
       scene.add(g);
     }
   }
