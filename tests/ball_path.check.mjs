@@ -1,0 +1,78 @@
+/* #1621 part 1: one ball path and the acting fielder's run (render/ball_path.js), on the locked game (seed 704) and the studio seeds (1-40).
+ * Runs the module on every ball in play that is fielded (no home run, no ground-rule double):
+ *   - ballAt is the engine's land point at T and the engine's pickup spot at catchT (rule 12), finite and above the ground in between;
+ *   - the fielder is at the engine's stand point at catchT: feet to ball under CH_REACH_M (game.js before: up to ~2.6 m away);
+ *   - at the pickup his heading is within CH_HEAD_MAX of the bearing of the incoming ball (where it was LOOK s earlier); on a long run he faces his run;
+ *   - he never turns faster than TURN_MAX; a run the old speed cap could finish keeps the old share, frame for frame.
+ * Prints before (the game.js formulas this part replaces) and after numbers. */
+import { readFileSync } from 'node:fs';
+import { simGame } from '../engine/index.js';
+import * as K from '../engine/constants.js';
+import { runDist } from '../engine/rules/field.js';
+import { onDirt } from '../render/dust.js';
+import { ballPlan, ballAt, chasePlan, chaseShare, chaseFace, chaseFinal, CH_VMIN, CH_VMAX, CH_NEAR_M, CH_SHUFFLE_M, CH_REACH_M, CH_HEAD_MAX, CH_SET_T, CH_TURN_T, CH_FACE_MIN } from '../render/ball_path.js';
+const bad = [], ok = (c, m) => { if (!c && bad.length < 20) bad.push(m) };
+const DT = 1 / 60, LOOK = .25, TURN_MAX = 16, V_MAX = 14;   /* rad/s; m/s: no fielder is asked to run faster than this to make the engine's time */
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), wrap = a => { a = (a + Math.PI) % (2 * Math.PI); return (a < 0 ? a + 2 * Math.PI : a) - Math.PI };
+const arcAt = (p0, p1, peak, T) => t => { const k = t / T; return [p0[0] + (p1[0] - p0[0]) * k, p0[1] + (p1[1] - p0[1]) * k + peak * 4 * k * (1 - k), p0[2] + (p1[2] - p0[2]) * k] };
+const deg = a => a * 180 / Math.PI;
+function run(seeds) {
+  const S = { n: 0, late0: 0, gap0: 0, gap1: 0, head0: 0, head1: 0, headN: 0, headBad0: 0, crab0: 0, crab1: 0, crabN: 0, turn: 0, vmax: 0, same: 0 };
+  for (const seed of seeds) for (const e of simGame(seed, {}).ev) {
+    if (e.k !== 'P' || e.r !== 'inplay' || !e.play || !e.plan) continue;
+    const p = e.play, PL = e.plan, T = p.hang, hit = PL.hit, tag = `seed ${seed} t ${e.t} ${p.type} ${p.res} ${p.fielder}`;
+    if (p.res === 'HR' || p.groundRule || PL.drop) continue;
+    const p0 = [e.zx, .45 + e.zy * .75, .3], land = [p.lx, hit || p.type === 'GB' ? .15 : 1.5, p.lz], rollEnd = [PL.target[0], .15, PL.target[1]];
+    const B = ballPlan({ p0, land, rollEnd, stand: PL.stand, T, catchT: PL.catchT, type: p.type, hit, hr: false, grd: false, dirt: onDirt(p.lx, p.lz), restY: .15,
+      pre: p.type === 'GB' ? null : arcAt(p0, land, p.peak || 0, T) });
+    S.n++;
+    /* the ball: the engine's points at the engine's times */
+    const aT = ballAt(B, T - 1e-9), aC = ballAt(B, PL.catchT), spot = hit ? rollEnd : land;
+    ok(Math.hypot(aT[0] - land[0], aT[2] - land[2]) < .02, `${tag}: ball not at the land point at T`);
+    ok(aC && Math.hypot(aC[0] - spot[0], aC[2] - spot[2]) <= K.CATCH_STAND_OFF + 1e-9, `${tag}: ball not at the pickup spot at catchT`);
+    ok(B.until === PL.catchT, `${tag}: path ends at ${B.until}, catchT ${PL.catchT}`);
+    /* the fielder: before (game.js) and after */
+    const from = PL.start, st = PL.stand, D = Math.hypot(st[0] - from[0], st[1] - from[1]), armT = PL.catchT;
+    ok(Math.abs(D - PL.D) < K.CATCH_STAND_OFF + 1e-6, `${tag}: run length ${D} vs plan.D ${PL.D}`);
+    const tc = armT - K.FIELD_REACT, cc = tc <= 0 ? 1 : tc < K.RUN_ACCEL ? .5 * tc * tc / K.RUN_ACCEL : .5 * K.RUN_ACCEL + (tc - K.RUN_ACCEL), v0 = clamp(PL.D / cc, CH_VMIN, CH_VMAX);
+    const k0 = t => PL.D < CH_NEAR_M ? 1 : clamp(runDist(t - K.FIELD_REACT, v0) / PL.D, 0, 1);
+    const C = chasePlan(PL.D, armT, K.FIELD_REACT, K.RUN_ACCEL), k1 = t => chaseShare(C, t);
+    const at = (k, t) => [from[0] + (st[0] - from[0]) * k(t), from[1] + (st[1] - from[1]) * k(t)];
+    const gap = k => { const q = at(k, armT); return Math.hypot(q[0] - aC[0], q[1] - aC[2]) };
+    const g0 = gap(k0), g1 = gap(k1);
+    if (g0 > CH_REACH_M) S.late0++; else if (C.r === K.FIELD_REACT && C.a === K.RUN_ACCEL) {
+      S.same++; for (let t = 0; t <= armT; t += DT) ok(Math.abs(k0(t) - k1(t)) < 1e-12, `${tag}: an on-time run changed at t ${t.toFixed(2)}`);
+    }
+    S.gap0 = Math.max(S.gap0, g0); S.gap1 = Math.max(S.gap1, g1); S.vmax = Math.max(S.vmax, C.v);
+    ok(g1 <= CH_REACH_M, `${tag}: feet ${g1.toFixed(2)} m from the ball at the pickup (limit ${CH_REACH_M})`);
+    ok(k1(armT) === 1 && C.at <= armT + 1e-9, `${tag}: not at the stand point at catchT (share ${k1(armT)})`);
+    ok(C.v <= V_MAX, `${tag}: needs ${C.v.toFixed(1)} m/s (limit ${V_MAX})`);
+    /* heading */
+    const from0 = hit ? [land[0], land[2]] : [p0[0], p0[2]], fin = chaseFinal(B, st, armT, from0), face1 = t => chaseFace(C, from, st, at(k1, t), ballAt(B, t), fin, t), face0 = Math.atan2(-p.lx, -p.lz);
+    const bIn = ballAt(B, armT - LOOK), dIn = bIn ? Math.hypot(bIn[0] - st[0], bIn[2] - st[1]) : 0;
+    if (dIn >= 2 * CH_FACE_MIN) {   /* the ball LOOK s before the pickup, seen from where he stands for it (closer: no bearing to measure) */
+      const bear = Math.atan2(bIn[0] - st[0], bIn[2] - st[1]), h1 = Math.abs(wrap(face1(armT) - bear)), h0 = Math.abs(wrap(face0 - bear));
+      S.headN++; S.head0 = Math.max(S.head0, h0); S.head1 = Math.max(S.head1, h1); if (h0 > CH_HEAD_MAX) S.headBad0++;
+      ok(h1 <= CH_HEAD_MAX, `${tag}: heading ${deg(h1).toFixed(0)} deg off the incoming ball at the pickup (limit ${deg(CH_HEAD_MAX).toFixed(0)})`);
+    }
+    const runA = Math.atan2(st[0] - from[0], st[1] - from[1]);
+    let prev = null;
+    for (let t = DT; t <= armT + 1e-9; t += DT) {
+      const a = face1(t); ok(Number.isFinite(a), `${tag}: heading not finite at t ${t.toFixed(2)}`);
+      if (prev != null) { const w = Math.abs(wrap(a - prev)) / DT; S.turn = Math.max(S.turn, w); ok(w <= TURN_MAX, `${tag}: turns ${w.toFixed(1)} rad/s at t ${t.toFixed(2)} (limit ${TURN_MAX})`) }
+      prev = a;
+      const b = ballAt(B, t); ok(b && b.every(Number.isFinite) && b[1] >= 0, `${tag}: ball not finite / under the ground at t ${t.toFixed(2)}`);
+      if (PL.D >= CH_SHUFFLE_M && t > C.r + CH_TURN_T && t < C.at - CH_SET_T) { S.crabN++; S.crab0 += Math.abs(wrap(face0 - runA)); S.crab1 += Math.abs(wrap(a - runA)) }
+    }
+  }
+  return S;
+}
+const line = (name, S) => `${name}: ${S.n} balls fielded | feet to ball at the pickup, max: before ${S.gap0.toFixed(2)} m (${S.late0} over ${CH_REACH_M} m), after ${S.gap1.toFixed(2)} m | heading off the incoming ball at the pickup, max over ${S.headN}: before ${deg(S.head0).toFixed(0)} deg (${S.headBad0} over ${deg(CH_HEAD_MAX).toFixed(0)}), after ${deg(S.head1).toFixed(0)} deg | body off his run while running (mean): before ${deg(S.crab0 / Math.max(1, S.crabN)).toFixed(0)} deg, after ${deg(S.crab1 / Math.max(1, S.crabN)).toFixed(0)} deg | max turn ${S.turn.toFixed(1)} rad/s, max speed ${S.vmax.toFixed(1)} m/s, ${S.same} runs unchanged`;
+const A = run([704]), Sx = run(Array.from({ length: 40 }, (_, i) => i + 1));
+ok(A.n >= 40 && Sx.n >= 1000, `too few balls: ${A.n} / ${Sx.n}`);
+ok(A.late0 > 0 && Sx.late0 > 0, 'the before numbers show no late fielder: the baseline formula no longer matches game.js');
+/* game.js reads the module for the ball mesh, the glove and the fielder (the only reader of the pre-pickup path) */
+const game = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
+for (const w of ['BPTH.ballPlan(', 'BPTH.ballAt(', 'BPTH.chasePlan(', 'BPTH.chaseShare(', 'BPTH.chaseFace(']) ok(game.includes(w), `game.js does not call ${w}`);
+if (bad.length) { console.error('ball_path.check FAILED\n - ' + bad.join('\n - ')); process.exit(1) }
+console.log('ball_path.check ok\n ' + line('seed 704', A) + '\n ' + line('seeds 1-40', Sx));
