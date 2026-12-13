@@ -6,7 +6,7 @@ import { movesFrom, freeLeavers } from '../league/npc_leave.js';
 import { growRoster } from '../league/roster_growth.js';
 import { TRAIN_FILE, mountTrain } from './site/train.js';
 import { SEEN_KEY, lastRoll, RELEASE_ASK } from './site/me.js';
-import { GUILD_COPY_KEY, packGuild, readGuild } from './site/me_summary.js';
+import { GUILD_COPY_KEY, packGuild, readGuild, TIER_SEEN_KEY, packTier } from './site/me_summary.js';
 import { LAST_PICK_KEY, stampBase } from './pick_end.js';
 import { CLIPS_KEY, readBook } from './roll_clip.js';
 import { LAST_KEY as LAST_FRIENDLY_KEY, readLast } from './friendly_log.js';
@@ -36,7 +36,9 @@ function draw() {
   if (onMe) { const s = stampBase(data.lastPick, mine, myId); if (s) { data.lastPick = s; store.save(LAST_PICK_KEY, JSON.stringify(s)); } }   /* #1449 part 9: his numbers at the first visit after the game */
   if (onMe) data.lastFriendly = readLast(store.load(LAST_FRIENDLY_KEY));   /* #1634 part 5: the newest 友誼賽 read back, for 上一場 */
   if (onMe) data.rollClips = readBook(store.load(CLIPS_KEY + myId));   /* #1299 part d2: this browser's kept 友誼賽 clips, for 看覺醒 */
+  if (onMe || onHome) data.tierSeen = store.load(TIER_SEEN_KEY);   /* #1633 part 3: promoted / sent down shows once, against the tier last shown here */
   $('view').innerHTML = render(tab, data, myId, ...parts().slice(1));
+  if (onMe || onHome) { const t = packTier(mine, myId); if (t) store.save(TIER_SEEN_KEY, t); }
   if (onMe && lastRoll(mine) > (data.rollSeen || 0)) { data.rollSeen = lastRoll(mine); store.save(SEEN_KEY + myId, String(data.rollSeen)); }
   $('season').innerHTML = seasonLabel(data);
   const root = $('train-root'); /* #me/train (#429) */

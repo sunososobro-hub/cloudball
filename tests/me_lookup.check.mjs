@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { mergeCreated, render } from '../ui/site-data.js';
 import { DOOR_PLAYER } from '../ui/site/me.js';
-import { GUILD_COPY_KEY, packGuild, readGuild } from '../ui/site/me_summary.js';
+import { GUILD_COPY_KEY, packGuild, readGuild, TIER_SEEN_KEY, packTier } from '../ui/site/me_summary.js';
 const bad = []; const t = (c, m) => { if (!c) bad.push(m); };
 const KEY = 'cloudball.myPlayerId';
 const row = (id, name) => ({ id, kind: 'bat', player: { name, num: 7, age: 20, pos: 'SS', hand: 'R', place: 'free' }, ratings: { ovr: 55, con: 50, pow: 50, eye: 50, spd: 50, arm: 50 } });
@@ -16,7 +16,7 @@ const prefix = "const TRAIN_FILE = '', mountTrain = () => {}, DATA_FILES = {}, M
 async function run({ store, known = {}, answer, guild, redraw = false }) {
   const calls = [], els = {};
   const elOf = id => els[id] || (els[id] = { innerHTML: '', addEventListener() {}, querySelector: () => null });
-  const ctx = { document: { getElementById: elOf }, location: { hash: '#me', href: '' }, addEventListener() {}, JSON, Promise, Object, Array, String, Number, console, mergeCreated, render, GUILD_COPY_KEY, packGuild, readGuild,
+  const ctx = { document: { getElementById: elOf }, location: { hash: '#me', href: '' }, addEventListener() {}, JSON, Promise, Object, Array, String, Number, console, mergeCreated, render, GUILD_COPY_KEY, packGuild, readGuild, TIER_SEEN_KEY, packTier,
     localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } },
     fetch: async (u, o = {}) => { calls.push([u, o.headers && o.headers.authorization]); return u === '/api/player' ? { ok: true, json: async () => answer } : u === '/api/guild' && guild !== undefined ? { ok: true, json: async () => guild } : { ok: false, json: async () => null }; } };
   vm.runInNewContext(prefix + src, ctx);
