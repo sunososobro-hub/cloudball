@@ -10,6 +10,8 @@
 import { readFileSync } from 'node:fs';
 import { simGame, RELEASE, ARRIVE, FIELD_HOME, FIELDER_KEYS } from '../engine/index.js';
 import { attentionAt, attentionOf, attentionTrack, frameAt, gazeWant, gazeStep, gazeYaw, ATTN_ROLE, ATTN_MOUND, ATTN_PARK_R, ATTN_Y_MAX, ATTN_VMAX, ATTN_TORSO_RATE_K } from '../render/attention.js';
+import { ballPlan, ballAt } from '../render/ball_path.js';
+import { GB_GROUND_Y } from '../render/gb_path.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 import { fanCell, fanVariant, IMP_VIEWS } from '../render/park_looks/crowd_imp.js';
 
@@ -107,6 +109,19 @@ for (const role of Object.keys(ATTN_ROLE)) {
   const game = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8'), cards = readFileSync(new URL('../render/park_looks/crowd_cards.js', import.meta.url), 'utf8');
   if (!/attnM\.attentionAt\(e,u-attnM\.ATTN_ROLE\.fan\.delay\)/.test(game) || !/OFF\.has\('attn'\)/.test(game)) b('game.js does not feed the crowd cards the attention point (or lost ?off=attn)');
   if (!/face \? face\(/.test(cards)) b('crowd_cards.js update() ignores the face function'); }
+
+/* #1621 part 4: the roll of a base hit is the ball path's own ballAt (hops + friction), not a straight line from the land point to the pickup */
+{ let n = 0, off = 0, worst = 0;
+  for (const e of ev) { const p = e.play, PL = e.plan; if (!(e.r === 'inplay' && p && PL && PL.hit && PL.target && p.res !== 'HR' && !p.groundRule && p.hang > 0 && PL.catchT > p.hang)) continue;
+    const T = p.hang, gb = p.type === 'GB', land = [p.lx, GB_GROUND_Y, p.lz], spot = [Number.isFinite(e.zx) ? e.zx : 0, .45 + (Number.isFinite(e.zy) ? e.zy : .5) * .75, .6], pick = [PL.target[0], GB_GROUND_Y, PL.target[1]];
+    const fly = t => { const k = Math.max(0, Math.min(1, t / T)), q = [0, 1, 2].map(i => spot[i] + (land[i] - spot[i]) * k); q[1] += (Number.isFinite(p.peak) ? p.peak : 0) * 4 * k * (1 - k); return q; };
+    const B = ballPlan({ p0: spot, land, rollEnd: pick, stand: PL.stand || PL.target, T, catchT: PL.catchT, type: p.type, hit: true, hr: false, pre: gb ? null : fly, restY: GB_GROUND_Y });
+    for (let k = 1; k <= 9; k++) { const t = T + (PL.catchT - T) * k / 10, got = attentionAt(e, ARRIVE + t).p, want = ballAt(B, t); if (!want) continue;
+      n++; const d = d3(got, want); worst = Math.max(worst, d); if (d > 1e-6) b(`frame t ${e.t}: roll point ${got.map(x => x.toFixed(2))} is not ballAt ${want.map(x => x.toFixed(2))}`);
+      const f = (t - T) / (PL.catchT - T), line = [0, 1, 2].map(i => land[i] + (pick[i] - land[i]) * f); if (d3(got, line) > .05) off++; } }
+  if (!(n > 20)) b('too few base-hit roll samples: ' + n);
+  if (!(off > n / 4)) b(`the roll is still a straight line: only ${off} of ${n} samples are off it`);
+  console.log(`attention roll: ${n} base-hit roll samples read ballAt (worst ${worst.toExponential(1)} m), ${off} off the old straight line (> 5 cm)`); }
 
 const src = readFileSync(new URL('../render/attention.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 if (/Math\.random|Date\b|document|window|three/.test(src)) b('attention.js is not pure (Math.random / Date / DOM / three)');

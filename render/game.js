@@ -2277,7 +2277,10 @@ function poseScene(e,u,dt,ei){
       for(const k of ITRY.TRY_KEYS){const Q=itryC.P[k],g=fielders[k];if(!Q||g.armsHeld||u2>=Q.done)continue;const o=ITRY.tryAt(Q,u2);
         g.g.position.x+=o.x-Q.spot[0];g.g.position.z+=o.z-Q.spot[1];/* on top of retDrift's walk to the next pitch's spot */
         if(o.look){const w=u2<BB.until&&bp?bp:[f.g.position.x,0,f.g.position.z],dx=w[0]-g.g.position.x,dz=w[2]-g.g.position.z;if(Math.hypot(dx,dz)>.6)g.g.rotation.y+=wrapA(Math.atan2(dx,dz)-g.g.rotation.y)*(1-o.home)*ease(sat01((u2-ITRY.TRY_REACT)/ITRY.TRY_TURN_T))}
-        if(u2>Q.tN-ITRY.TRY_GLOVE_T&&u2<Q.tN+ITRY.TRY_HOLD_T){g.noAnim=true;reachGlove(g,u2<Q.tN&&ballAt(u2+.04)||Q.q)}}}
+        if(u2>Q.tN-ITRY.TRY_GLOVE_T&&u2<Q.tN+ITRY.TRY_HOLD_T){g.noAnim=true;reachGlove(g,u2<Q.tN&&ballAt(u2+.04)||Q.q)}}
+      if(u2<BB.until&&ITRY.watchAt){const bq=ballAt(u2);if(bq)for(const k of [CV.key,PV,LT&&LT.key]){const g=k&&k!==p.fielder&&fielders[k];if(!g||g.armsHeld||g.noAnim)continue;/* #1671 part 2: the run stays the engine's; he turns to the ball and puts the glove out */
+        const w=ITRY.watchAt(Math.hypot(bq[0]-g.g.position.x,bq[2]-g.g.position.z),bq[1],true);if(w.look>0){const a=Math.atan2(bq[0]-g.g.position.x,bq[2]-g.g.position.z);g.g.rotation.y+=wrapA(a-g.g.rotation.y)*.6*w.look}
+        if(w.reach>.5){g.noAnim=true;reachGlove(g,bq)}}}}
     function ballAt(t){if(BB)return BPTH.ballAt(BB,t);if(t<=0)return null;if(t<T)return p.type==='GB'?gbAt(t):flyPath(e,hit0,land,T)(t);if(DR0){const q=IFD.dropAt(DR0,t);if(q)return q}if(hit)return t<T+rollDur?rollBall(t-T):rollEnd;if(gbHop&&t<=catchT)return GBP.gbGlove(land,PL.stand,T,catchT,t);return null}
   }
   if(!bp&&pbOn&&pbM&&!OFF.has('pbback')&&u>=BALL_BACK_AT+BALL_BACK_DUR&&pbM.pbAt(u,BALL_BACK_AT+BALL_BACK_DUR,pbS).holdsBall){const g=fielders.P.handWorld(0);bp=[g.x,g.y,g.z]}/* #642: the ball stays in his glove through the look, the turn and the walk */

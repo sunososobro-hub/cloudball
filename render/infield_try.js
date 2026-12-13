@@ -54,3 +54,14 @@ export function tryAt(P, t) {
   const h = P.back < 1e-6 ? (t >= P.t1 ? 1 : 0) : clamp((t - P.t1) * TRY_BACK_SPEED / P.back, 0, 1);
   return { x: P.end[0] + (P.ret[0] - P.end[0]) * h, z: P.end[1] + (P.ret[1] - P.end[1]) * h, reach: 1 - smooth((t - P.tN) / TRY_GLOVE_T), look: true, home: h };
 }
+
+/* #1671 part 2: the men the engine already sends somewhere (cover, pivot man, second cover) keep their engine run (it is timed to
+ * the bag, so no step is added). While the batted ball is low and inside TRY_REACH_M of where he is, he turns toward it and, inside
+ * WATCH_GLOVE_M, puts the glove out; never closer than TRY_SHORT_M to say "caught it" (the engine's fielder is the only one).
+ * Stateless: dist = metres from his feet to the ball now, y = ball height, onPath = the ball is still the batted ball (before pickup). */
+export const WATCH_GLOVE_M = 2.5;    /* the glove goes out inside this */
+export const WATCH_TURN_M = 2;       /* metres over which the turn builds from TRY_REACH_M inward */
+export function watchAt(dist, y, onPath) {
+  if (!onPath || !(y <= TRY_HIGH_M) || !(dist <= TRY_REACH_M)) return { look: 0, reach: 0 };
+  return { look: smooth((TRY_REACH_M - dist) / WATCH_TURN_M), reach: dist < TRY_SHORT_M ? 0 : smooth((WATCH_GLOVE_M - dist) / (WATCH_GLOVE_M - TRY_SHORT_M)) };
+}
