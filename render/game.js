@@ -1623,9 +1623,11 @@ function gloveTo(f,reach,hold){f.auto=false;const R=f.rig;aimArm(R.a0,G_SX,-.05,
 /* t seconds after the catch: 0-45% transfer (both hands to the chest, other hand takes the ball), then arm up, stride, release, follow-through */
 /* Target point of the throwing hand, up-local (shoulder at x .3, y .57): chest -> back past the ear (elbow naturally bent) -> release in front of the head -> finish at the opposite hip. No more full-arm windmill */
 const THR_HAND=[[0,[.05,.3,.34]],[.45,[.42,.62,-.18]],[.8,[.38,.86,-.12]],[1,[.22,.9,.42]]],THR_HAND_FT=[[0,[.22,.9,.42]],[.18,[.02,.35,.55]],[.45,[-.22,.02,.4]],[1,[-.15,-.05,.3]]];
+let RELF=null;if(!OFF.has('relface'))import(new URL('release_face.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{RELF=M}).catch(err=>console.warn('release face off',err));/* #1673 part 2 */
 const THR_YAW=[[0,0],[.5,.55],[.85,.6],[1,-.25]],THR_YAW_FT=[[0,-.25],[.3,-.55],[1,-.2]];
 const kv=(t,K)=>{if(t<=K[0][0])return K[0][1];for(let i=1;i<K.length;i++)if(t<=K[i][0]){const a=K[i-1],b=K[i],s=ease((t-a[0])/(b[0]-a[0]));return a[1].map((v,j)=>lerp(v,b[1][j],s))}return K[K.length-1][1]};
 function throwPose(f,t,xfer,tgt){f.auto=false;const R=f.rig,x0=xfer*.45;
+  if(RELF&&tgt&&xfer>0){const p=f.g.position;if(p.x!==tgt[0]||p.z!==tgt[2])f.g.rotation.y=RELF.turnArc(f.g.rotation.y,RELF.relYaw([p.x,p.z],[tgt[0],tgt[2]]),ease(sat01(t/(xfer*RELF.REL_TURN_END))))}/* #1673 part 2: plant, turn, throw: the body is on the target by the release (?off=relface) */
   if(t<x0){const h=ease(sat01(t/(x0*.7)));aimArm(R.a0,G_SX,lerp(-.15,CHEST[0]-.03,h),lerp(.2,CHEST[1],h),lerp(.5,CHEST[2],h));aimArm(R.a1,T_SX,lerp(.3,CHEST[0]+.05,h),lerp(-.25,CHEST[1]-.02,h),lerp(.15,CHEST[2],h));return}
   const w=sat01((t-x0)/(xfer-x0)),ft=t-xfer,ftn=sat01(ft/THROW_FT_DUR),hp=ft<0?kv(w,THR_HAND):kv(ftn,THR_HAND_FT);
   R.up.rotation.set(ft<0?-.05*w:lerp(.05,.4,ease(sat01(ft/.2)))*(1-ease(sat01((ft-.5)/.5))),ft<0?kf(w,THR_YAW):kf(ftn,THR_YAW_FT),0);
