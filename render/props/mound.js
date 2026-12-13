@@ -54,12 +54,12 @@ export const MOUND={C:MOUND_REG.C,R:MOUND_REG.R,/* #1670 part 3: the regulation 
   RAGGED:.035,/* edge radius wobble (share of R) */NOISE:.004,/* surface lumps (m) */
   CLAY:[.54,.355,.225],DRY:[.61,.40,.25],DAMP:.85,/* round 3: was .53/.32/.21 and .60/.37/.24 (read redder than the infield from afar) *//* sRGB colours: packed clay, dry skirt (the field map's dirt is about .61/.42/.26); damp factor at the pit */
   DECAL_A:.45,/* clay decal opacity away from the holes */
-  BOX:[[.6,1.5],[-1.5,-.6]],BOX_Z:[-.9,.9],/* the old chalk rectangles: x ranges, z range */CHALK_W:.12,CHALK_WIDER:.08,/* #1668: the painted line's width (turf.js BOX_MARK.half x 2); a piece is up to this share wider, never narrower */CHALK_GAP:.22,/* share of line pieces rubbed out near the feet */
+  BOX:[[.37,1.59],[-1.59,-.37]],BOX_Z:[-.915,.915],/* rulebook box, = turf.js BOX_MARK (#1668 part 3) *//* the old chalk rectangles: x ranges, z range */CHALK_W:.12,CHALK_WIDER:.08,/* #1668: the painted line's width (turf.js BOX_MARK.half x 2); a piece is up to this share wider, never narrower */CHALK_GAP:.22,/* share of line pieces rubbed out near the feet */
   BOX_Y:.0005,POWDER_Y:.001,CHALK_Y:.0015,CHALK_SEED:2151,/* #1668: heights above the ground of the box decal, the powder veil and the flat chalk (were .002, .003 and a 6 mm box); polygon offset keeps the order */
   DECAL_PAD:.35,DECAL_PX:256,/* clay decal: margin round each box (m), texture size */
   HOLES:[[-.95,-.28,.17,1],[-.98,.52,.2,1.3],[.95,-.28,.15,.6],[.98,.52,.17,.8]],/* foot holes: x, z, radius, depth weight (righties dig the x<0 box deeper) */
   HOLE_N:3,/* normal strength of the holes */
-  CATCHER:[.6,.9,3.34],/* round 2: catcher's box, 8 ft long behind the batter's boxes: half width, front z, back z. #1668: its side lines continue the boxes' inner lines (was .546 = 43 in, 5 cm inside the corners) */
+  CATCHER:[.546,.915,3.34],/* round 2: catcher's box, 8 ft long behind the batter's boxes: half width, front z, back z. #1668 part 3: 43 in wide (half .546), its side lines start on the boxes' back lines (z .915) between the boxes' inner (.37) and outer (1.59) lines */
   ROSIN:[.55,-19.55,.6],ROSIN_R:.055,/* round 2: rosin bag on the back slope: x, z, turn; radius */
   ROSIN_DUST:[.2,.45],/* round 3: pale rosin spill on the clay round the bag: radius, strength */
   CLEAN_DZ:2.2,/* round 3: the box decals read the field map this far behind the plate (+z): clean dirt, no painted chalk */
