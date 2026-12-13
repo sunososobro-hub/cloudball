@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.49';
+export const ENGINE_VERSION = '0.4.50';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -720,3 +720,16 @@ export const FLIGHT_EV_HI = 55;
 export const FLIGHT_SOLVE_STEPS = 14;
 export const FLIGHT_EV_NUDGE = 0.5;
 export const FLIGHT_NUDGE_MAX = 20;
+
+/* #1625 part 2b: a fly out (not a fly hit, not a home run) is one launch too. Its carry is the old draw (FB_OUT_DIST x pow, capped
+ * FLY_MAX_CARRY, a little inside the wall so the ball comes down in the park); the two draws that gave hang and apex give the launch angle
+ * and the backspin (same number of draws, R keeps its sequence). Launch angle 25 to 50 deg (Statcast's fly ball band), backspin 1500 to
+ * 2500 rpm (as HR_LAUNCH_SPIN); both estimates. Exit speed bounds 14 to 55 m/s (a short fly is soft). An out is fitted to its fielder:
+ * if he cannot be under it within the hang, the carry shrinks by FLY_FIT_SHRINK (up to FLY_FIT_TRIES times) and the flight is solved again;
+ * if that still fails the old pull of the landing point applies and the contact carries no launch. */
+export const FB_LAUNCH_LA = [25, 25];
+export const FB_LAUNCH_SPIN = [1500, 1000];
+export const FLY_EV_LO = 14;
+export const FLY_MAX_CARRY = 106;
+export const FLY_FIT_SHRINK = 0.93;
+export const FLY_FIT_TRIES = 8;

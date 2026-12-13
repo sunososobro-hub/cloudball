@@ -178,7 +178,7 @@ const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {textur
   const zs=T0=>{const L=tc(TSL.log2(fp.mul(GROUND_ZOOM_TEXEL*1024/T0)),0,ZOOMCAP?GROUND_ZOOM_LCAP:GROUND_ZOOM_LMAX),lf=TSL.floor(L),t=TSL.fract(L),
       lvl=n=>w.div(TSL.exp2(n).mul(T0)).add(TSL.fract(vec2(n.mul(.37),n.mul(.71)))),u0=lvl(lf),u1=lvl(lf.add(1));
     /* #1617: with stochastic tiling on (stileN taps) each level is read through ground_stile.js; the gradients are those of the level's own unshifted UV */
-    const sm=[[u0,lf],[u1,lf.add(1)]].map(([u,n])=>{let S=null;return tx=>stileN?(S||(S=STILE_M.stileSampler(TSL,u,...[TSL.dFdx(w),TSL.dFdy(w)].map(d=>d.div(TSL.exp2(n).mul(T0))))))(tx):texture(tx,u)});
+    const sm=[[u0,lf],[u1,lf.add(1)]].map(([u,n])=>{const S={};/* one sampler per tap count (part 2): a tier change rebuilds the material with another count */return tx=>stileN?(S[stileN]||(S[stileN]=STILE_M.stileSampler(TSL,u,...[TSL.dFdx(w),TSL.dFdy(w)].map(d=>d.div(TSL.exp2(n).mul(T0))),stileN)))(tx):texture(tx,u)});
     return (name,srgb)=>mix(sm[0](tex(name,srgb)),sm[1](tex(name,srgb)),t)};
   const zG=ZOOMTEX&&zs(2.6),zD=ZOOMTEX&&zs(3.2);
   const big=fn(vec3(w.mul(.045),0),3,2,.5).mul(.12);
@@ -305,7 +305,7 @@ for(let a=-40;a<=40;a+=10){const t=a*Math.PI/180;stand(Math.sin(t)*OF_R,-Math.co
 const PARK_LATE_MAX_MS=8000,PARK_LATE=(()=>{const keys=['props','skyocc'],res={},all=Promise.all(keys.map(k=>new Promise(r=>{res[k]=r}))).then(()=>'in');
   return{done:k=>()=>{if(res[k])res[k]()},ready:()=>Promise.race([all,new Promise(r=>setTimeout(()=>r('cap'),PARK_LATE_MAX_MS))])}})();
 {const PROPS_POLL_MS=1000,url=new URL('props/index.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href;/* max only (#215 10:30): nothing is fetched until max is on; gfxMax is declared further down, so the first look waits a tick */
-  const go=()=>{let on=false;try{on=gfxMax}catch(e){}if(!on)return void setTimeout(go,PROPS_POLL_MS);import(url).then(M=>M.mountProps({scene,tier:()=>gfxTier,max:()=>gfxMax,dugout,park:()=>PARKS[parkCur&&parkCur.id]||PARK_DEFAULT})).catch(err=>console.warn('props off',err)).finally(PARK_LATE.done('props'))};setTimeout(go,0)}
+  const go=()=>{let on=false;try{on=gfxMax}catch(e){}if(!on)return void setTimeout(go,PROPS_POLL_MS);import(url).then(M=>M.mountProps({scene,tier:()=>gfxTier,max:()=>gfxMax,dugout,wasPaint:OFF.has('claytone')/* #1630: mound / bullpen clays as picked */,park:()=>PARKS[parkCur&&parkCur.id]||PARK_DEFAULT})).catch(err=>console.warn('props off',err)).finally(PARK_LATE.done('props'))};setTimeout(go,0)}
 /* #214 item 2 part 2: sky occlusion baked into the old stands (render/skyocc_stands.js), max only: nothing is fetched before max is on; bakes once, then follows gfxMax (off = the old material). `?off=skyocc`. Any failure keeps the old look. */
 {const SKYOCC_POLL_MS=1000,url=new URL('skyocc_stands.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href;let ctl=null,loading=false;
   const go=()=>{let on=false;try{on=gfxMax&&!OFF.has('skyocc')}catch(e){}
@@ -500,7 +500,7 @@ const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_loo
 const groundReliefReady=OFF.has('relief')?Promise.resolve():Promise.all(['park_looks/ground_relief.js','pbr.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([M,P])=>{
   GREL={M,dirt:P.reliefMaps('dirt'),cast:P.reliefMaps('cast')};if(groundN)groundN.again();
   const S=M.standRelief(TSL,{maps:GREL.cast});standMat.normalNode=S.normal;standMat.roughnessNode=S.rough(standMat.roughnessNode);standMat.needsUpdate=true}).catch(err=>console.warn('ground relief off',err));
-/* #1617: stochastic (hex) tiling of the ground tiles on the non-max tiers, taps by tier (park_looks/ground_stile.js stileTaps; touch screens off); `?off=stile` = the plain repeat */
+/* #1617: stochastic tiling of the ground tiles on the non-max tiers, taps by tier (park_looks/ground_stile.js stileTaps: 3 = hex on tiers 0-1, part 2: 2 = noise bands on tier 2, 0 on tier 3; touch screens off); `?off=stile` = the plain repeat */
 const groundStileReady=OFF.has('stile')?Promise.resolve():import(new URL('park_looks/ground_stile.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{STILE_M=M;stileSync()}).catch(err=>console.warn('ground stochastic tiling off',err));
 function stileSync(){if(STILE_M&&groundN&&groundN.taps()!==(ZOOMTEX?STILE_M.stileTaps(gfxTier,IS_MOBILE_TURF):0))groundN.again()}/* the tap count follows the tier: rebuild the ground material only when it changes */
 const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
@@ -1121,6 +1121,8 @@ import(new URL('iffdrop.js',document.currentScript&&document.currentScript.src||
 let GBP=null;/* #645: grounder hops (render/gb_path.js gbPath / gbGlove) */
 let BPTH=null;/* #1621 part 1: one ball path (ballAt) for the ball mesh, the glove and the chasing fielder's run and heading (render/ball_path.js); `?off=ballpath` = the old separate formulas */
 import(new URL('ball_path.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('ballpath'))BPTH=M}).catch(err=>console.warn('ball path off',err));
+let FREACT=null;/* #1621 part 2: the fielders who do not make the play lean toward the ball and are back on their spot at the catch (render/fielder_react.js); `?off=freact` = they stand */
+import(new URL('fielder_react.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('freact'))FREACT=M}).catch(err=>console.warn('fielder react off',err));
 import(new URL('gb_path.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{GBP=M}).catch(err=>console.warn('gb path off',err));
 import(new URL('bunt_clip.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{BCL=M}).catch(err=>console.warn('bunt clip off',err));
 /* #649 part 4: the mocap swing meets the ball ~1.5 m high wherever the pitch is, so the batter is moved (world shift of his ground frame, like the bunt's
@@ -1696,6 +1698,8 @@ const nbNow=(e,u)=>nbM&&e&&e.k==='P'&&!cpOn()?nbM.newBallAt(nbM.newBallPlan(e,SI
 let tmM=null;import(new URL('umptime.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('umptime'))tmM=M}).catch(err=>console.warn('time/play signals off',err));
 /* #620 part 1: on a caught foul pop-up the catcher pulls his mask off and tosses it away from the ball (render/maskoff.js, pure function of event and time); it lies there to the end of the play. Dev switch ?off=maskoff. */
 /* #620 part 3: on a caught foul fly 1B / 3B drift toward the stands side-on and LF / RF run at the line facing their run, turning to the ball for the catch (render/foulchase.js, pure). Dev switch ?off=foulchase. */
+let ITRY=null,itryC={e:null,P:null};/* #1671: an infielder the batted ball passes steps and reaches for it, turns with it, jogs back (render/infield_try.js; plans cached per event); `?off=itry` = he stands */
+import(new URL('infield_try.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('itry'))ITRY=M}).catch(err=>console.warn('infield try off',err));
 let chaseM=null;import(new URL('foulchase.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('foulchase'))chaseM=M}).catch(err=>console.warn('foul chase off',err));
 let maskM=null,looseMask=null;import(new URL('maskoff.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('maskoff'))maskM=M}).catch(err=>console.warn('mask toss off',err));
 function poseMask(e,u){const C=fielders.C;if(!C.mask)return;const m=maskM&&e.k==='P'?maskM.maskAt(e,u,SIG_T,C.pos):null;C.mask.visible=!m;
@@ -2240,6 +2244,10 @@ function poseScene(e,u,dt,ei){
         else if(solo){if(LT&&u2>=LTR){face(f,LTX[0]-fx,LTX[2]-fz);throwPose(f,u2-LTR,XFER_RUSH,LTX)}else if(u2>=soloAt-.05){f.noAnim=true;gloveTo(f,1,null)}}/* Glove raised holding the ball while touching the base */
         else if(tp&&u2<touch3){f.noAnim=u2>=touch3-.15;gloveTo(f,1,null)}/* #775: runs to third with the ball in the glove */
         else throwPose(f,tp?u2-touch3:u2-catchT,TH.xfer,tgtF)}}
+    if(FREACT&&u2>0&&u2<catchT&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)){/* #1621 part 2: bystanders (not the fielder, the cover, the pivot man, the second cover): one rule table, display only, back on the spot at catchT */
+      const busy=[p.fielder,CV.key,PV,LT&&LT.key];
+      for(const k of FIELDER_KEYS){if(busy.includes(k))continue;const g=fielders[k],o=g.pos&&!g.armsHeld?FREACT.reactAt(k,g.pos,[p.lx,p.lz],u2,FIELD_REACT,catchT):null;
+        if(o){g.g.position.set(g.pos[0]+o.dx,0,g.pos[1]+o.dz);if(Math.hypot(o.dx,o.dz)>.05)face(g,o.face[0],o.face[1])}}}
     if(BB&&u2>0&&u2<BB.until)bp=BPTH.ballAt(BB,u2);/* #1621: the same function the glove and the fielder read */
     else if(u2>0&&u2<T)bp=p.type==='GB'?gbAt(u2):flyPath(e,hit0,land,T)(u2);
     else if(DR0&&u2>=DR0.at&&u2<DR0.pick)bp=IFD.dropAt(DR0,u2);/* #739: off the glove, onto the grass, lying there until the pick-up */
@@ -2260,6 +2268,12 @@ function poseScene(e,u,dt,ei){
     if(u2>0&&rd2On(e))bp=rd2Field(e,u2,bp);/* #890 */
     if(u2>0&&R3)bp=rd3Field(e,u2,bp);/* #868 */
     if(hr&&u2>0&&u2<T+.2&&!bp)bp=null;
+    if(ITRY&&BB&&u2>0&&!hr&&!nt&&!PL.drop&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)){/* #1671: display only (rules 10, 12): never the fielder, the cover, the pivot man or the second cover; he stays TRY_SHORT_M off the path */
+      if(itryC.e!==e){const busy=[p.fielder,CV.key,PV,LT&&LT.key],P={};for(const k of ITRY.TRY_KEYS)if(!busy.includes(k)&&fielders[k].pos)P[k]=ITRY.tryPlan(fielders[k].pos,fielders[k].pos,ballAt,BB.until,PL.stand);itryC={e,P}}
+      for(const k of ITRY.TRY_KEYS){const Q=itryC.P[k],g=fielders[k];if(!Q||g.armsHeld||u2>=Q.done)continue;const o=ITRY.tryAt(Q,u2);
+        g.g.position.x+=o.x-Q.spot[0];g.g.position.z+=o.z-Q.spot[1];/* on top of retDrift's walk to the next pitch's spot */
+        if(o.look){const w=u2<BB.until&&bp?bp:[f.g.position.x,0,f.g.position.z],dx=w[0]-g.g.position.x,dz=w[2]-g.g.position.z;if(Math.hypot(dx,dz)>.6)g.g.rotation.y+=wrapA(Math.atan2(dx,dz)-g.g.rotation.y)*(1-o.home)*ease(sat01((u2-ITRY.TRY_REACT)/ITRY.TRY_TURN_T))}
+        if(u2>Q.tN-ITRY.TRY_GLOVE_T&&u2<Q.tN+ITRY.TRY_HOLD_T){g.noAnim=true;reachGlove(g,u2<Q.tN&&ballAt(u2+.04)||Q.q)}}}
     function ballAt(t){if(BB)return BPTH.ballAt(BB,t);if(t<=0)return null;if(t<T)return p.type==='GB'?gbAt(t):flyPath(e,hit0,land,T)(t);if(DR0){const q=IFD.dropAt(DR0,t);if(q)return q}if(hit)return t<T+rollDur?rollBall(t-T):rollEnd;if(gbHop&&t<=catchT)return GBP.gbGlove(land,PL.stand,T,catchT,t);return null}
   }
   if(!bp&&pbOn&&pbM&&!OFF.has('pbback')&&u>=BALL_BACK_AT+BALL_BACK_DUR&&pbM.pbAt(u,BALL_BACK_AT+BALL_BACK_DUR,pbS).holdsBall){const g=fielders.P.handWorld(0);bp=[g.x,g.y,g.z]}/* #642: the ball stays in his glove through the look, the turn and the walk */

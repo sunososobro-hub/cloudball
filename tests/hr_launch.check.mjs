@@ -11,7 +11,7 @@ for (let seed = 1; seed <= GAMES; seed++) {
   const g = K.simGame(seed, {}, { teams: [seed % 4, (seed + 1) % 4] }), g2 = seed % 50 === 0 ? K.simGame(seed, {}, { teams: [seed % 4, (seed + 1) % 4] }) : null;
   if (g2) ok(JSON.stringify(g2.stream) === JSON.stringify(g.stream), `seed ${seed} replays differently`);
   for (const e of g.stream) {
-    if (e.type !== 'contact' || !e.launch) continue;
+    if (e.type !== 'contact' || !e.launch || e.dist <= K.FENCE_R) continue;   /* flies in the park: fly_launch.check.mjs */
     hrs++;
     const fl = flightOf({ ev: e.launch.ev, la: e.launch.la, spin: e.launch.spin, spray: e.spray });
     ok(fl.over, `seed ${seed}: launch ${JSON.stringify(e.launch)} does not clear the wall`);

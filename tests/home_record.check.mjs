@@ -28,7 +28,10 @@ const links = [...html.matchAll(/<li><span class="num">[^<]*<\/span>([^<]*)<span
 const counted = nights.slice(0, 3).reduce((n, x) => n + x.games.length, 0);
 if (links.length !== counted) bad(`${links.length} replay links, want ${counted} (every game the table counts)`);
 nights.slice(0, 3).forEach(n => n.games.forEach((_, slot) => { if (!html.includes(`href="${trialUrl(n.day, slot)}"`)) bad(`no link to ${trialUrl(n.day, slot)}`); }));
-if (html.includes(trialUrl(3, 0))) bad("tonight's game is linked before it is played");
+/* #1632: the one link to tonight's game is the hero 進球場 (play.html shows its waiting card, no replay, until the night is over:
+ * league/hero_game.js entryGate, tests/hero_game.check.mjs); it is never a 重播 link and no other slot of tonight is linked */
+{ const tonight = html.split(`href="${trialUrl(3, 0)}"`).length - 1, hero = html.includes(`<a class="btn go" href="${trialUrl(3, 0)}">進球場</a>`);
+  if (tonight > 1 || (tonight === 1 && !hero) || links.some(m => m[3] === trialUrl(3, 0)) || html.includes(trialUrl(3, 1))) bad("tonight's game is linked as a replay before it is played"); }
 for (const m of links) if (/\d/.test(m[1] + m[2])) bad(`link text carries a number: ${m[1]}${m[2]}`);
 const wins = rows.reduce((n, r) => n + Number(r[1].split('–')[0]), 0);
 if (wins !== counted) bad(`table wins ${wins} vs ${counted} counted games`);

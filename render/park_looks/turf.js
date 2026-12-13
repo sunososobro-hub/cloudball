@@ -288,6 +288,11 @@ export const gameGroundFade = (d, fovDeg) => GAME_GROUND_FADE.max * smooth(GAME_
  * frames after ACES by render/tools/claytone_shot.py, not by eye on the hex); chalk is untouched. `?off=claytone` = FIELD_COL_WAS. */
 export const FIELD_COL_WAS = { stripe: ['#317a36', '#27662c'], foul: '#2c6331', diamond: '#3a8440', dirt: '#9c6b42', track: '#7a5a3c', chalk: '#ffffff' };
 export const CLAY_TONE = { dirt: [.67, .735, .65], grass: [.67, .63, .15] };   /* linear gain on the old paint: FIELD_COL = FIELD_COL_WAS x this, to 8 bits */
+/* #1630: colours picked against the old dirt paint (props/mound.js CLAY / DRY, props/bullpens.js CLAY / DRY / WET) take the same linear
+ * dirt gain, so they keep their ratio to the paint round them (no lighter orange disc on max). sRGB 0..1 in and out; `was` = unchanged. */
+const toLin = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, toSrgb = v => v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055;
+export const toneDirt = (rgb, was) => was ? rgb.slice() : rgb.map((v, i) => toSrgb(toLin(v) * CLAY_TONE.dirt[i]));
+export const toneDirtHex = (hex, was) => { const t = toneDirt([hex >> 16 & 255, hex >> 8 & 255, hex & 255].map(v => v / 255), was).map(v => Math.round(v * 255)); return t[0] << 16 | t[1] << 8 | t[2]; };
 export const FIELD_COL = { stripe: ['#276211', '#1f520c'], foul: '#234f0f', diamond: '#2f6a15', dirt: '#825c35', track: '#654d30', chalk: '#ffffff' };
 export const STRIPE_M = 6, STRIPE_Z0 = -150;      /* field_tex.js mowing bands: 6 m along z from z = -150 */
 export const fieldTrack = (x, z) => Math.min(Math.hypot(x, z) - TRACK_R, WALL_R - Math.hypot(x, z), (-z - Math.abs(x)) * S2);
@@ -310,8 +315,9 @@ export function fieldKind(x, z) {
  *   Q on grass          -> the turf top (seen from the grass side it hides a strip of clay);
  *   Q on clay, P on grass -> the cut face of the turf (dark soil and thatch; only seen from the clay side);
  *   both on clay        -> the clay floor: a dark contact seam right under the turf, then a lighter dry ridge.
- * Only the eye moves the line, no noise: the edge stays a tidy mown line (owner 2026-12-07). Infield shapes only (dirtIn); the warning
- * track is a later part. ground_vary.js fieldCrisp mirrors this in TSL; `?off=lip` = the flat edge. */
+ * Only the eye moves the line, no noise: the edge stays a tidy mown line (owner 2026-12-07). Clay = fieldDirt: the infield shapes and,
+ * since part 3, the warning track (its grass edge at TRACK_R and along the foul lines; the wall hides the face at WALL_R). The edge tufts
+ * (RIM) still follow the infield only. ground_vary.js fieldCrisp mirrors this in TSL; `?off=lip` = the flat edge. */
 export const LIP = {
   H: .03,                      /* turf top above the clay, m */
   EYE_MIN: .5, SHIFT_MAX: .35, /* eye height floor (m) and the longest shift (m): a ground-level eye must not slide the edge by metres */
@@ -333,7 +339,7 @@ export function lipShift(x, z, eye) {
 /* 'grass' (turf top) | 'wall' (cut face) | 'clay' (floor) at ground point (x, z) seen from eye */
 export function lipKind(x, z, eye) {
   const [sx, sz] = lipShift(x, z, eye);
-  return dirtIn(x + sx, z + sz) <= 0 ? 'grass' : dirtIn(x, z) > 0 ? 'clay' : 'wall';
+  return fieldDirt(x + sx, z + sz) <= 0 ? 'grass' : fieldDirt(x, z) > 0 ? 'clay' : 'wall';
 }
 /* clay floor colour factor d metres from the turf (d >= 0); fw = metres of ground under one screen pixel */
 export function lipFloor(d, fw = 0) {

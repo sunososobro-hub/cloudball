@@ -10,6 +10,7 @@ import { summaryOf, summaryHtml } from './me_summary.js';
 import { seasonAt, health, nightDate } from '../../league/season_site.js';
 import { farmGameOn, farmUrl } from '../../league/farm.js';
 import { trialUrl } from '../../league/trial_games.js';
+import { heroGame, heroHref } from '../../league/hero_game.js';
 import { TEAMS } from '../../league/teams.js';
 
 const finished = g => g && Array.isArray(g.score) && g.score.length === 2;
@@ -24,8 +25,9 @@ export function standings(d) {
   return rows;
 }
 
-/* the one primary button on the page (#1025): the replay target of the newest game, else the game page */
-const goHref = g => (g && replayLink(g.replay)) || GAME_PAGE;
+/* the one primary button on the page (#1025). #1632: it opens the game the ticket shows (league/hero_game.js, the same id play.html reads);
+ * no ticket -> the replay target of the newest game, else the game page */
+const goHref = (d, g) => heroHref(d.trial, d.today) || (g && replayLink(g.replay)) || GAME_PAGE;
 /* scoreboard of the newest game (#1025): two rows like a broadcast score bug, away on top; the winner's row is marked. Below the first screen since #1450 part 2 */
 function hero(d, g) {
   const [h, a] = g.score, win = Number(h) > Number(a) ? g.home : Number(a) > Number(h) ? g.away : '';
@@ -37,10 +39,10 @@ function hero(d, g) {
  * Ticket = tonight's first 熱身賽季 pairing (date in condensed digits, no score: the night is not over); no pairing tonight -> no ticket (the scoreboard below has the last game). */
 export const HEADLINE = ['養一個球員，', '每晚看他上場。'], MAKE_PLAYER = '建立我的球員', MY_PLAYER = '我的球員';
 function ticket(d) {
-  const s = d.trial && d.today ? seasonAt(d.trial, d.today) : null, t = s && s.state !== 'over' && s.tonight.length ? s.tonight[0] : null;
+  const t = heroGame(d.trial, d.today);
   if (!t) return '';
   const side = id => `<span>${logoImg(id, 128, 'lg', teamName(d, id), true)}${esc(teamName(d, id))}</span>`;
-  return `<div class="ticket"><small>今晚</small><b class="num">${esc(nightDate(d.trial.start, s.day).replace('-', '/'))}</b><span class="vs">${side(t.away)}${side(t.home)}</span><hr><em>熱身賽</em></div>`;
+  return `<div class="ticket"><small>今晚</small><b class="num">${esc(t.date.replace('-', '/'))}</b><span class="vs">${side(t.away)}${side(t.home)}</span><hr><em>熱身賽</em></div>`;
 }
 /* the visitor's ball card (white, 12 px corners; turned in the hero only); no player -> the 建立我的球員 card (an icon only: the button below names it) */
 function ballCard(d, myId) {
@@ -51,7 +53,7 @@ function ballCard(d, myId) {
 function front(d, g, myId) {
   const mine = myId != null && myId !== '' && d.players && d.players[myId];
   const alt = mine ? `<a class="btn alt" href="#me">${MY_PLAYER}</a>` : `<a class="btn alt" href="${esc(AGENT_PAGE)}">${MAKE_PLAYER}</a>`;
-  return `<section class="front" aria-label="首頁"><div class="pin">${ticket(d)}${ballCard(d, myId)}</div><h1 class="head">${HEADLINE[0]}<br>${HEADLINE[1]}</h1><p class="acts cta"><a class="btn go" href="${esc(goHref(g))}">進球場</a>${alt}</p></section>`;
+  return `<section class="front" aria-label="首頁"><div class="pin">${ticket(d)}${ballCard(d, myId)}</div><h1 class="head">${HEADLINE[0]}<br>${HEADLINE[1]}</h1><p class="acts cta"><a class="btn go" href="${esc(goHref(d, g))}">進球場</a>${alt}</p></section>`;
 }
 /* 我的球員 strip (A1): his slip (number, name, position, 綜合) and the "do it now" bar to 打友誼賽.
  * #1633 part 2: the strip ends with the same three tiles as 我的 (今晚 / 上一場 / 成長, ui/site/me_summary.js); details stay behind the slip (#me) */

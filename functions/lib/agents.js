@@ -331,6 +331,23 @@ export const followOvr = async (db, agentId, guildId, getJson, now = Date.now())
   await saveStep(db, { pid: r.pid, ovr: s.ovr, abils: s.abils, was: r.ovr, follow: true }).run();
   return s.ovr;
 };
+/* #1635 part 2: followOvr for every member of one guild, so a teammate's row in the member list, the batting order, the 友誼賽 link and the nightly
+ * export carry the number on his own card even when he has not opened it. One row read; standings.json once and each line shard once (memo: at most
+ * 1 + one per member, GUILD_SEATS 26 -> <= 27 site reads, tests/ovr_one.check.mjs counts them); one batch of small guarded column writes, only for the
+ * rows whose overall moved. Same rules as followOvr: never the player JSON, never a row still without its roll secret. Returns the number of rows written. */
+export const followGuild = async (db, guildId, getJson, now = Date.now()) => {
+  if (!guildId) return 0;
+  const rows = (await db.prepare('SELECT p.pid, p.agent_id, p.name, p.kind, p.ovr, p.player, p.ratings, p.created_at FROM guild_members m JOIN players p ON p.agent_id = m.agent_id WHERE m.guild_id = ?1').bind(guildId).all()).results || [];
+  if (!rows.length) return 0;
+  const memo = new Map(), get = u => memo.has(u) ? memo.get(u) : (memo.set(u, Promise.resolve().then(() => getJson(u))), memo.get(u));
+  const steps = [];
+  for (const r of rows) {
+    const s = grow(r, now, await guildPlayed(guildId, r, get)).save;
+    if (s && !s.mint && s.ovr !== r.ovr) steps.push(saveStep(db, { pid: r.pid, ovr: s.ovr, abils: s.abils, was: r.ovr, follow: true }));
+  }
+  if (steps.length) await db.batch(steps);
+  return steps.length;
+};
 
 /* #628 part 2 / #807: the daily sweep of inactive fans. Every fan player whose agent made no keyed call for INACTIVE_DAYS (no row in agent_seen:
  * his created day) is released by league/inactive.js releaseInactive, the same way as `release` below (row stays, agent_id -> free:<pid>,
@@ -496,9 +513,10 @@ const CHOICE_SHAPE = { band: new Set([...Object.keys(BANDS), PEN]), ap: new Set(
 export const cleanGame = x => {
   if (!x || typeof x !== 'object' || typeof x.sp !== 'boolean' || !(x.slot === null || (Number.isInteger(x.slot) && x.slot >= 1 && x.slot <= 9))) return null;
   for (const [k, re] of Object.entries(GAME_SHAPE)) if (typeof x[k] !== 'string' || !re.test(x[k])) return null;
+  if (x.ovr !== undefined && !(typeof x.ovr === 'string' && GAME_SHAPE.hash.test(x.ovr))) return null;   /* #1654: ratingsHash of his roster, optional (older locks have none) */
   for (const [k, ok] of Object.entries(CHOICE_SHAPE)) if (x[k] !== undefined && !(typeof x[k] === 'string' && ok.has(x[k]))) return null;
   return { opp: x.opp, guild: x.guild, date: x.date, hash: x.hash, slot: x.slot, sp: x.sp, commit: x.commit,
-    ...(x.band !== undefined ? { band: x.band } : {}), ...(x.ap !== undefined ? { ap: x.ap } : {}) };
+    ...(x.ovr !== undefined ? { ovr: x.ovr } : {}), ...(x.band !== undefined ? { band: x.band } : {}), ...(x.ap !== undefined ? { ap: x.ap } : {}) };
 };
 export const cleanPick = x => {
   if (!(x && typeof x === 'object' && typeof x.id === 'string' && PICK_ID.test(x.id) && typeof x.p === 'number'
