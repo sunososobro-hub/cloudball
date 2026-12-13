@@ -1,4 +1,4 @@
-/* #1678 part 2: the jersey torso of the shipped pack (assets/players.b64.txt after assets/tools/garment_pass.py) is a loose garment on every
+/* #1678 part 2: the jersey torso (part 3: and each pant leg) of the shipped pack (assets/players.b64.txt after assets/tools/garment_pass.py) is a loose garment on every
  * build: it falls from the chest instead of following the waist, it blouses over the belt, its seam with the belt did not open, and left
  * and right still match. Reads the pack the way players.js does (base + build offsets). */
 import {readFileSync} from 'node:fs';
@@ -10,10 +10,11 @@ const H=JSON.parse(raw.toString('utf8',8,8+hl)),n=H.n;let o=8+hl;
 const take=(T,len)=>{const a=new T(raw.buffer.slice(raw.byteOffset+o,raw.byteOffset+o+len*T.BYTES_PER_ELEMENT));o+=len*T.BYTES_PER_ELEMENT;return a};
 const Pq=take(Uint16Array,n*3),Dl={};for(const k of H.kinds.slice(1))Dl[k]=take(Int16Array,n*3);
 const JI=take(Uint8Array,n*4),WQ=take(Uint8Array,n*4),IX=take(Uint16Array,H.ni);
-if(!H.garment||H.garment.v!==1)bad.push('pack header has no `garment` v1: players.b64.txt was rebuilt without assets/tools/garment_pass.py (run it, then kit_ao.py)');
+if(!H.garment||H.garment.v!==2)bad.push('pack header has no `garment` v2: players.b64.txt was rebuilt without assets/tools/garment_pass.py (run it, then kit_ao.py)');
 /* Torso piece as the tool cuts it: jersey vertices whose strongest old-16 bone group is spine or pelvis */
 const grp=(H.groups.find(g=>g[2]==='jersey')||[0,0]),jer=new Uint8Array(n),other=new Uint8Array(n);
 for(const [st,c,nm] of H.groups)for(let k=st;k<st+c;k++)(nm==='jersey'?jer:other)[IX[k]]=1;
+const pantsV=new Uint8Array(n),sockV=new Uint8Array(n);for(const [st,c,nm] of H.groups)if(nm==='pants'||nm==='sock')for(let k=st;k<st+c;k++)(nm==='pants'?pantsV:sockV)[IX[k]]=1;
 const want=new Set(['spine','pelvis'].map(b=>H.bones.indexOf(b))),tors=[];
 for(let i=0;i<n;i++){if(!jer[i])continue;const w=new Float64Array(16);for(let k=0;k<4;k++)w[H.group[JI[i*4+k]]]+=WQ[i*4+k];let m=0;for(let k=1;k<16;k++)if(w[k]>w[m])m=k;if(want.has(m))tors.push(i)}
 if(!grp[1]||tors.length<800)bad.push(`torso piece has ${tors.length} vertices (expected about 1300)`);
@@ -42,7 +43,22 @@ for(const kind of H.kinds){
   const lr=Math.abs(side(waist,1)-side(waist,-1));if(!(lr<.012))bad.push(`${tag} left / right half widths above the belt differ by ${(1000*lr).toFixed(1)} mm`);
   /* 4. The seam is still a level line on each side (a seam vertex the sim had moved sags or rides up) */
   const sp=a=>Math.max(...a.map(p=>p[1]))-Math.min(...a.map(p=>p[1]));if(sp(rf)>.02||sp(rb)>.02)bad.push(`${tag} belt-line seam is ragged (${(1000*sp(rf)).toFixed(0)} / ${(1000*sp(rb)).toFixed(0)} mm of height in front / behind)`);
-  stats.push(`${kind} taper ${(1000*(hc-hw)).toFixed(0)} mm, blouse ${(1000*fr).toFixed(0)}/${(1000*bk).toFixed(0)} mm`);
+  /* 5. Part 3, pant legs: 2-7 cm above the hem (the pants vertices the sock also uses), the leg stands out from the hem ring by more than
+        13 mm on average around the leg's own hem centre (the pouch over the sock; build_players alone gave ~7 mm), less than 40 mm
+        (a balloon), left and right within 4 mm, and the hem ring keeps its height spread (pinned: the tool never moves a seam) */
+  const pouch=[],hem=[];
+  for(const sg of [-1,1]){
+    const leg=[],ring=[];for(let i=0;i<n;i++)if(pantsV[i]&&Math.sign(P(i)[0])===sg)(sockV[i]?ring:leg).push(P(i));
+    const yMin=avg(ring.map(p=>p[1])),bandV=leg.filter(p=>p[1]>yMin+.02&&p[1]<yMin+.07);
+    if(ring.length<10||bandV.length<8){bad.push(`${tag} pant leg ${sg}: hem ring ${ring.length} / band ${bandV.length} vertices`);continue}
+    const cx=avg(ring.map(p=>p[0])),cz=avg(ring.map(p=>p[2])),rad=a=>avg(a.map(p=>Math.hypot(p[0]-cx,p[2]-cz)));
+    pouch.push(rad(bandV)-rad(ring));hem.push(sp(ring));
+  }
+  if(pouch.length===2){
+    for(const v of pouch){if(!(v>.013))bad.push(`${tag} pant pouch over the hem ${(1000*v).toFixed(1)} mm (needs > 13)`);if(v>.04)bad.push(`${tag} pant pouch ${(1000*v).toFixed(0)} mm: a balloon`)}
+    if(Math.abs(pouch[0]-pouch[1])>.004)bad.push(`${tag} left / right pant pouch differ by ${(1000*Math.abs(pouch[0]-pouch[1])).toFixed(1)} mm`);
+  }
+  stats.push(`${kind} taper ${(1000*(hc-hw)).toFixed(0)} mm, blouse ${(1000*fr).toFixed(0)}/${(1000*bk).toFixed(0)} mm, pant pouch ${pouch.map(v=>(1000*v).toFixed(0)).join('/')} mm, hem spread ${hem.map(v=>(1000*v).toFixed(0)).join('/')} mm`);
 }
 if(bad.length){console.error('FAIL garment:\n- '+bad.join('\n- '));process.exit(1)}
 console.log('ok garment: '+stats.join('; '));
