@@ -19,7 +19,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import * as engine from '../engine/index.js';
-import { computeOdds, oddsSeed, gameSeed, lineupHash } from '../league/odds.js';
+import { computeOdds, oddsSeed, gameSeed, lineupHash, ratingsHash } from '../league/odds.js';
+import { cleanGame } from '../functions/lib/agents.js';
 import { menu, PRED_GAMES } from '../league/predict.js';
 import { gameOutcome, pickHit, paidRoles, hitsShard, locksOf, replayLock } from '../league/pred_hits.js';
 import { lockRound, predSeed, LEAD_PID } from '../league/effort.js';
@@ -140,6 +141,20 @@ for (const [why, [l, a]] of Object.entries(voids)) {
   if (!hitsShard(M.date, COMMIT, [e]).players[e.pid][0].void) fail(`${why}: the shard must record a void game`);
 }
 if (replayLock(locks[0], { ...A, matchup: { rosters: other, starters: M.starters } }).outcome === null) fail('replayLock: another opponent lineup is still a rebuilt game (only his nine is hashed)');
+
+/* #1654: a lock carries ratingsHash; a member whose ability moved by one point after the game voids it, never judges another game */
+const GAME_OVR = { ...GAME, ovr: ratingsHash(rosters[0]) }, lockOvr = { ...locks[0], pick: { id: 'win', p: 0.31, game: GAME_OVR } };
+const grown = { ...rosters[0], bat: rosters[0].bat.map((b, i) => (i === 3 ? { ...b, con: b.con + 0.01 } : b)) };
+if (lineupHash(grown) !== lineupHash(rosters[0])) fail('this case must keep the nine\'s names (the old hash alone cannot see it)');
+if (ratingsHash(grown) === ratingsHash(rosters[0])) fail('ratingsHash ignores a changed ability');
+if (replayLock(lockOvr, A).outcome === null) fail('replayLock: a lock with the unchanged roster abilities must still be judged');
+const movedE = replayLock(lockOvr, { ...A, matchup: { rosters: [grown, rosters[1]], starters: M.starters } });
+if (movedE.outcome !== null || movedE.pick.p !== null) fail('replayLock: a roster whose ability moved since the lock must be void (not judged as a third game)');
+if (replayLock(locks[0], { ...A, matchup: { rosters: [grown, rosters[1]], starters: M.starters } }).outcome === null) fail('replayLock: an older lock without ovr keeps being judged');
+const SRV = { ...GAME, guild: 'sys-owls', opp: 'team:2', commit: 'c'.repeat(40) }, SRV_OVR = { ...SRV, ovr: GAME_OVR.ovr };
+if (!cleanGame(SRV_OVR) || cleanGame(SRV_OVR).ovr !== GAME_OVR.ovr) fail('server cleanGame lost ovr');
+if (cleanGame({ ...SRV_OVR, ovr: 'xyz' }) !== null) fail('server cleanGame kept a malformed ovr');
+if (!cleanGame(SRV) || 'ovr' in cleanGame(SRV)) fail('server cleanGame invented ovr for an older lock');
 
 const src = readFileSync(path.join(ROOT, 'league/pred_hits.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 for (const w of ['Math.random', 'Date.now', 'new Date', 'fetch(', 'localStorage', 'XMLHttpRequest', 'import(']) if (src.includes(w)) fail(`league/pred_hits.js uses ${w}`);
