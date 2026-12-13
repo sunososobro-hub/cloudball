@@ -14,7 +14,7 @@ import { roundAt, timeOf, DRAND_CHAIN } from '../league/kickoff_seed.js';
 import { DELAYED_LABEL } from '../league/beacon.js';
 import { replayFromLock } from '../league/night_replay.js';
 import { makeNightPlay } from '../league/night_play.js';
-import { newestRoundLock, nightView, NONE_NOTE } from '../league/night_view.js';
+import { newestRoundLock, nightView, ownLine, NONE_NOTE } from '../league/night_view.js';
 
 const problems = [], bad = m => problems.push(m);
 const players = JSON.parse(readFileSync(fileURLToPath(new URL('../league/site/players.json', import.meta.url)), 'utf8'));
@@ -61,6 +61,21 @@ const lock = JSON.parse(lockText);
 { const res = await replayFromLock({ lockText, pairs: [], fetch: fakeFetch([b1, b1]), nowSec: after, relays, timeoutMs: 50, ...page }), v = nightView(res, lock);
   if (v.state !== 'ok' || v.rows.length) bad('empty pairs must be ok with no rows'); }
 if (nightView(null, null).note !== NONE_NOTE) bad('no lock note');
+/* #1636 part 3: the visitor's own line, from the real engine box of every night game (not a hand-made object) */
+{ const res = await run([b1, b1]); let seen = 0;
+  for (const g of res.games) {
+    const box = engine.boxFromStream(engine.simGame(g.r.rec.seed, {}, g.r.rec.opts).stream);
+    for (const side of [0, 1]) for (const [nm, st] of Object.entries(box.players[side])) {
+      const line = ownLine(box, nm); seen++;
+      const want = `${nm} ${st.ab}打數 ${st.h}安打`;
+      if (!line || !line.startsWith(want)) bad(`ownLine ${nm}: ${line} (want ${want}...)`);
+      if (st.hr && !line.includes(`${st.hr}全壘打`)) bad(`ownLine ${nm} drops hr: ${line}`);
+      if (st.rbi && !line.includes(`${st.rbi}打點`)) bad(`ownLine ${nm} drops rbi: ${line}`);
+    }
+    if (ownLine(box, '沒有這個人') !== null) bad('an unknown name must give null');
+  }
+  if (!seen) bad('no batter in any night game');
+  if (ownLine(null, 'x') !== null || ownLine({ players: [{}, {}] }, '') !== null || ownLine({ players: [{ a: { pa: 0 } }, {}] }, 'a') !== null) bad('ownLine: no box, no name or no plate appearance must give null'); }
 /* #1308 part 2b: a computer team side shows its league name + 🖥, never the raw `cpu:<team>` id */
 { const v = nightView({ state: 'ok', games: [{ home: 'vaaaaaaaaaaa', away: 'cpu:owls', score: [2, 5] }] }, lock);
   if (v.rows.length !== 1 || v.rows[0].text !== '新竹爆肝貓頭鷹 🖥 2 : 5 頁面甲') bad(`computer side name: ${v.rows[0] && v.rows[0].text}`);

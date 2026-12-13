@@ -31,6 +31,7 @@
  * Still gives it away after round 2: see the #215 board. */
 import * as THREE from 'three/webgpu';
 import {mat,box,cyl} from '../pbr.js';
+import {toneDirtHex} from '../park_looks/turf.js';/* #1630: CLAY / DRY / WET take the dirt paint's gain (`?off=claytone` = as picked) */
 
 export const BP={
   S0:62.6,S1:86,/* clay strip along the line (m from home); the foul-line stand runs from 14 to 86 m */D0:8.2,D1:14.8,/* across: m off the line */
@@ -68,9 +69,9 @@ function lane(dx,dz,hand){const [tb,tf,tw]=BP.TABLE,H=BP.MOUND_H;
   return {h,clay,worn}}
 
 /* height field of the whole strip (local frame), with vertex colours and UVs in metres */
-function stripGeo(tileM){const W=BP.S1-BP.S0,D=BP.D1-BP.D0,nx=Math.round(W/BP.CELL),nz=Math.round(D/BP.CELL),g=new THREE.PlaneGeometry(W,D,nx,nz);
+function stripGeo(tileM,was){const W=BP.S1-BP.S0,D=BP.D1-BP.D0,nx=Math.round(W/BP.CELL),nz=Math.round(D/BP.CELL),g=new THREE.PlaneGeometry(W,D,nx,nz);
   g.rotateX(-Math.PI/2);g.translate(BP.S0+W/2,0,BP.D0+D/2);
-  const p=g.attributes.position,uv=g.attributes.uv,C=new Float32Array(p.count*3),cl=new THREE.Color(BP.CLAY),dr=new THREE.Color(BP.DRY),we=new THREE.Color(BP.WET),c=new THREE.Color();
+  const p=g.attributes.position,uv=g.attributes.uv,C=new Float32Array(p.count*3),cl=new THREE.Color(toneDirtHex(BP.CLAY,was)),dr=new THREE.Color(toneDirtHex(BP.DRY,was)),we=new THREE.Color(toneDirtHex(BP.WET,was)),c=new THREE.Color();
   for(let i=0;i<p.count;i++){const s=p.getX(i),d=p.getZ(i);
     const jit=BP.EDGE_JIT*(vn(s*.9,d*.9,3)*.7+vn(s*3.1,d*3.1,4)*.3),e=Math.min(s-BP.S0,BP.S1-s,d-BP.D0,BP.D1-d)-jit;/* m inside the ragged outline */
     let y=BP.SINK+(BP.BASE_H-BP.SINK)*smooth(-.12,.04,e)+BP.LIP*g2(e-.12,0,.07,1),clay=0,worn=0;
@@ -100,11 +101,11 @@ function screenNet(N){if(NET)return NET;const c=document.createElement('canvas')
   NET=new THREE.CanvasTexture(c);NET.wrapS=NET.wrapT=THREE.RepeatWrapping;NET.anisotropy=4;return NET}
 
 /* side: +1 = road pen (+x, first base), -1 = home pen (-x, third base); P: the home park {pad, trim} */
-export function buildBullpen(side,P,name){const zs=side>0?1:-1,g=new THREE.Group();g.name='prop:'+name;g.rotation.y=side>0?Math.PI/4:3*Math.PI/4;
+export function buildBullpen(side,P,name,was){const zs=side>0?1:-1,g=new THREE.Group();g.name='prop:'+name;g.rotation.y=side>0?Math.PI/4:3*Math.PI/4;
   const add=(geo,m,x,y,z,ry=0,shadow=true)=>{const ms=new THREE.Mesh(geo,m);ms.position.set(x,y,z*zs);ms.rotation.y=ry*zs;ms.castShadow=shadow;ms.receiveShadow=true;g.add(ms);return ms};
   /* clay strip: the pbr.js dirt relief, vertex coloured (a clone, so the shared cached dirt material stays as it is) */
   const dirt=mat('dirt',{color:0xffffff,rough:.95}).clone();dirt.vertexColors=true;
-  const sg=stripGeo(dirt.userData.tileM||.8);if(zs<0){const p=sg.attributes.position;for(let i=0;i<p.count;i++)p.setZ(i,-p.getZ(i));sg.index.array.reverse();sg.computeVertexNormals()}
+  const sg=stripGeo(dirt.userData.tileM||.8,was);if(zs<0){const p=sg.attributes.position;for(let i=0;i<p.count;i++)p.setZ(i,-p.getZ(i));sg.index.array.reverse();sg.computeVertexNormals()}
   add(sg,dirt,0,0,0,0,false);
   /* rubbers and plates, dirtied white rubber; a rosin bag lying on the back of each mound */
   const white=mat('rubber',{relief:'plain',color:0xe4e0d6,rough:.8}),cloth=mat('vinylPad',{relief:'woven',color:0xe6e2d6,rough:.98});
@@ -141,6 +142,6 @@ export function buildBullpen(side,P,name){const zs=side>0?1:-1,g=new THREE.Group
 
 /* slot descriptors (#237): neither pen existed before, nothing to hide. ?prop=homeBullpen / ?prop=roadBullpen in the viewer. */
 export const PROPS=[
-  {name:'homeBullpen',build:c=>buildBullpen(-1,c.park(),'homeBullpen'),old:()=>[]},
-  {name:'roadBullpen',build:c=>buildBullpen(1,c.park(),'roadBullpen'),old:()=>[]},
+  {name:'homeBullpen',build:c=>buildBullpen(-1,c.park(),'homeBullpen',!!c.wasPaint),old:()=>[]},
+  {name:'roadBullpen',build:c=>buildBullpen(1,c.park(),'roadBullpen',!!c.wasPaint),old:()=>[]},
 ];
