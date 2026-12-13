@@ -41,6 +41,13 @@ export function legAt(legs, t) {
   if (legs) for (const L of legs) if (t >= L.t0 && t < L.t0 + L.TT) return throwArc(L.rel, L.to, L.TT, t - L.t0);
   return null;
 }
+/* part 6: game.js reads each throw's release off the thrower's hand when the frame gets there; it hands the leg in once (keyed by t0) and the ball is
+ * then ballAt's, like the rest of the play. Returns the thrown ball at t, or null outside the leg. */
+export function legPut(B, rel, to, TT, t0, t) {
+  const L = B.legs || (B.legs = []);
+  if (!L.some(x => x.t0 === t0)) L.push({ t0, TT, rel, to });
+  return ballAt(B, t);
+}
 export function ballAt(B, t) {
   if (!(t > 0)) return null;
   if (t < B.T) return B.pre ? B.pre(t) : gbPath(B.p0, B.land, B.T, t, false, B.gb);
