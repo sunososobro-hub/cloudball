@@ -14,3 +14,10 @@ export function waitCard(gate) {
   links.push({ href: DEMO_HREF, text: DEMO_TEXT, go: !last });
   return { line: `${gate.state === 'tonight' ? '今晚 ' : ''}${md(gate.date)} 的比賽還沒打完，${md(gate.opens)} 00:00 開放重播`, links };
 }
+
+/* #1632: the line that names the game on screen: the entry card and the in-game tag (any gate with a date and both teams).
+ *   gameLine(gate, nameOf)  'MM/DD 客隊 VS 主隊' (nameOf = team id -> name, falls back to the id); '' for an unknown gate. */
+export function gameLine(gate, nameOf = id => id) {
+  if (!gate || !gate.date || !gate.away || !gate.home) return '';
+  return `${md(gate.date)} ${nameOf(gate.away)} VS ${nameOf(gate.home)}`;
+}
