@@ -25,6 +25,10 @@ const GRID_W=32,GRID_H=18;             /* 960 x 540 viewport -> 30 x 30 px cells
 const CELL_TOL=28;                     /* first guess (#1588 part 1): one channel of a cell mean may move this much (0..255) */
 const MAX_SHARE=0.06;                  /* first guess: share of cells that may differ before the frame fails */
 const SEED=1588;
+/* #1588 part 3: a shot whose HUD-free view (cells VIEW_C0..VIEW_C1 x VIEW_R0..VIEW_R1, x 120-600 / y 90-360 px) is one flat colour
+ * shows no scene at all, and a baseline of it would pass a hidden crowd: with #1587 reverted the part 1 baselines still matched 0.0% */
+const VIEW_C0=4,VIEW_C1=19,VIEW_R0=3,VIEW_R1=11;
+const FLAT_SHARE=0.95;                 /* the view is blank when at least this share of its cells is within CELL_TOL of its median colour */
 /* tier name -> localStorage before boot (render/game.js: zu_gfx 'low' = tier 2, otherwise desktop tier 0) */
 const ALL_TIERS={t0:{zu_gfx:'high'},t2:{zu_gfx:'low'}};
 const TIERS=Object.fromEntries(Object.entries(ALL_TIERS).filter(([k])=>!process.env.FRAMES_TIER||process.env.FRAMES_TIER.split(',').includes(k)));   /* FRAMES_TIER=t0 runs one tier */
@@ -46,6 +50,10 @@ const gridOf=async(page,png)=>page.evaluate(async([b64,W,H])=>{const im=new Imag
   const m=document.createElement('canvas');m.width=W*4;m.height=H*4;m.getContext('2d').drawImage(im,0,0,m.width,m.height);x.drawImage(m,0,0,W,H);
   const d=x.getImageData(0,0,W,H).data,out=[];for(let i=0;i<d.length;i+=4)out.push(d[i],d[i+1],d[i+2]);return out},[png.toString('base64'),GRID_W,GRID_H]);
 /* share of cells whose largest channel change is over tol */
+/* share of the view's cells within tol of the view's per-channel median colour */
+const flatShare=(g,tol)=>{const cells=[];for(let r=VIEW_R0;r<=VIEW_R1;r++)for(let c=VIEW_C0;c<=VIEW_C1;c++){const i=(r*GRID_W+c)*3;cells.push([g[i],g[i+1],g[i+2]])}
+  const med=[0,1,2].map(k=>cells.map(x=>x[k]).sort((a,b)=>a-b)[cells.length>>1]);
+  return cells.filter(x=>Math.max(...x.map((v,k)=>Math.abs(v-med[k])))<=tol).length/cells.length};
 const diffShare=(a,b,tol)=>{let n=0;for(let i=0;i<a.length;i+=3)if(Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))>tol)n++;return n/(a.length/3)};
 
 const runTier=async(name,store)=>{
@@ -81,11 +89,14 @@ try{
     console.log(`${name}: ${r.tier||'tier unknown'}`);
     for(const e of r.errs)bad.push(`${name} ${e}`);
     if(OUT){await mkdir(OUT,{recursive:true});for(const x of r.shots)await writeFile(path.join(OUT,`${name}_${x.s}s.png`),x.png)}
+    let blank=false;for(const x of r.shots){const f=flatShare(x.grid,CELL_TOL);if(f>=FLAT_SHARE){blank=true;bad.push(`${name} ${x.s}s: the 3D view is blank (${(f*100).toFixed(1)}% of its cells are one flat colour)`)}}
     const file=path.join(BASE_DIR,`${name}.json`);
+    if(UPDATE&&blank){console.log(`${name}: baseline not written (blank view)`);continue}
     if(UPDATE){await mkdir(BASE_DIR,{recursive:true});
       await writeFile(file,JSON.stringify({tier:r.tier,grid:[GRID_W,GRID_H],shots:Object.fromEntries(r.shots.map(x=>[x.s,x.grid]))})+'\n');
       console.log(`${name}: baseline written (${r.shots.length} frames)`);continue}
     let base;try{base=JSON.parse(await readFile(file,'utf8'))}catch(e){bad.push(`${name}: no baseline ${path.relative(ROOT,file)} (run with FRAMES_UPDATE=1)`);continue}
+    for(const s of Object.keys(base.shots)){const f=flatShare(base.shots[s],CELL_TOL);if(f>=FLAT_SHARE)bad.push(`${name}: baseline ${s}s is a blank view (${(f*100).toFixed(1)}% flat); rewrite it from a run that draws the park`)}
     for(const x of r.shots){const g=base.shots[x.s];if(!g){bad.push(`${name} ${x.s}s: not in the baseline`);continue}
       const sh=diffShare(x.grid,g,CELL_TOL);console.log(`${name} ${x.s}s: ${(sh*100).toFixed(1)}% of cells differ (limit ${MAX_SHARE*100}%)`);
       if(sh>MAX_SHARE)bad.push(`${name} ${x.s}s: ${(sh*100).toFixed(1)}% of ${GRID_W}x${GRID_H} cells differ from the baseline by more than ${CELL_TOL}`)}
