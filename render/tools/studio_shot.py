@@ -35,7 +35,7 @@ async def main():
     await pg.route('**/*',route)
     await pg.add_init_script("try{localStorage.setItem('zu_gl','1');localStorage.setItem('zu_tier','0')}catch(e){}")
     await pg.goto('http://local/play.html'); await pg.wait_for_function("()=>!document.getElementById('enter').disabled",timeout=900000,polling=1000)  # buttons wake after the warm-up (#125)
-    await pg.evaluate("()=>{const b=document.getElementById('enterMute')||document.getElementById('enter');b&&b.click()}"); await pg.wait_for_function("()=>document.getElementById('intro').hidden",timeout=60000); await pg.wait_for_timeout(1000)  # #1703: the old 'last #intro button' was no longer the enter button, the intro stayed and drew its own camera
+    await pg.evaluate("()=>{const b=document.getElementById('enterMute')||document.getElementById('enter');b&&b.click()}"); await pg.wait_for_function("()=>document.getElementById('intro').hidden",timeout=60000); await pg.wait_for_timeout(1000)  # #1703 / #1676: the last #intro button is no longer the enter button; the intro stayed and drew its own camera
     await pg.evaluate("()=>document.getElementById('studioBtn').click()"); await pg.wait_for_timeout(1000)
     await pg.evaluate(f"()=>{{const s=document.getElementById('stAct');s.value='{act}';s.dispatchEvent(new Event('change'))}}"); await pg.wait_for_timeout(1000)
     for i in range(clip): await pg.evaluate("()=>document.getElementById('stNext').click()"); await pg.wait_for_timeout(500)
