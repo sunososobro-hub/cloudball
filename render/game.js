@@ -1298,7 +1298,7 @@ function poseRail(e,u){const R=railM;for(const t of [0,1]){const n=!R||OFF.has('
   railFigs[t].forEach((f,i)=>{f.g.visible=i<n;if(i>=n)return;const sl=R.railSlot(dugout(t),i),h=R.handsAt(sl,c.w,c.phase),b=P[i];
     resetPose(f);f.noAnim=true;f.g.position.set(sl.x,0,sl.z);face(f,sl.fx,sl.fz);setNum(f,b?b.num:undefined);
     if(h){f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else f.armsHeld=false;
-    if(sl.sit){const q=R.sitPose(f.k);f.auto=false;crouch(f,f.rig,1,q.fwd,q.splay,q.lean,q.shrink)}/* #1676 part 5: odd slots sit on the bench (rail.js sitPose: hips on the bench top) */
+    if(sl.sit){const q=R.sitPoseAt(f.k,c.w);f.auto=false;crouch(f,f.rig,1,q.fwd,q.splay,q.lean,q.shrink)}/* #1676 part 5: odd slots sit on the bench (rail.js sitPose: hips on the bench top) */
     else if(REST&&!OFF.has('rest'))f.g.position.y=-REST.blendStand(f.rig,1,{key:b?String(b.name):`rail-${t}-${i}`,keepArms:f.armsHeld})*(f.k||1);
     f.g.position.y+=gfxMax?R.FLOOR_MAX:R.FLOOR_LITE});/* on the dugout floor slab, not under it */
   const m=dugMgr[t],S=staffM&&staffM.STAFF||[],q=S.find(x=>x.id===`${teamIdOf(t)}-manager`);m.g.visible=!!(R&&e&&gfxMax&&!OFF.has('rail'));if(!m.g.visible)continue;

@@ -38,6 +38,12 @@ export function sitPose(k = 1) {
   const len = LEG_LEN * (k || 1) * (1 - SIT_SHRINK) * Math.cos(SIT_SPLAY), c = Math.max(-1, Math.min(1, SEAT_H / len));
   return { fwd: Math.acos(c), splay: SIT_SPLAY, shrink: SIT_SHRINK, lean: SIT_LEAN };
 }
+/* #1676 part 6: reaction. The bench stands up when its team scores: the seated pose fades to standing as the clap weight w (0..1, clapAt) rises,
+ * so the whole bench claps on its feet and sits again RAIL_CLAP_HOLD s after the last runner is home. w 0 = sitPose, w 1 = upright (all four inputs 0). */
+export function sitPoseAt(k = 1, w = 0) {
+  const q = sitPose(k), f = 1 - Math.max(0, Math.min(1, w || 0));
+  return { fwd: q.fwd * f, splay: q.splay * f, shrink: q.shrink * f, lean: q.lean * f };
+}
 /* #1676 part 3: the manager (總教練) stands at the home-plate end of the rail, next to the steps, leaning on the rail; he claps with the bench */
 export const MGR_X = 3.2;              /* m along the dugout: past the last bench slot (RAIL_X 1.2), clear of the opening (starts at 5) */
 export function mgrSlot(dug) { return slotAt(dug, MGR_X, true); }
