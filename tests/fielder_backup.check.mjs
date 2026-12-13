@@ -1,5 +1,5 @@
-/* #1621 parts 7-8 (part 8: hits too, e.g. an outfielder throwing at a stretched single): the outfielder backing up a throw (render/fielder_react.js backupAt), on the locked game (seed 704) and the studio seeds (1-40).
- * Every out with a throw to first, second or third whose backup man (BACKUP) is not in the play:
+/* #1621 parts 7-9 (part 8: hits too, e.g. an outfielder throwing at a stretched single; part 9: the pitcher behind home): the man backing up a throw (render/fielder_react.js backupAt), on the locked game (seed 704) and the studio seeds (1-40).
+ * Every play with a throw to first, second, third or home whose backup man (BACKUP) is not in the play:
  *   - he is on his own spot at contact and again before the frame ends (e.d - ARRIVE), so the next pitch starts where it did;
  *   - he never goes more than BACKUP_AMP from his spot, never faster than BACKUP_V, and never away from the backup point;
  *   - when the throw gets to the base he is nearer the backup point than his own spot is (he is on his way there).
