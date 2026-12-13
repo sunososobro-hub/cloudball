@@ -496,9 +496,10 @@ const CHOICE_SHAPE = { band: new Set([...Object.keys(BANDS), PEN]), ap: new Set(
 export const cleanGame = x => {
   if (!x || typeof x !== 'object' || typeof x.sp !== 'boolean' || !(x.slot === null || (Number.isInteger(x.slot) && x.slot >= 1 && x.slot <= 9))) return null;
   for (const [k, re] of Object.entries(GAME_SHAPE)) if (typeof x[k] !== 'string' || !re.test(x[k])) return null;
+  if (x.ovr !== undefined && !(typeof x.ovr === 'string' && GAME_SHAPE.hash.test(x.ovr))) return null;   /* #1654: ratingsHash of his roster, optional (older locks have none) */
   for (const [k, ok] of Object.entries(CHOICE_SHAPE)) if (x[k] !== undefined && !(typeof x[k] === 'string' && ok.has(x[k]))) return null;
   return { opp: x.opp, guild: x.guild, date: x.date, hash: x.hash, slot: x.slot, sp: x.sp, commit: x.commit,
-    ...(x.band !== undefined ? { band: x.band } : {}), ...(x.ap !== undefined ? { ap: x.ap } : {}) };
+    ...(x.ovr !== undefined ? { ovr: x.ovr } : {}), ...(x.band !== undefined ? { band: x.band } : {}), ...(x.ap !== undefined ? { ap: x.ap } : {}) };
 };
 export const cleanPick = x => {
   if (!(x && typeof x === 'object' && typeof x.id === 'string' && PICK_ID.test(x.id) && typeof x.p === 'number'
