@@ -31,13 +31,14 @@
  * Still gives it away after round 2: see the #215 board. */
 import * as THREE from 'three/webgpu';
 import {mat,box,cyl} from '../pbr.js';
+import {MOUND_REG} from '../mound_shape.js';/* #1670: the one mound height and front fall, shared with the game mound */
 import {toneDirtHex} from '../park_looks/turf.js';/* #1630: CLAY / DRY / WET take the dirt paint's gain (`?off=claytone` = as picked) */
 
 export const BP={
   S0:62.6,S1:86,/* clay strip along the line (m from home); the foul-line stand runs from 14 to 86 m */D0:8.2,D1:14.8,/* across: m off the line */
   STAND_D:15.75,/* front face of the foul-line stand's rail (game.js stand: 16 m off the line, rail at local z -.1, .25 deep) */
   LANES:[9.9,12.9],/* lane centre lines, m off the line */RUBBER_S:65.5,PLATE_D:18.44,/* rubber front edge -> plate point */
-  MOUND_H:.254,TABLE:[-.6,.25,.75],/* table: back, front (from the rubber front), half width */SLOPE:.0833,/* 1 in per ft */
+  MOUND_H:MOUND_REG.H,TABLE:[-.6,.25,.75],/* table: back, front (from the rubber front), half width */SLOPE:MOUND_REG.SLOPE,/* #1670: regulation 10 in crown and 1 in per ft, the game mound's own numbers (were .254 and .0833 here) */
   SIDE_FALL:.9,BACK_FALL:1.2,/* metres the mound takes to reach the strip level at its sides and back */
   BASE_H:.016,LIP:.01,EDGE_JIT:.28,SINK:-.035,/* strip level, lip height, outline wander, how far the outside dips under the turf */
   CELL:.1,/* height field cell (m) */HOLE:[.045,.06],/* push-off hole and landing pit depth */

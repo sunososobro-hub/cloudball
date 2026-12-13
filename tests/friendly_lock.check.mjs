@@ -8,7 +8,7 @@
  * Usage: node tests/friendly_lock.check.mjs */
 import * as engine from '../engine/index.js';
 import { BANDS, PRESETS, bandOf, applyChoice, playSlot } from '../league/friendly_choice.js';
-import { lineupHash, oddsKey } from '../league/odds.js';
+import { lineupHash, oddsKey, ratingsHash } from '../league/odds.js';
 import { replayLock, gameOutcome } from '../league/pred_hits.js';
 import { predSeed } from '../league/effort.js';
 import { friendlyLink } from '../league/friendly_link.js';
@@ -34,7 +34,7 @@ if (!Number.isInteger(who.slot)) fail('test player is not in the nine');
 
 /* no choice = today's lock */
 const plain = lockGame(m, view, A);
-const today = { opp: A.oppId, guild: GUILD, date: DATE, hash: lineupHash(m.rosters[0]), slot: who.slot, sp: false, commit: COMMIT };
+const today = { opp: A.oppId, guild: GUILD, date: DATE, hash: lineupHash(m.rosters[0]), slot: who.slot, sp: false, commit: COMMIT, ovr: ratingsHash(m.rosters[0]) };   /* #1654: + ovr */
 if (JSON.stringify(plain) !== JSON.stringify(today)) fail('lock without a choice changed shape: ' + JSON.stringify(plain));
 if (JSON.stringify(lockGame(m, view, A, { band: bandOf(who.slot), ap: 'balanced' })) !== JSON.stringify(today)) fail('平衡 in his band is not today\'s lock');
 
@@ -71,7 +71,7 @@ for (const ap of Object.keys(PRESETS.pit)) {
 
 /* 後援 (#1299 b1 rest): a team pick replays the game he played in relief; a starter pick is not offered (void) */
 {
-  const pen = { ...spLock('balanced'), band: 'pen' }, a = applyChoice(m, { slot: null, isSP: true }, { band: 'pen' });
+  const a = applyChoice(m, { slot: null, isSP: true }, { band: 'pen' }), pen = { ...spLock('balanced'), band: 'pen', ovr: ratingsHash(a.rosters[0]) };   /* #1654: ovr of the roster he played */
   const e = replayLock(lockOf(pen, ++n), R);
   if (e.outcome === null || JSON.stringify(e.outcome) !== direct(a, n)) fail('後援: replay is not the game he played');
   const kPick = g => ({ ...lockOf(g, n), pick: { id: 'k-over-4.5', p: 0.5, game: g } });

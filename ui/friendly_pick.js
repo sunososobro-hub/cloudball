@@ -10,7 +10,7 @@
  *                               (server: cleanPick, #1206), or undefined for no pick / a choice without id and p (the game still counts, unpredicted).
  *                               game (optional, lockGame) rides along as pick.game so the nightly recompute can rebuild the matchup (#1208).
  *   lockGame(matchup, view, a)  #1208: what the nightly replay needs to rebuild and judge a locked game, a = { oppId, guildId, date, commit }
- *                               -> { opp, guild, date, hash, slot, sp, commit }: hash = league/odds.js lineupHash of his nine (the odds seed
+ *                               -> { opp, guild, date, hash, ovr, slot, sp, commit }: ovr = league/odds.js ratingsHash (#1654); hash = league/odds.js lineupHash of his nine (the odds seed
  *                               input), slot / sp = whoOf. Data only: the server stores it, the nightly job checks it against the export and
  *                               voids a game it cannot rebuild (a changed lineup = a different hash). Never a payout input by itself.
  *                               #1299 b1: optional 4th argument choice { band, ap } (league/friendly_choice.js): hash = the nine AFTER
@@ -22,7 +22,7 @@
  */
 import { guildPlay } from '../league/practice_guild.js';
 import { parseFriendly } from '../league/friendly.js';
-import { lineupHash } from '../league/odds.js';
+import { lineupHash, ratingsHash } from '../league/odds.js';
 import { LEAD_PICK } from '../league/effort.js';
 import { cleanChoice, applyChoice, bandOf } from '../league/friendly_choice.js';
 
@@ -52,7 +52,7 @@ export function whoOf(matchup, view) {
 export function lockGame(matchup, view, { oppId, guildId, date, commit } = {}, choice = null) {
   if (!matchup) return null;
   const w = whoOf(matchup, view), c = choice ? cleanChoice(choice, w) : null, played = c ? applyChoice(matchup, w, c) : matchup;
-  return { opp: String(oppId), guild: String(guildId), date: String(date), hash: lineupHash(played.rosters[0]), slot: w.slot, sp: w.isSP, commit: String(commit),
+  return { opp: String(oppId), guild: String(guildId), date: String(date), hash: lineupHash(played.rosters[0]), slot: w.slot, sp: w.isSP, commit: String(commit), ovr: ratingsHash(played.rosters[0]),
     ...(c && c.band && bandOf(w.slot) !== c.band ? { band: c.band } : {}), ...(c && c.ap !== 'balanced' ? { ap: c.ap } : {}) };
 }
 
