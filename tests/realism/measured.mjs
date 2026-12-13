@@ -8,12 +8,13 @@
  * Part 3: walk_on_off also follows the defensive replacement (subjog.js dsJog) and the catcher's mound visit (catchervisit.js).
  * Part 4: foot_slide = how far the planted foot skates over one step of game.js animate's run cycle (stepSlide), per runner leg and fielder run.
  * Part 5: ball_in_body = at every catch / pickup the drawn ball is outside the fielder's torso cylinder (BODY_R, BODY_H).
+ * Part 6: watchers_in_reach = the fielders not in the play and the four umpires, at rest, have the live ball inside their head + torso reach (gazeWant).
  * Measured here is what a pure module draws today. A fly ball in the air is still drawn inside game.js (`flyPath`), so its frames are
  * not sampled until #1621 (d2) moves the ball path into a module.
  * tests/realism_measured.check.mjs imports this file (static.mjs runs it). Usage: node tests/realism/measured.mjs */
 import { readFileSync } from 'node:fs';
-import { simGame, BASE_PATH, BASES, leadAt, fielderStart, ARRIVE } from '../../engine/index.js';
-import { attentionAt, gazeYaw, ATTN_ROLE } from '../../render/attention.js';
+import { simGame, BASE_PATH, BASES, leadAt, fielderStart, ARRIVE, FIELD_HOME, FIELDER_KEYS } from '../../engine/index.js';
+import { attentionAt, gazeYaw, gazeWant, ATTN_ROLE } from '../../render/attention.js';
 import { parseRecording } from '../../league/recording.js';
 import { gbPlan, gbPath, gbGlove, GB_GROUND_Y } from '../../render/gb_path.js';
 import { rollPlan, rollAt, ROLL_Y, ROLL_G, ROLL_VIN_MAX } from '../../render/roll.js';
@@ -39,6 +40,7 @@ export const FIELDER_SPEED_MAX = 9.5;    /* m/s; elite sprint speed in baseball 
 export const RUNNER_SPEED_MAX = 9.5;     /* m/s; same cap for a runner */
 export const FAN_FACE_DEG = 30;          /* a seated fan reads as watching a point when his facing is within this angle of it */
 export const FAN_SHARE_MIN = .9;         /* share of (fan, moment) pairs that must be watching the live ball */
+export const WATCH_SHARE_MIN = .9;       /* share of (non-acting fielder / umpire, moment) pairs that must be able to watch the live ball */
 export const FAN_STEP = 16;              /* every 16th seat is measured */
 export const FAN_HZ = 10;                /* moments per second of live ball the fans are measured at */
 export const DUGOUT = [26, -6];          /* game.js dugout(team): [+-INTRO_X, INTRO_Z], team 0 on +x; where a man is in or out of sight */
@@ -62,6 +64,7 @@ export const MEASURED = [
   { name: 'walk_on_off', unit: 'walks', min: 1, blocking: false },          /* every man coming on / going off walks door <-> spot, no pop-in */
   { name: 'ball_in_body', unit: 'catches', min: 1, blocking: false },      /* at a catch / pickup the ball is outside the fielder's torso cylinder (BODY_R, BODY_H) */
   { name: 'foot_slide', unit: 'runs', min: 1, blocking: false },            /* planted foot skates <= FOOT_SLIDE_M per step at the run's speed */
+  { name: 'watchers_in_reach', unit: 'figure-moments', min: WATCH_SHARE_MIN, blocking: false },   /* non-acting fielders + umpires: the live ball is inside their gaze reach */
 ];
 
 const tally = new Map(MEASURED.map(r => [r.name, { pass: 0, fail: 0, worst: '' }]));
@@ -149,6 +152,9 @@ export function stepSlide(v, g = { cadence: 1, leg: 1 }) {
 }
 
 const fans = seatCrowd(), DEG = 180 / Math.PI;
+/* figures at rest that watch the play: the nine fielders facing home, the four umpires facing the plate (tests/attention.check.mjs spots) */
+const toHome = (x, z) => Math.atan2(-x, -z);
+const WATCHERS = [...FIELDER_KEYS.map(k => [k, 'fielder', FIELD_HOME[k][0], FIELD_HOME[k][1]]), ...[[0, 1.6], [21.5, -23.5], [-2.5, -47], [-21.5, -23.5]].map(([x, z], i) => ['umpire' + i, 'umpire', x, z])];
 function measure(ev, tag, withFans, stream) {
   const subPos = defSubPos(stream);
   for (const [i, e] of ev.entries()) {
@@ -162,6 +168,10 @@ function measure(ev, tag, withFans, stream) {
         mark('ball_above_ground', q[1] >= BALL_R - 1e-9, () => `${at()}: y ${q[1].toFixed(3)} m at ${t.toFixed(2)} s`);
         if (t > pt) { const v = Math.hypot(q[0] - prev[0], q[1] - prev[1], q[2] - prev[2]) / (t - pt); mark('ball_no_jump', v <= BALL_SPEED_MAX, () => `${at()}: ${v.toFixed(1)} m/s at ${t.toFixed(2)} s`); }
         prev = q; pt = t;
+        if (i % Math.round(FPS / FAN_HZ) === 0) {
+          const acting = new Set([PL.fielder, ...(PL.actions || []).flatMap(a => [a.f, a.to])]), P = attentionAt(e, ARRIVE + t - ATTN_ROLE.fielder.delay).p;
+          for (const [k, role, x, z] of WATCHERS) if (!acting.has(k)) mark('watchers_in_reach', gazeWant(role, x, z, toHome(x, z), P).within, () => `${at()}: ${k} cannot turn to the ball at ${t.toFixed(2)} s`);
+        }
         if (withFans && i % Math.round(FPS / FAN_HZ) === 0) for (let k = 0; k < fans.length; k += 6 * FAN_STEP) {
           /* a fan faces (sin yaw, cos yaw): the row normal toward the field, turned toward the park's attention point as the crowd cards show it
            * (#1620: render/attention.js gazeYaw, the fan's reaction delay and seat limit included); the angle is still measured against the drawn ball */
