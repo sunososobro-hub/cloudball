@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
-import { oldAt, newAt, bullpenGate, holdAt, bullpenExit, CW_EXIT_S, CW_EXIT_D, CW_SIGNAL, CW_JOG, CW_OLD_END_GAP, CW_OLD_GO, CW_HAND, warmAt, warmBall, warmStart, warmEnd, CW_WARM_N, CW_WARM_GAP, CW_WARM_REL } from '../render/chgwalk.js';
+import { oldAt, newAt, bullpenGate, holdAt, bullpenExit, CW_EXIT_S, CW_EXIT_D, CW_SIGNAL, CW_JOG, CW_OLD_END_GAP, CW_OLD_GO, CW_HAND, warmAt, warmBall, warmStart, warmEnd, CW_WARM_N, CW_WARM_GAP, CW_WARM_REL, CW_SHORT_V } from '../render/chgwalk.js';
 import { throwHands, THROW_OUT } from '../render/pen.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), bad = [];
 const E = await import(pathToFileURL(path.join(ROOT, 'engine/index.js')));
@@ -114,6 +114,23 @@ for (let seed = 1; seed <= 60; seed++) {
     if (JSON.stringify(e) !== before) bad.push(`seed ${seed} t ${e.t}: the CHG frame changed`);
     if (e.d !== CHANGE_DUR) bad.push(`seed ${seed} t ${e.t}: CHG frame ${e.d} s, not CHANGE_DUR`);
   }
+}
+/* #1622 part 11: a short CHG frame (the locked game's old-engine 14 s) still ends with the reliever on the rubber, gate -> rubber at <= CW_SHORT_V, and a
+ * full frame keeps the old timing (newAt with d = CHANGE_DUR equals newAt without d) */
+for (const side of [1, -1]) {
+  const dug = [side * IX, IZ], gate = bullpenGate(dug), ex = bullpenExit(dug), tag = `short frame, dugout ${dug}`;
+  for (const d of [14, 20, 30]) {
+    const nd = newAt(mound, gate, d, ex, d);
+    if (!nd || dist(nd, mound) > 1e-6) bad.push(`${tag} d ${d}: reliever not on the rubber when the frame ends`);
+    let pn = null, seen = false;
+    for (let u = 0; u <= d + 1e-9; u += DT) {
+      const n = newAt(mound, gate, u, ex, d);
+      if (n && !pn && !seen && dist(n, gate) > CW_SHORT_V * DT * 1.001) bad.push(`${tag} d ${d} u ${u}: reliever appears away from the gate`);
+      if (n && pn && dist(n, pn) > CW_SHORT_V * DT * 1.001) bad.push(`${tag} d ${d} u ${u}: reliever steps ${dist(n, pn).toFixed(2)} m`);
+      if (n) seen = true; pn = n;
+    }
+  }
+  for (let u = 0; u <= CHANGE_DUR; u += 1) { const a = newAt(mound, gate, u, ex), b = newAt(mound, gate, u, ex, CHANGE_DUR); if (String(a) !== String(b)) bad.push(`${tag}: full frame timing changed at u ${u}`); }
 }
 if (!frames) bad.push('no CHG frame in 60 games');
 if (bad.length) { console.error('chgwalk check FAILED:\n' + bad.slice(0, 30).join('\n')); process.exit(1); }
