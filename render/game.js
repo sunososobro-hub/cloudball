@@ -2174,7 +2174,7 @@ function poseScene(e,u,dt,ei){
     const t0=solo?Infinity:PL.t0,TT=PL.TT,rt=PL.rt,a1=dp?PL.a1:t0+TT,t1=dp?PL.t1:a1,arrive=PL.arrive;
     const rtF=crowd?Math.max(rt,arrive+COVER_BACK_AT+CROWD_CLEAR_T):rt;
     /* #822: line-drive triple play: the man holding the ball on the first runner's bag (the catcher of the liner when he touched it himself) throws on at LT.t0, the cover of the other bag holds it at LT.arrive */
-    const LT=PL.ldTp||null,LTAT=solo?BAG:CV.spot,LTX=LT?[LT.spot[0],1.4,LT.spot[1]]:null,LTR=LT?LT.t0-XFER_RUSH:0,cBack=LT?Math.max(rt,arrive+COVER_BACK_AT):arrive+COVER_BACK_AT;
+    const LT=PL.ldTp||null,LTAT=solo?BAG:CV.spot,LTX=LT?[LT.spot[0],1.4,LT.spot[1]]:null,LTR=LT?LT.t0-XFER_RUSH:0,RB=PL.rb||null,RBX=RB?[RB.to[0],1.4,RB.to[1]]:null,cBack=LT?Math.max(rt,arrive+COVER_BACK_AT):RB?RB.arrive+COVER_BACK_AT:arrive+COVER_BACK_AT;/* relay man returns the ball to the pitcher (plan.rb) and stays put until he has thrown */
     if(u2>0){const tc=armT-FIELD_REACT,cc=tc<=0?1:tc<RUN_ACCEL?.5*tc*tc/RUN_ACCEL:.5*RUN_ACCEL+(tc-RUN_ACCEL),vCh=clamp(D/cc,CHASE_VMIN,CHASE_VMAX);/* Chase speed: arrive exactly at the catch moment (capped at 9 m/s) */
       const k=D<.5?1:clamp(runDist(u2-FIELD_REACT,vCh)/D,0,1),kk=hr?Math.min(k,.5):nt?GRDP.grdPull(k):k,tx=lerp(f.pos[0],cx,kk),tz=lerp(f.pos[1],cz,kk);
       if(CV.key){const c=fielders[CV.key],D2=Math.hypot(CV.spot[0]-c.pos[0],CV.spot[1]-c.pos[1]),kc=D2<.3?1:clamp(runDist(u2-FIELD_REACT-COVER_REACT,COVER_SPEED)/D2,0,1),D2b=Math.hypot(CV.spot[0]-c.ret[0],CV.spot[1]-c.ret[1]),bk=D2b<.3?0:clamp(runDist(u2-cBack,COVER_SPEED)/D2b,0,1);
@@ -2183,7 +2183,7 @@ function poseScene(e,u,dt,ei){
         const fromX=dp?PVspot[0]:cx,fromZ=dp?PVspot[1]:cz;if(bk===0&&u2>arrive-TT-(dp?TT2:0)-.2){face(c,fromX-c.g.position.x,fromZ-c.g.position.z);c.noAnim=true;
           /* Receiving a throw: glove meets the ball, then the other hand takes it */
           const reach=ease(sat01((u2-(arrive-.45))/.3)),hold=sat01((u2-arrive)/.25);
-          if(LT&&u2>=LTR){face(c,LTX[0]-c.g.position.x,LTX[2]-c.g.position.z);throwPose(c,u2-LTR,XFER_RUSH,LTX)}else if(tg&&u2>=arrive)tagPose(c,u2,arrive,tg.t,CV.base,tg.out);/* A runner to tag (FC lead runner, tag-up at home or third): the tag */
+          if(LT&&u2>=LTR){face(c,LTX[0]-c.g.position.x,LTX[2]-c.g.position.z);throwPose(c,u2-LTR,XFER_RUSH,LTX)}else if(RB&&u2>=arrive+.25){face(c,RBX[0]-c.g.position.x,RBX[2]-c.g.position.z);throwPose(c,u2-arrive,RB.xfer,RBX)}else if(tg&&u2>=arrive)tagPose(c,u2,arrive,tg.t,CV.base,tg.out);/* A runner to tag (FC lead runner, tag-up at home or third): the tag */
           else gloveTo(c,lerp(.45,1,reach),u2<arrive?null:hold)}
         else face(c,p.lx-c.g.position.x,p.lz-c.g.position.z)}
       if(LT){const c2=fielders[LT.key],E2=Math.hypot(LT.spot[0]-c2.pos[0],LT.spot[1]-c2.pos[1]),k2=E2<.3?1:clamp(runDist(u2-FIELD_REACT-COVER_REACT,COVER_SPEED)/E2,0,1),E2b=Math.hypot(LT.spot[0]-c2.ret[0],LT.spot[1]-c2.ret[1]),b2=E2b<.3?0:clamp(runDist(u2-(LT.arrive+COVER_BACK_AT),COVER_SPEED)/E2b,0,1);/* #822 */
@@ -2219,6 +2219,8 @@ function poseScene(e,u,dt,ei){
         else if(u2>=t0&&u2<a1){const rel=throwRelease(e,f,tp?B3:[cx,cz],TH.xfer,tgtF);bp=arc(rel,tgtF,throwPeak(TT),(u2-t0)/TT)}
         else if(dp&&u2<t1){const q=pv.handWorld(u2-a1<PIVOT_XFER*.45?0:1);bp=[q.x,q.y,q.z]}
         else if(dp&&u2<arrive){const rel=throwRelease({t:e.t+.5},pv,PVspot,PIVOT_XFER,tgt);bp=arc(rel,tgt,throwPeak(TT2),(u2-t1)/TT2)}
+        else if(RB&&u2>=RB.t0&&u2<RB.arrive){const rel=throwRelease({t:e.t+.5},c,RB.from,RB.xfer,RBX);bp=arc(rel,RBX,throwPeak(RB.TT),(u2-RB.t0)/RB.TT)}/* cutoff man -> pitcher */
+        else if(RB&&u2>=RB.arrive&&u2<RB.arrive+3.2){const q=fielders.P.handWorld(u2-RB.arrive<.25?0:1);bp=[q.x,q.y,q.z]}
         else if(u2<arrive+3.2){if(c){const q=c.handWorld(tg||u2-arrive<.25?0:1);bp=[q.x,q.y,q.z]}else bp=tgt}}}
     if(u2>0&&rd2On(e))bp=rd2Field(e,u2,bp);/* #890 */
     if(u2>0&&R3)bp=rd3Field(e,u2,bp);/* #868 */
