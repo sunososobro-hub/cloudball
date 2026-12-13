@@ -1652,9 +1652,16 @@ const CROUCH_FWD=.7,CROUCH_SPLAY=.45,CROUCH_LEAN=.4,CROUCH_SHRINK=.5,UMP_FWD=.35
 const JOG_SPEED=6.5,JOG_GAP=.3,BRK_OFF_AT=1,BRK_ON_AT=17.5,_tv=new THREE.Vector3();
 const jogRank=k=>JOG_ORDER.indexOf(k),JOG_ORDER=FIELDER_KEYS.slice().sort((a,b)=>Math.hypot(...fielders[b].home)-Math.hypot(...fielders[a].home));
 const dugout=t=>[(t===0?1:-1)*INTRO_X,INTRO_Z];
-/* #313: the cheap dugouts every tier draws (4 unlit-cheap boxes each, no textures); props/index.js hides them while max shows the polished ones (named old:dugout) */
-import(new URL('dugout_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{for(const t of [0,1]){const [dx,dz]=dugout(t),D=M.liteDugout(dx,dz),g=new THREE.Group();g.name='old:dugout';g.position.set(dx,0,dz);g.rotation.y=D.rotY;
-  for(const p of D.parts){const m=new THREE.Mesh(new THREE.BoxGeometry(p.w,p.h,p.d),new THREE.MeshLambertMaterial({color:p.color}));m.name='old:dugout';m.position.set(p.x,p.y,p.z);g.add(m)}scene.add(g)}}).catch(err=>console.warn('lite dugouts off',err));
+/* #313: the cheap dugouts every tier draws; props/index.js hides them while max shows the polished ones (named old:dugout). #1676 part 2: two meshes per dugout
+   (was one mesh and one material per box, 18 each): the shell with the baked colours of dugout_lite.js as vertex colours, and the pads in the colour of the team
+   that sits there (tm(t).color), rebuilt when a regen brings other teams (parkHook). 4 draw calls for both dugouts, 2 x 19 boxes = 456 triangles. */
+import(new URL('dugout_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const c=new THREE.Color(),mat=new THREE.MeshLambertMaterial({vertexColors:true}),pads=[];
+  const geo=ps=>crowdGeo(ps.map(p=>{c.setHex(p.color);return[cBox(p.w,p.h,p.d,p.x,p.y,p.z),[c.r,c.g,c.b]]}));
+  for(const t of [0,1]){const [dx,dz]=dugout(t),D=M.liteDugout(dx,dz),g=new THREE.Group();g.name='old:dugout';g.position.set(dx,0,dz);g.rotation.y=D.rotY;
+    const sh=new THREE.Mesh(geo(D.parts.filter(p=>!p.pad)),mat),pd=new THREE.Mesh(new THREE.BufferGeometry(),mat);sh.name=pd.name='old:dugout';g.add(sh,pd);pads.push(pd);scene.add(g)}
+  let key='';const paint=()=>{const k=[0,1].map(t=>tm(t).color).join();if(k===key)return;key=k;
+    pads.forEach((pd,t)=>{const [dx,dz]=dugout(t);pd.geometry.dispose();pd.geometry=geo(M.liteDugout(dx,dz,{pad:tm(t).color}).parts.filter(p=>p.pad))})};
+  paint();const was=parkHook;parkHook=()=>{if(was)was();paint()}}).catch(err=>console.warn('lite dugouts off',err));
 /* #392: the cheap on-deck circles every tier draws (a mat disc and a trim-colour ring each, 4 meshes, no textures); props/index.js hides them while max shows the polished ones (named old:ondeck). applyPark recolours the rings. */
 var deckRings=[];
 import(new URL('ondeck_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const trim=(PARKS[parkCur&&parkCur.id]||PARK_DEFAULT).trim;for(const side of [-1,1])for(const p of M.liteOnDeck(side)){
