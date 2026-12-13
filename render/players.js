@@ -623,8 +623,11 @@ function pairMat(a, b, on = trimSockOn, k = 0) {
   if (a.normalScale) m.normalScale.copy(a.normalScale);
   m.colorNode = T.mix(T.reference('color', 'color', a), T.reference('color', 'color', b), sel);   /* follows setKit / paintKit recolours */
   if (!a.roughnessMap && !b.roughnessMap && a.roughness !== b.roughness) m.roughnessNode = T.mix(T.reference('roughness', 'float', a), T.reference('roughness', 'float', b), sel);
-  m.name = (a.name || 'a') + '+' + (b.name || 'b'); byB.set(b, m); return m;
+  m.name = (a.name || 'a') + '+' + (b.name || 'b'); m.userData.pair = [a, b, k]; byB.set(b, m); return m;
 }
+/* #1674: the two materials a joined (pairMat) material draws and the 0 / 1 node that picks b, or null for a plain material. The crowd bake
+ * (park_looks/crowd_cards.js) builds its shirt mask through it: since #1465 part 15 the torso's material is jersey+pants, not the jersey itself. */
+export function pairParts(m) { const p = m && m.userData && m.userData.pair; return p ? { a: p[0], b: p[1], sel: slotSel(p[2]) } : null }
 /* ---------- Skin (#207): the real CC0 skin maps (MakeHuman community Skins 02, assets/SOURCES.md), roughness that varies over the face,
  * pores that fade with distance, wrapped diffuse and a warm glow through thin parts (ears, nostrils, fingers).
  * The maps are the full skin colour (not multipliers): a player's tone only shifts his map a little (SKIN.shift of tone / map average `ref`,
