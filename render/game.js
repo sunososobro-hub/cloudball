@@ -888,20 +888,35 @@ function figureBlocky(m,pm=pants,glove=false){
   const [torso,hips,neck,head,cap,brim,l0,l1,a0,a1,nm]=g.children.slice(),up=new THREE.Group();up.position.y=.95;g.add(up);
   for(const o of [torso,a0,a1,nm]){up.add(o);o.position.y-=.95}
   const hg=new THREE.Group();hg.position.y=.7;up.add(hg);for(const o of [neck,head,cap,brim]){hg.add(o);o.position.y-=1.65}
-  hips.scale.set(1.08,1,1.08);f.rig={up,hips,hg,l0,l1,a0,a1};return f}
+  hips.scale.set(1.08,1,1.08);f.rig={up,hips,hg,l0,l1,a0,a1};ALL_FIGS.push(f);return f}
 /* Skinned players: players.js (MakeHuman CC0 bodies + 16 bones) with the same proxy-joint interface as the block figures, so the old keyframes still work.
    role:'batter' skips the inner mirror; everyone else defaults to right-handed (inner mirror, arms[1] is the right hand). On a substitution call setBuild(build, height), and setThrows for pitchers */
 function figure(m,pm=pants,glove=false,o={}){
   if(!window.PL)return figureBlocky(m,pm,glove);
   const f=PL.makePlayer({jersey:m,pants:pm,sock:m,kit:kitOf(m),skin,glove,head:o.head||'cap',role:o.role,throws:'R',parent:scene});
   if(f.glove)f.glove.traverse(x=>{if(x.isMesh)x.material=leather});
-  if(!OFF.has('shadowdiet'))SHADOW_FIGS.push(f);return f}
+  ALL_FIGS.push(f);if(!OFF.has('shadowdiet'))SHADOW_FIGS.push(f);return f}
 /* #1465 D1(a): shadow-pass draw-call diet. The shadow pass draws one call per material group, so a skinned body with 11 groups cost 11
    draws a figure (143 of 213 shadow draws in the pitch shot). Each body casts through a one-group twin instead: same skeleton, same vertex
    buffers, no groups, on SHADOW_LAYER only (the main camera never sees it), so the shadow is the same silhouette for 1 draw. Decal planes
    (numbers, names, logos) lie on the body and add nothing to its shadow, and parts under SHADOW_MIN_R (hair tufts, buttons: a 2048 map
    over the 150 m key-light box is 7 cm a texel) cannot show in it: they stop casting. Builds swap the body geometry (setBuild), so the
    twin follows its source every frame; new gear / caps are picked up by the sweep every SHADOW_SWEEP frames. ?off=shadowdiet = the old pass. */
+/* #1670 part 2 (render/stand.js): every figure made by figure() stands on the drawn mound. The poses keep y 0; the mound height under
+   each one is added just before the draw and taken off right after. The surface is props/mound.js moundY while that mesh is drawn (max),
+   else 0 (the lower tiers paint the mound flat). The ball rolls over it. `?off=stand` = everyone at y 0 as before. */
+const ALL_FIGS=[],STAND_LOOK_MS=1000,STAND_CULL=3.3;let STAND=null,standY=null,standG=null,standLook=0,unStand=null,standC=[0,-18.4];
+const STAND_BASE=document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/');let standReq=OFF.has('stand');
+function standLoad(){standReq=true;/* max only, like the props: the lower tiers draw no mound mesh and fetch nothing */
+  import(new URL('stand.js',STAND_BASE).href).then(M=>{STAND=M;return import(new URL('props/mound.js',STAND_BASE).href)}).then(M=>{standY=M.moundY;standC=M.MOUND.C}).catch(err=>console.warn('stand off',err))}
+const standShown=o=>{for(;o;o=o.parent)if(!o.visible)return false;return true};
+function standSurf(x,z){if(!standY||!standG||Math.hypot(x-standC[0],z-standC[1])>STAND_CULL)return 0;return standY(x,z)}
+function standOn(now){if(unStand)unStand();/* a frame that threw before its draw: take its lift off first */if(!standReq&&gfxMax)standLoad();if(!STAND||!standY)return;
+  if(!standG&&now-standLook>STAND_LOOK_MS){standLook=now;standG=scene.getObjectByName('mound')||null}
+  if(standG&&!standShown(standG))return;
+  const undo=STAND.liftFigures(ALL_FIGS,standSurf,scene);let bl=0;
+  if(ball.visible){bl=STAND.ballFloor(ball.position.y,ball.position.x,ball.position.z,BALL_R*ball.scale.y,standSurf);ball.position.y+=bl}
+  unStand=()=>{undo();ball.position.y-=bl;unStand=null}}
 const SHADOW_LAYER=7,SHADOW_SWEEP=30,SHADOW_MIN_R=.04,SHADOW_FIGS=[],SHADOW_TWINS=[],twinGeos=new WeakMap();let shadowSweepN=0;
 key.shadow.camera.layers.enable(SHADOW_LAYER);/* a shadow camera with only layer 0 copies the main camera's mask; with layer 7 too it keeps its own */
 function twinGeo(src){let g=twinGeos.get(src);if(g)return g;g=new THREE.BufferGeometry();g.setIndex(src.index);
@@ -3024,9 +3039,9 @@ renderer.setAnimationLoop(()=>{
   const st=statusText(),sk=st.txt+st.sub;if(sk!==stKey){stKey=sk;$('status').textContent=st.txt;$('status').className=st.cls;$('sched').textContent=st.sub;
     $('introStatus').textContent=!LIVE_ENABLED?'按進場，馬上開一場新的比賽':st.cls==='live'?`現在 ${inningLabel(s)}，${tm(0).short} ${s.sc[0]}：${s.sc[1]} ${tm(1).short}，直播中`:st.txt}
   const playing=e.k==='P'||e.k==='BRK';drumOn=false;excite=Math.max(0,excite-dt*.12);
-  if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden,e,u);updateAudio(playing&&$('intro').hidden);placeCamera(dt);flyFrame(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
-  warmBarTick(now);if(warming)return;/* the last drawn picture stays up while the materials compile */
-  if(renderer.shadowMap.enabled&&SHADOW_FIGS.length)shadowDiet();WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});const cbEnd=performance.now();cbMs=cbEnd-now;if(probeM)probeTick(dtMs,cbMs);/* #1465 part 5: the whole callback, game + draw submit (CPU) */entryFrame(cbEnd);if(warmFramesLeft>0)warmFramesLeft--;
+  if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden,e,u);updateAudio(playing&&$('intro').hidden);placeCamera(dt);flyFrame(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);standOn(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
+  warmBarTick(now);if(warming){if(unStand)unStand();return}/* the last drawn picture stays up while the materials compile */
+  if(renderer.shadowMap.enabled&&SHADOW_FIGS.length)shadowDiet();WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});if(unStand)unStand();const cbEnd=performance.now();cbMs=cbEnd-now;if(probeM)probeTick(dtMs,cbMs);/* #1465 part 5: the whole callback, game + draw submit (CPU) */entryFrame(cbEnd);if(warmFramesLeft>0)warmFramesLeft--;
   if(readyN<READY_FRAMES){++readyN;BOOT_MARK(`f${readyN}`);if(readyN===READY_FRAMES)readyNow()}
 });
 /* #236: on max one boot warm-up, after maxBoot rebuilt the post for max (setTier before warmStarted compiles nothing); warming=true meanwhile so the loop
