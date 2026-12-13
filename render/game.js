@@ -490,7 +490,7 @@ const groundReliefReady=OFF.has('relief')?Promise.resolve():Promise.all(['park_l
   GREL={M,dirt:P.reliefMaps('dirt'),cast:P.reliefMaps('cast')};if(groundN)groundN.again();
   const S=M.standRelief(TSL,{maps:GREL.cast});standMat.normalNode=S.normal;standMat.roughnessNode=S.rough(standMat.roughnessNode);standMat.needsUpdate=true}).catch(err=>console.warn('ground relief off',err));
 const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
-  if(!groundN)return;const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb,!OFF.has('lip'),!CLAYTONE),isG=F?F.isGrass:TSL.smoothstep(MAP_GRASS_LO,MAP_GRASS_HI,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
+  if(!groundN)return;M.fieldPaint(!CLAYTONE);/* #1618: ?off=claytone = the paint before it */const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb,!OFF.has('lip')),isG=F?F.isGrass:TSL.smoothstep(MAP_GRASS_LO,MAP_GRASS_HI,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
   build(F?F.rgb:base.rgb,isG,TSL.mix(v.dirt,v.grass,isG),F&&F.tilt);m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
 function updateRealGrass(){if(!realGrass)return false;const {M,G}=realGrass,c=M.gameTurf(gfxTier,IS_MOBILE_TURF),k=typeof gCounts==='number'?gCounts:1;/* #1465 part 2: the frame guard's count dial */for(const j in c)c[j]=Math.round(c[j]*k);const n=c.near+c.far+c.edge;/* part 11: edge band + hero zone (turf.js GAME_TURF) */
   if(n!==realGrass.n){realGrass.n=n;G.set(c.near,c.far,c.edge);G.group.visible=n>0}if(n<=0)return false;G.uLod.value=M.lodDist(1,camera.fov);return true}

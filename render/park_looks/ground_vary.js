@@ -46,8 +46,10 @@ const dirtAt = q => {   /* turf.js dirtIn: the infield skin, home, mound and bag
   for (const [bx, bz] of BAGS) d = max(d, circ(q, bx, bz, BAG_R));
   return d;
 };
-export function fieldCrisp(p, map, lip = false, was = false) {   /* was: the paint before #1618 (`?off=claytone`) */
-  const C = was ? FIELD_COL_WAS : FIELD_COL, ax = abs(p.x), r = length(p), off = p.y.negate().sub(ax).mul(Math.SQRT1_2), along = ax.sub(p.y).mul(Math.SQRT1_2);
+let PAINT = FIELD_COL;   /* #1618: the paint fieldCrisp draws with; game.js `?off=claytone` picks the one before it (call before fieldCrisp) */
+export const fieldPaint = was => { PAINT = was ? FIELD_COL_WAS : FIELD_COL; };
+export function fieldCrisp(p, map, lip = false) {
+  const C = PAINT, ax = abs(p.x), r = length(p), off = p.y.negate().sub(ax).mul(Math.SQRT1_2), along = ax.sub(p.y).mul(Math.SQRT1_2);
   const dirt = dirtAt(p);
   /* #1619: q = where the eye's ray to p crosses the turf top (turf.js lipShift) */
   const sh = lip ? cameraPosition.xz.sub(p).mul(min(float(LIP.H).div(max(cameraPosition.y, LIP.EYE_MIN)), 1)) : null;
