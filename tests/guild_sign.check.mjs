@@ -35,6 +35,10 @@ const growPool = db => {
   for (let c = 1; c <= POOL_COPIES; c++) for (const r of rows) ins.run(...cols.map(k => (k === 'agent_id' ? `sys:${r.pid}c${c}` : k === 'pid' ? `${r.pid}c${c}` : k === 'name' ? `${r.name}${c}` : r[k])));
 };
 const HOST = 'https://dev.cloudball-3uy.pages.dev';
+/* #1760: the handlers read site files (standings.json, line shards) from HOST; the check never goes to the network. A fixed standings file and no shards
+ * make the export's read budget (EXPORT_READS) end a page after one full guild, the way the live site did, so the `next` paging (#1762) is always exercised. */
+const asked = [];
+globalThis.fetch = async u => { asked.push(String(u)); return /\/standings\.json$/.test(new URL(u).pathname) ? new Response(JSON.stringify({ season: 1 }), { status: 200 }) : new Response('', { status: 404 }); };
 const key = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
 let ipN = 0;
 const call = async (handler, env, { method = 'GET', k, body, path = '/api/guild', q = '' } = {}) => {
@@ -112,6 +116,7 @@ for (let next = ex.body?.next, hop = 0; next && hop < 10; hop++) {
   exGuilds.push(...(more.body?.guilds || [])); next = more.body?.next;
 }
 const exC = exGuilds.find(x => x.id === gC);
+if (!asked.some(u => new URL(u).origin === HOST)) bad('setup: the export must read its site files through the stubbed fetch');
 if (!exC || exC.members.filter(m => m.player?.npc).length !== guild.GUILD_SEATS) bad('the export must mark every signed filler npc');
 /* the list is one page (the pool grown for #1046 is longer): every listed filler is `seated` exactly when he holds a guild seat */
 const list = await call(agents.list, env, { path: '/api/freeagents' }), inGuild = new Set(db.sql.prepare("SELECT agent_id FROM guild_members WHERE agent_id LIKE 'sys:%'").all().map(r => r.agent_id.slice(guild.FILLER_PREFIX.length)));
