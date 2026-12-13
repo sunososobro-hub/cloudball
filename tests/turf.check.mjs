@@ -3,7 +3,7 @@
  * chalk, the plate, a base or beyond the park; the edge thins over FRINGE; the scatter is the same every load and any prefix
  * is an even thinning; the zoom-aware distance makes the centre-field pitch camera see the mound-to-plate grass as near grass.
  * Usage: node tests/turf.check.mjs */
-import { EDGE, EDGE_BAND, HERO_N, HERO_BAND, STRIP_HALF, edgeZone, placeEdge, gameTurf, GAME_TURF, edgeFor, gameGroundFade, GAME_GROUND_FADE, smooth, fieldKind, fieldDirt, fieldChalk, STRIPE_M, STRIPE_Z0, groundZoom, GROUND_ZOOM, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, FIG_BIN, FIG_HIDDEN, figCell, binFigs, figShadeBinned, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS, tuftGround, lumHex, FIELD_COL, GROUND_LD } from '../render/park_looks/turf.js';
+import { EDGE, EDGE_BAND, HERO_N, HERO_BAND, STRIP_HALF, edgeZone, placeEdge, gameTurf, GAME_TURF, edgeFor, gameGroundFade, GAME_GROUND_FADE, smooth, fieldKind, fieldDirt, fieldChalk, STRIPE_M, STRIPE_Z0, groundZoom, GROUND_ZOOM, GROUND_ZOOM_UNCAPPED, figFall, figShade, packFigs, FIG_MAX, FIG_FLOATS, FIG_BIN, FIG_HIDDEN, figCell, binFigs, figShadeBinned, tuftTint, TINT_FLOOR, gameTurfNear, GAME_TURF_TIERS, dirtTone, grassTone, h21, HASH_P, GROUND, grassDist, placeLayer, placePebbles, PEBBLE, PEBBLE_FLOATS, edgeWobble, lodDist, layerFade, bladeWiden, tuftGeometry, farFor, TUFT_COUNT, NEAR, FAR, TUFT_FLOATS, FRINGE, EDGE_WOBBLE, CHALK_HALF, BAGS, tuftGround, lumHex, FIELD_COL, GROUND_LD } from '../render/park_looks/turf.js';
 import { groundAt, INF_C, HOME_R, MOUND_R, BAG_R } from '../render/park_looks/tour.js';
 let zonesD = ''; const bad = [], b = m => { if (bad.length < 20) bad.push(m); };
 /* 1. sign agrees with the layout wherever the point is not within 5 cm of an edge (foul lines are chalk: dirt-like here) */
@@ -174,15 +174,34 @@ if (gameTurfNear(0, true) >= gameTurfNear(0, false)) b('phone game tufts not few
 // 12. #1420 part 12 (a): zoom-aware ground tile. For every pixel footprint from 0.5 mm to 40 cm (close-up to phone broadcast) the texel
 // covers GROUND_ZOOM.texel..2x screen pixels (never minified to mush, never more than 2x magnified) while the level is unclamped, the
 // finer level's tile repeat is never narrower than texel x tilePx / 2 pixels (the coarser one is 2x that, offset), and the scale is continuous across level changes.
-{ const Z = GROUND_ZOOM, lo = Z.texel * Z.tilePx / 2;
+// Since #1615 this is the `?off=zoomcap` ground (GROUND_ZOOM_UNCAPPED); the default is capped, checked in 12b.
+{ const Z = GROUND_ZOOM_UNCAPPED, lo = Z.texel * Z.tilePx / 2;
   for (const tileM of [2.6, 3.2]) for (let e = Math.log2(5e-4); e <= Math.log2(.4); e += .01) {
-    const fp = 2 ** e, g = groundZoom(fp, tileM), tex = g.texelPx[0] * (1 - g.t) + g.texelPx[1] * g.t;
+    const fp = 2 ** e, g = groundZoom(fp, tileM, Z), tex = g.texelPx[0] * (1 - g.t) + g.texelPx[1] * g.t;
     if (g.L > 0 && g.L < Z.lmax && !(tex >= Z.texel - 1e-6 && tex <= 2 * Z.texel + 1e-6)) b(`zoom texel ${tex.toFixed(2)} px at fp ${fp.toFixed(4)} m`);
     if (g.L === 0 && !(g.texelPx[0] >= Z.texel - 1e-6)) b(`zoom close-up minified at fp ${fp}`);
     if (g.L < Z.lmax && g.periodPx < lo - 1e-6) b(`zoom tile repeats every ${g.periodPx.toFixed(0)} px at fp ${fp.toFixed(4)} m`);
-    const a = groundZoom(fp * (1 - 1e-9), tileM), c = groundZoom(fp * (1 + 1e-9), tileM);
+    const a = groundZoom(fp * (1 - 1e-9), tileM, Z), c = groundZoom(fp * (1 + 1e-9), tileM, Z);
     const sc = h => 2 ** h.lf * (1 - h.t) + 2 ** (h.lf + 1) * h.t; if (Math.abs(sc(a) - sc(c)) > 1e-5 * sc(a)) b(`zoom scale jumps at fp ${fp}`); }
-  const cfFp = .05, g = groundZoom(cfFp, 3.2); if (!(g.lf >= 4)) b(`phone broadcast footprint 5 cm should sample the dirt tile at >= 16x, got level ${g.L.toFixed(2)}`); }
+  const cfFp = .05, g = groundZoom(cfFp, 3.2, Z); if (!(g.lf >= 4)) b(`phone broadcast footprint 5 cm should sample the dirt tile at >= 16x, got level ${g.L.toFixed(2)}`); }
+// 12b. #1615: the default ground caps that magnification. At every footprint nothing on the tile is drawn more than MAG_MAX (2) times its
+// real size (a 5 cm clod never reads wider than 10 cm; uncapped it was 30 cm - 1 m at 1-4 cm per pixel); below the cap it is the part 12
+// ground unchanged (close-ups keep their grain); past the cap the grain shrinks with distance (texel px halves when the footprint doubles)
+// and is under a pixel at the broadcast footprints, where the mips average it to the flat far colour; the scale stays continuous.
+{ const Z = GROUND_ZOOM, U = GROUND_ZOOM_UNCAPPED, MAG_MAX = 2;
+  if (!(Z.lmax < U.lmax && 2 ** Z.lmax <= MAG_MAX && Z.texel === U.texel && Z.tilePx === U.tilePx)) b(`zoom cap ${JSON.stringify(Z)} vs uncapped ${JSON.stringify(U)}`);
+  for (const tileM of [2.6, 3.2]) { let prev = Infinity, past = 0;
+    for (let e = Math.log2(5e-4); e <= Math.log2(.4); e += .01) {
+      const fp = 2 ** e, g = groundZoom(fp, tileM), u = groundZoom(fp, tileM, U);
+      if (!(g.mag >= 1 && g.mag <= MAG_MAX + 1e-9)) b(`capped tile drawn ${g.mag.toFixed(2)}x at fp ${fp.toFixed(4)} m`);
+      if (u.L < Z.lmax && (Math.abs(g.L - u.L) > 1e-12 || Math.abs(g.mag - u.mag) > 1e-12)) b(`below the cap the ground changed at fp ${fp.toFixed(4)} m`);
+      if (g.L === Z.lmax) { past++; if (!(g.texelPx[0] < prev)) b(`grain does not shrink with distance at fp ${fp.toFixed(4)} m`); prev = g.texelPx[0];
+        if (Math.abs(g.texelPx[0] * fp - 2 ** Z.lmax * tileM / Z.tilePx) > 1e-12) b(`capped texel is not a fixed ground size at fp ${fp.toFixed(4)} m`); }
+      const a = groundZoom(fp * (1 - 1e-9), tileM), c = groundZoom(fp * (1 + 1e-9), tileM); if (Math.abs(a.mag - c.mag) > 1e-5 * a.mag) b(`capped zoom scale jumps at fp ${fp}`); }
+    if (past < 100) b(`cap reached on only ${past} footprints for the ${tileM} m tile`);
+    for (const fp of [.01, .025, .04, .05]) { const g = groundZoom(fp, tileM), u = groundZoom(fp, tileM, U);
+      if (!(g.texelPx[0] < 1)) b(`broadcast footprint ${fp} m: capped texel still ${g.texelPx[0].toFixed(2)} px (mips should average the grain)`);
+      if (!(u.mag >= 2.5 * g.mag)) b(`broadcast footprint ${fp} m: cap changes nothing (uncapped ${u.mag.toFixed(1)}x vs ${g.mag.toFixed(1)}x)`); } } }
 /* 12. part 11: the edge layer. Every tuft on grass inside its zone; the first HERO_N fill the hero zone (mound ring, home ring, mound-to-plate
    strip) at >= 100 per m2, the rest lie in the EDGE_BAND along a dirt edge at >= 80 per m2 for the desktop tier 0 count; same every load.
    Game counts: each tier's near + far + edge stays inside part 6's budget (old near + far of that tier), phone tier 1 draws the whole

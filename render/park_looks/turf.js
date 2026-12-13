@@ -298,6 +298,43 @@ export function fieldKind(x, z) {
   return 'foul';
 }
 
+/* ---- the grass/clay edge as a step (#1619 part 1) ----
+ * On a real field the turf stands 2-3 cm above the infield clay. The flat ground draws that step by where the eye's ray meets the turf's
+ * top: a ground point P is seen through Q = P + (eye - P) * H / eye height, the point above which the ray crosses height H.
+ *   Q on grass          -> the turf top (seen from the grass side it hides a strip of clay);
+ *   Q on clay, P on grass -> the cut face of the turf (dark soil and thatch; only seen from the clay side);
+ *   both on clay        -> the clay floor: a dark contact seam right under the turf, then a lighter dry ridge.
+ * Only the eye moves the line, no noise: the edge stays a tidy mown line (owner 2026-12-07). Infield shapes only (dirtIn); the warning
+ * track is a later part. ground_vary.js fieldCrisp mirrors this in TSL; `?off=lip` = the flat edge. */
+export const LIP = {
+  H: .03,                      /* turf top above the clay, m */
+  EYE_MIN: .5, SHIFT_MAX: .35, /* eye height floor (m) and the longest shift (m): a ground-level eye must not slide the edge by metres */
+  SEAM: .05, RIDGE: .18,       /* clay side: contact seam within SEAM m of the turf, dry ridge over the next RIDGE m */
+  SHADOW: .42, DRY: .1,        /* seam darkening, ridge lightening (linear colour factors) */
+  PX: 1.25, MAX_M: .3,         /* the seam is at least PX screen pixels wide; it fades once that is wider than MAX_M of ground */
+  WALL: .36, WALL_GRASS: .3,   /* cut face = clay colour times WALL, mixed WALL_GRASS toward the infield grass colour times WALL */
+  ROLL: .1,                    /* turf side: the last ROLL m of turf rolls over toward the clay */
+  TILT: .45, TURF_TILT: .55,   /* horizontal tilt of the normal toward the clay: ridge, turf roll-over */
+  EPS: .02,                    /* finite-difference step for the edge direction, m */
+};
+export const fieldInfield = (x, z) => dirtIn(x, z);   /* signed metres, > 0 on the infield clay (no warning track) */
+/* eye = [x, y, z]; the horizontal step from ground point (x, z) to where the eye's ray crosses the turf top */
+export function lipShift(x, z, eye) {
+  const k = Math.min(LIP.H / Math.max(eye[1], LIP.EYE_MIN), 1); let sx = (eye[0] - x) * k, sz = (eye[2] - z) * k;
+  const l = Math.hypot(sx, sz); if (l > LIP.SHIFT_MAX) { sx *= LIP.SHIFT_MAX / l; sz *= LIP.SHIFT_MAX / l; }
+  return [sx, sz];
+}
+/* 'grass' (turf top) | 'wall' (cut face) | 'clay' (floor) at ground point (x, z) seen from eye */
+export function lipKind(x, z, eye) {
+  const [sx, sz] = lipShift(x, z, eye);
+  return dirtIn(x + sx, z + sz) <= 0 ? 'grass' : dirtIn(x, z) > 0 ? 'clay' : 'wall';
+}
+/* clay floor colour factor d metres from the turf (d >= 0); fw = metres of ground under one screen pixel */
+export function lipFloor(d, fw = 0) {
+  const w = Math.max(LIP.SEAM, LIP.PX * fw), k = Math.min(1, LIP.MAX_M / w), up = smooth(0, w, d);
+  return (1 - LIP.SHADOW * (1 - up) * k) * (1 + LIP.DRY * up * (1 - smooth(w, w + LIP.RIDGE, d)) * k);
+}
+
 /* ---- the tufts take the ground's colour (#1420 part 13) ----
  * Every tuft was coloured from one grass (stripe 0, #317a36), but the ground under it is the infield square (#3a8440, ~20 % brighter),
  * the other mowing stripe or the foul grass, times the part 4 grass patches (grassTone). The dense part 11 band and the mound-to-plate
@@ -315,12 +352,16 @@ export function tuftGround(x, z) {
 /* ---- zoom-aware tile scale on the game ground (#1420 part 12 (a)) ----
  * Pure mirror of game.js `zs` (GROUND_ZOOM_*): the grass/dirt tile (TILE_PX texels over tileM metres) is sampled at the power-of-two scale
  * that makes one texel cover `texel` screen pixels for a pixel footprint fp (metres per pixel), two neighbouring levels blended by the
- * fraction. Returns { L, lf, t, texelPx: [px per texel at lf, at lf + 1], periodPx: on-screen tile repeat at lf }. */
-export const GROUND_ZOOM = { texel: 2, lmax: 8, tilePx: 1024 };
+ * fraction. Returns { L, lf, t, texelPx: [px per texel at lf, at lf + 1], periodPx: on-screen tile repeat at lf, mag: drawn size over
+ * real size (the blend of the two levels' scales) }.
+ * #1615: the level stops at lmax 1 (game.js GROUND_ZOOM_LCAP), so nothing on the tile is drawn more than 2x its real size; past it the
+ * texel goes under a pixel and the mips average the grain away. GROUND_ZOOM_UNCAPPED = part 12 as it was (`?off=zoomcap`, GROUND_ZOOM_LMAX). */
+export const GROUND_ZOOM = { texel: 2, lmax: 1, tilePx: 1024 };
+export const GROUND_ZOOM_UNCAPPED = { texel: 2, lmax: 8, tilePx: 1024 };
 export function groundZoom(fp, tileM, Z = GROUND_ZOOM) {
   const L = Math.min(Math.max(Math.log2(fp * Z.texel * Z.tilePx / tileM), 0), Z.lmax), lf = Math.floor(L), t = L - lf;
   const texM = n => 2 ** n * tileM / Z.tilePx;
-  return { L, lf, t, texelPx: [texM(lf) / fp, texM(lf + 1) / fp], periodPx: 2 ** lf * tileM / fp };
+  return { L, lf, t, texelPx: [texM(lf) / fp, texM(lf + 1) / fp], periodPx: 2 ** lf * tileM / fp, mag: 2 ** lf * (1 - t) + 2 ** (lf + 1) * t };
 }
 /* ---- dense edge band + mound-to-plate strip (#1420 part 11) ----
  * The even scatter put 1-2 tufts per m2 on the game ground, invisible from the game cameras (owner, 12-08: 「球場還是跟之前一樣」).

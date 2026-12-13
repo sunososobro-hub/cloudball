@@ -1,0 +1,115 @@
+/* #1622 (d3): measured realism rules of the picture. Numbers instead of looking: the frozen game (league/preseason/opening.json, seed 704)
+ * plus the action studio's seed bank (render/game.js STUDIO_SEEDS: seeds 1..40) go through the pure render-side modules (no GPU, no
+ * three.js, no DOM), and every rule counts the samples that pass and fail. (Sibling list: rules.mjs = baseball logic of the engine plan.)
+ *   Output: one line per rule `name PASS|FAIL pass <n> fail <n>`, then `total: <pass> pass / <fail> fail / <total> rules`.
+ *   REPORT-ONLY: a failing rule prints, it does not fail CI. A rule turns blocking (`blocking: true`) once its baseline is clean.
+ *   HARD CAP: REALISM_MAX_RULES measured rules (owner: this must not grow into a pipeline). To add one see tests/realism/HANDOFF.md.
+ * Measured here is what a pure module draws today. A fly ball in the air is still drawn inside game.js (`flyPath`), so its frames are
+ * not sampled until #1621 (d2) moves the ball path into a module.
+ * tests/realism_measured.check.mjs imports this file (static.mjs runs it). Usage: node tests/realism/measured.mjs */
+import { readFileSync } from 'node:fs';
+import { simGame, BASE_PATH } from '../../engine/index.js';
+import { parseRecording } from '../../league/recording.js';
+import { gbPlan, gbPath, gbGlove, GB_GROUND_Y } from '../../render/gb_path.js';
+import { rollPlan, rollAt, ROLL_Y, ROLL_G, ROLL_VIN_MAX } from '../../render/roll.js';
+import { grdPlan, grdAt } from '../../render/grd_path.js';
+import { dropPlan, dropAt } from '../../render/iffdrop.js';
+import { onDirt } from '../../render/dust.js';
+import { seatCrowd } from '../../render/park_looks/crowd_seats.js';
+
+export const REALISM_MAX_RULES = 10;
+export const STUDIO_SEEDS = 40;          /* render/game.js STUDIO_SEEDS: the action studio's seed bank */
+export const FPS = 60;                   /* sampling rate of the drawn ball, frames per second */
+export const HIT0 = [0, 1, .3];          /* game.js HIT0: bat contact point of a swing, m */
+export const BALL_R = .0365;             /* baseball radius, m (official 7.3-7.5 cm across) */
+export const BALL_SPEED_MAX = 55;        /* m/s; the hardest batted balls measured are ~54 m/s (120 mph) */
+export const GLOVE_REACH_M = 1;          /* a set fielder's glove reaches this far from his feet, m (arm + glove) */
+export const FIELDER_SPEED_MAX = 9.5;    /* m/s; elite sprint speed in baseball is ~9.1 m/s (30 ft/s) */
+export const RUNNER_SPEED_MAX = 9.5;     /* m/s; same cap for a runner */
+export const FAN_FACE_DEG = 30;          /* a seated fan reads as watching a point when his facing is within this angle of it */
+export const FAN_SHARE_MIN = .9;         /* share of (fan, moment) pairs that must be watching the live ball */
+export const FAN_STEP = 16;              /* every 16th seat is measured */
+export const FAN_HZ = 10;                /* moments per second of live ball the fans are measured at */
+
+/* name: printed; unit: what one sample is; min: share of passing samples the rule needs (1 = every sample); blocking: fails CI when true */
+export const MEASURED = [
+  { name: 'ball_above_ground', unit: 'frames', min: 1, blocking: false },   /* drawn ball centre never lower than its radius */
+  { name: 'ball_no_jump', unit: 'frames', min: 1, blocking: false },        /* frame-to-frame ball speed <= BALL_SPEED_MAX */
+  { name: 'glove_to_ball', unit: 'catches', min: 1, blocking: false },      /* fielder within GLOVE_REACH_M of the ball at every catch / pickup */
+  { name: 'fielder_speed', unit: 'runs', min: 1, blocking: false },         /* start -> catch spot never faster than FIELDER_SPEED_MAX */
+  { name: 'runner_speed', unit: 'legs', min: 1, blocking: false },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
+  { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: false },   /* locked game: fans facing the live ball */
+];
+
+const tally = new Map(MEASURED.map(r => [r.name, { pass: 0, fail: 0, worst: '' }]));
+const mark = (name, ok, where) => { const t = tally.get(name); if (ok) t.pass++; else { t.fail++; if (!t.worst) t.worst = where(); } };
+
+/* The ball a pure module draws for one in-play event: { t0, t1, at(t) } in seconds after contact, or null (home run, bunt, caught fly). */
+export function drawnBall(e) {
+  const p = e.play, PL = e.plan;
+  if (!p || !PL || p.bunt || p.res === 'HR' || !Number.isFinite(p.hang)) return null;
+  const T = p.hang, gb = p.type === 'GB', hit = !!PL.hit, dirt = onDirt(p.lx, p.lz), land = [p.lx, GB_GROUND_Y, p.lz];
+  if (p.groundRule) { const G = grdPlan(land); return { t0: T, t1: T + G.dur, at: t => grdAt(G, t - T) }; }
+  const D = dropPlan(e);
+  if (D) return { t0: D.at, t1: D.pick - 1e-6, at: t => dropAt(D, t) };
+  if ((!gb && !hit) || !Number.isFinite(PL.catchT) || !Array.isArray(PL.target)) return null;
+  const end = [PL.target[0], ROLL_Y, PL.target[1]], P = gb ? gbPlan(HIT0, land, T, dirt) : null;
+  const R = hit ? rollPlan(land, end, PL.catchT - T, dirt, gb ? 0 : Math.min(ROLL_VIN_MAX, ROLL_G * T / 2)) : null;
+  return { t0: gb ? 0 : T, t1: Math.max(PL.catchT, T), at: t => t < T ? gbPath(HIT0, land, T, t, false, P) : hit ? rollAt(R, land, end, t - T) : gbGlove(land, PL.stand, T, PL.catchT, t) };
+}
+
+const fans = seatCrowd(), DEG = 180 / Math.PI;
+function measure(ev, tag, withFans) {
+  for (const e of ev) {
+    if (e.k !== 'P' || e.r !== 'inplay' || !e.play || !e.plan) continue;
+    const p = e.play, PL = e.plan, at = () => `${tag} t ${Number(e.t).toFixed(1)} ${p.type} ${p.res}`, B = drawnBall(e);
+    if (B) {
+      let prev = B.at(B.t0), pt = B.t0;
+      for (let i = 0, t = B.t0; t <= B.t1; t = B.t0 + ++i / FPS) {
+        const q = B.at(t); if (!q) continue;
+        mark('ball_above_ground', q[1] >= BALL_R - 1e-9, () => `${at()}: y ${q[1].toFixed(3)} m at ${t.toFixed(2)} s`);
+        if (t > pt) { const v = Math.hypot(q[0] - prev[0], q[1] - prev[1], q[2] - prev[2]) / (t - pt); mark('ball_no_jump', v <= BALL_SPEED_MAX, () => `${at()}: ${v.toFixed(1)} m/s at ${t.toFixed(2)} s`); }
+        prev = q; pt = t;
+        if (withFans && i % Math.round(FPS / FAN_HZ) === 0) for (let k = 0; k < fans.length; k += 6 * FAN_STEP) {
+          const dx = q[0] - fans[k], dz = q[2] - fans[k + 2], yaw = fans[k + 3];   /* a fan faces (sin yaw, cos yaw): the row normal toward the field */
+          const a = Math.acos(Math.max(-1, Math.min(1, (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / (Math.hypot(dx, dz) || 1)))) * DEG;
+          mark('fans_face_ball', a <= FAN_FACE_DEG, () => `${at()}: seat (${fans[k].toFixed(0)}, ${fans[k + 2].toFixed(0)}) is ${a.toFixed(0)} deg off the ball`);
+        }
+      }
+    }
+    if (p.res !== 'HR' && !p.groundRule && Array.isArray(PL.stand) && Number.isFinite(PL.catchT)) {
+      const D = dropPlan(e), b = D ? dropAt(D, D.pick - 1e-6) : B ? B.at(B.t1) : [p.lx, 0, p.lz];   /* a caught fly comes down at the engine's land point */
+      const d = Math.hypot(b[0] - PL.stand[0], b[2] - PL.stand[1]);
+      mark('glove_to_ball', d <= GLOVE_REACH_M, () => `${at()}: ${PL.fielder} is ${d.toFixed(2)} m from the ball at the ${PL.hit ? 'pickup' : 'catch'}`);
+      if (Array.isArray(PL.start) && PL.fielderAt > 0) {
+        const v = Math.hypot(PL.stand[0] - PL.start[0], PL.stand[1] - PL.start[1]) / PL.fielderAt;
+        mark('fielder_speed', v <= FIELDER_SPEED_MAX, () => `${at()}: ${PL.fielder} averages ${v.toFixed(1)} m/s to the ball`);
+      }
+    }
+    for (const [from, to, who, tl] of e.moves || []) {
+      if (!tl || !Number.isFinite(tl.spd)) continue;
+      const dt = tl.arriveT - tl.st0, avg = Number.isFinite(dt) && dt > 0 ? (to - from) * BASE_PATH / dt : 0, v = Math.max(tl.spd, avg);
+      mark('runner_speed', v <= RUNNER_SPEED_MAX, () => `${at()}: ${who} ${from}->${to} runs ${v.toFixed(1)} m/s`);
+    }
+  }
+}
+
+const rec = parseRecording(readFileSync(new URL('../../league/preseason/opening.json', import.meta.url), 'utf8'));
+measure(rec.game.ev, `locked ${rec.seed}`, true);
+for (let seed = 1; seed <= STUDIO_SEEDS; seed++) measure(simGame(seed, {}, {}).ev, `seed ${seed}`, false);
+
+const broken = [];
+if (MEASURED.length > REALISM_MAX_RULES) broken.push(`${MEASURED.length} rules: the cap is ${REALISM_MAX_RULES} (#1622)`);
+if (new Set(MEASURED.map(r => r.name)).size !== MEASURED.length) broken.push('two rules share a name');
+let nPass = 0, nFail = 0;
+console.log(`realism_measured (report-only): locked game seed ${rec.seed} + studio seeds 1-${STUDIO_SEEDS}`);
+for (const r of MEASURED) {
+  const t = tally.get(r.name), n = t.pass + t.fail, ok = n > 0 && t.pass / n >= r.min;
+  if (!n) broken.push(`rule ${r.name} measured nothing`);
+  ok ? nPass++ : nFail++;
+  if (!ok && r.blocking) broken.push(`blocking rule ${r.name} fails: ${t.worst}`);
+  console.log(`${r.name.padEnd(18)} ${ok ? 'PASS' : 'FAIL'} pass ${t.pass} fail ${t.fail} ${r.unit}${n ? ` (${(100 * t.pass / n).toFixed(1)}%, needs ${(100 * r.min).toFixed(0)}%)` : ''}${t.worst ? `; first: ${t.worst}` : ''}`);
+}
+console.log(`total: ${nPass} pass / ${nFail} fail / ${MEASURED.length} rules`);
+if (broken.length) { console.error('FAIL realism_measured:\n' + broken.join('\n')); process.exit(1); }
+console.log('ok realism_measured');
