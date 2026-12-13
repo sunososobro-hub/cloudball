@@ -147,6 +147,9 @@ if (guessSet('box', 3, 3).length !== 4 || guessSet('row', 2, 2).length !== 3 || 
       const S0 = F3.swingAct(F.PITCH_S - 2, false), S1 = F3.swingAct(F.PITCH_S, false), S2 = F3.swingAct(F.PITCH_S + 2, false), H = F3.swingAct(F.PITCH_S + .4, true), M = F3.swingAct(F.PITCH_S + .4, false);
       if (S0.w !== 0 || !(S1.w > .99) || Math.abs(S1.ct - F3.SW.contact) > 1e-9 || S2.w !== 0 || !(H.w < M.w)) bad('swingAct: swing weight / contact time');
       if (!F3.swings({ res: { kind: 'whiff' } }) || F3.swings({ res: { kind: 'called' } }) || F3.swings({ res: { kind: 'ball' } }) || F3.swings({ res: { kind: 'bunt' } }) || !F3.swings({ res: { kind: 'x' }, play: { kind: 'single' } }) || F3.swings({ res: {}, play: { bunt: true } })) bad('swings: which results swing');
+      { const a0 = F3.buntAct(F.PITCH_S - F3.BUNT_LEAD - .5), a1 = F3.buntAct(F.PITCH_S), a2 = F3.buntAct(F.PITCH_S + 2);
+        if (a0.w !== 0 || !(a1.w > .99) || a2.w !== 0 || !(a1.ct > a0.ct)) bad('buntAct: weight in at the square-around, full at contact, out after');
+        if (!F3.bunts({ res: { kind: 'bunt' } }) || !F3.bunts({ res: { kind: 'foulBunt' } }) || !F3.bunts({ res: {}, play: { bunt: true } }) || F3.bunts({ res: { kind: 'whiff' } }) || F3.bunts({ res: { kind: 'contact' }, play: { kind: 'single' } })) bad('bunts: which results bunt'); }
       const rafs = [], calls = []; const raf0 = globalThis.requestAnimationFrame; globalThis.requestAnimationFrame = fn => { rafs.push(fn); return rafs.length; };
       const mk = () => { const fg = fake('g'); const o = { g: fg, mirrored: true, setMocap: (...a) => calls.push([o, ...a]) }; return o; }, bodies = [];
       const PL2 = { makePlayer: o => { const b = mk(); b.opts = o; bodies.push(b); return b; }, loadClip: async u => ({ url: u }) };
@@ -173,10 +176,27 @@ if (guessSet('box', 3, 3).length !== 4 || guessSet('row', 2, 2).length !== 3 || 
       f5.setMe(sp, 'bat'); if (bat.buildArgs[2] !== 77 || bat.buildArgs[1] !== 1.9 || pit.buildArgs[2] !== 0) bad('setMe bat: the batter must wear his look, the pitcher stays stock');
       f5.setMe(sp, 'pitch'); if (pit.buildArgs[2] !== 77 || bat.buildArgs[2] !== 0 || bat.buildArgs[0] !== 'normal') bad('setMe pitch: the pitcher wears his look, the batter goes back to stock');
       if (built.some(([x]) => x !== bat && x !== pit)) bad('setMe must only touch the batter and the pitcher');
-      { const M = await import('../ui/baseball9/me.js'), asked = [], pages = [{ players: [{ id: 'a', player: { id: 'a' } }], more: true }, { players: [row], more: false }];
-        const get = async u => { asked.push(u); const pg = Number(new URL(u, 'http://x').searchParams.get('page')); return { ok: true, json: async () => pages[pg] }; };
+      { const M = await import('../ui/baseball9/me.js'), asked = [], pages = [{ players: [{ id: 'a', player: { id: 'a' } }], more: true, next: '5~a' }, { players: [row], more: false }];
+        const get = async u => { asked.push(u); const pg = new URL(u, 'http://x').searchParams.get('after') ? 1 : 0; return { ok: true, json: async () => pages[pg] }; };
         const got = await M.findMe('fa9', get); if (!got || got.head !== 3 || asked.length !== 2) bad('findMe must page /api/freeagents until his row: ' + asked.join());
         if (await M.findMe('zz', get) !== null || await M.findMe('fa9', async () => { throw new Error('offline'); }) !== null || await M.findMe('fa9', async () => ({ ok: false })) !== null) bad('findMe: no row / offline / error -> null'); }
+      { /* #1141 part 5: on the mirror the default lookup answers from ui/sample-api.js and never calls fetch; elsewhere it fetches */
+        const M = await import('../ui/baseball9/me.js'), keep = globalThis.fetch, site = globalThis.SITE; let calls = 0;
+        globalThis.fetch = async () => { calls++; return { ok: false }; };
+        try {
+          globalThis.SITE = { dev: true, name: 'mirror' };
+          const s1 = await M.findMe('sample-1'); if (!s1 || s1.id !== 'sample-1' || calls) bad(`mirror: findMe must find sample-1 without the network (calls ${calls})`);
+          if (await M.findMe('nobody') !== null || calls) bad('mirror: an unknown id is null, still no network');
+          for (const name of ['dev', 'production']) { globalThis.SITE = { dev: name === 'dev', name }; const c0 = calls;
+            if (await M.findMe('sample-1') !== null || calls !== c0 + 1) bad(`${name}: findMe must fetch /api and never use sample rows`); }
+        } finally { globalThis.fetch = keep; if (site === undefined) delete globalThis.SITE; else globalThis.SITE = site; } }
+      { /* #563 part 6: the batter who runs after a hit wears his look (bat side only); teammates on base stay stock */
+        const og = Gm.createGame({ rnd: seeded(9) }); let hit = null, k2 = 0; while (!og.S.over && k2++ < 80 && !hit) { const o2 = og.pitch(og.userBats() ? { mode: 'one', r: 1 + k2 % 3, c: 1 + (k2 >> 1) % 3, steal: false, app: 'mid' } : { pt: 'fb', r: k2 % 5, c: (k2 >> 1) % 5, shift: 'N' }); if (o2.play && o2.play.runners.some(r => r.bat) && og.userBats() !== undefined) hit = o2; }
+        if (!hit) bad('no batted ball in 80 pitches to test the runner look');
+        else { const n0 = bod.length, hits = () => bod.slice(n0).filter(x => x.buildArgs[2] === 77).length;
+          f5.setMe(sp, 'bat'); f5.play(hit); const mine = hits(), runnersBuilt = bod.length - n0; f5.skip();
+          if (mine !== 1 || runnersBuilt < 1) bad(`bat side: exactly the batter-runner wears his look (${mine} of ${runnersBuilt})`);
+          const n1 = bod.length; f5.setMe(sp, 'pitch'); f5.play(hit); if (bod.slice(n1).some(x => x.buildArgs[2] === 77)) bad('pitch side: no runner wears his look'); f5.skip(); } }
       f5.setMe(null, 'bat'); if (pit.buildArgs[2] !== 0 || bat.buildArgs[2] !== 0) bad('setMe(null) must leave both stock'); }
     const f3 = await F3.createField3D(canvas, THREE, { PL: { makePlayer() { throw new Error('no body'); } } }); if (!f3) bad('a throwing makePlayer must fall back to the low-poly figures'); } }
 function batBallRun(B, s, q) { return B.batBall(q, { app: ['pull', 'mid', 'push'][s % 3], pow: s % 4, rnd: seeded(s * 17) }); }

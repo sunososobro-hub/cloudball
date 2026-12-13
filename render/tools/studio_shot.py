@@ -1,5 +1,10 @@
 # Headless Chrome contact sheet of one action-studio clip, for render checks (~25-90 s per frame on swiftshader).
 # THREE_DIR=.../node_modules/three/ OUT=/tmp python3 studio_shot.py REPO ACT CLIP '1.2,2.05' 'back=-0.9,1.2,7/-0.9,1,0/30' TAG
+# #1678 / #1703 studio cameras (name=x,y,z/target x,y,z/fov; home plate is the origin, -z runs to centre field; checked tier 0):
+#   mound = 0.8,1.7,-23/0,1.1,-17.6/20   pitcher follow-through from behind the mound (act sstr, clip 0, times 1.2,2.05)
+#   plate = 2.6,1.3,-2.6/-0.3,1.05,0/26  batter close at the plate (same act)
+#   dugout = -26,1.6,-10/-19.4,1.1,-19.4/30  third baseman from the dugout side (act gb, clip 0, times 1.0,1.6)
+# The enter button is #enterMute (#1703: the old 'last #intro button' left the intro up, and the intro draws its own camera and hides the players).
 import sys,os,asyncio,mimetypes
 from playwright.async_api import async_playwright
 from PIL import Image,ImageDraw
@@ -30,7 +35,7 @@ async def main():
     await pg.route('**/*',route)
     await pg.add_init_script("try{localStorage.setItem('zu_gl','1');localStorage.setItem('zu_tier','0')}catch(e){}")
     await pg.goto('http://local/play.html'); await pg.wait_for_function("()=>!document.getElementById('enter').disabled",timeout=900000,polling=1000)  # buttons wake after the warm-up (#125)
-    await pg.evaluate("()=>{const b=[...document.querySelectorAll('#intro button')];b.length&&b[b.length-1].click()}"); await pg.wait_for_timeout(1000)
+    await pg.evaluate("()=>{const b=document.getElementById('enterMute')||document.getElementById('enter');b&&b.click()}"); await pg.wait_for_function("()=>document.getElementById('intro').hidden",timeout=60000); await pg.wait_for_timeout(1000)  # #1703 / #1676: the last #intro button is no longer the enter button; the intro stayed and drew its own camera
     await pg.evaluate("()=>document.getElementById('studioBtn').click()"); await pg.wait_for_timeout(1000)
     await pg.evaluate(f"()=>{{const s=document.getElementById('stAct');s.value='{act}';s.dispatchEvent(new Event('change'))}}"); await pg.wait_for_timeout(1000)
     for i in range(clip): await pg.evaluate("()=>document.getElementById('stNext').click()"); await pg.wait_for_timeout(500)

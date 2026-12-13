@@ -1,0 +1,20 @@
+/* night.html and guide.html content on the site look (#1450 A1 票根與球卡; was #1149's navy A2 panels).
+ * Tokens only from ui/site-look.css (no colour literal here): paper page, white card (var(--panel)) with 12 px corners
+ * and a 1.5 px rule edge, no shadow; sections part with a dashed rule; headings keep the site's serif scale. Linked after ui/guide.css. */
+.top h1{margin:8px 0 6px}
+.top .lead{color:var(--soft-ink);font-size:var(--t4)}
+/* night.html: title + lead sit on the paper, parted from the list by a dashed rule; the replay list is one white card */
+body>header.top:has(+main.dev-only){margin-bottom:16px;padding:0 0 14px;border-bottom:2px dashed var(--rule)}
+main.dev-only{padding:16px;border-radius:var(--r);background:var(--panel);border:1.5px solid var(--rule)}
+main.dev-only #status,main.dev-only #delayed{width:auto;margin:0 0 8px;font-size:var(--t5);color:var(--soft-ink)}
+main.dev-only .status:empty{display:none}
+main.dev-only #games{list-style:none;padding:0;margin:8px 0 0;font:700 var(--t4)/1.4 var(--sans);color:var(--ink)}
+main.dev-only #games li{padding:12px 0;border-top:2px dashed var(--rule)}
+main.dev-only #games li:first-child{border-top:0}
+#again{min-height:44px}#again[hidden]{display:none}
+/* guide.html: each team on a white card (team colour stays on the top edge only), chips from the site look */
+#teams>.team,#staff,#box{padding:16px;border-radius:var(--r);background:var(--panel);border:1.5px solid var(--rule);border-top:4px solid var(--tc,var(--rule))}
+#teams>.team{margin-top:14px}
+#staff,#box{margin-top:14px}
+#staff[hidden],#box[hidden]{display:none}
+#nav a,.sortbar button{min-height:44px;border-color:var(--rule);background:var(--panel)}

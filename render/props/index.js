@@ -37,7 +37,7 @@ export const SLOTS=[
 export const oldOf=(scene,n)=>{const a=[],p='old:'+n;scene.traverse(o=>{if(o.name===p||o.name.startsWith(p+':'))a.push(o)});return a};
 
 /* ctx from game.js: {scene, tier: () => current quality tier, max: () => true while the `max` tier is on, dugout: team -> [x, z],
-   park: () => {pad, trim} of the home park}; withCtx adds old(name) = oldOf(scene, name). */
+   park: () => {pad, trim} of the home park, wasPaint: true with `?off=claytone` (#1630: mound / bullpen clays as picked)}; withCtx adds old(name) = oldOf(scene, name). */
 export const withCtx=ctx=>ctx.old?ctx:Object.assign(ctx,{old:n=>oldOf(ctx.scene,n)});
 
 /* every descriptor of every slot, in slot order; a slot whose file does not load is skipped (with a warning) */

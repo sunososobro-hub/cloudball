@@ -16,7 +16,24 @@
  * With the inner mirror, get the world release point from f.handWorld(1), not the old pitchTipAt +x formula.
  */
 import * as THREE from 'three/webgpu';
-import { ROSTERS } from '../league/players.js';   /* #207: ages pick who gets the old skin map */
+import { ROSTERS } from '../league/players.js';
+/* #1421 part 16: cloth fold bump on the kit jersey and pants (?off=folds); loaded beside this module, a figure made before it lands has no folds */
+/* #1421 part 17: belt loops (render/belt_loops.js, pure layout); ?off=beltloops or setBeltLoops(false) = plain belt as before */
+let LOOPS = null, beltLoopsOn = true; import('./belt_loops.js').then(M => { LOOPS = M }).catch(err => console.warn('belt loops off', err));
+export function setBeltLoops(on) { beltLoopsOn = !!on }
+/* #1678 part 3: six-panel cap crown (render/cap_panels.js); ?off=cappanels or setCapPanels(false) = the smooth dome as before. Set before players are built. */
+let CAPP = null, capPanelsOn = true; import('./cap_panels.js').then(M => { CAPP = M; capGeoCache.clear() }).catch(err => console.warn('cap panels off', err));
+export function setCapPanels(on) { capPanelsOn = !!on; capGeoCache.clear() }
+/* #1516: a skinned body is frustum culled against a sphere that follows its root + pelvis bones (FIG_CULL_R covers a dive or a raised
+   bat hand); before, every body drew every pass even off screen (11 material groups = 11 draws each). ?off=figcull or setFigCull(false) = before */
+const FIG_CULL_R = 1.6; let figCullOn = true;
+export function setFigCull(on) { figCullOn = !!on }
+function cullBody(mesh, bones) {
+  if (!figCullOn || !THREE.Sphere) return; const bs = new THREE.Sphere(new THREE.Vector3(), FIG_CULL_R);
+  Object.defineProperty(mesh, 'boundingSphere', { configurable: true, get() { bs.center.copy(bones[0].position).add(bones[1].position); return bs }, set() {} });
+  mesh.frustumCulled = true;
+}
+let FOLDS = null; import('./folds_tsl.js').then(M => { FOLDS = M }).catch(err => console.warn('cloth folds off', err));   /* #207: ages pick who gets the old skin map */
 
 /* ---------- Dimensions (unscaled body coordinates, aligned with the old block figure) ---------- */
 export const REF_H = 1.86;               /* Top-of-head height when unscaled; a player of height h is scaled by h/REF_H */
@@ -203,7 +220,7 @@ const asMat = (v, rough) => v && v.isMaterial ? v : stdMat(v, rough);
 /* ---------- Uniforms (#204): one shared kit per side, recoloured when the side changes team or home/road ----------
  * Home: white jersey and pants, team colour on trim (sleeve hems, collar, placket piping), cap, socks, belt.
  * Road: jersey in the team colour, grey pants, trim in the team's second colour, cap and socks in the team colour. */
-export const KIT_WHITE = 0xf4f3ee, KIT_ROAD_PANTS = 0xa9acb3, KIT_BELT_ROAD = 0x1c1d22;
+export const KIT_WHITE = 0xf4f3ee, KIT_ROAD_JERSEY = 0xe2e5ea, KIT_ROAD_PANTS = 0xcdd0d6, KIT_BELT_ROAD = 0x1c1d22;
 export const KIT_HELMET_ROUGH = .3, KIT_GEAR_ROUGH = .45;
 /* #204 item 3: luminance contrast (WCAG ratio) decides what may sit on what. Piping below KIT_TRIM_MIN on its jersey falls back to the next colour,
  * letters (numbers, back name) below KIT_INK_MIN likewise; the letter outline is whichever kit colour stands out most from the letter fill */
@@ -215,9 +232,9 @@ const best = (on, cs) => cs.reduce((a, c) => contrast(c, on) > contrast(a, on) ?
 const firstOk = (on, cs, min) => cs.find(c => contrast(c, on) >= min) ?? best(on, cs);
 /* kitInk(team, home): jersey, trim, letter fill and outline for one side (pure; the studio prints it) */
 export function kitInk(team, home) {
-  const tc = team.color, t2 = team.color2 ?? tc, jersey = home ? KIT_WHITE : tc;
-  const trim = firstOk(jersey, home ? [tc, t2] : [t2, KIT_WHITE], KIT_TRIM_MIN);
-  const fill = firstOk(jersey, home ? [tc, t2, KIT_INK_DARK] : [KIT_WHITE, t2, KIT_INK_DARK], KIT_INK_MIN);
+  const tc = team.color, t2 = team.color2 ?? tc, jersey = home ? KIT_WHITE : KIT_ROAD_JERSEY;   /* #1599: both sides wear a light uniform (a dark team-colour jersey read as a black silhouette at phone size); the team colour stays on trim, cap, socks, belt, letters */
+  const trim = firstOk(jersey, [tc, t2], KIT_TRIM_MIN);
+  const fill = firstOk(jersey, [tc, t2, KIT_INK_DARK], KIT_INK_MIN);
   const stroke = best(fill, [KIT_WHITE, tc, t2, KIT_INK_DARK].filter(c => c !== fill && c !== jersey));
   return { jersey, trim, fill, stroke, key: fill.toString(16) + '/' + stroke.toString(16) };
 }
@@ -230,11 +247,28 @@ export function makeKit(jersey) {
 /* Team marks (#204 item 2): logo decal material per team (assets/logos/<id>_128.webp), family name above the back number */
 let LOGO_BASE = './assets/';
 const logoMats = new Map(), nameMats = new Map();
-const decalMat = map => new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: .4, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+/* #1457 d: the logo files keep near-black RGB under their transparent pixels, so the mip chain darkened the mark and a hard alphaTest .4 on the
+ * smeared low-mip alpha drew it as a solid dark rectangle with noisy edges at phone size. Fix: bleed the logo's own mean colour into the clear
+ * pixels (low mips then average toward the mark's colour) and blend the soft alpha instead of cutting it; DECAL_ALPHA_CUT only drops empty texels. */
+export const DECAL_ALPHA_CUT = .04;
+export function bleedLogo(px) {   /* px: RGBA bytes (straight alpha), changed in place: every texel with alpha 0 takes the alpha-weighted mean RGB */
+  let r = 0, g = 0, b = 0, w = 0;
+  for (let i = 0; i < px.length; i += 4) { const a = px[i + 3]; r += px[i] * a; g += px[i + 1] * a; b += px[i + 2] * a; w += a }
+  if (!w) return px; r = Math.round(r / w); g = Math.round(g / w); b = Math.round(b / w);
+  for (let i = 0; i < px.length; i += 4) if (!px[i + 3]) { px[i] = r; px[i + 1] = g; px[i + 2] = b }
+  return px;
+}
+function bledImage(im) {
+  try {
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height); bleedLogo(d.data); g.putImageData(d, 0, 0); return c;
+  } catch { return im }   /* no 2D canvas or a tainted image: keep the file as it is */
+}
+const decalMat = map => new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: DECAL_ALPHA_CUT, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 function logoMat(id) {
   let m = logoMats.get(id); if (m) return m;
-  const t = new THREE.TextureLoader().load(LOGO_BASE + 'logos/' + id + '_128.webp', () => { m.visible = true }); t.colorSpace = THREE.SRGBColorSpace;
-  m = decalMat(t); m.visible = false; logoMats.set(id, m); return m;   /* Hidden until the image is in (no black square) */
+  const t = new THREE.TextureLoader().load(LOGO_BASE + 'logos/' + id + '_128.webp', tx => { tx.image = bledImage(tx.image); tx.needsUpdate = true; m.visible = true });
+  t.colorSpace = THREE.SRGBColorSpace; m = decalMat(t); m.visible = false; logoMats.set(id, m); return m;   /* Hidden until the image is in (no black square) */
 }
 export const NAME_PX = [256, 64], NAME_FONT_PX = 56, NAME_STROKE_PX = 8;
 function nameMat(nm, ink) {
@@ -293,12 +327,15 @@ function makeHelmet(mat) {
   const flap = new THREE.Mesh(new THREE.SphereGeometry(.05, 10, 8), mat); flap.scale.set(.5, 1, 1); flap.position.set(.11, .07, -.005);   /* A right-handed batter's ear flap faces the pitcher (local +x) */
   g.add(shell, brim, flap); return g;
 }
+let GLOVE_LEATHER = null;
 function makeGlove(leather) {
   const g = new THREE.Group();
-  const pad = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), leather); pad.scale.set(.038, .115, .085); pad.position.set(0, -.07, .02);
-  const thumb = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), leather); thumb.scale.set(.03, .06, .03); thumb.position.set(.012, -.03, .09); thumb.rotation.x = -.5;
+  /* #1465 D1(b): pad and thumb share the leather, so they are one baked geometry (one draw per pass); the web keeps its own colour */
+  GLOVE_LEATHER = GLOVE_LEATHER || (() => { const o = new THREE.Object3D(), bake = (geo, s, p, rx = 0) => { o.scale.set(...s); o.position.set(...p); o.rotation.set(rx, 0, 0); o.updateMatrix(); return geo.applyMatrix4(o.matrix) };
+    return mergeIndexed([bake(new THREE.SphereGeometry(1, 14, 10), [.038, .115, .085], [0, -.07, .02]), bake(new THREE.SphereGeometry(1, 10, 8), [.03, .06, .03], [.012, -.03, .09], -.5)]) })();
+  const pad = new THREE.Mesh(GLOVE_LEATHER, leather);
   const web = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), stdMat(0x5a3a1c, .7)); web.scale.set(.02, .05, .045); web.position.set(.025, -.14, .07);
-  g.add(pad, thumb, web); return g;
+  g.add(pad, web); return g;
 }
 export function makeBat(color = 0xc9a06a) {
   /* Handle at the origin, growing along +y (same as the bat inside the old batPivot) */
@@ -354,7 +391,7 @@ export function makePlayer(opts = {}) {
   mir.add(bones[B.root]);
 
   const mesh = new THREE.SkinnedMesh(bodyGeometry(bd), [jersey, pants, skin, dark, sock, hair]);
-  mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh);
+  mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh); cullBody(mesh, bones);
   g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
 
   /* Attachment points */
@@ -445,26 +482,155 @@ const CAP_TOP_TAPER = .01;               /* Maximum shrink per layer going up */
 const BRIM_LEN = .07, BRIM_SPAN = 1.02, BRIM_DROP = .26, BRIM_CURVE = .045, BRIM_TH = .006;  /* Visor length, spread angle (rad), downward tilt, side droop, thickness */
 const HELMET_GAP = .02, HELMET_BRIM = .04, HELMET_EAR_DROP = .075;
 const REAL_SH_REACH = .14;               /* Maximum shoulder push toward the target when the hand cannot reach (the far hand on a two-handed bat grip) */
-const CAP_SEG = 40;                      /* Cap shell segments around (segment 0 = straight ahead) */
-const R_SLOTS = ['jersey', 'pants', 'skin', 'dark', 'sock', 'hair', 'eyeWhite', 'iris', 'trim', 'belt'];
+const CAP_SEG = 48;                      /* Cap shell segments around (segment 0 = straight ahead; a multiple of 6 so every panel seam is a vertex column) */
+const R_SLOTS = ['jersey', 'pants', 'skin', 'dark', 'sock', 'hair', 'eyeWhite', 'iris', 'trim', 'belt', 'sole'];
+/* #1421 part 10 (B, cleats): the shoe's bottom band (dark triangles whose centre is below CLEAT.soleY, about the outsole and spike plate) is its own
+ * slot in a light rubber colour, so from the broadcast shot the shoe reads as a cleat with a pale sole, not a black lump. One shared material;
+ * setCleats(false) paints it like the shoe upper again (dev switch ?off=cleat in play.html and players_test.html). */
+export const CLEAT = { soleY: .022, color: 0xe6e4de, rough: .55, offColor: 0x1a1a1e, offRough: .5 };
+let soleMat = null;
+const soleMaterial = () => soleMat || (soleMat = stdMat(CLEAT.color, CLEAT.rough));
+export function setCleats(on) { const m = soleMaterial(); m.color.setHex(on ? CLEAT.color : CLEAT.offColor); m.roughness = on ? CLEAT.rough : CLEAT.offRough; return m }
 /* Trim and belt are cut out of the pack's jersey and dark groups at load (no new asset): jersey triangles touching skin
  * (sleeve hems, collar) or on the front centre line (placket piping); dark triangles above the knees (the belt, not the shoes) */
 const TRIM_SKIN_GAP = .018, TRIM_PIPE_W = .016, BELT_MIN_Y = .5;
-function cutKitGroups(H, P0, IX) {
+export function cutKitGroups(H, P0, IX) {
   const g = Object.fromEntries(H.groups.map(([s, c, n]) => [n, [s, c]])), cell = TRIM_SKIN_GAP, hash = new Map();
   const key = (x, y, z) => x + ',' + y + ',' + z, at = (i, k) => P0[i * 3 + k];
   const [ss, sc] = g.skin; for (let k = ss; k < ss + sc; k++) { const i = IX[k], q = [0, 1, 2].map(d => Math.floor(at(i, d) / cell)), h = key(...q); if (!hash.has(h)) hash.set(h, []); hash.get(h).push(i) }
   const nearSkin = i => { const q = [0, 1, 2].map(d => Math.floor(at(i, d) / cell));
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) for (const j of hash.get(key(q[0] + a, q[1] + b, q[2] + c)) || [])
       if (Math.hypot(at(i, 0) - at(j, 0), at(i, 1) - at(j, 1), at(i, 2) - at(j, 2)) < TRIM_SKIN_GAP) return true; return false };
-  const split = (name, pick) => { const [s, c] = g[name], keep = [], cut = [];
+  const split = (name, pick, range = g[name]) => { const [s, c] = range, keep = [], cut = [];
     for (let k = s; k < s + c; k += 3) { const t = [IX[k], IX[k + 1], IX[k + 2]]; (pick(t) ? cut : keep).push(...t) }
     IX.set(keep, s); IX.set(cut, s + keep.length); return [[s, keep.length, name], [s + keep.length, cut.length]] };
   const cen = (t, d) => (at(t[0], d) + at(t[1], d) + at(t[2], d)) / 3;
   const [jk, jc] = split('jersey', t => t.some(nearSkin) || (Math.abs(cen(t, 0)) < TRIM_PIPE_W && cen(t, 2) > 0 && cen(t, 1) < 1.5));
   const [dk, dc] = split('dark', t => cen(t, 1) > BELT_MIN_Y);
-  return H.groups.flatMap(gr => gr[2] === 'jersey' ? [jk, [...jc, 'trim']] : gr[2] === 'dark' ? [dk, [...dc, 'belt']] : [gr]).filter(gr => gr[1] > 0);
+  const [uk, uc] = split('dark', t => cen(t, 1) < CLEAT.soleY, dk);   /* the shoes left after the belt cut: outsole band -> 'sole' */
+  return H.groups.flatMap(gr => gr[2] === 'jersey' ? [jk, [...jc, 'trim']] : gr[2] === 'dark' ? [uk, [...uc, 'sole'], [...dc, 'belt']] : [gr]).filter(gr => gr[1] > 0);
 }
+/* #1465 D1(b): trim and socks are the same fabric (makeKit clones of the jersey, only the colour differs), so they draw as one group with one
+ * material that picks the colour per vertex (attribute KIT_SLOT_ATTR channel 0: 1 on sock vertices). joinSlots moves range b right behind range a in IX
+ * (same triangles, other order) so one group can cover both; the two slots share no vertex, so the pick is exact. ?off=trimsock = two draws. */
+export const KIT_SLOT_ATTR = 'kitSlot';
+let trimSockOn = true;
+export function setTrimSock(on) { trimSockOn = !!on }
+export function joinSlots(groups, IX, a, b) {
+  const ia = groups.findIndex(g => g[2] === a), ib = groups.findIndex(g => g[2] === b); if (ia < 0 || ib < 0) return groups;
+  const order = groups.filter((g, i) => i !== ib); order.splice(order.indexOf(groups[ia]) + 1, 0, groups[ib]);
+  const src = IX.slice(), out = []; let at = groups.reduce((m, g) => Math.min(m, g[0]), Infinity);
+  for (const [s, c, n] of order) { IX.set(src.subarray(s, s + c), at); out.push([at, c, n]); at += c }
+  return out;
+}
+export function kitSlotOf(groups, IX, nv, b = 'sock') {   /* Float32 per vertex: 1 on the vertices of slot b (or of every slot in the array b) */
+  const bs = [].concat(b), out = new Float32Array(nv); for (const [s, c, n] of groups) if (bs.includes(n)) for (let k = s; k < s + c; k++) out[IX[k]] = 1; return out;
+}
+/* #1465 D1(b) step 2: two more pairs draw as one group per body the same way: shoe upper + belt (both untextured, roughness .5; belt = kit colour)
+ * and eye white + iris (two separate spheres). Each pair shares no vertex on the shipped pack (tests/slotpair.check.mjs). Slots of different pairs
+ * do share vertices (shoe upper / sock), so KIT_SLOT_ATTR is a vec3 with one channel per pair: channel k = 1 on the vertices of pair k's b slot.
+ * ?off=slotpair = shoe/belt and eyes as separate draws again. */
+/* #1465 D1(b) step 3: jersey + pants (same fabric clone, no shared vertex) as a fourth pair, channel 3; the cloth-fold bump picks the jersey or
+ * the pants bands per pixel by the same channel (folds_tsl.js kind 'jersey+pants'). ?off=jerseypants = two draws again. */
+export const SLOT_PAIRS = [['trim', 'sock'], ['dark', 'belt'], ['eyeWhite', 'iris'], ['jersey', 'pants']];
+export const SLOT_CH = SLOT_PAIRS.length;   /* KIT_SLOT_ATTR item size (vec4) */
+export function slotMarks(groups, IX, nv) {   /* Float32 nv x SLOT_CH: channel k = kitSlotOf(..., SLOT_PAIRS[k][1]) */
+  const out = new Float32Array(nv * SLOT_CH); SLOT_PAIRS.forEach(([, b], k) => { const m = kitSlotOf(groups, IX, nv, b); for (let v = 0; v < nv; v++) out[v * SLOT_CH + k] = m[v] }); return out;
+}
+const slotSel = k => THREE.TSL.step(.5, THREE.TSL.attribute(KIT_SLOT_ATTR, 'vec4')['xyzw'[k]]);
+let slotPairOn = true, jerseyPantsOn = true;
+export function setSlotPairs(on) { slotPairOn = !!on }
+export function setJerseyPants(on) { jerseyPantsOn = !!on }
+/* #1465 D1(b) step 4: the outsole joins the shoe upper + belt draw. Sole and upper share vertices (the sole is cut by triangle centre), so no
+ * per-vertex mark can split them; the joined material picks the sole per pixel by bind-pose height instead (positionGeometry.y < CLEAT.soleY,
+ * the same line cutKitGroups cuts at). The belt sits far above that line. joinSlots puts the sole range right behind the belt. ?off=solejoin = own draw. */
+export const SOLE_JOIN = ['belt', 'sole'];
+let soleJoinOn = true;
+export function setSoleJoin(on) { soleJoinOn = !!on }
+/* #1465 D1(b) step 5: hair joins the plain skin draw. Hair and skin share hairline vertices on the shipped pack (56), so no per-vertex mark could
+ * split them; the plain pack gives the hair triangles their own copies of those vertices (splitShared: same position, weights, morphs, cloth fold
+ * and face colour; splitNormals sums the normal over both sides as for one vertex), moves the hair range right behind skin, and marks the hair
+ * vertices in KIT_SLOT_ATTR channel HAIR_CH (the eye channel: eye spheres share no vertex with skin or hair). One material then picks the hair
+ * colour and roughness per vertex. The max (UV) pack keeps its own skin lighting and two draws. ?off=skinhair = two draws again. */
+export const SKIN_HAIR = ['skin', 'hair'], HAIR_CH = 2;
+let skinHairOn = true;
+export function setSkinHair(on) { skinHairOn = !!on }
+/* splitShared(groups, IX, n): every vertex of slot `move` that slot `keep` also uses gets a copy n + e (orig[e] = the vertex), and move's
+ * triangles point at the copies (IX edited in place). Returns { orig: Uint32Array, n: new vertex count } */
+export function splitShared(groups, IX, n, keep = SKIN_HAIR[0], move = SKIN_HAIR[1]) {
+  const gk = groups.find(g => g[2] === keep), gm = groups.find(g => g[2] === move), orig = [], copyOf = new Map(), ink = new Set();
+  if (!gk || !gm) return { orig: new Uint32Array(0), n };
+  for (let k = gk[0]; k < gk[0] + gk[1]; k++) ink.add(IX[k]);
+  for (let k = gm[0]; k < gm[0] + gm[1]; k++) { const v = IX[k]; if (!ink.has(v)) continue; let c = copyOf.get(v); if (c === undefined) { c = n + orig.length; copyOf.set(v, c); orig.push(v) } IX[k] = c }
+  return { orig: Uint32Array.from(orig), n: n + orig.length };
+}
+/* growCopies(a, k, orig, n): a (k values per vertex, n vertices) with the copies' values appended */
+export function growCopies(a, k, orig, n) {
+  const b = new a.constructor((n + orig.length) * k); b.set(a.subarray(0, n * k));
+  for (let e = 0; e < orig.length; e++) for (let d = 0; d < k; d++) b[(n + e) * k + d] = a[orig[e] * k + d];
+  return b;
+}
+/* splitTris(IX, orig, n): per copy e, the first index of every triangle that uses orig[e] or its copy n + e */
+export function splitTris(IX, orig, n) {
+  const at = new Map(), out = Array.from(orig, () => []); orig.forEach((v, e) => { at.set(v, e); at.set(n + e, e) });
+  for (let t = 0; t + 2 < IX.length; t += 3) { const seen = new Set(); for (let d = 0; d < 3; d++) { const e = at.get(IX[t + d]); if (e !== undefined && !seen.has(e)) { seen.add(e); out[e].push(t) } } }
+  return out;
+}
+/* splitNormals(Nm, P, IX, hs): the normal of each vertex and its copy = the normalized sum of (C - B) x (A - B) over the triangles of both,
+ * the same sum three's computeVertexNormals makes for one unsplit vertex, so the hairline shades as before */
+export function splitNormals(Nm, P, IX, hs) {
+  hs.orig.forEach((v, e) => { let x = 0, y = 0, z = 0;
+    for (const t of hs.tris[e]) { const a = IX[t] * 3, b = IX[t + 1] * 3, c = IX[t + 2] * 3;
+      const cx = P[c] - P[b], cy = P[c + 1] - P[b + 1], cz = P[c + 2] - P[b + 2], ax = P[a] - P[b], ay = P[a + 1] - P[b + 1], az = P[a + 2] - P[b + 2];
+      x += cy * az - cz * ay; y += cz * ax - cx * az; z += cx * ay - cy * ax }
+    const l = Math.hypot(x, y, z) || 1; for (const j of [v, hs.n0 + e]) { Nm[j * 3] = x / l; Nm[j * 3 + 1] = y / l; Nm[j * 3 + 2] = z / l } });
+}
+/* hairMarks(M, groups, IX): KIT_SLOT_ATTR channel HAIR_CH = 1 on every vertex of the hair slot (M from slotMarks; only after splitShared) */
+export function hairMarks(M, groups, IX) {
+  for (const [s, c, n] of groups) if (n === SKIN_HAIR[1]) for (let k = s; k < s + c; k++) M[IX[k] * SLOT_CH + HAIR_CH] = 1;
+  return M;
+}
+const pairOn = a => a === 'trim' ? trimSockOn : a === 'jersey' ? jerseyPantsOn : a === 'sole' ? soleJoinOn : a === 'skin' ? skinHairOn : slotPairOn;
+/* bodyGroups(groups, on): [start, count, slot] draw groups; a paired slot a covers b's range (right behind it) and b gets no group;
+ * with on('sole') and on('dark') the dark group also covers the sole range when it starts right where the dark + belt range ends;
+ * with on('skin') the skin group also covers the hair range when hair starts right where skin ends (the split plain pack only) */
+export function bodyGroups(groups, on = pairOn) {
+  const partner = new Map(SLOT_PAIRS.filter(([a]) => on(a)).map(([a, b]) => [a, b])), skip = new Set(partner.values()), out = [];
+  for (const [start, count, name] of groups) { if (skip.has(name)) continue; const b = partner.get(name), gb = b && groups.find(g => g[2] === b);
+    out.push([start, count + (gb ? gb[1] : 0), name]) }
+  const gs = groups.find(g => g[2] === 'sole'), od = out.find(g => g[2] === 'dark');
+  if (on('sole') && on('dark') && gs && od && od[0] + od[1] === gs[0] && groups.some(g => g[2] === 'belt' && g[0] + g[1] === gs[0])) { od[1] += gs[1]; out.splice(out.findIndex(g => g[2] === 'sole'), 1) }
+  const ok = out.find(g => g[2] === SKIN_HAIR[0]), oh = out.find(g => g[2] === SKIN_HAIR[1]);
+  if (on('skin') && ok && oh && ok[0] + ok[1] === oh[0]) { ok[1] += oh[1]; out.splice(out.indexOf(oh), 1) }
+  return out;
+}
+const soleCache = new WeakMap();
+/* soleJoin(m): m's look above CLEAT.soleY (bind pose), the shared sole material's below; follows setCleats. Off or no node materials -> m */
+function soleJoin(m) {
+  if (!soleJoinOn || !slotPairOn || !THREE.MeshStandardNodeMaterial || !THREE.TSL) return m;
+  let j = soleCache.get(m); if (j) return j;
+  const T = THREE.TSL, so = soleMaterial(), isSole = T.step(T.positionGeometry.y, T.float(CLEAT.soleY));
+  j = new THREE.MeshStandardNodeMaterial({ roughness: m.roughness, metalness: m.metalness, normalMap: m.normalMap, vertexColors: true });
+  if (m.normalScale) j.normalScale.copy(m.normalScale);
+  j.colorNode = T.mix(m.colorNode || T.reference('color', 'color', m), T.reference('color', 'color', so), isSole);
+  j.roughnessNode = T.mix(m.roughnessNode || T.reference('roughness', 'float', m), T.reference('roughness', 'float', so), isSole);
+  j.name = (m.name || 'dark') + '+sole'; soleCache.set(m, j); return j;
+}
+const pairCache = new WeakMap();
+/* pairMat(a, b): one material drawing slot a (attribute 0) in a's colour and slot b (attribute 1) in b's; a === b or the switch off -> a */
+function pairMat(a, b, on = trimSockOn, k = 0) {
+  if (!on || a === b || !THREE.MeshStandardNodeMaterial || !THREE.TSL) return a;
+  let byB = pairCache.get(a); if (!byB) pairCache.set(a, byB = new WeakMap()); let m = byB.get(b); if (m) return m;
+  const T = THREE.TSL, sel = slotSel(k);
+  m = new THREE.MeshStandardNodeMaterial({ roughness: a.roughness, metalness: a.metalness, normalMap: a.normalMap, roughnessMap: a.roughnessMap, vertexColors: true });
+  if (a.normalScale) m.normalScale.copy(a.normalScale);
+  m.colorNode = T.mix(T.reference('color', 'color', a), T.reference('color', 'color', b), sel);   /* follows setKit / paintKit recolours */
+  if (!a.roughnessMap && !b.roughnessMap && a.roughness !== b.roughness) m.roughnessNode = T.mix(T.reference('roughness', 'float', a), T.reference('roughness', 'float', b), sel);
+  m.name = (a.name || 'a') + '+' + (b.name || 'b'); m.userData.pair = [a, b, k]; byB.set(b, m); return m;
+}
+/* #1674: the two materials a joined (pairMat) material draws and the 0 / 1 node that picks b, or null for a plain material. The crowd bake
+ * (park_looks/crowd_cards.js) builds its shirt mask through it: since #1465 part 15 the torso's material is jersey+pants, not the jersey itself. */
+export function pairParts(m) { const p = m && m.userData && m.userData.pair; return p ? { a: p[0], b: p[1], sel: slotSel(p[2]) } : null }
 /* ---------- Skin (#207): the real CC0 skin maps (MakeHuman community Skins 02, assets/SOURCES.md), roughness that varies over the face,
  * pores that fade with distance, wrapped diffuse and a warm glow through thin parts (ears, nostrils, fingers).
  * The maps are the full skin colour (not multipliers): a player's tone only shifts his map a little (SKIN.shift of tone / map average `ref`,
@@ -542,7 +708,9 @@ function eyeMat(kind, phase = 0) {
     const white = T.mix(col(EYE.white), col(EYE.corner), T.smoothstep(.55, .95, n.x.abs()).mul(EYE.cornerK));
     const body = T.mix(col(EYE.irisOut), col(EYE.irisIn), T.smoothstep(EYE.ring, EYE.pupilR, c)), rim = T.smoothstep(EYE.rim, EYE.rimEnd, c).mul(.75).add(.25);
     const iris = T.mix(body.mul(rim), col(EYE.pupil), T.smoothstep(EYE.pupilR - .015, EYE.pupilR + .015, c));
-    eyeMats[ph] = { white: mk(white, EYE.whiteRough), iris: mk(iris, EYE.irisRough) };
+    const pair = mk(T.mix(white, iris, slotSel(2)), EYE.whiteRough);   /* #1465 D1(b): white + iris in one draw (SLOT_PAIRS[2]: iris vertices = 1) */
+    pair.roughnessNode = T.mix(T.float(EYE.whiteRough), T.float(EYE.irisRough), slotSel(2));
+    eyeMats[ph] = { white: mk(white, EYE.whiteRough), iris: mk(iris, EYE.irisRough), pair };
   }
   return eyeMats[ph][kind];
 }
@@ -588,7 +756,7 @@ function skinAttrs(P0, n, DG, J) {
 }
 /* players.b64.txt (base64 of players.bin): shared topology/skeleton/weights + normal positions + slim/power/heavy offsets (made by tools/pack_players.py, replaces 4 gltf files).
  * Builds can be blended: pass a string like 'slim', or weights like {slim:.3,power:.5} (relative to normal). */
-let PACK = null;
+let PACK = null, CLOTH_H = null, CLOTH_M = null, KAO_H = null, KAO_M = null;
 export async function loadPlayerAssets(base = './assets/') {
   LOGO_BASE = base;
   /* Hosting only accepts common extensions, so the binary is stored as base64 text (.b64.txt, about 800 KB) */
@@ -605,6 +773,12 @@ export async function loadPlayerAssets(base = './assets/') {
   let SI = new Uint16Array(JI), SW = new Float32Array(n * 4), Wq = WQ, Dk = Dl, UVJ = null; for (let i = 0; i < n * 4; i++) SW[i] = WQ[i] / 255;
   const names = Object.keys(B);
   if (H.v !== PACK_VERSION || H.bones.join() !== names.join() || H.parent.join() !== B_PARENT.join()) throw new Error('players.bin: rig does not match players.js');
+  /* #1421 part 25: the cloth sim's fold heights (optional file; missing or stale = zeros, the analytic folds stay) */
+  CLOTH_M = await import('./cloth_folds.js').catch(() => null);
+  CLOTH_H = CLOTH_M && CLOTH_M.decodeClothFolds(await fetch(base + 'cloth_folds.b64.txt').then(r => r.ok ? r.text() : '').catch(() => ''), n);
+  /* #1678 part 1: the uniform's baked occlusion (optional file; missing or stale = zeros = today's light) */
+  KAO_M = await import('./kit_ao.js').catch(() => null);
+  KAO_H = KAO_M && !KAO_M.KITAO_OFF ? KAO_M.decodeKitAO(await fetch(base + 'kit_ao.b64.txt').then(r => r.ok ? r.text() : '').catch(() => ''), n) : null;
   RAW = { H, P0, SI, SW, WQ, D: Dl, IX, base };
   makePack(H, P0, Dk, SI, SW, Wq, IX, UVJ);
   if (!skinWatch) skinWatch = setInterval(skinTick, SKIN_POLL_MS);
@@ -612,10 +786,18 @@ export async function loadPlayerAssets(base = './assets/') {
 }
 /* The pack the bodies are built from: without UVs (UVJ null), or grown by joinSkinUV */
 function makePack(H, P0, Dk, SI, SW, Wq, IX, UVJ) {
+  IX = IX.slice();   /* #1465: cut + joinSlots reorder across slot ranges; the caller's IX (RAW, re-cut by skinUpgrade) keeps the pack order */
+  let groups = joinSlots(SLOT_PAIRS.reduce((g, [a, b]) => joinSlots(g, IX, a, b), cutKitGroups(H, P0, IX)), IX, ...SOLE_JOIN), hs = null;
+  if (!UVJ) {   /* #1465 D1(b) step 5: the plain pack splits the hairline so hair can join the skin draw */
+    groups = joinSlots(groups, IX, ...SKIN_HAIR); const n0 = H.n, sp = splitShared(groups, IX, n0);
+    if (sp.orig.length) { const o = sp.orig, D2 = {}; hs = { orig: o, n0, tris: splitTris(IX, o, n0) };
+      P0 = growCopies(P0, 3, o, n0); for (const k in Dk) D2[k] = growCopies(Dk[k], 3, o, n0); Dk = D2;
+      SI = growCopies(SI, 4, o, n0); SW = growCopies(SW, 4, o, n0); Wq = growCopies(Wq, 4, o, n0); H = { ...H, n: sp.n } }
+  }
   /* Face and head code reads the old 16-bone split: DG = old bone (group) of the dominant slot, DW = that group's total weight */
   const N = H.n, DG = new Uint8Array(N), DW = new Float32Array(N);
   for (let i = 0; i < N; i++) { const g = H.group[SI[i * 4]]; let w = 0; for (let k = 0; k < 4; k++) if (H.group[SI[i * 4 + k]] === g) w += Wq[i * 4 + k]; DG[i] = g; DW[i] = w / 255 }
-  PACK = { H, P0, D: Dk, SI, SW, DG, DW, IX, geos: new Map(), groups: cutKitGroups(H, P0, IX),
+  PACK = { H, P0, D: Dk, SI, SW, DG, DW, IX, geos: new Map(), groups, hs,
     uv: UVJ && UVJ.uv, seam: UVJ && UVJ.seam, n0: UVJ ? UVJ.n0 : N, sk: UVJ && skinAttrs(P0, N, DG, H.joints) };
   for (const k of H.kinds) ASSETS.set(k, realAsset(k));
 }
@@ -645,12 +827,14 @@ export const TONE_STEPS = [1.22, 1.11, 1, .88, .76], TONE_MID = 2;
 /* #541: skin colour off max. The skin maps load on max only, so every player had one plain colour. A plain material is the base colour times his map's
    factor (light / dark / old) times his tone step, cached per base material (the game shares one skin material, so it is never edited in place). */
 export const PLAIN_MAP_K = { light: 1, dark: .62, old: .94 };
+/* #541 part 6: off max nothing but this factor tells two bodies apart (face paint and the cap shade the face, the neck and chest in the shirt V show the bare factor), so the plain spread is wider than TONE_STEPS: lightest .. deepest, same order. */
+export const PLAIN_TONE_STEPS = [1.3, 1.12, .96, .78, .6];
 const PLAIN_TINTS = new WeakMap();
 function plainTint(base, key, step) {
   if (!base || !base.isMaterial) return base;
   let m = PLAIN_TINTS.get(base); if (!m) PLAIN_TINTS.set(base, m = new Map());
   const id = key + step; if (m.has(id)) return m.get(id);
-  const t = base.clone(), k = (PLAIN_MAP_K[key] ?? 1) * (TONE_STEPS[step] ?? 1); t.color.multiplyScalar(k); t.color.r = Math.min(1, t.color.r); t.color.g = Math.min(1, t.color.g); t.color.b = Math.min(1, t.color.b); m.set(id, t); return t;
+  const t = base.clone(), k = (PLAIN_MAP_K[key] ?? 1) * (PLAIN_TONE_STEPS[step] ?? 1); t.color.multiplyScalar(k); t.color.r = Math.min(1, t.color.r); t.color.g = Math.min(1, t.color.g); t.color.b = Math.min(1, t.color.b); m.set(id, t); return t;
 }
 export const toneStepOf = head => { let h = 2166136261 ^ ((((head | 0) >>> 0) % (HEAD_SHAPES.length * SKIN_KEYS.length * FACE_LOOKS * GEAR_SPAN)) >>> 0);   /* #559: the hair-style digit on top does not move the tone */ h = Math.imul(h ^ (h >>> 15), 2246822519); h = Math.imul(h ^ (h >>> 13), 3266489917); return ((h ^ (h >>> 16)) >>> 0) % TONE_STEPS.length };
 const skinKeyOf = head => SKIN_KEYS[Math.floor((head | 0) / HEAD_SHAPES.length) % SKIN_KEYS.length];
@@ -673,7 +857,7 @@ function realAsset(build, head = 0) {
   const look = PACK.uv ? faceLookOf(head) : 0, G = gearOf(head), eye = G.eye, hair = look ? G.hair : 0;   /* #207 step 2: facial hair and brows per player, only on the UV (max) pack */
   const roll = PACK.uv ? faceRollOf(head) : 0;   /* #585: per-id face roll, only on the UV (max) pack like the other face detail */
   head = (head | 0) % HEAD_SHAPES.length;
-  const key = buildKey(build) + (head ? '|h' + head : '') + (roll ? '|r' + roll : '') + (look ? '|f' + look + (hair ? 'c' + hair : '') : '') + (eye ? '|e' : ''); if (PACK.geos.has(key)) return PACK.geos.get(key);
+  const key = buildKey(build) + (trimSockOn ? '' : '|ts') + (slotPairOn ? '' : '|sp') + (jerseyPantsOn ? '' : '|jp') + (soleJoinOn ? '' : '|sj') + (skinHairOn ? '' : '|sh') + (head ? '|h' + head : '') + (roll ? '|r' + roll : '') + (look ? '|f' + look + (hair ? 'c' + hair : '') : '') + (eye ? '|e' : ''); if (PACK.geos.has(key)) return PACK.geos.get(key);
   const { H, P0, D: Dl, SI, SW, DG, DW, IX } = PACK, J = H.joints, n = H.n;
   const w = typeof build === 'string' ? (build === 'normal' ? {} : { [build]: 1 }) : build || {};
   const P = new Float32Array(P0);
@@ -683,13 +867,18 @@ function realAsset(build, head = 0) {
   geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
   /* Topology, weights and index are the same for every build/head: share the attribute objects so the GPU keeps one copy */
   PACK.att = PACK.att || { si: new THREE.Uint16BufferAttribute(SI, 4), sw: new THREE.BufferAttribute(SW, 4), ix: new THREE.BufferAttribute(IX, 1),
-    uv: PACK.uv && new THREE.BufferAttribute(PACK.uv, 2), sk: PACK.sk && new THREE.BufferAttribute(PACK.sk, 2) };
-  geo.setAttribute('skinIndex', PACK.att.si); geo.setAttribute('skinWeight', PACK.att.sw);
+    uv: PACK.uv && new THREE.BufferAttribute(PACK.uv, 2), sk: PACK.sk && new THREE.BufferAttribute(PACK.sk, 2),
+    cf: new THREE.BufferAttribute((CLOTH_H && PACK.hs ? growCopies(CLOTH_H, 1, PACK.hs.orig, PACK.hs.n0) : CLOTH_H && CLOTH_M.growClothFolds(CLOTH_H, PACK.seam, PACK.n0)) || new Float32Array(H.n), 1),
+    ko: new THREE.BufferAttribute((KAO_H && PACK.hs ? growCopies(KAO_H, 1, PACK.hs.orig, PACK.hs.n0) : KAO_H && CLOTH_M && CLOTH_M.growClothFolds(KAO_H, PACK.seam, PACK.n0)) || new Float32Array(H.n), 1) };   /* render/kit_ao.js KIT_AO_ATTR: copies take their source's value, like cf */
+  geo.setAttribute('skinIndex', PACK.att.si); geo.setAttribute('skinWeight', PACK.att.sw); geo.setAttribute('clothFold', PACK.att.cf); geo.setAttribute('kitOcc', PACK.att.ko);   /* render/cloth_folds.js CLOTH_FOLD_ATTR */
   if (PACK.att.uv) { geo.setAttribute('uv', PACK.att.uv); geo.setAttribute('skinAttr', PACK.att.sk) }
   geo.setIndex(PACK.att.ix);
-  geo.setAttribute('color', new THREE.BufferAttribute(faceColors(P, look, eye, hair, faceParamsOf(roll).eye), 4, true));
-  for (const [start, count, name] of PACK.groups) geo.addGroup(start, count, R_SLOTS.indexOf(name));
+  const FC = faceColors(P, look, eye, hair, faceParamsOf(roll).eye); if (PACK.hs) { const { orig, n0 } = PACK.hs; for (let e = 0; e < orig.length; e++) FC.copyWithin((n0 + e) * 4, orig[e] * 4, orig[e] * 4 + 4) }   /* hair copies keep the paint their vertex had */
+  geo.setAttribute('color', new THREE.BufferAttribute(FC, 4, true));
+  if (trimSockOn || slotPairOn || jerseyPantsOn || PACK.hs) { PACK.att.ks = PACK.att.ks || new THREE.BufferAttribute(PACK.hs ? hairMarks(slotMarks(PACK.groups, PACK.IX, P.length / 3), PACK.groups, PACK.IX) : slotMarks(PACK.groups, PACK.IX, P.length / 3), SLOT_CH); geo.setAttribute(KIT_SLOT_ATTR, PACK.att.ks) }
+  for (const [start, count, name] of bodyGroups(PACK.groups)) geo.addGroup(start, count, R_SLOTS.indexOf(name));
   geo.computeVertexNormals(); geo.computeBoundingSphere();
+  if (PACK.hs) splitNormals(geo.attributes.normal.array, P, IX, PACK.hs);
   if (PACK.seam) {   /* UV seam copies: one normal shared by a vertex and its copies, so the seam does not show in the light */
     const Nm = geo.attributes.normal.array, s = PACK.seam, n0 = PACK.n0, acc = new Float32Array(Nm.subarray(0, n0 * 3));
     for (let e = 0; e < s.length; e++) for (let k = 0; k < 3; k++) acc[s[e] * 3 + k] += Nm[(n0 + e) * 3 + k];
@@ -699,7 +888,7 @@ function realAsset(build, head = 0) {
   /* Head extent: width / depth / top measured above the ears; the cap is sized from this */
   const hb = { x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9, top: -1e9 }; let backZ = 1e9, logoZ = -1e9, fnumZ = -1e9;
   const eyeY = J.eyeL[1], pts = [];
-  for (let i = 0; i < n; i++) {
+  for (let i = 0, nOwn = PACK.hs ? PACK.hs.n0 : n; i < nOwn; i++) {   /* hairline copies left out: the cap fit sees each vertex once, as before */
     const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
     if (DG[i] === B.neck && DW[i] > .9 && y > eyeY - .01) {
       pts.push(x, y, z); hb.top = Math.max(hb.top, y);
@@ -711,7 +900,9 @@ function realAsset(build, head = 0) {
     if (Math.abs(y - NUM_FRONT.y) < .025 && Math.abs(Math.abs(x) - Math.abs(NUM_FRONT.x)) < .03) fnumZ = Math.max(fnumZ, z);
   }
   hb.pts = new Float32Array(pts);
-  const A = { key, geo, J, head: hb, backZ, logoZ, fnumZ }; PACK.geos.set(key, A); return A;
+  const bp = [], seen = new Set();   /* #1421 part 17: this build's belt band vertices, for the loops */
+  for (const [start, count, name] of PACK.groups) if (name === 'belt') for (let k = start; k < start + count; k++) { const v = PACK.IX[k]; if (!seen.has(v)) { seen.add(v); bp.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]) } }
+  const A = { key, geo, J, head: hb, backZ, logoZ, fnumZ, belt: new Float32Array(bp) }; PACK.geos.set(key, A); return A;
 }
 /* =====================================================================
  * Faces (#151, first PR): head shapes + painted face detail, all code-generated (0 bytes added).
@@ -852,10 +1043,18 @@ function faceHair(x, y, z, ax, eyeY, H) {
   const m = Math.min(1, Math.max(jaw * (H.jaw || 0), lip * (H.lip || 0), chin * (H.chin || 0)));
   return m * H.k * (1 - (H.grain || 0) * grain(x, y, z));
 }
+/* #236 part 14: vertices drawn by the skin group (1) or not (0). Face paint goes on these only, so every material of the body mesh can carry
+ * vertexColors (white = no change) and the plain kit and skin share one skinned fragment program: one driver compile fewer on every tier. */
+export function skinVertices(groups, IX, n) {
+  const m = new Uint8Array(n);
+  for (const [s, c, name] of groups) if (name === 'skin') for (let k = s; k < s + c; k++) m[IX[k]] = 1;
+  return m;
+}
 function faceColors(P, look = 0, eye = 0, hair = 0, eyeSp = 0) {
   const { DG, H } = PACK, n = H.n, C = new Uint8Array(n * 4).fill(255), J = H.joints, eyeY = J.eyeL[1], F = FACE_PAINT;
+  const SV = PACK.skinV || (PACK.skinV = skinVertices(PACK.groups, PACK.IX, n));
   for (let i = 0; i < n; i++) {
-    if (DG[i] !== B.neck) continue;
+    if (DG[i] !== B.neck || !SV[i]) continue;   /* eye spheres, hair and collar are neck vertices too: they stay white */
     const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], ax = Math.abs(x), fr = ramp(z, FACE.faceZ - .03, FACE.faceZ);
     if (!fr && !(look % FACE_HAIR.length)) continue;   /* facial hair reaches past the face front (jaw sides, under the chin) */
     const HT = STUBBLE_BY_HAIR[hair] || STUBBLE_BY_HAIR[0];
@@ -888,20 +1087,55 @@ export function buildHeight(build) {
    Neck-local like the cap; the shared unit shapes are scaled per mesh, so a style costs a few draw calls and no new geometry. */
 const HAIR_ARC = [Math.PI / 3, Math.PI * 4 / 3];   /* theta from straight ahead: back and sides only, the face stays clear */
 /* Pure part list (shape, scale, position) in neck-local coordinates like the cap (model coordinates minus J.neck; in model coordinates the hair floated off the head, #559 part 3). */
-export function hairParts(A, style) {
+export function hairParts(A, style, capOff = false) {
   const S = HAIR_STYLES[style] || HAIR_STYLES[0], out = []; if (!S.depth && !S.side) return out;
   const hb = A.head, N = A.J.neck, eyeY = A.J.eyeL[1] - N[1], cx = (hb.x0 + hb.x1) / 2 - N[0], cz = (hb.z0 + hb.z1) / 2 - N[2], ra = (hb.x1 - hb.x0) / 2, rz = (hb.z1 - hb.z0) / 2, top = eyeY + .012;
+  /* #744: with the cap off the whole scalp is hair: a dome from the hairline (above the brows) over the top, sides and back, in the style's own thickness */
+  if (capOff) { const base = eyeY + HAIR_LINE, h = hb.top - N[1] - base + S.pad + HAIR_CROWN; out.push({ shape: 'dome', s: [ra + S.pad + HAIR_FIT, h, rz + S.pad + HAIR_FIT], p: [cx, base, cz - .004] }) }
   if (S.depth) out.push({ shape: 'ring', s: [ra + S.pad, S.depth, rz + S.pad], p: [cx, top - S.depth / 2, cz] });
   for (const sx of [-1, 1]) if (S.side) out.push({ shape: 'ball', s: [.014 + S.pad * .4, S.side / 2, .03], p: [cx + sx * (ra + S.pad * .5), eyeY + .012 - S.side / 2, cz + .004] });   /* Sideburn in front of the ear */
   if (S.name === 'curly') out.push({ shape: 'ball', s: [ra + S.pad, .05, rz + S.pad], p: [cx, top - .01, cz - .004] });
   if (S.tail) out.push({ shape: 'ball', s: [.028, S.tail / 2, .028], p: [cx, eyeY + .01 - S.tail / 2, hb.z0 - N[2] - .012] });
   return out;
 }
-let HAIR_RING = null, HAIR_BALL = null;
-function hairMeshes(A, style, mat) {
-  const out = []; HAIR_RING = HAIR_RING || new THREE.CylinderGeometry(1, 1, 1, 24, 1, true, HAIR_ARC[0], HAIR_ARC[1]); HAIR_BALL = HAIR_BALL || new THREE.SphereGeometry(1, 12, 8);
-  for (const q of hairParts(A, style)) { const m = new THREE.Mesh(q.shape === 'ring' ? HAIR_RING : HAIR_BALL, mat); m.scale.set(...q.s); m.position.set(...q.p); m.castShadow = true; out.push(m) }
-  return out;
+const HAIR_LINE = .035, HAIR_CROWN = .006, HAIR_FIT = .006;   /* #744 hairline above the eye line (m), crown margin, extra width so the dome clears the scalp */
+let HAIR_RING = null, HAIR_BALL = null, HAIR_DOME = null;
+/* #1465 D1(b): the parts of one style share the hair material, so they are baked into one geometry (cached per body and style): one draw per pass
+   instead of one per part, same picture (each part keeps its scale and position; normals go through the same transform). */
+const hairGeoCache = new Map();
+/* Indexed geometries with position / normal / uv -> one (no addon import: tests load this file with a stubbed THREE) */
+export function mergeIndexed(list) {
+  const n = list.reduce((a, q) => a + q.attributes.position.count, 0), ni = list.reduce((a, q) => a + q.index.count, 0);
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2), I = new Uint32Array(ni); let v = 0, k = 0;
+  for (const q of list) {
+    const a = q.attributes; P.set(a.position.array, v * 3); N.set(a.normal.array, v * 3); U.set(a.uv.array, v * 2);
+    const ix = q.index.array; for (let i = 0; i < ix.length; i++) I[k + i] = ix[i] + v; v += a.position.count; k += ix.length;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setIndex(new THREE.BufferAttribute(I, 1)); return g;
+}
+export function hairGeometry(A, style, capOff = false) {
+  const key = A.key + ':' + style + ':' + (capOff ? 1 : 0); if (hairGeoCache.has(key)) return hairGeoCache.get(key);
+  HAIR_RING = HAIR_RING || new THREE.CylinderGeometry(1, 1, 1, 24, 1, true, HAIR_ARC[0], HAIR_ARC[1]); HAIR_BALL = HAIR_BALL || new THREE.SphereGeometry(1, 12, 8); HAIR_DOME = HAIR_DOME || new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  const o = new THREE.Object3D(), parts = hairParts(A, style, capOff).map(q => {
+    o.scale.set(...q.s); o.position.set(...q.p); o.updateMatrix();
+    return (q.shape === 'ring' ? HAIR_RING : q.shape === 'dome' ? HAIR_DOME : HAIR_BALL).clone().applyMatrix4(o.matrix);
+  });
+  const geo = parts.length ? mergeIndexed(parts) : null; parts.forEach(q => q.dispose()); hairGeoCache.set(key, geo); return geo;
+}
+/* #1516: every belt loop of one build baked into one geometry in pelvis-bone space (cached per build: A.key), same boxes as one mesh per loop */
+const loopGeoCache = new Map();
+export function beltLoopGeometry(A, pv) {
+  if (!LOOPS || !A.belt) return null; const key = A.key; if (loopGeoCache.has(key)) return loopGeoCache.get(key);
+  const o = new THREE.Object3D(), parts = LOOPS.beltLoops(A.belt).map(L => {
+    o.position.set(L.x - pv[0], L.y - pv[1], L.z - pv[2]); o.rotation.set(0, L.ry, 0); o.scale.set(1, 1, 1); o.updateMatrix();
+    return new THREE.BoxGeometry(L.w, L.h, L.d).applyMatrix4(o.matrix);
+  });
+  const geo = parts.length ? mergeIndexed(parts) : null; parts.forEach(q => q.dispose()); loopGeoCache.set(key, geo); return geo;
+}
+function hairMeshes(A, style, mat, capOff = false) {
+  const geo = hairGeometry(A, style, capOff); if (!geo) return [];
+  const m = new THREE.Mesh(geo, mat); m.castShadow = true; return [m];
 }
 function fitCapGeometry(A, kind) {
   const J = A.J, hb = A.head, N = J.neck, eyeY = J.eyeL[1];
@@ -952,7 +1186,7 @@ function fitCapGeometry(A, kind) {
   for (let r = 0; r <= RING; r++) {
     const h = Math.sin(r / RING * Math.PI / 2) * .985;
     for (let j = 0; j < SEG; j++) {
-      const th = j / SEG * 2 * Math.PI, [u, v] = rAt(th, h), k = growAt(th, h), b = band(th);
+      const th = j / SEG * 2 * Math.PI, [u, v] = rAt(th, h), k = growAt(th, h) * (1 + (CAPP && capPanelsOn && !helmet ? CAPP.capPanelPuff(th, h) : 0)), b = band(th);
       pos.push(cx + u * k - N[0], b + (topY - b) * h - N[1], cz + v * k - N[2]);
     }
   }
@@ -999,7 +1233,7 @@ function capLogoSpot(cg) {
 const capGeoCache = new Map();
 const V3 = a => new THREE.Vector3(...a);
 const _q3 = new THREE.Quaternion(), _q4 = new THREE.Quaternion(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
-const _Y = new THREE.Vector3(0, -1, 0);
+const _Y = new THREE.Vector3(0, -1, 0), _UP = new THREE.Vector3(0, 1, 0);
 /* ---------- #186 mocap clips (assets/mocap/*.json, format cloudball-mocap/1, see assets/mocap/README.md) ----------
  * The pose is a pure function of (clip, clip time): frames are slerped, nothing is integrated. Retarget per joint by world rotation:
  * source world = parent world * local (source rest = identity, T-pose); target world = source world * FIX, where FIX turns the target
@@ -1102,6 +1336,9 @@ function clipFix(c, mirror, J) {
   return c.fix[key] = { tb, fix };
 }
 
+/* #236 part 14: every material of the body mesh multiplies the colour attribute (white off the skin, skinVertices), so the kit's plain materials
+ * and the plain skin build one program. Shared materials stay safe: three applies vertexColors only to geometry with a colour attribute. */
+export function bodyVertexColors(mats) { for (const m of mats) if (m && !m.vertexColors) { m.vertexColors = true; m.needsUpdate = true } return mats }
 function makeRealPlayer(opts, A) {
   const bd = { h: opts.height || buildHeight(opts.build || 'normal') };
   const jersey = asMat(opts.jersey ?? 0xffffff, .55), pants = asMat(opts.pants ?? 0xeeeeee, .75); let skin = asMat(opts.skin ?? 0xc99572, .62);
@@ -1130,9 +1367,13 @@ function makeRealPlayer(opts, A) {
   const plainSkin = skin, tone = opts.skin && opts.skin.isMaterial ? opts.skin.color.getHex(THREE.SRGBColorSpace) : opts.skin ?? 0xc99572;
   const sk = skinMat(tone, 'light');   /* #207: full skin when on (the map follows the head index in setBuild) */
   if (sk) skin = sk;
-  const mesh = new THREE.SkinnedMesh(A.geo, kit ? [kit.jersey, kit.pants, skin, dark, kit.sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), kit.trim, kit.belt]
-    : [jersey, pants, skin, dark, sock, hair, stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), jersey, dark]);
-  mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh);
+  const skinHair = m => pairMat(m, hair, skinHairOn, HAIR_CH);   /* #1465 D1(b) step 5: plain skin + hair in one draw (skin vertices are 0 in HAIR_CH, so an unsplit pack draws skin as before) */
+  const mesh = new THREE.SkinnedMesh(A.geo, kit ? [pairMat(kit.jersey, kit.pants, jerseyPantsOn, 3), kit.pants, sk ? skin : skinHair(skin), soleJoin(pairMat(dark, kit.belt, slotPairOn, 1)), kit.sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(kit.trim, kit.sock), kit.belt, soleMaterial()]
+    : [pairMat(jersey, pants, jerseyPantsOn, 3), pants, sk ? skin : skinHair(skin), soleJoin(dark), sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(jersey, sock), dark, soleMaterial()]);
+  if (FOLDS && FOLDS.applyKitAO && kit && KAO_H) for (const m of new Set([kit.jersey, kit.pants, mesh.material[0]])) FOLDS.applyKitAO(m);   /* #1678 part 1 */
+  if (FOLDS && kit && J && J.knL && J.shL && J.elL) { FOLDS.applyFolds(kit.jersey, 'jersey', J); FOLDS.applyFolds(kit.pants, 'pants', J); const jp = mesh.material[0]; if (jp !== kit.jersey) FOLDS.applyFolds(jp, 'jersey+pants', J, slotSel(3)) }   /* #1421 part 16 */
+  bodyVertexColors(mesh.material);
+  mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh); cullBody(mesh, bones);
   g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
 
   /* Per limb: rest direction, length, rotation that turns the rest direction into 'down' */
@@ -1211,7 +1452,17 @@ function makeRealPlayer(opts, A) {
       if (G.elbow === i + 1) put(new THREE.CylinderGeometry(ARM_GEAR.padR * lk, ARM_GEAR.padR * .8 * lk, len * ARM_GEAR.padLen, ARM_GEAR.seg), pad, ARM_GEAR.padAt, ARM_GEAR.padFwd);
     }
   };
-  placeDeco();
+  /* #1421 part 17: belt loops in the pants colour on the pelvis bone, laid out per build from this build's belt band (render/belt_loops.js).
+     #1516: the loops of one build are one merged geometry (beltLoopGeometry, cached per build) = one draw a figure instead of one per loop;
+     they lie on the belt, so they cast no shadow (the shadow diet dropped each tiny loop already). */
+  const loopMeshes = [];
+  const placeBeltLoops = () => {
+    for (const m of loopMeshes.splice(0)) m.parent.remove(m);
+    if (!LOOPS || !beltLoopsOn || !A.belt) return;
+    const geo = beltLoopGeometry(A, J.pelvis); if (!geo) return;
+    const m = new THREE.Mesh(geo, kit ? kit.pants : pants); m.castShadow = false; bones[B.pelvis].add(m); loopMeshes.push(m);
+  };
+  placeDeco(); placeBeltLoops();
   const dressSync = s => {   /* Every sync: follow the kit's team logo and the back number (game.js sets numMesh directly) */
     deco.scale.x = capLogo.scale.x = s;
     const lg = kit && kit.logo; chestLogo.visible = !!lg && !gearOn; capLogo.visible = !!lg; if (lg) chestLogo.material = capLogo.material = lg;
@@ -1228,12 +1479,12 @@ function makeRealPlayer(opts, A) {
     if (kit && kind === 'cap') { const q = capLogoSpot(cg); capLogo.position.copy(q.p); capLogo.rotation.x = q.tilt; cap.add(capLogo) }
     capRoot.add(cap); cap.traverse(o => { if (o.isMesh) o.castShadow = true });
   };
-  /* #559: hair style per player (hairStyleOf of the head index), re-seated per setBuild; shown only while a cap or helmet is on */
+  /* #559: hair style per player (hairStyleOf of the head index), re-seated per setBuild; cap on = the under-cap parts, cap off = those plus the full dome (#744) */
   const hairG = new THREE.Group(); capRoot.add(hairG); let hairKey = '';
   const putHair = head => {
     const key = A.key + ':' + hairStyleOf(head) + ':' + (headKind === 'none' ? 0 : 1); if (key === hairKey) return; hairKey = key;
     for (const m of hairG.children.slice()) hairG.remove(m);
-    if (headKind !== 'none') for (const m of hairMeshes(A, hairStyleOf(head), hair)) hairG.add(m);
+    for (const m of hairMeshes(A, hairStyleOf(head), hair, headKind === 'none')) hairG.add(m);   /* #744: cap off = the full dome of hair */
   };
   putHead(opts.head || 'cap'); putHair(0);
   if (opts.glove) { glove = makeGlove(leather); glove.position.y = .05; sockets.handL.add(glove); glove.traverse(m => { if (m.isMesh) m.castShadow = true }) }
@@ -1249,24 +1500,27 @@ function makeRealPlayer(opts, A) {
        the figure's spot (hips travel is measured from there), dz = metres of g.position.z the caller already moved (taken back off).
        The clip holds only while the proxies stay as they were at this call: any later pose (another event, resetPose) drops it. */
     /* lw (optional, #274): [legs[0], legs[1]] clip weights for the leg bones (thigh to toe), in place of w; the rest of the body keeps w */
-    setMocap(clip, t, w, mirror, t0 = 0, dz = 0, lw = null) { f.mo = clip && w > 0 ? { clip, t, w, mirror, t0, dz, lw, key: proxyKey() } : null },
+    /* tilt (optional, #941 part 8): { x, z } rad, a turn of the trunk (spine bone) about the rig's x / z axes on top of the clip, times w */
+    /* yaw (#1673): the whole clip turned about +y around its start spot (rad, render/clip_aim.js clipAimYaw), so a clip that throws off its own forward throws down +z */
+    setMocap(clip, t, w, mirror, t0 = 0, dz = 0, lw = null, tilt = null, yaw = 0) { f.mo = clip && w > 0 ? { clip, t, w, mirror, t0, dz, lw, tilt, yaw, key: proxyKey() } : null },
     /* Metres the clip's hips travel along z (toward the plate) from clip time t0 to t on this figure: same scale as setMocap's root move.
        A caller that hands back from the clip to its own pose stands the figure there, so the hand-off moves nothing (#186, no glide). */
-    moTravel(clip, t, t0 = 0) { const o = { q: clip.names.map(() => new THREE.Quaternion()), p: new THREE.Vector3() };
-      clipSample(clip, t0, false, o); const z0 = o.p.z; clipSample(clip, t, false, o); return (o.p.z - z0) * pelvisAt.y * (f.k || 1) },
+    moTravel(clip, t, t0 = 0, yaw = 0, mirror = false) { const o = { q: clip.names.map(() => new THREE.Quaternion()), p: new THREE.Vector3() };
+      clipSample(clip, t0, mirror, o); const x0 = o.p.x, z0 = o.p.z; clipSample(clip, t, mirror, o);
+      return ((o.p.z - z0) * Math.cos(yaw) - (o.p.x - x0) * Math.sin(yaw)) * pelvisAt.y * (f.k || 1) },   /* #1673: along +z after the clip's turn */
     setName(nm) { const fn = familyName(nm); if (f.nameN === fn) return; f.nameN = fn; if (fn) nameBack.material = nameMat(fn) },
     handWorld(i, out = new THREE.Vector3()) { g.updateMatrixWorld(true); return (i ? sockets.handR : sockets.handL).getWorldPosition(out) },
     /* Change handedness: 'R' mirrors the inner node (old keyframes -> right-handed), 'L' does not. Batters unchanged */
     setThrows(t) { if (opts.role === 'batter' || t === f.throws) return; f.throws = throws = t; f.mirrored = mirrored = t === 'R'; mir.scale.x = mirrored ? -1 : 1 },
     /* Change build: same skeleton (joint points are identical across builds), swap the geometry (cached), rebuild the cap for the new head, scale to that build's height */
     setBuild(build, height, head = 0) { const k = buildKey(build) + ':' + (height || '') + ':' + head; f.buildArgs = [build, height, head]; if (f.buildKey === k) return; f.buildKey = k;
-      f.applySkin(); A = realAsset(build, head); mesh.geometry = A.geo; putHead(headKind); placeDeco(); placeGear(); gearHead = head; putHair(head); placeArmGear(); placeLegStyle(); if (ownHair) hair.color.setHex(hairColorOf(head)); bd.h = height || buildHeight(build); f.k = bd.h / REF_H; body.scale.setScalar(f.k) },
+      f.applySkin(); A = realAsset(build, head); mesh.geometry = A.geo; putHead(headKind); placeDeco(); placeBeltLoops(); placeGear(); gearHead = head; putHair(head); placeArmGear(); placeLegStyle(); if (ownHair) hair.color.setHex(hairColorOf(head)); bd.h = height || buildHeight(build); f.k = bd.h / REF_H; body.scale.setScalar(f.k) },
   };
   f.buildKey = buildKey(opts.build || 'normal') + ':' + (opts.height || '') + ':0'; f.buildArgs = [opts.build || 'normal', opts.height, 0];
   /* #207: the skin slot follows SKIN.full and the map of this head index; rebuild = same build again on the new (UV) pack */
   const plainEye = [mesh.material[6], mesh.material[7]];   /* #207 round 3: eye materials follow SKIN.full like the skin */
-  f.applySkin = () => { const m = skinMat(tone, skinKeyOf(f.buildArgs[2]), toneStepOf(f.buildArgs[2])) || plainTint(plainSkin, skinKeyOf(f.buildArgs[2]), toneStepOf(f.buildArgs[2])), bp = (f.buildArgs[2] | 0), ew = eyeMat('white', bp) || plainEye[0], ei = eyeMat('iris', bp) || plainEye[1];
-    if (mesh.material[MAT.skin] !== m || mesh.material[6] !== ew || mesh.material[7] !== ei) { mesh.material[MAT.skin] = m; mesh.material[6] = ew; mesh.material[7] = ei; mesh.material = mesh.material.slice() } };
+  f.applySkin = () => { const m = skinMat(tone, skinKeyOf(f.buildArgs[2]), toneStepOf(f.buildArgs[2])) || skinHair(plainTint(plainSkin, skinKeyOf(f.buildArgs[2]), toneStepOf(f.buildArgs[2]))), bp = (f.buildArgs[2] | 0), ew = eyeMat(slotPairOn ? 'pair' : 'white', bp) || plainEye[0], ei = eyeMat('iris', bp) || plainEye[1];
+    if (mesh.material[MAT.skin] !== m || mesh.material[6] !== ew || mesh.material[7] !== ei) { mesh.material[MAT.skin] = m; mesh.material[6] = ew; mesh.material[7] = ei; mesh.material = mesh.material.slice(); bodyVertexColors(mesh.material) } };
   f.rebuild = () => { f.buildKey = null; f.setBuild(...f.buildArgs) };
   LIVE.add(new WeakRef(f));
   if (opts.num != null) f.setNum(opts.num);
@@ -1308,7 +1562,7 @@ function makeRealPlayer(opts, A) {
   const MO_ORDER = []; { const walk = i => { MO_ORDER.push(i); PAR.forEach((p, k) => { if (p === i) walk(k) }) }; walk(0) }
   const PX = [up, hg, l0, l1, a0, a1, hips];
   const proxyKey = () => { let k = g.position.x + ',' + g.position.z; for (const o of PX) k += ',' + o.quaternion.x + ',' + o.quaternion.y + ',' + o.quaternion.z + ',' + o.quaternion.w + ',' + o.scale.y; return k };
-  let moDirty = false;
+  let moDirty = false; const _moE = new THREE.Euler();
   const moS = { q: [], p: new THREE.Vector3(), p0: new THREE.Vector3() }, moW = [], moT = bones.map(() => new THREE.Quaternion()), moSet = bones.map(() => false), _ml = new THREE.Quaternion();
   function moClear() { for (const i of MO_FREE) bones[i].quaternion.identity(); bones[0].position.copy(rootRest); moDirty = false }
   function moApply(m) {
@@ -1317,7 +1571,7 @@ function makeRealPlayer(opts, A) {
     clipSample(c, m.t0, m.mirror, moS); moS.p0.copy(moS.p); clipSample(c, m.t, m.mirror, moS);
     moSet.fill(false);
     for (let j = 0; j < c.nj; j++) {   /* clip joints come parent first */
-      const pj = c.parent[j]; moW[j].copy(pj < 0 ? moS.q[j] : _ml.copy(moW[pj]).multiply(moS.q[j]));
+      const pj = c.parent[j]; moW[j].copy(pj < 0 ? (m.yaw ? _ml.setFromAxisAngle(_UP, m.yaw).multiply(moS.q[j]) : moS.q[j]) : _ml.copy(moW[pj]).multiply(moS.q[j]));   /* #1673: the clip's turn rides the root joint, so every bone gets it */
       const bi = F.tb[j]; if (bi >= 0) { moT[bi].copy(moW[j]).multiply(F.fix[j]); moSet[bi] = true }
     }
     for (const i of MO_ORDER) {   /* bones the clip does not drive (pelvis, forearm twist) keep rest under their parent */
@@ -1325,10 +1579,13 @@ function makeRealPlayer(opts, A) {
       _ml.copy(p < 0 ? moT[i] : _q4.copy(moT[p]).invert().multiply(moT[i]));
       const lg = MO_LEG[i]; bones[i].quaternion.slerp(_ml, m.lw && lg >= 0 ? m.lw[lg] : m.w);
     }
+    /* #941 part 8: the per-pitcher trunk tilt, in rig axes: spine' = root^-1 * R * root * spine (the spine hangs off the root bone) */
+    if (m.tilt && (m.tilt.x || m.tilt.z)) { _ml.setFromEuler(_moE.set(m.tilt.x * m.w, 0, m.tilt.z * m.w)); const q0 = bones[0].quaternion;
+      bones[B.spine].quaternion.premultiply(_q4.copy(q0).invert().multiply(_ml).multiply(q0)) }
     /* Hips travel in hip heights, measured from the clip's start spot; the caller's own stride (dz) comes back off */
     /* The root bone sits on the floor: its turn (the hips') pivots about the pelvis joint instead */
     const hh = pelvisAt.y, k = f.k || 1;
-    _v3.set((moS.p.x - moS.p0.x) * hh, (moS.p.y - moS.p0.y) * hh, (moS.p.z - moS.p0.z) * hh - m.dz / k);
+    _v3.set((moS.p.x - moS.p0.x) * hh, (moS.p.y - moS.p0.y) * hh, (moS.p.z - moS.p0.z) * hh); if (m.yaw) _v3.applyAxisAngle(_UP, m.yaw); _v3.z -= m.dz / k;   /* #1673: the travel turns with the clip, about its start spot */
     bones[0].position.copy(rootRest).addScaledVector(_v3, m.w).add(pelvisAt).sub(_v2.copy(pelvisAt).applyQuaternion(bones[0].quaternion));
     moDirty = true;
   }

@@ -1,10 +1,13 @@
 """Convert a MakeHuman (CC0 assets) body into a cloudball glb: 24 bones (the old 16 plus chest, clavicles, forearm twist, toes, head), separate materials for jersey/pants/socks/shoes/skin/hair/eyes.
-Usage: python3 build_players.py <makehuman repo path> <output folder>, then run python3 glb2gltf.py in.glb out.gltf.json on each glb (artifacts cannot hold .glb)
+Usage: python3 build_players.py <makehuman repo path> <output folder> [--no-cloth] (the cloth pass needs bpy), then run python3 glb2gltf.py in.glb out.gltf.json on each glb (artifacts cannot hold .glb)
 Asset licence: the MakeHuman base mesh, targets and default rig/weights are all CC0 (see LICENSE.ASSETS.md in that repo).
 A sparse clone must include makehuman/data/3dobjs, rigs, targets/macrodetails, targets/stomach, targets/torso."""
 import sys, json, struct, re, numpy as np
 
+CLOTH = '--no-cloth' not in sys.argv; sys.argv = [x for x in sys.argv if x != '--no-cloth']
 MH, OUT = sys.argv[1], sys.argv[2]
+if CLOTH:
+    sys.path.insert(0, __import__('os').path.dirname(__file__)); from cloth_pass import cloth_settle, LEG_CLOTH_SHRINK, LEG_CLOTH_MAX_OUT, LEG_COLL_IN, SLEEVE_CLOTH_SHRINK, SLEEVE_CLOTH_MAX_OUT
 D = MH + '/makehuman/data/'
 REF_H = 1.86            # Top-of-head height of the unscaled body (matches players.js)
 JERSEY_PUFF, PANTS_PUFF = .02, .018
@@ -27,6 +30,30 @@ CROTCH_Y0, CROTCH_Y1, CROTCH_X = .84, 1.06, .13
 CROTCH_ZMAX, CROTCH_KEEP = .095, .25   # Max forward bulge in z; fraction of the excess kept
 CROSS_Y0, CROSS_Y1, CROSS_X, CROSS_BACK, CROSS_UP = .74, .95, .085, .05, .04   # Pull the crotch between the legs back and up
 CLOTH_SMOOTH_ITERS, CLOTH_SMOOTH_K = 30, .6   # Smooth out muscle lines in clothed areas (Laplacian smoothing)   # Cloth offset from the skin (m, unscaled)
+# #1421 drape: cloth hangs from the widest point instead of following the body. Per angle bin around the torso / leg axis, the
+# radius below the widest point may shrink by at most SLOPE m per m of drop, so chest and belly shapes stop showing through.
+DRAPE_BINS = 48                    # Angle bins around the axis
+DRAPE_SLOPE = .12                  # Jersey: max inward run per metre of drop below the widest point (a straight fall = 0)
+DRAPE_TOP = .1                     # Torso: widest point is searched up to this far below the shoulder joints (armpit level)
+DRAPE_TUCK = .06                   # Jersey: drape fades to 0 over this height above the belt (tucked in)
+DRAPE_SMOOTH = 2                   # Bin profile smoothing passes (1-2-1)
+FOLD_Q = .0001                     # #1421 part 25: cloth_folds.b64.txt unit (m per int8 step, +-12.7 mm)
+LEG_SLOPE = .05                    # Pants: max inward run per metre below the widest thigh point (loose at the knee)
+LEG_TOP = .08                      # Pants: widest point searched from this far below the hip joint
+LEG_HEM_FADE = .1                  # Pants: drape fades to 0 over this height above the hem (gathered into the sock)
+LEG_INNER = .35                    # Pants: share of the drape kept on the inner half of the leg (legs must not meet)
+# #1421 part 12 (A): the jersey bridges the body's hollows instead of following them (sternum groove, under the pecs, spine
+# groove, the waist above the belly): per horizontal slice the cloth is pushed out to the slice's convex hull, as fabric
+# stretched between the high points would be. Runs before the drape, so the drape falls from the bridged outline.
+BRIDGE_DY = .02                    # Slice height (m)
+BRIDGE_TOP = .03                   # Bridge fades in from this far below the drape's top band (shoulder joints - DRAPE_TOP)
+BRIDGE_FADE = .04                  # ...over this height, and fades out over the same height above the tuck
+# #1421 part 13 (A): the sleeve is a loose tube, not paint on the upper arm. Per angle bin around the shoulder -> elbow axis,
+# the widest radius below the armpit sets a floor that opens by SLEEVE_FLARE m per m toward the cuff (a short sleeve stands off).
+SLEEVE_IN0, SLEEVE_IN1 = .08, .25  # Fade in along the upper arm (fraction shoulder -> elbow): the shoulder seam stays put
+SLEEVE_FLARE = .06                 # Floor opens this much per metre toward the cuff
+SLEEVE_INNER = .4                  # Share kept on the side facing the torso (sleeve must not cut into the jersey body)
+SLEEVE_CUFF = .7                   # Share kept on the cuff edge itself (it stays a closed hem over the arm)
 
 # The old 16-bone rig. Materials and the old weight split are still computed on it, so the mesh and every old pose stay the same
 BONES16 = ['root', 'pelvis', 'spine', 'neck', 'shL', 'elL', 'handL', 'shR', 'elR', 'handR', 'thL', 'knL', 'ftL', 'thR', 'knR', 'ftR']
@@ -168,6 +195,87 @@ def curl_fingers(V):
         grips[sd] = palm * (1 - GRIP_HOLE) + np.mean(pip, 0) * GRIP_HOLE
     return V, grips
 
+def drape(Ps, idx, axis, y_top, y_lo, y_fade, slope, inner=None):
+    """#1421: let cloth hang. idx = vertices of one garment piece; axis(y) -> (x, z) centre of the piece at height y.
+    Per angle bin, the widest radius over y in [y_lo, y_top] sets a floor that falls by `slope` per metre below it;
+    vertices under the floor are pushed out to it (never in). Weight fades to 0 at y_fade (belt / hem).
+    inner(x, z) -> 0..1 share kept (pants: less on the inner thigh)."""
+    if len(idx) == 0: return
+    Q = Ps[idx]; c = np.array([axis(y) for y in Q[:, 1]])
+    dx, dz = Q[:, 0] - c[:, 0], Q[:, 2] - c[:, 1]; r = np.hypot(dx, dz)
+    b = ((np.arctan2(dx, dz) + np.pi) / (2 * np.pi) * DRAPE_BINS).astype(int) % DRAPE_BINS
+    pr, py = np.zeros(DRAPE_BINS), np.full(DRAPE_BINS, y_top)
+    band = (Q[:, 1] <= y_top) & (Q[:, 1] >= y_lo)
+    for k in range(DRAPE_BINS):
+        m = band & (b == k)
+        if m.any(): j = np.argmax(np.where(m, r, -1)); pr[k], py[k] = r[j], Q[j, 1]
+    for _ in range(DRAPE_SMOOTH): pr = np.maximum(pr, (np.roll(pr, 1) + 2 * pr + np.roll(pr, -1)) / 4)
+    floor = pr[b] - slope * np.maximum(py[b] - Q[:, 1], 0)
+    w = np.clip((Q[:, 1] - y_fade) / max(abs(y_lo - y_fade), 1e-6), 0, 1) if y_fade < y_lo else np.ones(len(idx))
+    w = w * w * (3 - 2 * w) * (Q[:, 1] < py[b])
+    if inner is not None: w = w * inner(Q[:, 0], Q[:, 2])
+    nr = r + w * np.maximum(floor - r, 0); s = nr / np.maximum(r, 1e-9)
+    Ps[idx, 0] = c[:, 0] + dx * s; Ps[idx, 2] = c[:, 1] + dz * s
+
+def sleeve(Ps, idx, cuff, sh, el, t_cuff):
+    """#1421 part 13: push sleeve vertices idx out to a tube around sh -> el (never in). cuff = bool per idx (hem edge)."""
+    if len(idx) == 0: return
+    a = el - sh; L = np.linalg.norm(a); u = a / L
+    e1 = np.cross(u, [0, 0, 1.]); e1 /= np.linalg.norm(e1); e2 = np.cross(u, e1)
+    Q = Ps[idx] - sh; t = Q @ u / L; v = Q - np.outer(t * L, u); r = np.linalg.norm(v, axis=1)
+    b = ((np.arctan2(v @ e2, v @ e1) + np.pi) / (2 * np.pi) * DRAPE_BINS).astype(int) % DRAPE_BINS
+    pr, pt = np.zeros(DRAPE_BINS), np.full(DRAPE_BINS, SLEEVE_IN1)
+    band = (t >= SLEEVE_IN1 - .05) & (t <= SLEEVE_IN1 + .05)
+    for k in range(DRAPE_BINS):
+        m = band & (b == k)
+        if m.any(): j = np.argmax(np.where(m, r, -1)); pr[k], pt[k] = r[j], t[j]
+    for _ in range(DRAPE_SMOOTH): pr = np.maximum(pr, (np.roll(pr, 1) + 2 * pr + np.roll(pr, -1)) / 4)
+    floor = pr[b] + SLEEVE_FLARE * np.maximum(t - pt[b], 0) * L
+    w = np.clip((t - SLEEVE_IN0) / (SLEEVE_IN1 - SLEEVE_IN0), 0, 1); w = w * w * (3 - 2 * w) * (pr[b] > 0)
+    out = np.cross(u, [0, 1., 0]); out *= np.sign(out @ np.array([sh[0], 0, 0])) / np.linalg.norm(out)  # away from the torso
+    w = w * np.where(v @ out < -.3 * r, SLEEVE_INNER, 1.) * np.where(cuff, SLEEVE_CUFF, 1.)
+    nr = r + w * np.maximum(floor - r, 0); Ps[idx] = sh + np.outer(t * L, u) + v * (nr / np.maximum(r, 1e-9))[:, None]
+
+def hull2(pts):
+    """Convex hull of 2-D points (monotone chain), counter-clockwise, no repeated end point."""
+    p = sorted(set(map(tuple, np.round(pts, 6))))
+    if len(p) < 3: return np.array(p)
+    cr = lambda o, a, b: (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, hi = [], []
+    for q in p:
+        while len(lo) >= 2 and cr(lo[-2], lo[-1], q) <= 0: lo.pop()
+        lo.append(q)
+    for q in reversed(p):
+        while len(hi) >= 2 and cr(hi[-2], hi[-1], q) <= 0: hi.pop()
+        hi.append(q)
+    return np.array(lo[:-1] + hi[:-1])
+
+def hull_radius(H, c, d):
+    """Distance from c along unit directions d (n, 2) to the boundary of convex polygon H (c inside); nan where no hit."""
+    a, e = H - c, np.roll(H, -1, 0) - H                      # edge k: a[k] + u * e[k], u in [0, 1]
+    den = d[:, None, 0] * e[None, :, 1] - d[:, None, 1] * e[None, :, 0]
+    with np.errstate(divide='ignore', invalid='ignore'):
+        t = (a[None, :, 0] * e[None, :, 1] - a[None, :, 1] * e[None, :, 0]) / den
+        u = (a[None, :, 0] * d[:, None, 1] - a[None, :, 1] * d[:, None, 0]) / den
+    t = np.where((u >= -1e-9) & (u <= 1 + 1e-9) & (t > 0), t, np.inf).min(1)
+    return np.where(np.isfinite(t), t, np.nan)
+
+def bridge(Ps, idx, c, y_lo, y_hi):
+    """#1421 part 12: push garment vertices idx out to the convex hull of their horizontal slice (never in), seen from
+    centre c = (x, z). Weight fades in below y_hi and out above y_lo over BRIDGE_FADE."""
+    if len(idx) == 0: return
+    c = np.asarray(c, float); Q = Ps[idx]
+    for y0 in np.arange(y_lo, y_hi, BRIDGE_DY):
+        m = (Q[:, 1] >= y0) & (Q[:, 1] < y0 + BRIDGE_DY)
+        if m.sum() < 3: continue
+        xz = Q[m][:, [0, 2]]; H = hull2(xz)
+        if len(H) < 3: continue
+        v = xz - c; r = np.hypot(v[:, 0], v[:, 1]); d = v / np.maximum(r, 1e-9)[:, None]
+        rh = hull_radius(H, c, d); rh = np.where(np.isnan(rh), r, np.maximum(rh, r))
+        y = Q[m][:, 1]; w = np.clip(np.minimum(y - y_lo, y_hi - y) / BRIDGE_FADE, 0, 1); w = w * w * (3 - 2 * w)
+        s = (r + w * (rh - r)) / np.maximum(r, 1e-9)
+        sel = idx[m]; Ps[sel, 0] = c[0] + v[:, 0] * s; Ps[sel, 2] = c[1] + v[:, 1] * s
+
 def build(kind):
     V = V0.copy()
     for name, w in list(RACE.items()) + list(BUILDS[kind].items()):
@@ -283,6 +391,34 @@ def build(kind):
             wx = 1 - abs(x) / CROSS_X; wx = wx * wx * (3 - 2 * wx)
             wy = np.sin(np.pi * (y - CROSS_Y0) / (CROSS_Y1 - CROSS_Y0)); w = wx * wy * min(1, (z + .02) / .04)
             Ps[i, 2] -= w * CROSS_BACK; Ps[i, 1] += w * CROSS_UP
+    # #1421 drape: jersey falls from the chest / shoulder blades, pants stay loose past the knee
+    only = lambda ms: np.array([i in vm and vm[i] <= ms for i in range(n)])
+    tors = np.where(only({0}) & np.isin(dom, [BI['spine'], BI['pelvis']]))[0]
+    shY = (J['shL'][1] + J['shR'][1]) / 2; spZ = J['spine'][2]
+    bridge(Ps, tors, (0., spZ), beltY + BELT_H, shY - DRAPE_TOP + BRIDGE_TOP)
+    drape(Ps, tors, lambda y: (0., spZ), shY - DRAPE_TOP, beltY + BELT_H + DRAPE_TUCK, beltY + BELT_H, DRAPE_SLOPE)
+    # #1421 part 22: Blender cloth pass on the jersey torso (cloth_pass.py), push-out only; --no-cloth = the old file
+    if CLOTH: print(kind, 'cloth max out', round(cloth_settle(Ps, P, fc, tors, (0., spZ), shY - DRAPE_TOP, beltY + BELT_H + DRAPE_TUCK), 4), 'm')
+    for sd in ('L', 'R'):
+        sl = np.array([i for i in range(n) if i in vm and 0 in vm[i] and vm[i] <= {0, 2} and dom[i] == BI['sh' + sd]], int)
+        if len(sl): sleeve(Ps, sl, np.array([vm[i] == {0, 2} for i in sl]), J['sh' + sd], J['el' + sd], SLEEVE_T)
+        # #1421 part 24: the sleeve through the same cloth pass, pinned only at its open edges (armhole seam, cuff);
+        # it sags off the upper arm. Collider = the sleeve's own shape sunk by LEG_COLL_IN, as for the pants (part 23):
+        # smoothing leaves cloth inside the raw skin, and colliding with the raw skin blows the whole tube out evenly.
+        if CLOTH and len(sl): print(kind, sd, 'sleeve cloth max out', round(cloth_settle(Ps, Ps - N * LEG_COLL_IN, fc, sl, ('line', J['sh' + sd], J['el' + sd]), None, None,
+                                                                             SLEEVE_CLOTH_SHRINK, SLEEVE_CLOTH_MAX_OUT, True), 4), 'm')
+    for sd, sg in (('L', -1), ('R', 1)):
+        th, kn = J['th' + sd], J['kn' + sd]
+        leg = np.where(only({1}) & (np.sign(Ps[:, 0]) == sg) & np.isin(dom, [BI['th' + sd], BI['kn' + sd]]))[0]
+        def lax(y, th=th, kn=kn):
+            t = (th[1] - y) / (th[1] - kn[1]); return (th[0] + t * (kn[0] - th[0]), th[2] + t * (kn[2] - th[2]))
+        drape(Ps, leg, lax, th[1] - LEG_TOP, kn[1] + .05, hemY(sd), LEG_SLOPE,
+              inner=lambda x, z, th=th, sg=sg: np.where(sg * (x - th[0]) < 0, LEG_INNER, 1.))
+        # #1421 part 23: the pant leg through the same cloth pass (pinned at the hip band and the hem band). The collider is
+        # the leg's own smoothed shape sunk by LEG_COLL_IN, not the raw skin: smoothing and the crotch flattening leave the
+        # pants up to 4 cm inside the raw skin, and colliding with it would blow the leg out into bumps.
+        if CLOTH: print(kind, sd, 'pants cloth max out', round(cloth_settle(Ps, Ps - N * LEG_COLL_IN, fc, leg, lax, th[1] - LEG_TOP, hemY(sd) + LEG_HEM_FADE,
+                                                                       LEG_CLOTH_SHRINK, LEG_CLOTH_MAX_OUT, True), 4), 'm')
     P2 = Ps + N * puff[:, None]
     # Eyes: small generated spheres (white + dark pupil), attached to the neck bone
     extraP, extraW, extraF = [], [], {6: [], 7: []}
@@ -314,6 +450,14 @@ def build(kind):
     for f, m in zip(fc + extraF[6] + extraF[7], mat + [6] * len(extraF[6]) + [7] * len(extraF[7])):
         prims[m] += [f[0], f[1], f[2]] + ([f[0], f[2], f[3]] if len(f) == 4 else [])
     write_glb(f'{OUT}/player_{kind}.glb', allP.astype('f4'), allN.astype('f4'), idx.astype('u1'), wv.astype('f4'), prims, J, kind)
+    # #1421 part 25: the cloth sim's fold heights (cloth_pass.FOLDS) of the normal build, one int8 per vertex (the pack's
+    # vertex order), shared by every build like the weights; render/cloth_folds.js turns it into the bump on the kit.
+    if CLOTH and kind == 'normal':
+        import cloth_pass, base64
+        h = np.zeros(len(allP)); h[list(cloth_pass.FOLDS)] = list(cloth_pass.FOLDS.values())
+        q = np.clip(np.round(h / FOLD_Q), -127, 127).astype('i1')
+        open(f'{OUT}/cloth_folds.b64.txt', 'w').write(base64.b64encode(b'CBF1' + struct.pack('<If', len(q), FOLD_Q) + q.tobytes()).decode() + '\n')
+    if CLOTH: __import__('cloth_pass').FOLDS.clear()
 
 def write_glb(path, P, N, JI, WV, prims, J, kind):
     bin_, views, accs = bytearray(), [], []

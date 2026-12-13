@@ -2,8 +2,9 @@
  * PITCH_TYPES he throws (engine/sim/game.js mixOf). Fails when
  *   - a pitcher with a list throws a pitch that is not on it,
  *   - a list does not keep the factory shares among its own pitches (fastball share off by more than TOL),
- *   - giving every pitcher a list changes anything but pitch names and km/h (outcomes come from the engine RNG only),
- *   - a list holding all PITCH_TYPES, or no known name, does not play exactly the factory game,
+ *   - giving every pitcher a one-pitch list changes anything but pitch names and km/h (#1154: more pitches add the
+ *     variety factor on stuff, tests/variety.check.mjs; one pitch has none),
+ *   - a list with no known name does not play exactly the factory game,
  *   - the same seed and rosters give two different games.
  * static.mjs runs this file.
  * Usage: node tests/pitchmix.check.mjs */
@@ -24,13 +25,12 @@ const pitches = g => g.stream.filter(e => e.type === 'pitch');
 const outcome = g => JSON.stringify(g.stream.map(e => e.type === 'pitch' ? { ...e, pitchType: 0, kmh: 0 } : e));
 const same = (a, b) => JSON.stringify(a.stream) === JSON.stringify(b.stream);
 
-const problems = [], TWO = withList(Object.fromEntries(LIST.map(n => [n, 60]))), ALL = withList(NAMES), NONE = withList({ 魔球: 70 });
+const problems = [], TWO = withList(Object.fromEntries(LIST.map(n => [n, 60]))), ONE = withList([FB]), NONE = withList({ 魔球: 70 });
 let n = 0, fb = 0;
 for (let s = 1; s <= GAMES; s++) {
   const base = play(s), g = play(s, TWO);
   for (const e of pitches(g)) { n++; if (e.pitchType === FB) fb++; else if (!LIST.includes(e.pitchType)) { problems.push(`seed ${s}: ${e.pitchType} thrown, the list is ${LIST.join(', ')}`); break; } }
-  if (outcome(base) !== outcome(g)) problems.push(`seed ${s}: a pitch list changed more than pitch names and km/h`);
-  if (s <= 15 && !same(base, play(s, ALL))) problems.push(`seed ${s}: a list of all PITCH_TYPES differs from the factory game`);
+  if (s <= 15 && outcome(base) !== outcome(play(s, ONE))) problems.push(`seed ${s}: a one-pitch list changed more than pitch names and km/h`);
   if (s <= 15 && !same(base, play(s, NONE))) problems.push(`seed ${s}: a list with no known pitch differs from the factory game`);
   if (s <= 10 && !same(g, play(s, TWO))) problems.push(`seed ${s}: same seed and rosters, two games`);
 }

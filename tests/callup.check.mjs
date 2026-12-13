@@ -8,7 +8,7 @@
  * Usage: node tests/callup.check.mjs */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RETIRE_AGE, STATUS, slotTemplate, teamsOf, openSlots, weakestAt, isReady, decide, starters } from '../league/callup.js';
+import { RETIRE_AGE, STATUS, slotTemplate, teamsOf, openSlots, weakestAt, isReady, decide, starters, queueOrder, QUEUE_ACTIVE_DAYS } from '../league/callup.js';
 
 const read = f => readFileSync(new URL(f, import.meta.url), 'utf8');
 const players = (await import('../league/tools/site.mjs')).factoryPlayers();   /* the factory league: the day-1 snapshot in site/players.json has a queue and open seats on purpose (#565) */
@@ -57,6 +57,19 @@ for (const [p, n] of Object.entries(tpl)) assert.equal(slots.filter(s => s.pos =
 r = decide(players, wait, { teams: more });
 assert.deepEqual(r.called, [{ id: 'c', team: 'newteam', pos }], 'a waiting player gets the new slot');
 assert.deepEqual(r.waiting.map(w => [w.id, w.queue]), [['b', 1], ['a', 2]]);
+
+/* #1094: active (>= 7 of 14 days) beats idle whatever the overall; inside a bucket overall, then waited as before */
+const one = structuredClone(players); const pid = Object.keys(one).find(k => one[k].pos === pos && one[k].overall > weakest + 9); one[pid].age = RETIRE_AGE;
+const q = [
+  { id: 'idle85', pos, overall: weakest + 20, waited: 5, active14: 0 }, { id: 'act72', pos, overall: weakest + 3, waited: 1, active14: 8 },
+  { id: 'act80', pos, overall: weakest + 10, waited: 1, active14: QUEUE_ACTIVE_DAYS }, { id: 'edge', pos, overall: weakest + 30, waited: 0, active14: QUEUE_ACTIVE_DAYS - 1 },
+  { id: 'idle85b', pos, overall: weakest + 20, waited: 40, active14: 3 }, { id: 'npc', pos, overall: weakest + 2, waited: 0 },
+];
+r = decide(one, q);
+assert.deepEqual(r.called.map(c => c.id), ['act80'], 'active at 80 takes the seat');
+assert.deepEqual(r.waiting.map(w => w.id), ['act72', 'npc', 'edge', 'idle85b', 'idle85'], 'active (missing = NPC counts) by overall, then idle by overall then waited');
+const a = { id: 'x', overall: 72, active14: 14 }, b = { id: 'y', overall: 85, active14: 13 };
+assert.ok(queueOrder(b, a) < 0, 'bucket, not a raw count: 13/14 at 85 beats 14/14 at 72');
 
 /* same input, same answer; the file is pure */
 assert.equal(JSON.stringify(decide(players, wait, { teams: more })), JSON.stringify(decide(players, wait, { teams: more })));

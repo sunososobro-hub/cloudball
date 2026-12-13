@@ -11,7 +11,7 @@ const src=readFileSync(path.join(ROOT,'render/players.js'),'utf8')
   .replace(/from '\.\.\/league\/players\.js'/,`from '${pathToFileURL(path.join(ROOT,'league/players.js')).href}'`);
 const dir=mkdtempSync(path.join(tmpdir(),'lookmap-')),file=path.join(dir,'players_stub.mjs');
 let M; try{writeFileSync(file,src);M=await import(pathToFileURL(file).href)}finally{rmSync(dir,{recursive:true,force:true})}
-const {headOf,headOfPlayer,gearOf,toneStepOf,TONE_STEPS,HEAD_SHAPES,HAIR_TONES,lookIsDefault,PLAIN_MAP_K}=M, HS=HEAD_SHAPES.length, SK=3;
+const {headOf,headOfPlayer,gearOf,toneStepOf,TONE_STEPS,HEAD_SHAPES,HAIR_TONES,lookIsDefault,PLAIN_MAP_K,PLAIN_TONE_STEPS}=M, HS=HEAD_SHAPES.length, SK=3;
 const {ROSTERS}=await import(pathToFileURL(path.join(ROOT,'league/players.js')).href);
 /* #541: per team, no two players share all of (head shape, skin map, hair colour, tone step); the tone step is stable and uses every step across the league */
 const look=p=>{const h=headOfPlayer(p);return [h%HS,Math.floor(h/HS)%SK,gearOf(h).hair,toneStepOf(h)]};
@@ -46,6 +46,10 @@ if(ph%HS!==3||gearOf(ph).hair!==4)bad.push('a tapped chip must still set head an
 const heads=new Set(),hairs=new Set(),maps=new Set();for(let i=0;i<300;i++){const h=headOfPlayer(created(i));heads.add(h%HS);hairs.add(gearOf(h).hair);maps.add(Math.floor(h/HS)%SK)}
 if(heads.size!==HS||hairs.size!==HAIR_TONES.length||maps.size!==SK)bad.push(`300 created ids use ${heads.size}/${HS} heads, ${hairs.size}/${HAIR_TONES.length} hairs, ${maps.size}/${SK} skin maps`);
 if(!(PLAIN_MAP_K.dark<PLAIN_MAP_K.old&&PLAIN_MAP_K.old<=PLAIN_MAP_K.light))bad.push('plain skin factors must run dark < old <= light');
+/* #541 part 6: off max the body (neck, chest in the shirt V) shows the bare plain factor, so its spread must be wider than the max tone steps and in the same order */
+if(!PLAIN_TONE_STEPS||PLAIN_TONE_STEPS.length!==TONE_STEPS.length)bad.push('PLAIN_TONE_STEPS must have one factor per tone step');
+else{for(let i=1;i<PLAIN_TONE_STEPS.length;i++)if(!(PLAIN_TONE_STEPS[i]<PLAIN_TONE_STEPS[i-1]))bad.push('PLAIN_TONE_STEPS must run lightest to deepest');
+  const w=a=>a[0]/a[a.length-1];if(!(w(PLAIN_TONE_STEPS)>w(TONE_STEPS)))bad.push(`plain tone spread ${w(PLAIN_TONE_STEPS).toFixed(2)} not wider than max ${w(TONE_STEPS).toFixed(2)}`)}
 if(process.argv.includes('--table')){const R=ROSTERS[0];for(const p of (R.bat||[]).slice(0,9)){const h=headOfPlayer(p);console.log([p.id,p.name,'head '+h%HS,'skin '+Math.floor(h/HS)%SK,'hair '+gearOf(h).hair,'tone '+toneStepOf(h),'build '+qBody(p.body),'ht '+p.ht].join(' | '))}}
 if(bad.length){console.error('FAIL look_unique:\n - '+[...new Set(bad)].slice(0,15).join('\n - '));process.exit(1)}
 console.log(`look_unique ok: ${n} players in ${ROSTERS.length} teams, no two of a team share head, skin, hair and tone; ${steps.size} tone steps used`);

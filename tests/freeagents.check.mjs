@@ -25,7 +25,7 @@ import { simGame } from '../engine/index.js';
 import { ROSTERS } from '../league/players.js';
 import { STAFF, UMPIRES } from '../league/staff.js';
 import { SURNAMES, GIVEN } from '../league/namepool.js';
-import { CREATE, BLOCKED, NAME_DECADE, drawName, validateCreate, makePlayer, pointKeys, budgetOf, positionFit, FIT_TEXT, presetBody, presetHt } from '../league/freeagents.js';
+import { CREATE, BLOCKED, NAME_DECADE, drawName, validateCreate, makePlayer, nameProblem, NAME_MAX, pointKeys, budgetOf, positionFit, FIT_TEXT, presetBody, presetHt } from '../league/freeagents.js';
 import { ratingsOf, defRaw, defRating, RATING_MID, RATING_MIN, RATING_MAX } from '../league/ratings.js';
 import { DEF_MIN, DEF_MAX } from '../engine/constants.js';
 
@@ -54,7 +54,7 @@ const off = {
   'not whole': { ...PIT, points: { stuff: 65.5, ctrl: 62.5, arm: 55 } },
   'missing ability': { ...PIT, points: { stuff: 90, ctrl: 90 } },
   'potential chosen': { ...BAT, points: { ...BAT.points, pot: 99 } },
-  'free-text name': { ...BAT, name: '王建民' },
+  'typed name of a blocked athlete': { ...BAT, name: [...BLOCKED][0] },
   'bad position': { ...BAT, pos: 'P' },
   'bad role': { ...PIT, role: 'P' },
   'switch hitter': { ...BAT, bats: 'S' },
@@ -172,6 +172,16 @@ if (positionFit('DH', { def: 99, arm: 99 }) !== FIT_TEXT.none) bad('a DH should 
 if (positionFit('SS', { def: 70, arm: 70 }) !== FIT_TEXT.good) bad('a 70/70 shortstop should read 拿手');
 if (positionFit('SS', { def: CREATE.floor, arm: CREATE.floor }) !== FIT_TEXT.poor) bad('a floor-glove shortstop should read 吃力');
 if (positionFit('1B', { arm: 40 }) !== FIT_TEXT.good) bad('an old choice (no def) at 1B should read 拿手 (def = the middle)');
+
+/* #1063: a fan may type his player's name (guild-name rule); markup, over-length, empty and league names are refused, a good one is kept as typed (trimmed) */
+for (const [label, name] of [['markup', '<b>王</b>'], ['ampersand', 'A&B'], ['quote', 'a"b'], ['control char', 'ab\u0007c'], ['over-length', '一'.repeat(NAME_MAX + 1)], ['empty', '   '], ['not text', 42], ['league player', ROSTERS[0].bat[0].name]]) {
+  if (!validateCreate({ ...BAT, name }).length) bad(`typed name (${label}) is accepted`);
+}
+if (validateCreate({ ...BAT, name: '小明' }).length || validateCreate({ ...BAT, name: '一'.repeat(NAME_MAX) }).length) bad('a plain typed name is refused');
+if (makePlayer(7, { ...BAT, name: '  小明 ' }).player.name !== '小明') bad('a typed name is not kept (trimmed)');
+if (makePlayer(7, { ...BAT, name: '小明' }).player.name !== makePlayer(7, { ...BAT, name: '小明' }).player.name || nameProblem('小明')) bad('typed name is not deterministic');
+{ const a = makePlayer(7, { ...BAT, name: '小明' }), b = makePlayer(7, BAT), strip = x => JSON.stringify({ ...x.player, name: 0 }) + JSON.stringify(x.ratings);
+  if (strip(a) !== strip(b)) bad('a typed name changes the player beyond the name (ratings, look, age ...)'); }
 
 const src = readFileSync(path.join(ROOT, 'league/freeagents.js'), 'utf8');
 if (/Math\.random|\bDate\b/.test(src)) bad('league/freeagents.js uses Math.random or Date');

@@ -1,9 +1,8 @@
-/* League guide page. Same night palette as play.html; no build step, no framework. */
-:root{color-scheme:dark;--bg:#070b16;--ink:#eef2f8;--muted:#9aa6bd;--glass:rgba(255,255,255,.05);--line:rgba(255,255,255,.14);--gold:#f2c230;--tc:#fff}
+/* Site look 清爽白底 (#1025, #1144): light is the base for every page except the 3D views play.html / park.html. Navy = selected / primary, red (--gold) = accent. No build step, no framework. */
 *{box-sizing:border-box;min-width:0}
-html{background:var(--bg);color:var(--ink);font:15px/1.5 'Noto Sans TC',system-ui,sans-serif;scroll-padding-top:64px}
+html{background:var(--bg);color:var(--ink);scroll-padding-top:64px}
 body{margin:0;padding:0 max(16px,env(safe-area-inset-right)) 48px max(16px,env(safe-area-inset-left))}
-a{color:var(--gold)}
+a{color:var(--accent)}
 .num{font-family:'Barlow Condensed','Noto Sans TC',sans-serif;font-variant-numeric:tabular-nums}
 .top,main,#staff,#box,footer{width:min(100%,980px);margin-inline:auto}
 .top{padding-top:max(16px,env(safe-area-inset-top))}
@@ -20,7 +19,7 @@ h1{font:700 clamp(26px,5vw,40px)/1.15 'Barlow Condensed','Noto Sans TC',sans-ser
 .team h3{margin:22px 0 8px;font-size:13px;letter-spacing:.2em;color:var(--muted);font-weight:600}
 .sortbar{display:flex;gap:6px;overflow-x:auto;margin:0 0 8px;padding-bottom:2px}
 .sortbar button{flex:none;min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--glass);color:var(--ink);font:600 14px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
-.sortbar button[aria-pressed="true"]{border-color:var(--gold);background:rgba(242,194,48,.16);color:var(--gold)}
+.sortbar button[aria-pressed="true"]{border-color:var(--gold);background:var(--tint);color:var(--gold)}
 .roster{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .p{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--glass)}
 .p .who{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}
@@ -31,7 +30,7 @@ h1{font:700 clamp(26px,5vw,40px)/1.15 'Barlow Condensed','Noto Sans TC',sans-ser
 .r>div{display:grid;grid-template-columns:3em 1fr 3ch;align-items:center;gap:10px;font-size:14px}
 .r dt{color:var(--muted)}
 .r dd{margin:0;text-align:right;font-weight:600;color:var(--ink);font-size:16px}
-.r .bar{height:8px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}
+.r .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
 .r .bar i{display:block;height:100%;background:var(--bc,var(--tc));border-radius:4px}
 .r .ovr{grid-template-columns:3em 1fr 3.2ch;margin-bottom:3px;padding-bottom:7px;border-bottom:1px solid var(--line)}
 .r .ovr dt{color:var(--ink);font-weight:600;font-size:15px}
@@ -49,8 +48,8 @@ footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);color:v
 .cmp-add,.cmp-btn{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--glass);color:var(--ink);font:600 14px 'Noto Sans TC',system-ui,sans-serif;cursor:pointer}
 .p .who .cmp-add{margin-left:auto;color:var(--ink);font-size:14px}
 .p .who .see+.cmp-add{margin-left:0}
-.cmp-add[aria-pressed="true"]{border-color:var(--gold);background:rgba(242,194,48,.16);color:var(--gold)}
-.cmp{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:50vh;max-height:50svh;overflow:auto;padding:8px max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));border-top:2px solid var(--gold);background:#0d1424;box-shadow:0 -8px 24px rgba(0,0,0,.5)}
+.cmp-add[aria-pressed="true"]{border-color:var(--gold);background:var(--tint);color:var(--gold)}
+.cmp{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:50vh;max-height:50svh;overflow:auto;padding:8px max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));border-top:2px solid var(--gold);background:var(--panel);box-shadow:0 -8px 24px var(--shade)}
 .cmp[hidden]{display:none}
 .cmp>*{width:min(100%,640px);margin-inline:auto}
 .cmp-head{display:flex;align-items:center;gap:8px}
@@ -67,7 +66,7 @@ footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);color:v
 .cmp-row .lab{text-align:center;color:var(--muted)}
 .cmp-row .num{font-size:18px;font-weight:600}
 .cmp-row .n-l{text-align:left}.cmp-row .n-r{text-align:right}
-.cmp-row .bar{display:flex;height:8px;border-radius:4px;background:rgba(255,255,255,.12);overflow:hidden}
+.cmp-row .bar{display:flex;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
 .cmp-row .bar.l{justify-content:flex-end}
 .cmp-row .bar i{display:block;height:100%;border-radius:4px}
 .cmp-row[data-win="l"] .n-l,.cmp-row[data-win="r"] .n-r{color:var(--gold);font-weight:700;text-decoration:underline;text-underline-offset:3px}
@@ -81,14 +80,14 @@ body.cmp-open{padding-bottom:calc(50vh + 24px)}
 .nstar{display:block;margin-left:2px;color:var(--gold);font-size:12px;font-weight:600;white-space:nowrap}
 .nstar b{font-size:16px}
 #nav a{flex-wrap:nowrap}
-.star{display:flex;align-items:center;gap:14px;margin:14px 0 0;padding:10px 14px;border:1px solid var(--gold);border-left:6px solid var(--gold);border-radius:12px;background:linear-gradient(90deg,rgba(242,194,48,.16),rgba(242,194,48,.04))}
+.star{display:flex;align-items:center;gap:14px;margin:14px 0 0;padding:10px 14px;border:1px solid var(--gold);border-left:6px solid var(--gold);border-radius:12px;background:linear-gradient(90deg,var(--tint),var(--tint-lo))}
 .star .bigovr{flex:none;display:flex;flex-direction:column;align-items:center;min-width:2.4ch}
 .star .bigovr b{font-size:52px;line-height:1;font-weight:700;color:var(--gold)}
 .star .bigovr small{color:var(--muted);font-size:12px;letter-spacing:.2em}
 .star .top1{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
 .star .top1 b{font-size:20px}
 .star .top1 span{color:var(--muted);font-size:13px}
-.star .top1 .tag{padding:1px 8px;border-radius:6px;background:var(--gold);color:#1a1400;font-weight:700;font-size:13px;letter-spacing:.15em}
+.star .top1 .tag{padding:1px 8px;border-radius:6px;background:var(--gold);color:var(--ink);font-weight:700;font-size:13px;letter-spacing:.15em}
 .star .bio{margin:3px 0 0;font-size:14px}
 .tblw{display:none}
 .tbl{width:100%;border-collapse:collapse;font-size:14px}
@@ -97,12 +96,12 @@ body.cmp-open{padding-bottom:calc(50vh + 24px)}
 .tbl thead button{padding:2px 0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
 .tbl thead th[aria-sort="descending"] button{color:var(--gold)}
 .tbl thead th[aria-sort="descending"] button::after{content:" ▼";font-size:10px}
-.tbl tr.row{cursor:pointer;border-top:1px solid rgba(255,255,255,.07)}
+.tbl tr.row{cursor:pointer;border-top:1px solid var(--line2)}
 .tbl tr.row:hover{background:var(--glass)}
 .tbl .rowtog{display:flex;align-items:baseline;gap:8px;padding:0;border:0;background:none;color:var(--ink);font:inherit;cursor:pointer;text-align:left}
 .tbl .rowtog b{font-size:15px}
 .tbl .no,.tbl .mt,.tbl .ag{color:var(--muted)}
-.tbl .mini{display:inline-block;width:36px;height:6px;margin-right:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;vertical-align:middle}
+.tbl .mini{display:inline-block;width:36px;height:6px;margin-right:6px;border-radius:3px;background:var(--line);overflow:hidden;vertical-align:middle}
 .tbl .mini i{display:block;height:100%;border-radius:3px}
 .tbl td .num{font-size:15px;font-weight:600;display:inline-block;min-width:2ch;text-align:right}
 .tbl td.ov .mini{width:52px;height:10px;border-radius:5px}
@@ -116,8 +115,6 @@ body.cmp-open{padding-bottom:calc(50vh + 24px)}
 @media(min-width:1000px){
   body.wide{padding-inline:max(12px,env(safe-area-inset-left))}
   body.wide .top,body.wide main,body.wide #staff,body.wide #box,body.wide footer{width:min(100%,1600px)}
-  .pair .roster,.pair .sortbar{display:none}
-  .pair .tblw{display:block}
   .crew{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 }
 /* both groups side by side only when each table has room (a whole team in one screen on a 1900 px desktop) */
@@ -147,7 +144,7 @@ table.box{width:100%;border-collapse:collapse;font-size:14px}
 table.box caption{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 table.box th,table.box td{padding:6px 8px;text-align:left;white-space:nowrap}
 table.box thead th{color:var(--muted);font-weight:600;font-size:13px;border-bottom:1px solid var(--line)}
-table.box tbody tr{border-top:1px solid rgba(255,255,255,.07)}
+table.box tbody tr{border-top:1px solid var(--line2)}
 table.box tfoot th,table.box tfoot td{border-top:1px solid var(--line);font-weight:700}
 table.box th[scope=row]{font-weight:600}
 table.box th[scope=row] small{margin-left:6px;color:var(--muted);font-weight:400;font-size:12px}
@@ -167,3 +164,49 @@ table.box td.num{font-size:16px}
 #box .note b{color:var(--ink);font-weight:600}
 @media(max-width:699px){.linescore table.box th,.linescore table.box td{padding-inline:3px}.linescore table.box th[scope=row]{padding-left:0}.linescore table.box td{min-width:0;font-size:14px;padding-inline:2px}.linescore table.box th{padding-inline:2px;font-size:12px}.linescore table.box th[scope=row]{font-size:13px}table.box th,table.box td{padding-inline:5px}}
 @media(min-width:1000px){.boxteams{grid-template-columns:1fr 1fr;gap:28px}}
+/* Shared page look (#1144 part 2, moved from ui/site-look.css): page title, buttons, chips, inputs, footer and the top bar of every light page */
+h1{font:800 22px/1.2 'Noto Sans TC',sans-serif;letter-spacing:.08em;margin:0;color:var(--accent)}
+.num,.num *{font-family:'Barlow Condensed','Noto Sans TC',sans-serif;font-weight:700;font-variant-numeric:tabular-nums}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;padding-top:max(14px,env(safe-area-inset-top))}.top h1{flex:none}
+.hero,.stage,.join,.hc,.vid,.trial{box-shadow:0 1px 2px var(--shade-lo),0 4px 14px var(--shade-lo)}
+.agent-entry a{border-color:var(--accent);background:transparent;color:var(--accent)}
+.empty{border-color:var(--line);border-radius:var(--r);background:var(--panel)}
+footer{color:var(--muted)}footer a{color:var(--accent)}
+/* #1053: shared buttons follow the white look */
+.chip[aria-pressed="true"],.seg button[aria-pressed="true"],.sortbar button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+/* a button inside a row is a small outlined action at the right, not a full-width bar */
+.p:has(>.btn){display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.p:has(>.btn)>b{flex:1 1 12em;min-width:0}.p:has(>.btn)>:not(.btn):not(b){flex-basis:100%}
+.p>.btn,.p .acts .btn{min-height:36px;padding:0 14px;font-size:14px;background:var(--panel);color:var(--accent);border:1.5px solid var(--accent);box-shadow:none}
+.p>.btn:hover{border-color:var(--accent)}.p>.btn:disabled{opacity:.4}
+input[type=text],select{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px}
+/* #1143 part 1: the shared top bar (ui/sitebar.js) on every light page except index.html, which draws the same pills in its own header */
+.sitebar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;width:min(100%,980px);margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 0 10px}
+.sitebar .mark{font:800 22px/1.2 'Noto Sans TC',sans-serif;letter-spacing:.08em;color:var(--accent);text-decoration:none}
+.sitebar nav{display:flex;flex:1 1 100%;gap:4px;overflow-x:auto;padding:6px 0 10px;border-bottom:1px solid var(--line);scrollbar-width:none}
+.sitebar nav a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 16px;border-radius:99px;color:var(--soft);font-weight:600;text-decoration:none}
+.sitebar nav a:hover{background:var(--line2)}.sitebar nav a[aria-current="page"]{background:var(--accent);color:var(--on-accent)}
+@media (min-width:900px){.sitebar nav{flex:1 1 auto;border:0;padding:0;justify-content:flex-end}}
+@media (min-width:1000px){body.wide .sitebar{width:min(100%,1600px)}}
+/* #1296 part 4: the intro and the 生涯 line open behind ⓘ */
+.info{display:block}.info summary{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:var(--muted);cursor:pointer;list-style:none}.info summary::-webkit-details-marker{display:none}.info p{margin:4px 0;color:var(--muted);font-size:13px}
+details.empty{padding:0 12px}details.empty summary{justify-content:flex-start}
+
+/* #1380 part 3: 熱身 season numbers on the 名鑑 (cards: a row under the bars; table: three columns after 潛力) */
+.roster .st{display:flex;gap:14px;margin:6px 0 0;padding:0;font-size:13px;color:var(--muted)}.roster .st span{display:flex;flex-direction:column;line-height:1.2}.roster .st small{font-size:11px}.roster .st b{font-weight:700;color:var(--ink)}
+.blk h3 .warm{font-size:12px;font-weight:600;color:var(--muted)}.tbl td.stc{text-align:right}
+
+/* #1455 part 6: layer one = one row per player (rank, name, bar on the 1-100 scale, 綜合); the card opens in place (.pcard). Phones and mid widths; the wide table is unchanged. */
+.roster>.p{padding:0;gap:0}
+.prow{display:grid;grid-template-columns:2ch minmax(0,1fr) minmax(56px,30%) 3.2ch;align-items:center;gap:10px;width:100%;min-height:47px;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--ink);font:600 15px 'Noto Sans TC',system-ui,sans-serif;text-align:left;cursor:pointer}
+.prow .rk{color:var(--muted);font-size:14px;text-align:right}
+.prow>b:not(.num){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.prow .pbar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.prow .pbar i{display:block;height:100%;border-radius:4px}
+.prow .ov{font-size:20px;text-align:right}
+.prow:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.pcard{display:grid;gap:6px;padding:4px 12px 10px;border-top:1px solid var(--line)}
+.pcard[hidden]{display:none}
+
+/* #1455 part 7: from 1000 px the same rows in two columns (one open card at a time per list); the dense table is no longer shown, the sort bar does its sorting. */
+@media(min-width:1000px){.pair .tblw{display:none}.pair .roster{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;align-items:start}.pair .sortbar{display:flex}}

@@ -3,6 +3,11 @@ on:
   pull_request:
   push:
     branches: [dev, main]
+  # #1060: the nightly 公會賽 (job guild-night). GitHub runs schedules from the default branch (main), so it starts after the next release;
+  # 11:40 UTC = 19:40 Asia/Taipei, kickoff 20:00. workflow_dispatch = a hand run (Actions tab, or the REST dispatch).
+  schedule:
+    - cron: '40 11 * * *'
+  workflow_dispatch:
 permissions:
   contents: read
 # #472: a push run belongs to one commit and is never cancelled, so a red on dev points at one merge;
@@ -11,10 +16,13 @@ concurrency:
   group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # The required PR check: a quick smoke (about 20 s). Rates and the browser are left to `full`.
+  # The required PR check: 200 games + static + commentary. Rates and the browser are left to `full`.
+  # The whole job took 15-19 min on 2026-12-13 (static.mjs 850-1061 s, 370+ checks; ci runs 49135875920, 49137179364, 49137597801; #1705),
+  # so the limit is 30 min (>= 50% headroom; at 20 min runs were cancelled inside static.mjs).
   test:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,3 +53,64 @@ jobs:
         run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
       - name: Browser smoke (play.html starts a game and draws)
         run: node tests/smoke/play.mjs
+  # #1588: frame regression check + contact sheet, only on PRs into main (software GL is slow: ~2 min boot + ~1 min per fake second per tier).
+  # Not a required check; the PNGs of every shot are uploaded as the artifact `frames-contact-sheet` and listed in the step summary.
+  frames:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright Chromium
+        run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: Frame regression (fixed replay, per-tier shots vs baselines)
+        id: frames
+        run: node tests/smoke/frames.mjs
+        env:
+          FRAMES_OUT: frames-out
+        continue-on-error: true
+      - name: Contact sheet
+        if: always()
+        run: |
+          {
+            echo "### Frame regression (#1588): ${{ steps.frames.outcome }}"
+            echo "PNG of every shot: artifact \`frames-contact-sheet\`."
+            ls frames-out 2>/dev/null | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frames-contact-sheet
+          path: frames-out
+          if-no-files-found: warn
+      - name: Fail when the frames differ
+        if: steps.frames.outcome == 'failure'
+        run: exit 1
+  # #1060: one guild night a day on a dev checkout (scripts/guild_nightly.sh: export -> lock pushed before kickoff -> drand beacon -> games ->
+  # .deploy-stamp -> PR into dev with auto-merge). No model call. NIGHT_TOKEN = the owner's fine-grained token (this repo: Contents + Pull requests
+  # read/write): a PR opened with GITHUB_TOKEN starts no `test` run and fails `gate` (author not the owner), so it could never merge.
+  guild-night:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: guild-night
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.NIGHT_TOKEN }}
+    steps:
+      - name: Owner token present
+        if: env.GH_TOKEN == ''
+        run: echo "::error::repo secret NIGHT_TOKEN is missing (#1060)" && exit 1
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          token: ${{ secrets.NIGHT_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Guild night (export, lock, beacon, games, PR)
+        run: bash scripts/guild_nightly.sh

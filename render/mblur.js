@@ -16,3 +16,10 @@ export function mbParams(tw, pw, dt) {
   if (w < MB_MIN_W || !fin(dt) || dt <= 0 || dt > MB_MAX_DT) return { scale: 0, cap: MB_MAX_UV };
   return { scale: Math.min(1, w) * MB_EXPOSURE_S / Math.max(dt, MB_MIN_DT), cap: MB_MAX_UV };
 }
+/* #236: three's motionBlur samples its input (inputNode.sample(uv)), so it needs a texture node. In the max chain the colour is a composed
+   node (AO / SSGI mix, SSR blend, DOF) with no .sample: on a real GPU that threw "inputNode.sample is not a function" and left max black.
+   A texture or sample node goes through as it is; anything else is rendered to a texture first (toTex = TSL convertToTexture). */
+export function mbSource(node, toTex) {
+  if (node && (node.isTextureNode || node.isSampleNode) && typeof node.sample === 'function') return node;
+  return toTex(node);
+}

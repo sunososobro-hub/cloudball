@@ -5,7 +5,7 @@
  *   3. timing of a recorded game (every line of the frozen game given a file): only lines with a
  *      file are spoken, no two lines overlap, no line starts before its event, priority-2 calls are
  *      never moved or dropped, no line holds the next call back more than CALL_GRACE. */
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, unlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, unlinkSync, existsSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -14,6 +14,8 @@ import { simGame, TEAMS } from '../engine/index.js';
 import { parseRecording } from '../league/recording.js';
 import { createBooth, CALL_GRACE } from './player.js';
 import { lineId } from './tools/line-id.mjs';
+import { fillDur } from './tools/manifest-dur.mjs';
+import { bankVoice } from './bankplay.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url)), TOOL = path.join(DIR, 'tools', 'wire-audio.mjs');
 const EPS = 1e-6;
@@ -96,5 +98,53 @@ try {
   const dropped = booth.plan.filter(l => l.drop && l.drop !== 'no audio').length;
   if (!errs.length) console.log(`OK: scripts match their audio folders, wiring adds and clears files, recorded timing holds (${booth.lines.length} spoken, ${dropped} dropped for room in the test game).`);
 } finally { rmSync(tmp, { recursive: true, force: true }); }
+
+/* the bank sheet (#604) is the one `make-sheet.mjs --bank` writes from lines.json */
+{
+  const r = spawnSync(process.execPath, [path.join(DIR, 'tools', 'make-sheet.mjs'), '--bank', '--check'], { encoding: 'utf8' });
+  if (r.status !== 0) bad(`audio/bank.tts.json is missing or out of date: run node commentary/tools/make-sheet.mjs --bank\n${r.stdout}${r.stderr}`);
+}
+
+/* Cloudflare Pages free plan (#604): at most 20,000 files per site and 25 MiB per file; the tree here is checked
+ * with margin so a bank of mp3 files cannot fail the deploy later. The bank is one file per clip (633 now). */
+const MAX_FILE_BYTES = 25 * 1024 * 1024, MAX_FILES = 18000;
+const deployProblems = (files, sizeOf) => {
+  const out = [];
+  if (files.length > MAX_FILES) out.push(`${files.length} files in the deployable tree (more than ${MAX_FILES}; Cloudflare Pages allows 20,000)`);
+  for (const f of files) if (sizeOf(f) > MAX_FILE_BYTES) out.push(`${f} is ${(sizeOf(f) / 1048576).toFixed(1)} MiB (more than 25 MiB, the Cloudflare Pages limit)`);
+  return out;
+};
+{
+  const ROOT = path.resolve(DIR, '..');
+  const sized = n => deployProblems(Array.from({ length: n }, (_, i) => `f${i}`), () => 1);
+  if (sized(MAX_FILES).length || !sized(MAX_FILES + 1).length) bad('the file-count limit does not trip at exactly 18,000 files');
+  if (deployProblems(['a'], () => MAX_FILE_BYTES).length || !deployProblems(['a'], () => MAX_FILE_BYTES + 1).length) bad('the file-size limit does not trip at exactly 25 MiB');
+  const ls = spawnSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (ls.status === 0) {
+    const files = ls.stdout.split('\0').filter(f => f && existsSync(path.join(ROOT, f)));
+    for (const m of deployProblems(files, f => statSync(path.join(ROOT, f)).size)) bad(m);
+  }
+}
+
+/* 4. #605 part 3: the synth manifest gets each clip's length, and the booth then plays exactly the lines whose clips are all there */
+{
+  const dir = mkdtempSync(path.join(tmpdir(), 'bank-dur-'));
+  try {
+    writeFileSync(path.join(dir, 'a.mp3'), fakeMp3(0.48));
+    writeFileSync(path.join(dir, 'b.mp3'), fakeMp3(0.96));
+    const man = { a: { hash: 'x' }, b: { hash: 'y', dur: 7 }, c: { hash: 'z' } };   /* c has no file; b already has a length */
+    const ch = fillDur(man, dir);
+    if (ch.join() !== 'a') bad(`fillDur changed ${ch.join()} (wanted a only)`);
+    if (Math.abs(man.a.dur - 0.48) > FRAME_SEC) bad(`a.dur ${man.a.dur} is not about 0.48`);
+    if (man.b.dur !== 7) bad('fillDur overwrote an existing dur');
+    if ('dur' in man.c) bad('fillDur made up a length for a clip with no file');
+    fillDur(man, dir, { all: true });
+    if (Math.abs(man.b.dur - 0.96) > FRAME_SEC) bad(`all: b.dur ${man.b.dur} is not about 0.96`);
+    if (fillDur(man, dir).length) bad('a second fillDur changed something');
+    const [l1, l2, l3] = bankVoice([{ clips: ['a', 'b'] }, { clips: ['a', 'c'] }, { clips: ['b'] }], man);
+    if (!l1.bank || !l3.bank || l2.bank) bad('the booth should say lines a+b and b, and keep a+c (clip c has no length) silent');
+    if (l1.bank && Math.abs(l1.dur - (man.a.dur + man.b.dur + 0.06)) > 1e-9) bad(`a+b dur ${l1.dur}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
 
 if (errs.length) { console.error(errs.join('\n')); process.exit(1); }

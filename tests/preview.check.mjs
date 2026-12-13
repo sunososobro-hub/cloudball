@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CREATE, makePlayer, validateCreate } from '../league/freeagents.js';
-import { specOfChoice, specOfRow, sameSpec, snapBody, LOOK_CHIPS, LOOK_LEGEND, KITS, FREE_KIT, withDress, kitPaint, PREVIEW_OPEN, yawOfSide, flipSide, flipZoom, frameOf } from '../ui/preview-spec.js';
+import { specOfChoice, specOfRow, makerSpec, sameSpec, snapBody, LOOK_CHIPS, LOOK_LEGEND, KITS, FREE_KIT, POSES, POSE_CLIPS, withDress, kitPaint, teamOfKit, FREE_TEAM, PREVIEW_OPEN, PREVIEW_NUM, yawOfSide, flipSide, flipZoom, frameOf } from '../ui/preview-spec.js';
 
 const problems = [], bad = m => problems.push(m);
 /* points come from CREATE, so a change of the budget or the ability list never breaks this guard */
@@ -17,6 +17,13 @@ const specs = Object.keys(CREATE.builds).map(b => specOfChoice({ ...base, build:
 for (let i = 0; i < specs.length; i++) for (let j = i + 1; j < specs.length; j++) if (sameSpec(specs[i], specs[j])) bad(`builds ${i} and ${j} give the same preview spec`);
 if (sameSpec(specOfChoice(base), specOfChoice({ ...base, bats: 'L' }))) bad('left and right batting side give the same preview spec');
 if (sameSpec(specOfChoice(base), specOfChoice({ ...base, look: { ...base.look, head: 3 } }))) bad('look.head does not change the preview spec');
+if (specOfChoice(base).num !== PREVIEW_NUM) bad('a maker preview has no number: the back frame must show PREVIEW_NUM (#1444)');
+{ const row = { kind: 'bat', player: { hand: 'R', body: { slim: .5 }, ht: 1.8, look: {}, num: 23 } }; if (specOfRow(row).num !== 23) bad('a saved player keeps his own number'); }
+/* #1407: the maker's face never follows the name: same choice + same face seed, two typed names (or two drawn names) -> the same spec */
+if (!sameSpec(makerSpec({ ...base, name: '王小明' }, 'k3x'), makerSpec({ ...base, name: '王小明二' }, 'k3x'))) bad('typing a name changes the maker preview (face must not follow the name)');
+if (!sameSpec(makerSpec({ ...base, nameDraw: 0 }, 'k3x'), makerSpec({ ...base, nameDraw: 4 }, 'k3x'))) bad('drawing another name changes the maker preview');
+if (makerSpec({ ...base, name: '王小明' }, 'k3x').seed !== 'k3x') bad('the maker preview must carry its face seed');
+if (sameSpec(makerSpec(base, 'k3x'), makerSpec(base, 'k3y'))) bad('the face seed does not reach the maker preview');
 const pit = { kind: 'pit', role: 'SP', throws: 'L', build: 'slim', look: { head: 1, skin: 0, hair: 0 }, points: even('pit'), nameDraw: 0 };
 if (specOfChoice(pit).hand !== 'L' || specOfChoice(pit).kind !== 'pit') bad('a left-handed pitcher must preview as a left-handed pitcher');
 
@@ -81,6 +88,43 @@ if (PL) for (const v of LOOK_CHIPS.hair.keys()) if (PL.gearOf(PL.headOfPlayer({ 
     for (let i = 0; i < pa.length; i++) for (let j = i + 1; j < pa.length; j++) for (const part of ['jersey', 'sock', 'cap']) if (pa[i][part] === pa[j][part]) bad(`kits ${ids[i]} and ${ids[j]} share the ${part} colour`);
     for (const [i, p] of pa.entries()) for (const part of ['jersey', 'pants', 'sock', 'cap']) if (!Number.isInteger(p[part]) || p[part] < 0 || p[part] > 0xffffff) bad(`kit ${ids[i]}: ${part} is not a colour`);
     for (const p of pa.slice(1)) if (p.pants === FREE_KIT.pants) bad('a team kit must change the pants too');
+  }
+}
+
+/* #1444: the preview paints each button with the game's setKit on a team entry; every button must be a different team (colour pair) and the free kit has no logo id */
+{
+  const teams = KITS.map(k => teamOfKit(k.id));
+  if (teams[0] !== FREE_TEAM || FREE_TEAM.id) bad('the free-agent button must paint the free team (no id, no logo)');
+  for (let i = 0; i < teams.length; i++) { if (!Number.isInteger(teams[i].color) || !Number.isInteger(teams[i].color2)) bad(`kit ${KITS[i].id}: colour / color2 missing for setKit`); for (let j = i + 1; j < teams.length; j++) if (teams[i].color === teams[j].color && teams[i].color2 === teams[j].color2) bad(`kits ${KITS[i].id} and ${KITS[j].id} paint the same`); }
+  if (teamOfKit('nope') !== FREE_TEAM) bad('an unknown kit id must fall back to the free team');
+  /* the stand pose and the contact patch come from render/rest.js: two keys lean on both legs, the weight sole stays on the ground, the patch numbers are the game's */
+  const R = await import('../render/rest.js'), sides = new Set();
+  for (let i = 0; i < 40; i++) sides.add(R.restValues('stand', { key: 'draw:k' + i }).side);
+  if (sides.size !== 2) bad('stand pose: 40 preview keys all lean on the same leg');
+  const lift = R.soleLift('stand', { key: 'draw:k1' }); if (!lift.some(v => Math.abs(v) < 1e-9)) bad('stand pose: no sole on the ground');
+  const gm = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8').match(/CS_R=([\d.]+),CS_R_CROUCH=([\d.]+),CS_PATCH_A=([\d.]+)/);
+  if (!gm || +gm[1] !== R.CONTACT.r || +gm[2] !== R.CONTACT.rCrouch || +gm[3] !== R.CONTACT.alpha) bad('render/rest.js CONTACT differs from the contact patch numbers in render/game.js');
+}
+
+/* #595 part 2: pose buttons. Each pose is a different preview spec for a batter; a pitcher stays in the stand pose (batting stance is batter-only);
+   the batting stance is the game's swing clip (a real file under the ~100 KB budget) held at a clip time inside the clip, decoded by render/players.js */
+{
+  const b0 = specOfChoice(base), ids = POSES.map(p => p.id);
+  if (ids[0] !== 'stand' || !ids.includes('bat')) bad(`pose buttons must start with stand and include the batting stance, got ${ids}`);
+  if (new Set(POSES.map(p => p.label)).size !== POSES.length) bad('two pose buttons share a label');
+  const ps = ids.map(id => withDress(b0, { kit: 'free', cap: true, pose: id }));
+  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) if (sameSpec(ps[i], ps[j])) bad(`poses ${ids[i]} and ${ids[j]} give the same preview spec`);
+  if (withDress(b0, {}).pose !== 'stand' || withDress(b0, { pose: 'nope' }).pose !== 'stand') bad('default and unknown pose must be stand');
+  if (withDress(specOfChoice(pit), { pose: 'bat' }).pose !== 'stand') bad('a pitcher must not take the batting stance');
+  /* #1444 part 5: 守備預備 is open to batter and pitcher, 打擊預備 stays batter-only */
+  if (!ids.includes('ready') || withDress(b0, { pose: 'ready' }).pose !== 'ready' || withDress(specOfChoice(pit), { pose: 'ready' }).pose !== 'ready') bad('守備預備 must be a pose for a batter and for a pitcher');
+  if (sameSpec(withDress(specOfChoice(pit), { pose: 'ready' }), withDress(specOfChoice(pit), {}))) bad('a pitcher in 守備預備 must be a different preview spec from his stand');
+  if (JSON.stringify(withDress(b0, { pose: 'bat' }).body) !== JSON.stringify(b0.body)) bad('pose must not change the body');
+  for (const id of ids.filter(i => i !== 'stand' && i !== 'ready')) {   /* 'ready' is a code pose (render/rest.js), no clip */
+    const P = POSE_CLIPS[id]; if (!P) { bad(`pose ${id}: no clip`); continue; }
+    let raw = null; try { raw = readFileSync(P.url); } catch { bad(`pose ${id}: ${P.url} missing`); continue; }
+    if (raw.length > 100 * 1024) bad(`pose ${id}: ${P.url} is ${raw.length} bytes, over the ~100 KB extra download`);
+    if (PL) { try { const c = PL.decodeClip(JSON.parse(raw)); if (!(P.t >= 0 && P.t <= c.dur)) bad(`pose ${id}: clip time ${P.t} outside the clip (0..${c.dur})`); } catch (e) { bad(`pose ${id}: clip does not decode: ${e && e.message}`); } }
   }
 }
 

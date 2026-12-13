@@ -11,7 +11,7 @@ export const BAT_KEYS = ['con', 'pow', 'eye', 'spd'];
 export const PIT_KEYS = ['stuff', 'ctrl', 'arm'];
 export const TAG_MIN_TEAMS = 3;   /* an ability gets a tag when at least this many teams are below the league median */
 export const WORD = { con: '安打', pow: '長打', eye: '選球', spd: '速度', stuff: '球威', ctrl: '控球', arm: '臂力' };
-export const RBI_NOTE = '打點是比賽的結果，不是能力：想多打點，就練長打和安打。';
+export const RBI_NOTE = '想多打點，就加長打和打擊。';
 
 export const median = a => {
   if (!a.length) return 0;
@@ -73,15 +73,15 @@ export function overallOfPoints(kind, points) {
 /* the three lines the creation page shows (plain text, Traditional Chinese) */
 export const slotLine = (needs, slot) => {
   const n = needs.shortSlots[slot] ?? 0;
-  return n ? `${n} 隊在這個位置偏弱（一軍沒人，或最好的人低於聯盟中位數）。` : '這個位置各隊都不缺。';
+  return n ? `有 ${n} 隊缺這個位置，比較容易上場。` : '這個位置各隊都不缺。';
 };
 export const abilityTag = (needs, key) => {
   const a = needs.abilities[key];
-  return a && a.short >= TAG_MIN_TEAMS ? `${a.short} 隊的${WORD[key]}低於聯盟中位數` : '';
+  return a && a.short >= TAG_MIN_TEAMS ? `${a.short} 隊缺這項` : '';
 };
 export function compareLine(players, choice) {
   const slot = choice.kind === 'bat' ? choice.pos : choice.role, w = weakestStarter(players, slot);
   if (!w) return `一軍沒有人守這個位置，你的球員會是第一個。`;
   const mine = overallOfPoints(choice.kind, choice.points), d = mine - w.overall;
-  return `你現在的點數綜合 ${mine}；這個位置一軍最弱的先發是 ${w.name}（${w.overall}），${d >= 0 ? `你高 ${d}` : `你低 ${-d}`}。`;
+  return `綜合 ${mine}。想在這個位置上一軍，要先贏過 ${w.name}（${w.overall}），${d > 0 ? `你已高 ${d}` : d === 0 ? '剛好一樣' : `還差 ${-d}`}。`;
 }

@@ -2,10 +2,10 @@
 
 
 /* Everything about the game itself (rules, outcomes, timings of plays) comes from engine/. This file only draws it. */
-const {simGame,ROSTERS,TEAMS,ENGINE_VERSION,mulberry32,FIELD_VAVG,FIELD_REACT,VOTE_WINDOW,FIELD_SPOTS,FIELDER_KEYS,spotXZ,BASES,RELEASE,ARRIVE,CATCH_SNAP,CATCHER_POP,BK_CALL_AT,
-  runDist,runTime,leadAt,tagLeadAt,LEAD_PRIMARY,fielderStart,SLIDE_D,THROW_MIN,RUN_ACCEL,COVER_REACT,COVER_SPEED,PIVOT_SPEED}=window.ENGINE;
+const {simGame,ROSTERS:ROSTERS_ALL,TEAMS,ENGINE_VERSION,mulberry32,FIELD_VAVG,FIELD_REACT,VOTE_WINDOW,FIELD_SPOTS,FIELDER_KEYS,spotXZ,BASES,RELEASE,ARRIVE,CATCH_SNAP,CATCHER_POP,BK_CALL_AT,CHECK_APPEAL_AT,
+  runDist,runTime,leadAt,tagLeadAt,LEAD_PRIMARY,fielderStart,SLIDE_D,THROW_MIN,RUN_ACCEL,COVER_REACT,COVER_SPEED,PIVOT_SPEED,runnerTimeline,RUN_SPEED,LD_RETURN_TURN,LEAD_PITCH,BAT_RUN_DELAY,XFER_RUSH}=window.ENGINE;
 const $=id=>document.getElementById(id);
-/* #162: dev-site switches, one per boot suspect, so each can be timed on a real GPU without a PR: ?off=shadows,faces,warm,prog,post,shadowmap,park,par
+/* #162: dev-site switches, one per boot suspect, so each can be timed on a real GPU without a PR: ?off=shadows,shadowdiet,faces,warm,prog,post,shadowmap,park,par
    par = the serial compile (no WARM_PARALLEL phase),
    shadows = #152 contact shadows, faces = #157 head shapes (every player on head 0), warm = no compileAsync (the frames compile it), prog = the old
    PassNode.compileAsync path without the #149 progress callback, post = no post pass, shadowmap = no key-light shadow map, park = #150 shaders off.
@@ -23,10 +23,16 @@ const seedOf=gs=>(Math.imul((gs/1000)>>>0,2654435761)^0x5bd1e995)>>>0;
 
 /* ---------- schedule & game ---------- */
 let gameStart=0,game=null,mode='live',replayT=0,speed=1,lastIdx=-1,seedCur=0,decisions={},myVotes={};const cues=new Set();
+/* #1449 F6: a side (0 away, 1 home) of the game on screen -> its league team; a 友誼賽 plays on teams other than the first two (game.teams = engine opts.teams) */
+const tm=s=>TEAMS[tmi(s)],tmi=s=>game&&game.teams?game.teams[s]:s;
+const ROSTERS=new Proxy(ROSTERS_ALL,{get:(r,k)=>k==='0'||k==='1'?r[tmi(+k)]:r[k]});   /* rosters by side, as the whole file reads them */
 let myTeam=-1;try{const v=localStorage.getItem('zu_team');if(v!==null)myTeam=+v}catch(e){}
 let DB=null,UID=null,unsubDec=null,unsubVotes=null,voteDocs=[];let parkHook=null;/* #203: set once the park exists; reskins it for the home team of the game */
 const DEC_KEY=/^[PSI]\d+$/;
-function regen(){game=simGame(seedCur,decisions);if(parkHook)parkHook()}
+/* #775: the engine plays a triple play with moves=[] (nobody advances, rule 10); the picture still shows the three runners going for their bases, from the out records */
+const tpFix=g=>{for(const e of g.ev)if(e.play&&e.play.tp&&e.moves&&!e.moves.length)e.moves=e.outs.map(o=>[o.from,o.base,o.runner,runnerTimeline(o.from,o.base,{kind:'inplay',slide:o.base>=2,pace:(o.from===0?e.play.pace:e.play.runnerPace&&e.play.runnerPace[o.from-1])||1})]);return g};
+const tpStand=(cx,cz,B3,catchT,touch3,u)=>{const k=sat01((u-catchT)/(touch3-catchT));return[lerp(cx,B3[0],k),lerp(cz,B3[1],k)]};/* #775: 3B walks from where he fielded it to third, there at touch3 */
+function regen(){game=tpFix(simGame(seedCur,decisions));if(parkHook)parkHook()}
 function loadGame(gs){gameStart=gs;seedCur=seedOf(gs);decisions={};myVotes={};regen();$('seedTag').textContent=`引擎 ${ENGINE_VERSION}・種子 #${seedCur.toString(16)}`;lastIdx=-1;subscribeGame()}
 function subscribeGame(){if(unsubDec)unsubDec();if(unsubVotes)unsubVotes();unsubDec=unsubVotes=null;voteDocs=[];
   if(!DB||mode==='practice'||mode==='opening')return;const key=String(gameStart);
@@ -60,10 +66,10 @@ function renderVote(e,T){const vp=$('vote');if(e)bugPlace();if(!e){if(!vp.hidden
   else if(!e.pending)foot=tot?`球迷決定：${voteLabel(e,e.pick)}（共 ${tot} 票）`:`沒人投票，由 AI 教練決定：${voteLabel(e,e.pick)}`;
   else foot=u<W+3?'計票中…':`由 AI 教練決定：${voteLabel(e,e.ai)}`;
   const k=[e.id,foot,open,JSON.stringify(c),myVotes[e.id]].join('|');if(k===voteKey)return;voteKey=k;vp.hidden=false;
-  vp.innerHTML=`<div class="vq"><b>${TEAMS[e.team].short}教練團決策・球迷投票</b>${e.q}</div><div class="vopts">${e.opts.map(([v,l])=>`<button data-v="${v}" ${open?'':'disabled'} aria-pressed="${myVotes[e.id]===v}">${l}<span>${c[v]||0} 票</span></button>`).join('')}</div><div class="vfoot">${foot}</div>`}
+  vp.innerHTML=`<div class="vq"><b>${tm(e.team).short}教練團決策・球迷投票</b>${e.q}</div><div class="vopts">${e.opts.map(([v,l])=>`<button data-v="${v}" ${open?'':'disabled'} aria-pressed="${myVotes[e.id]===v}">${l}<span>${c[v]||0} 票</span></button>`).join('')}</div><div class="vfoot">${foot}</div>`}
 let curEvent=null,curU=0;
 $('vote').addEventListener('click',ev=>{const b=ev.target.closest('button[data-v]');if(b&&!b.disabled)castVote(voteEv,b.dataset.v)});
-function setTeam(t){myTeam=t;try{localStorage.setItem('zu_team',String(t))}catch(e){}$('team').textContent=t<0?'選邊站':`挺${TEAMS[t].short}`;voteKey=''}
+function setTeam(t){myTeam=t;try{localStorage.setItem('zu_team',String(t))}catch(e){}$('team').textContent=t<0?'選邊站':`挺${tm(t).short}`;voteKey=''}
 $('team').onclick=()=>setTeam(myTeam===-1?0:myTeam===0?1:-1);
 $('introTeam').addEventListener('click',ev=>{const b=ev.target.closest('button[data-t]');if(!b)return;setTeam(+b.dataset.t);for(const x of $('introTeam').children)x.setAttribute('aria-pressed',x===b)});
 function liveStart(){return Math.floor(Date.now()/1000/CYCLE)*CYCLE*1000}
@@ -94,7 +100,14 @@ renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFi
 const LC=h=>new THREE.Color(h);
 /* CC0 textures (ambientCG): assets/tex/<name>_c/_n/_orm.jpg; orm = R:AO G:roughness */
 const TXL=new THREE.TextureLoader(),TX={};
-function tex(name,srgb){if(TX[name])return TX[name];const t=TXL.load('assets/tex/'+name+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return TX[name]=t}/* r152+ colour management: hex is treated as sRGB and converted to linear */
+/* #1600: the grass and clay colour maps are the owner's high-res tiles (assets/tex/<name>_hi_<px>_c.webp, made tileable and tone-matched by
+   assets/tools/make_ground_tex.py); 1024 on touch screens, 2048 elsewhere. If the webp fails to load the old CC0 jpg is swapped in. ?off=hitex turns them off.
+   #1616: their normal and AO/roughness maps (_n, _orm) are derived from the same tiles and go with them, so the light answers the painted
+   surface; ?off=hitex keeps the whole old ambientCG set. groundTexFile is pure (tests/ground_tex.check.mjs runs it). */
+const groundTexFile=(name,hi,px)=>{const m=hi&&/^(grass|dirt)_(c|n|orm)$/.exec(name);return'assets/tex/'+(m?`${m[1]}_hi_${px}_${m[2]}.webp`:name+'.jpg')};
+const HITEX=!OFF.has('hitex'),HITEX_PX=(()=>{try{return matchMedia('(pointer:coarse)').matches?1024:2048}catch(e){return 1024}})();
+function tex(name,srgb){if(TX[name])return TX[name];const jpg=groundTexFile(name,false),url=groundTexFile(name,HITEX,HITEX_PX),hi=url!==jpg,t=TXL.load(url,undefined,undefined,hi?()=>TXL.load(jpg,im=>{t.image=im.image;t.needsUpdate=true}):undefined);
+  t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.wrapS=t.wrapT=THREE.RepeatWrapping;if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(16,renderer.getMaxAnisotropy?renderer.getMaxAnisotropy():renderer.capabilities&&renderer.capabilities.getMaxAnisotropy?renderer.capabilities.getMaxAnisotropy():8);return TX[name]=t}/* r152+ colour management: hex is treated as sRGB and converted to linear */
 $('stage').appendChild(renderer.domElement);
 /* #144: the dip to dark over a covered half-inning cut (compact.js dipAlpha); opacity set per frame from the game time */
 const cutDip=document.createElement('div');cutDip.id='cutDip';cutDip.style.cssText='position:absolute;inset:0;background:#000;opacity:0;pointer-events:none';$('stage').appendChild(cutDip);let cutDipK=0;
@@ -118,32 +131,29 @@ const skyU={horizon:TSL.uniform(new THREE.Vector3(...SKY_HORIZON)),zenith:TSL.un
   const m=new THREE.MeshBasicNodeMaterial({side:THREE.BackSide,depthWrite:false,fog:false});m.colorNode=c;scene.add(new THREE.Mesh(new THREE.SphereGeometry(520,32,16),m))}
 
 /* field texture */
-const GROUND_FADE_NEAR=25,GROUND_FADE_FAR=70,GROUND_FADE_MAX=.85,GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
-const CHALK_SCUFFS=420,FIELD_WEAR_R=30,BOX_SCUFFS=160,BASE_DUST=60,DIRT_RGB='122,88,58';
+const GROUND_REF_FOV=42;/* #1420 part 9: = turf.js REF_FOV (lodDist) */
+const GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
+/* #1624: the #132 fade range has one source, park_looks/turf.js GAME_GROUND_FADE (near/far m, max), read once into these uniforms
+   (plain script, as lampfade.js); until it loads they hold the same numbers. tests/turf.check.mjs runs gameGroundFade on them. */
+const groundFadeNear=TSL.uniform(40),groundFadeFar=TSL.uniform(110),groundFadeMax=TSL.uniform(.85);
+import(new URL('park_looks/turf.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const F=M.GAME_GROUND_FADE;groundFadeNear.value=F.near;groundFadeFar.value=F.far;groundFadeMax.value=F.max}).catch(err=>console.warn('ground fade defaults',err));
+/* #1420 part 12 (a): zoom-aware ground detail. The grass/dirt tiles (1024 px over 2.6 / 3.2 m) were sampled at a fixed scale, so under the
+   broadcast lens (2-5 cm of ground per pixel) the GPU averaged 10-20 texels per pixel and the grain went to mush. Now the tile scale follows
+   the pixel footprint (the finer of the two screen-axis derivatives of the ground position): level L = log2(footprint x GROUND_ZOOM_TEXEL x 1024 / tile m), clamped to
+   0..GROUND_ZOOM_LMAX, the two neighbouring power-of-two scales blended by fract(L) (no pop), each level offset so they do not line up.
+   A texel then always covers ~GROUND_ZOOM_TEXEL pixels: grain at every zoom and tier, and the finer level repeats only every 1000-2000 px (the coarser 2000-4000, offset), so no tile repeat lines up across
+   a phone screen and the #132 anti-carpet fade can be lighter (GROUND_ZOOM_FADE_MAX). Close up (level 0) it is the real-size tile as before.
+   `?off=zoomtex` = the fixed-scale ground of part 10.
+   #1615: the level is capped at GROUND_ZOOM_LCAP (1 = the tile drawn at most 2x its real size). Uncapped, the tile was drawn 2^L times its size
+   (6x at 1 cm of ground per pixel, 25x at 4 cm), so a 5 cm clod became a 30 cm - 1 m blob of the same screen size at every distance: blotchy
+   clay. Past the cap the GPU mips average the grain out, so it shrinks to nothing with distance (a far uniform colour is the real look) and
+   the far interest is the real-scale layers (ground_vary.js, ground_relief.js, props/field.js). The tile repeat is back on screen there, so
+   the #132 fade is the full GROUND_FADE_MAX again. `?off=zoomcap` = the uncapped part 12 ground (levels to GROUND_ZOOM_LMAX, lighter fade). */
+const GROUND_ZOOM_TEXEL=2,GROUND_ZOOM_LMAX=8,GROUND_ZOOM_LCAP=1,GROUND_ZOOM_FADE_MAX=.4,ZOOMTEX=!OFF.has('zoomtex'),ZOOMCAP=!OFF.has('zoomcap');
+const MAP_GRASS_LO=.01,MAP_GRASS_HI=.05;/* #1618: grass mask from the field map, linear green minus red. The darker paint's grass is .06-.12 (the old one .10-.19, mask .02-.12), dirt and chalk stay <= 0 */
+const {DIRT_RGB}=window.FIELDTEX;/* #563 part 7: the field map is drawn by render/field_tex.js (shared with the 九宮格 3D field) */
 function fieldTex(){
-  const X0=-130,Z0=-150,W=260,H=190,S=3072/W,c=document.createElement('canvas');c.width=3072;c.height=Math.round(H*S);
-  const g=c.getContext('2d'),X=x=>(x-X0)*S,Y=z=>(z-Z0)*S;
-  const wedge=r=>{g.beginPath();g.moveTo(X(0),Y(0));for(let a=-45;a<=45;a+=1){const t=a*Math.PI/180;g.lineTo(X(Math.sin(t)*r),Y(-Math.cos(t)*r))}g.closePath()};
-  g.fillStyle='#2c6331';g.fillRect(0,0,c.width,c.height);
-  g.save();wedge(110);g.clip();for(let z=-150,i=0;z<10;z+=6,i++){g.fillStyle=i%2?'#27662c':'#317a36';g.fillRect(0,Y(z),c.width,6*S)}g.restore();
-  g.save();wedge(110);g.fillStyle='#7a5a3c';g.fill();wedge(106);g.clip();for(let z=-150,i=0;z<10;z+=6,i++){g.fillStyle=i%2?'#27662c':'#317a36';g.fillRect(0,Y(z),c.width,6*S)}g.restore();
-  g.fillStyle='#9c6b42';g.beginPath();g.arc(X(0),Y(-18.4),29*S,0,7);g.fill();
-  g.fillStyle='#3a8440';g.beginPath();g.moveTo(X(0),Y(-3.2));g.lineTo(X(16.2),Y(-19.4));g.lineTo(X(0),Y(-35.6));g.lineTo(X(-16.2),Y(-19.4));g.closePath();g.fill();
-  g.fillStyle='#9c6b42';for(const [x,z,r] of [[0,-18.4,2.7],[0,0,4],[19.4,-19.4,2.2],[0,-38.8,2.2],[-19.4,-19.4,2.2]]){g.beginPath();g.arc(X(x),Y(z),r*S,0,7);g.fill()}
-  g.strokeStyle='#fff';g.lineWidth=.12*S;
-  for(const s of [-1,1]){g.beginPath();g.moveTo(X(0),Y(0));g.lineTo(X(s*Math.sin(Math.PI/4)*110),Y(-Math.cos(Math.PI/4)*110));g.stroke();g.strokeRect(X(s>0?.6:-1.5),Y(-.9),.9*S,1.8*S)}
-  g.fillStyle='#fff';for(const [x,z] of [[19.4,-19.4],[0,-38.8],[-19.4,-19.4]]){g.save();g.translate(X(x),Y(z));g.rotate(Math.PI/4);g.fillRect(-.22*S,-.22*S,.44*S,.44*S);g.restore()}
-  g.beginPath();g.moveTo(X(-.22),Y(-.22));g.lineTo(X(.22),Y(-.22));g.lineTo(X(.22),Y(0));g.lineTo(X(0),Y(.22));g.lineTo(X(-.22),Y(0));g.closePath();g.fill();
-  g.fillRect(X(-.3),Y(-18.5),.6*S,.15*S);
-  /* #150 round 2: worn chalk, dusty bases, plate and rubber. Dirt-coloured dabs (fixed LCG, same park every load): CHALK_SCUFFS along each
-     foul line inside FIELD_WEAR_R, heavier rub-out on the batter's boxes, a dusting on each base, the plate and the rubber. */
-  {let r=4242;const R=()=>(r=(r*1103515245+12345)&0x7fffffff)/0x7fffffff,dab=(x,z,rad,n,a,col)=>{for(let i=0;i<n;i++){const t=R()*6.283,d=Math.sqrt(R())*rad,s=(.03+R()*.09)*S;
-      g.fillStyle=`rgba(${col},${a*(.4+R()*.6)})`;g.fillRect(X(x+Math.cos(t)*d)-s/2,Y(z+Math.sin(t)*d)-s/2,s,s*(.5+R()))}};
-    for(const s of [-1,1])for(let i=0;i<CHALK_SCUFFS;i++){const L=R()*FIELD_WEAR_R;dab(s*L*Math.SQRT1_2,-L*Math.SQRT1_2,.12,1,.55,DIRT_RGB)}
-    for(const x of [-1.05,1.05])dab(x,-.1,1.1,BOX_SCUFFS,.6,DIRT_RGB);
-    for(const [x,z] of [[19.4,-19.4],[0,-38.8],[-19.4,-19.4],[0,0]])dab(x,z,.24,BASE_DUST,.35,DIRT_RGB);
-    dab(0,-18.42,.3,BASE_DUST,.4,DIRT_RGB)}
-  try{const im=g.getImageData(0,0,c.width,c.height),d=im.data;let r=12345;for(let i=0;i<d.length;i+=4){r=(r*1103515245+12345)&0x7fffffff;const n=((r>>16)&31)-15;d[i]+=n;d[i+1]+=n*1.1;d[i+2]+=n*.7}g.putImageData(im,0,0)}catch(e){}
+  const {c,g,X,Y,S}=window.FIELDTEX.drawFieldTex(document);
   try{FIELD_PIX={d:g.getImageData(0,0,c.width,c.height).data,w:c.width,h:c.height,X,Y}}catch(e){}
   const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=renderer.getMaxAnisotropy();FIELD_CV={c,g,X,Y,S,t};return t;
 }
@@ -153,26 +163,46 @@ const isGrassAt=(x,z)=>{const F=FIELD_PIX;if(!F)return false;const px=Math.round
    not recompile: grass and dirt colour gains, and `even` = how much of the grass's light/dark variation is flattened (artificial turf
    reads flatter; below 0 = patchier natural grass). Tier 0-3 ground only: on max props/field.js draws the field and ignores this. */
 const turfU={grass:TSL.uniform(new THREE.Vector3(1,1,1)),dirt:TSL.uniform(new THREE.Vector3(1,1,1)),even:TSL.uniform(0)};
+/* #1420 part 9: groundLodU = lodDist(1, camera.fov) per frame (placeCamera); groundN keeps the nodes the ground variation (park_looks/ground_vary.js) multiplies in */
+const groundLodU=TSL.uniform(1);let groundN=null;
+let STILE_M=null;/* #1617: park_looks/ground_stile.js once loaded (groundStileReady) */
+let GREL=null;/* #1566: {M: park_looks/ground_relief.js, dirt, cast: pbr.js relief maps} once loaded (groundReliefReady) */
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(260,190),(()=>{const {texture,positionWorld,mx_fractal_noise_float:fn,vec2,vec3,float,clamp:tc,mix,smoothstep,uv,dot,normalMap}=TSL;
   const map=fieldTex(),m=new THREE.MeshStandardNodeMaterial({roughness:.95,metalness:0});const base=texture(map,uv()),w=positionWorld.xz;
-  const isGrass=smoothstep(.02,.12,base.g.sub(base.r));/* Field map: more green than red = grass */
+  const isGrassMap=smoothstep(MAP_GRASS_LO,MAP_GRASS_HI,base.g.sub(base.r));/* Field map: more green than red = grass */
   const LUM=vec3(.2126,.7152,.0722),GR_MEAN=.118,DR_MEAN=.147;/* Mean texture luminance (linear) */
   /* Sample at two scales to reduce visible tiling */
   const gUV=w.div(2.6),gUV2=w.div(9.1).add(vec2(.37,.71)),dUV=w.div(3.2),dUV2=w.div(11.3).add(vec2(.13,.52));
-  const gC=mix(texture(tex('grass_c',1),gUV),texture(tex('grass_c',1),gUV2),.35),dC=mix(texture(tex('dirt_c',1),dUV),texture(tex('dirt_c',1),dUV2),.35);
-  const gK=dot(gC.rgb,LUM).div(GR_MEAN),dK=dot(dC.rgb,LUM).div(DR_MEAN);
+  /* #1420 part 12: zs(T0) -> sample(name, srgb) at the footprint level for a tile of T0 m (see GROUND_ZOOM_TEXEL) */
+  const fp=TSL.max(TSL.min(TSL.length(TSL.dFdx(w)),TSL.length(TSL.dFdy(w))),float(1e-5));/* the finer screen axis: on the grazing broadcast view the depth axis is many times coarser and scaling by it smeared the tile into streaks; anisotropic filtering covers that axis */
+  const zs=T0=>{const L=tc(TSL.log2(fp.mul(GROUND_ZOOM_TEXEL*1024/T0)),0,ZOOMCAP?GROUND_ZOOM_LCAP:GROUND_ZOOM_LMAX),lf=TSL.floor(L),t=TSL.fract(L),
+      lvl=n=>w.div(TSL.exp2(n).mul(T0)).add(TSL.fract(vec2(n.mul(.37),n.mul(.71)))),u0=lvl(lf),u1=lvl(lf.add(1));
+    /* #1617: with stochastic tiling on (stileN taps) each level is read through ground_stile.js; the gradients are those of the level's own unshifted UV */
+    const sm=[[u0,lf],[u1,lf.add(1)]].map(([u,n])=>{const S={};/* one sampler per tap count (part 2): a tier change rebuilds the material with another count */return tx=>stileN?(S[stileN]||(S[stileN]=STILE_M.stileSampler(TSL,u,...[TSL.dFdx(w),TSL.dFdy(w)].map(d=>d.div(TSL.exp2(n).mul(T0))),stileN)))(tx):texture(tx,u)});
+    return (name,srgb)=>mix(sm[0](tex(name,srgb)),sm[1](tex(name,srgb)),t)};
+  const zG=ZOOMTEX&&zs(2.6),zD=ZOOMTEX&&zs(3.2);
   const big=fn(vec3(w.mul(.045),0),3,2,.5).mul(.12);
-  /* #132 item 3: the fine albedo and normal detail fades with distance from the eye (GROUND_FADE_NEAR..FAR m), so the 8 deg look-down
+  /* #132 item 3: the fine albedo and normal detail fades with distance from the eye (turf.js GAME_GROUND_FADE near..far m), so the 8 deg look-down
      from centre field is not carpet; the mowing check (diagonal squares, GROUND_CHECK_K) is seen from any side and survives that shot. */
-  const eyeD=positionWorld.sub(TSL.cameraPosition).length(),fade=smoothstep(GROUND_FADE_NEAR,GROUND_FADE_FAR,eyeD).mul(GROUND_FADE_MAX);
+  const eyeD=positionWorld.sub(TSL.cameraPosition).length().mul(TSL.min(groundLodU,1)),fade=smoothstep(groundFadeNear,groundFadeFar,eyeD).mul(ZOOMTEX&&!ZOOMCAP?float(GROUND_ZOOM_FADE_MAX):groundFadeMax);/* #1420 part 9: zoom-aware (turf.js gameGroundFade), telephoto only sharpens */
   const cu=w.x.add(w.y).div(GROUND_CHECK_M),cv=w.x.sub(w.y).div(GROUND_CHECK_M),chk=TSL.sin(cu.mul(Math.PI)).mul(TSL.sin(cv.mul(Math.PI))).sign().mul(GROUND_CHECK_K);
-  const kRaw=mix(dK.add(big),mix(gK.add(big),float(1),turfU.even),isGrass);
-  const k=tc(mix(kRaw,float(1).add(big),fade).add(chk.mul(isGrass)),.45,1.7);
-  m.colorNode=base.rgb.mul(k).mul(mix(dC.rgb.div(vec3(.20,.14,.08)).mul(.25).add(.75),vec3(1),isGrass)).mul(mix(turfU.dirt,turfU.grass,isGrass));
-  const nG=texture(tex('grass_n'),gUV),nD=texture(tex('dirt_n'),dUV);
-  m.normalNode=normalMap(mix(nD,nG,isGrass),vec2(mix(float(1.2),float(.8),isGrass)).mul(float(1).sub(fade)));
-  const oG=texture(tex('grass_orm'),gUV),oD=texture(tex('dirt_orm'),dUV);const orm=mix(oD,oG,isGrass);
-  m.roughnessNode=tc(orm.g.mul(.3).add(.75),.82,1);/* Grass and dirt must be very matte: too glossy and backlight turns them into a white sheet */m.aoNode=mix(float(1),orm.r,.6);return m})());ground.name='old:field';ground.rotation.x=-Math.PI/2;ground.position.z=-55;ground.receiveShadow=true;scene.add(ground);
+  /* #1420 part 10: build(colour, isGrass, tone) sets the ground's nodes; at load the field map's own colour and mask, then (ground_vary.js loaded)
+     the crisp analytic layout and the part 4 variation */
+  let lastG=null,stileN=0;const build=(rgb,isGrass,tone,lipTilt)=>{lastG=[rgb,isGrass,tone,lipTilt];stileN=STILE_M&&zG?STILE_M.stileTaps(gfxTier,IS_MOBILE_TURF):0;/* #1617: taps of this build (0 until the module is in: the first build runs before gfxTier exists) */
+    const gC=zG?zG('grass_c',1):mix(texture(tex('grass_c',1),gUV),texture(tex('grass_c',1),gUV2),.35),dC=zD?zD('dirt_c',1):mix(texture(tex('dirt_c',1),dUV),texture(tex('dirt_c',1),dUV2),.35);
+    const gK=dot(gC.rgb,LUM).div(GR_MEAN),dK=dot(dC.rgb,LUM).div(DR_MEAN);
+    const kRaw=mix(dK.add(big),mix(gK.add(big),float(1),turfU.even),isGrass);
+    const k=tc(mix(kRaw,float(1).add(big),fade).add(chk.mul(isGrass)),.45,1.7);
+    m.colorNode=rgb.mul(k).mul(mix(dC.rgb.div(vec3(.20,.14,.08)).mul(.25).add(.75),vec3(1),isGrass)).mul(mix(turfU.dirt,turfU.grass,isGrass)).mul(tone);
+    const nG=zG?zG('grass_n'):texture(tex('grass_n'),gUV),nD=zD?zD('dirt_n'):texture(tex('dirt_n'),dUV);
+    m.normalNode=normalMap(mix(nD,nG,isGrass),vec2(mix(float(1.2),float(.8),isGrass)).mul(float(1).sub(fade)));
+    if(lipTilt)m.normalNode=TSL.normalize(m.normalNode.add(TSL.cameraViewMatrix.mul(TSL.vec4(lipTilt,0)).xyz));/* #1619: ridge and turf roll-over at the grass/clay step (ground_vary.js fieldCrisp) */
+    const oG=zG?zG('grass_orm'):texture(tex('grass_orm'),gUV),oD=zD?zD('dirt_orm'):texture(tex('dirt_orm'),dUV);const orm=mix(oD,oG,isGrass);
+    m.roughnessNode=tc(orm.g.mul(.3).add(.75),.82,1);/* Grass and dirt must be very matte: too glossy and backlight turns them into a white sheet */m.aoNode=mix(float(1),orm.r,.6);
+    /* #1566: comb sheen and tilt on the stripes, pbr.js dirt grain, dirt rougher than grass (park_looks/ground_relief.js, once loaded) */
+    if(GREL){const R=GREL.M.groundRelief(TSL,{w,isGrass,maps:GREL.dirt});m.colorNode=m.colorNode.mul(R.sheen);
+      m.normalNode=TSL.normalize(m.normalNode.add(TSL.cameraViewMatrix.mul(TSL.vec4(R.tilt,0)).xyz));m.roughnessNode=R.rough(m.roughnessNode)}};
+  build(base.rgb,isGrassMap,float(1));groundN={m,w,base,build,again:()=>{build(...lastG);m.needsUpdate=true},taps:()=>stileN};return m})());ground.name='old:field';ground.rotation.x=-Math.PI/2;ground.position.z=-55;ground.receiveShadow=true;scene.add(ground);
 /* #150: code-generated surface detail (no download). genTex(size, w, h, fn) fills a canvas pixel by pixel: fn(u, v) -> [r, g, b] in 0..1.
    srgb = colour map; otherwise data (normal / roughness). Cached by key. */
 /* #162: PARK_SHADERS = the shader side of #150 (noise on the outer ground and the stand concrete, painted-steel maps, pillowed pad normals).
@@ -196,15 +226,16 @@ const outerMat=!PARK_SHADERS?new THREE.MeshStandardMaterial({color:LC(0x1a2018),
   m.colorNode=color(LC(0x1a2018)).mul(tc(k,.5,1.6));return m})();
 const outer=new THREE.Mesh(new THREE.PlaneGeometry(500,500),outerMat);outer.rotation.x=-Math.PI/2;outer.position.set(0,-.03,-55);scene.add(outer);
 const AD_DARK_TEXT_LUM=.5,PAD_PER_BOARD=5,PAD_SCUFFS=900,PAD_BOARDS=6,AD_REPEAT=4,PAD_EDGE=.1,PAD_TOP=.06,PAD_BULGE=3;
-const adC=document.createElement('canvas');adC.width=2048;adC.height=96;function drawAds(pad){const g=adC.getContext('2d');/* league boards plus one board per team (name on the team colour; dark text on a light colour) */
+let ADS=null;const adC=document.createElement('canvas');adC.width=2048;adC.height=96;function drawAds(pad,parkId){const g=adC.getContext('2d');/* league boards plus one board per team (name on the team colour; dark text on a light colour) */
   const teamAd=T=>{const c=parseInt(T.css.slice(1),16),lum=(.2126*(c>>16)+.7152*(c>>8&255)+.0722*(c&255))/255;return[T.name,T.css,lum>AD_DARK_TEXT_LUM?'#06231f':'#ffffff']};
-  const ads=[['雲端職棒',pad,'#f2c230'],...TEAMS.slice(0,2).map(teamAd),['CLOUD BASEBALL',pad,'#ffffff'],...TEAMS.slice(2,4).map(teamAd)];
+  /* #1570: six boards per park, three fictional sponsors seeded by the park id (render/ads.js); until it loads the old league + team boards */
+  const ads=ADS?ADS.boardsFor(parkId,TEAMS,pad,AD_DARK_TEXT_LUM).map(b=>[b.text,b.bg,b.fg]):[['雲端職棒',pad,'#f2c230'],...TEAMS.slice(0,2).map(teamAd),['雲端職棒',pad,'#ffffff'],...TEAMS.slice(2,4).map(teamAd)];
   ads.forEach(([t,bg,fg],i)=>{const w=2048/ads.length;g.fillStyle=bg;g.fillRect(i*w,0,w,96);g.fillStyle=fg;g.textAlign='center';g.textBaseline='middle';let fs=54;do{g.font=`700 ${fs}px "Noto Sans TC",sans-serif`;fs-=2}while(g.measureText(t).width>w-40&&fs>20);g.fillText(t,i*w+w/2,50);g.fillStyle='rgba(0,0,0,.35)';g.fillRect(i*w+w-3,0,3,96)})
   /* #150 padding: PAD_PER_BOARD vinyl pads per board, a seam between pads, the top roll lit and the bottom scuffed by the warning track */
   const pw=2048/(ads.length*PAD_PER_BOARD);for(let x=pw;x<2048;x+=pw){g.fillStyle='rgba(0,0,0,.5)';g.fillRect(Math.round(x)-1,0,2,96);g.fillStyle='rgba(255,255,255,.07)';g.fillRect(Math.round(x)+1,0,1,96)}
   let gr=g.createLinearGradient(0,0,0,96);gr.addColorStop(0,'rgba(255,255,255,.10)');gr.addColorStop(.12,'rgba(0,0,0,0)');gr.addColorStop(.8,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(40,28,16,.45)');g.fillStyle=gr;g.fillRect(0,0,2048,96);
   let r=777;for(let i=0;i<PAD_SCUFFS;i++){r=(r*1103515245+12345)&0x7fffffff;const x=r%2048;r=(r*1103515245+12345)&0x7fffffff;const y=96-(r%30),a=.08+(r%7)/60;g.fillStyle=`rgba(70,52,34,${a})`;g.fillRect(x,y,3+(r%9),2+(r%4))}}
-drawAds('#1d4d2a');
+drawAds('#1d4d2a','');
 const adTex=new THREE.CanvasTexture(adC);adTex.colorSpace=THREE.SRGBColorSpace;adTex.wrapS=THREE.RepeatWrapping;adTex.repeat.set(-4,1);
 const fence=new THREE.Mesh(new THREE.CylinderGeometry(110,110,3,96,1,true,Math.PI*.75,Math.PI/2),new THREE.MeshStandardMaterial({map:adTex,side:THREE.DoubleSide,roughness:.7,emissive:0xffffff,emissiveMap:adTex,emissiveIntensity:.25}));fence.name='old:wall';fence.position.y=1.5;scene.add(fence);
 {const bt=adTex.clone();bt.repeat.set(4,1);bt.needsUpdate=true;const fm=fence.material.clone();fm.map=bt;fm.emissiveMap=bt;fm.side=THREE.FrontSide;fence.material.side=THREE.BackSide;const fb=new THREE.Mesh(fence.geometry,fm);fb.position.y=1.5;scene.add(fb)}/* A second, unmirrored ad on the back of the wall, so text reads correctly from the outfield stands */
@@ -252,7 +283,7 @@ function stand(px,pz,rotY,len,rows,side,roof,base=0){
     for(let x=-len/2+.4;x<len/2-.3;x+=SEAT_W)fans.push({g,x,y:h,z:d,side,empty:Math.random()<CROWD_EMPTY})}
   const top=base+FRONT_H+rows*ROW_RISE,w=new THREE.Mesh(new THREE.BoxGeometry(len,top+BACK_WALL,1),standMat);w.name='old:seats:back';w.position.set(0,(top+BACK_WALL)/2,rows*ROW_D+.5);g.add(w);
   const rail=new THREE.Mesh(new THREE.BoxGeometry(len,RAIL_H,.25),seatMat);rail.name='old:seats:rail';rail.position.set(0,base+RAIL_H/2,-.1);g.add(rail);
-  if(roof){const rf=new THREE.Mesh(new THREE.BoxGeometry(len+2,.5,rows*.9+6),standMat);rf.name='old:roof';rf.position.set(0,top+8,rows*.45-2);rf.rotation.x=-.08;g.add(rf);
+  if(roof){const rf=new THREE.Mesh(new THREE.BoxGeometry(len+2,.5,rows*.9+6),standMat);rf.name='old:roof';rf.position.set(0,top+8,rows*.45-2);rf.rotation.x=-.08;rf.castShadow=true;/* #1565 part 1: the stand roof throws the key shadow on tiers 0-1 too (it was max-only via props/); the shadow pass is already on for tiers < 3 */g.add(rf);
     const lip=new THREE.Mesh(new THREE.BoxGeometry(len+2,FASCIA_H,.25),fasciaMat(len+2));lip.name='old:roof:fascia';lip.position.set(0,top+7.4-FASCIA_H/2+.12,-4.9);g.add(lip);
     const n=Math.floor((len+2)/RIB_GAP),ribs=new THREE.InstancedMesh(ribGeo(rows*.9+6),ribMat,n);/* #150 round 3: steel ribs under the roof, one draw call per stand */
     for(let i=0;i<n;i++){ribO.position.set(-(len+2)/2+RIB_GAP*(i+.5),-.25-RIB_H/2,0);ribO.updateMatrix();ribs.setMatrixAt(i,ribO.matrix)}
@@ -268,12 +299,18 @@ for(let a=-40;a<=40;a+=10){const t=a*Math.PI/180;stand(Math.sin(t)*OF_R,-Math.co
 /* #215: polished props (render/props/, materials in render/pbr.js) swap in on the tiers props/index.js allows; any failure keeps the old park.
    #237: every old park mesh a slot replaces is named old:<slot>[:<part>] above (field, wall, foulpole, backstop, seats, roof, towers, scoreboard);
    polish rounds never edit this file: an object file finds its old meshes with ctx.old('<slot>'). */
+/* #236 part 18: the max park finishes loading after the boot warm-up used to start (props and the stand sky occlusion swap in, part 17:
+   m275 -> ms1874 visible meshes), so ~40 late objects compiled one by one into the WARM_STALL_MS stall. PARK_LATE.ready is when both are in;
+   the max boot warm-up waits for it (capped at PARK_LATE_MAX_MS; BOOT.t pk = in, pkT = capped). */
+const PARK_LATE_MAX_MS=8000,PARK_LATE=(()=>{const keys=['props','skyocc'],res={},all=Promise.all(keys.map(k=>new Promise(r=>{res[k]=r}))).then(()=>'in');
+  return{done:k=>()=>{if(res[k])res[k]()},ready:()=>Promise.race([all,new Promise(r=>setTimeout(()=>r('cap'),PARK_LATE_MAX_MS))])}})();
 {const PROPS_POLL_MS=1000,url=new URL('props/index.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href;/* max only (#215 10:30): nothing is fetched until max is on; gfxMax is declared further down, so the first look waits a tick */
-  const go=()=>{let on=false;try{on=gfxMax}catch(e){}if(!on)return void setTimeout(go,PROPS_POLL_MS);import(url).then(M=>M.mountProps({scene,tier:()=>gfxTier,max:()=>gfxMax,dugout,park:()=>PARKS[parkCur&&parkCur.id]||PARK_DEFAULT})).catch(err=>console.warn('props off',err))};setTimeout(go,0)}
+  const go=()=>{let on=false;try{on=gfxMax}catch(e){}if(!on)return void setTimeout(go,PROPS_POLL_MS);import(url).then(M=>M.mountProps({scene,tier:()=>gfxTier,max:()=>gfxMax,dugout,wasPaint:OFF.has('claytone')/* #1630: mound / bullpen clays as picked */,park:()=>PARKS[parkCur&&parkCur.id]||PARK_DEFAULT})).catch(err=>console.warn('props off',err)).finally(PARK_LATE.done('props'))};setTimeout(go,0)}
 /* #214 item 2 part 2: sky occlusion baked into the old stands (render/skyocc_stands.js), max only: nothing is fetched before max is on; bakes once, then follows gfxMax (off = the old material). `?off=skyocc`. Any failure keeps the old look. */
 {const SKYOCC_POLL_MS=1000,url=new URL('skyocc_stands.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href;let ctl=null,loading=false;
   const go=()=>{let on=false;try{on=gfxMax&&!OFF.has('skyocc')}catch(e){}
-    if(ctl)ctl.apply(on);else if(on&&!loading){loading=true;import(url).then(M=>{ctl=M.mountSkyOcc({THREE,TSL,scene,standMat});ctl.apply(true)}).catch(err=>console.warn('skyocc off',err))}
+    if(ctl)ctl.apply(on);else if(on&&!loading){loading=true;import(url).then(M=>{ctl=M.mountSkyOcc({THREE,TSL,scene,standMat});ctl.apply(true)}).catch(err=>console.warn('skyocc off',err)).finally(PARK_LATE.done('skyocc'))}
+    else if(!loading&&OFF.has('skyocc'))PARK_LATE.done('skyocc')();
     setTimeout(go,SKYOCC_POLL_MS)};setTimeout(go,0)}
 const SEATS=[{x:0,y:5.4,z:31.6,tx:0,ty:1,tz:-30,fov:55},{x:36.7,y:4.3,z:-5.8,tx:-2,ty:1,tz:-26,fov:55},
   {x:0,y:OF_BASE+FRONT_H+OF_SEAT_ROW*ROW_RISE+.55,z:-(OF_R+OF_SEAT_ROW*ROW_D+ROW_D/2+.12),tx:0,ty:1,tz:0,fov:50},{x:1.6,y:16,z:-112,tx:0,ty:1.0,tz:0,fov:5.5,cam:true,auto:true},{x:0,y:7,z:14,tx:0,ty:1.3,tz:-9,fov:45,cam:true,follow:true},{x:0,y:20,z:20,tx:0,ty:0,tz:-32,fov:55,cam:true},{director:true}];
@@ -318,34 +355,69 @@ const seats=new THREE.InstancedMesh(seatGeo,new THREE.MeshStandardMaterial({colo
 const SEAT_VAR=.16,SEAT_FADE=.018,SEAT_NEW=.03;
 fans.forEach((f,i)=>{const h=hashG(i,7,41),fade=Math.min(.3,Math.max(0,f.wy-2)*SEAT_FADE);/* instance colour multiplies the base blue: lifting red and green more than blue greys it out like sun-bleached plastic */
   if(h<SEAT_NEW)col.setRGB(1.25,1.25,1.25);else col.setRGB(1+fade*2.5,1+fade*1.5,1+fade*.6).multiplyScalar(1-SEAT_VAR/2+SEAT_VAR*hashG(i,9,43));seats.setColorAt(i,col)});
-const crowdMat=(()=>{const {attribute,mix,vec3}=TSL;const m=new THREE.MeshStandardNodeMaterial({roughness:.85});
-  m.colorNode=attribute('color','vec3').mul(mix(vec3(1),attribute('shirt','vec3'),attribute('tint','float')));return m})();
+/* #1567 (#1564 part 3): per-fan shirt pattern from the instance attribute 'pat' (0 plain, 1 stripe, 2 jersey) in the body's local height: stripes darken
+   every other CROWD_STRIPE_H band; a jersey gets a pale collar band at CROWD_COLLAR_Y. Look per seat: render/crowd_look.js (seeded by seat position). */
+const CROWD_STRIPE_K=7,CROWD_STRIPE_DARK=.4,CROWD_COLLAR_Y=[.97,1.03],CROWD_COLLAR_MIX=.8;
+const crowdMat=(()=>{const {attribute,mix,vec3,float,step,fract,abs,positionLocal}=TSL;const m=new THREE.MeshStandardNodeMaterial({roughness:.85});
+  const y=positionLocal.y,pat=attribute('pat','float'),isStripe=float(1).sub(step(.5,abs(pat.sub(1)))),isJersey=float(1).sub(step(.5,abs(pat.sub(2)))),
+    stripe=step(.5,fract(y.mul(CROWD_STRIPE_K))).mul(isStripe).mul(CROWD_STRIPE_DARK),band=step(CROWD_COLLAR_Y[0],y).mul(step(y,CROWD_COLLAR_Y[1])).mul(isJersey).mul(CROWD_COLLAR_MIX),
+    shirt=mix(attribute('shirt','vec3').mul(float(1).sub(stripe)),vec3(1),band);
+  m.colorNode=attribute('color','vec3').mul(mix(vec3(1),shirt,attribute('tint','float')));return m})();
+const crowdPat=(geo,n)=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(n),1);geo.setAttribute('pat',a);return a};
 const crowdShirts=(geo,n)=>{const a=new THREE.InstancedBufferAttribute(new Float32Array(n*3),3);geo.setAttribute('shirt',a);return a};
 const crowd=new THREE.InstancedMesh(crowdBody(false),crowdMat,people.length),crowdUp=new THREE.InstancedMesh(crowdBody(true),crowdMat,cheerers.length);
-const shirtA=crowdShirts(crowd.geometry,people.length),shirtUpA=crowdShirts(crowdUp.geometry,cheerers.length);
+const shirtA=crowdShirts(crowd.geometry,people.length),shirtUpA=crowdShirts(crowdUp.geometry,cheerers.length),patA=crowdPat(crowd.geometry,people.length),patUpA=crowdPat(crowdUp.geometry,cheerers.length);
 const heads=new THREE.InstancedMesh(new THREE.SphereGeometry(.11,6,4).scale(.9,1.05,.95).translate(0,1.25,0),new THREE.MeshStandardMaterial({roughness:.7}),people.length);
+/* #1567: accessories, ONE extra draw call: cap / towel on the shoulders / sign held up, merged into one geometry with a per-vertex 'kind' (1..3); the
+   per-instance 'acc' (0 none .. 3) scales every other kind to nothing. The instance matrix is the head's, the instance colour the shirt or white. */
+const accMesh=(()=>{const W=CROWD_WHITE,K=[[[new THREE.SphereGeometry(.125,6,3,0,Math.PI*2,0,Math.PI/2).scale(.9,1,.95).translate(0,1.27,0),W],[cBox(.16,.02,.12,0,1.285,.12),W]],
+    [[cBox(.4,.07,.3,0,1.1,0),W]],[[cLimb([0,1.1,.12],[0,1.55,.1],.012),W],[cBox(.5,.34,.025,0,1.72,.1),W]]].map(crowdGeo),n=K.reduce((a,g)=>a+g.attributes.position.count,0);
+  const P=new Float32Array(n*3),N=new Float32Array(n*3),Kd=new Float32Array(n);let o=0;
+  K.forEach((g,k)=>{P.set(g.attributes.position.array,o*3);N.set(g.attributes.normal.array,o*3);Kd.fill(k+1,o,o+g.attributes.position.count);o+=g.attributes.position.count});
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P,3));g.setAttribute('normal',new THREE.BufferAttribute(N,3));g.setAttribute('kind',new THREE.BufferAttribute(Kd,1));
+  const acc=new THREE.InstancedBufferAttribute(new Float32Array(people.length),1);g.setAttribute('acc',acc);
+  const m=new THREE.MeshStandardNodeMaterial({roughness:.8});m.positionNode=TSL.positionLocal.mul(TSL.float(1).sub(TSL.step(.5,TSL.abs(TSL.attribute('kind','float').sub(TSL.attribute('acc','float'))))));
+  const mesh=new THREE.InstancedMesh(g,m,people.length);mesh.name='old:crowd:acc';mesh.frustumCulled=false;mesh.userData.acc=acc;return mesh})();
 fans.forEach((f,i)=>{dummy.position.set(f.wx,f.wy,f.wz);dummy.rotation.set(0,f.sy,0);dummy.scale.set(1,1,1);dummy.updateMatrix();seats.setMatrixAt(i,dummy.matrix)});
 people.forEach((f,i)=>{f.ph=Math.random()*6.28;const home=Math.atan2(-f.wx,-f.wz),d=wrapPI(home-f.sy);
   f.ry=f.sy+clamp(d,-CROWD_YAW_MAX,CROWD_YAW_MAX)+(Math.random()-.5)*2*CROWD_YAW_JIT;f.hy=clamp(wrapPI(home-f.ry),-CROWD_HEAD_MAX,CROWD_HEAD_MAX);
   f.rx=(Math.random()-.5)*2*CROWD_LEAN;f.k=CROWD_SCALE_MIN+Math.random()*CROWD_SCALE_SPAN;
   const tm=f.side===2?(Math.random()<.5?0:1):(Math.random()<.85?f.side:1-f.side);f.team=tm;
   col.setHex(Math.random()<CROWD_TEAM_SHARE?TEAMS[tm].color:CROWD_SHIRTS[(Math.random()*CROWD_SHIRTS.length)|0]).multiplyScalar(.7+Math.random()*.35);shirtA.setXYZ(i,col.r,col.g,col.b);f.shirt=col.getHex();
-  col.setHex([0xc99572,0xe0b48f,0xa8775a,0xd9a983,0x8a5a3c][i%5]);if(Math.random()<.35)col.setHex(Math.random()<.5?0x1a1a1e:0x3a2a1c);heads.setColorAt(i,col)});
+  col.setHex(0xc99572);heads.setColorAt(i,col);accMesh.setColorAt(i,col)});
 cheerers.forEach((f,i)=>{f.ui=i;col.setHex(f.shirt);shirtUpA.setXYZ(i,col.r,col.g,col.b)});
+/* #1567: the seeded look per seat (render/crowd_look.js is a module, game.js is a classic script: applied once it loads; until then plain people) */
+/* #1674 part 2: team + shirt per seat from the hash (render/crowd_look.js fanShirt), tonight's two team colours; idempotent, so the card bake and this block may run in either order */
+const seatShirts=L=>{const a=TEAMS[tmi(0)].color,h=TEAMS[tmi(1)].color,c=new THREE.Color();people.forEach((f,i)=>{const r=L.fanShirt(f.wx,f.wz,f.side,a,h);f.team=r.team;f.shirt=r.hex;c.setHex(r.hex);shirtA.setXYZ(i,c.r,c.g,c.b)});
+  cheerers.forEach((f,i)=>{c.setHex(f.shirt);shirtUpA.setXYZ(i,c.r,c.g,c.b)});shirtA.needsUpdate=shirtUpA.needsUpdate=true;if(impCrowd&&impFans)impCrowd.c.setSide(impFans.map(f=>f.team))};
+const crowdLookURL=new URL('crowd_look.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href;
+import(crowdLookURL).then(L=>{seatShirts(L);
+  people.forEach((f,i)=>{const l=L.fanLook(f.wx,f.wz);col.setHex(l.hair||l.skin);heads.setColorAt(i,col);patA.array[i]=l.pat;if(f.ui!==undefined)patUpA.array[f.ui]=l.pat;
+    accMesh.userData.acc.array[i]=l.acc;col.setHex(l.accTint?0xffffff:f.shirt);accMesh.setColorAt(i,col)});
+  patA.needsUpdate=patUpA.needsUpdate=accMesh.userData.acc.needsUpdate=true;heads.instanceColor.needsUpdate=accMesh.instanceColor.needsUpdate=true}).catch(err=>console.warn('crowd look off',err));
 seats.instanceMatrix.needsUpdate=true;
-scene.add(seats,crowd,crowdUp,heads);
+scene.add(seats,crowd,crowdUp,heads,accMesh);
 const HIDE=new THREE.Matrix4().makeScale(0,0,0);
 /* Share of fans drawn per quality tier (0 desktop .. 3 lowest); the rest become empty seats. Cheer bodies follow people order, so a prefix too. */
 const CROWD_DENSITY=[1,.6,.45,.35];let crowdN=people.length;
-function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads.count=crowdN;let c=0;while(c<cheerers.length&&cheerers[c].pi<crowdN)c++;crowdUp.count=c}
-function updateCrowd(now,ex,batTeam,live){
+/* #1421 D part 8: the look B1 impostor cards (render/park_looks/crowd_cards.js) replace the capsule bodies + sphere heads: the same people list
+   (crowd_imp.js gameFans) baked once at load, one camera-facing card per fan, one draw call; the cards stand, sit and wave from `excite`
+   instead of the per-fan matrix loop. Unlit cards follow the sky (crowd_imp.js cardGain in applySky). Seats stay. `?off=imp` (dev) = capsules. */
+let impCrowd=null,reactM=null,impFans=null;const impGain=TSL.uniform(1);
+const impReady=OFF.has('imp')?Promise.resolve():Promise.all(['park_looks/crowd_cards.js','park_looks/crowd_imp.js','crowd_look.js','crowd_react.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([C,I,L,RM])=>{seatShirts(L);reactM=RM;
+  const fp=OFF.has('crowdfar')?people:I.crowdOrder(Float32Array.from(people.flatMap(f=>[f.wx,f.wz]))).map(i=>people[i]),{A,hex,side}=I.gameFans(fp),c=C.cardCrowd(/* #1465 B item 4: the tier / guard prefix thins the far stands first (crowd_imp.js crowdOrder); ?off=crowdfar = uniform */A,IS_MOBILE_TURF,{hex,side,gain:impGain});impFans=fp;c.setAtlas(WARMHOLD.bare(renderer,()=>C.bakeAtlas(renderer,IS_MOBILE_TURF,OFF.has('impbody'))));/* side render into an RT: no scene-pass MRT on it (a warm-up hold left it on: empty WGSL OutputType, a+b / dark+sole / MeshStandardMaterial pipelines failed) *//* #1421 part 9: ?off=impbody = box figures */c.setCount(crowdN);
+  c.mesh.name='old:crowd:cards';scene.add(c.mesh);crowd.visible=crowdUp.visible=heads.visible=accMesh.visible=false;impCrowd={c,gain:I.cardGain,shadow:I.crowdCastsShadow};c.mesh.castShadow=I.crowdCastsShadow(gfxTier,renderer.shadowMap.enabled);if(skyCur)impGain.value=I.cardGain(skyCur)}).catch(err=>console.warn('crowd cards off, capsules',err));
+function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads.count=accMesh.count=crowdN;let c=0;while(c<cheerers.length&&cheerers[c].pi<crowdN)c++;crowdUp.count=c;if(impCrowd)impCrowd.c.setCount(crowdN)}
+function updateCrowd(now,ex,batTeam,live,e,u){
+  if(impCrowd){/* #1620 part 1: every card faces the park's one attention point (render/attention.js) inside the seat limit, after the fan's reaction delay; ?off=attn = the row front */
+    const pt=attnM&&e&&!OFF.has('attn')?attnM.attentionAt(e,u-attnM.ATTN_ROLE.fan.delay).p:null;impCrowd.c.update(camera.position.x,camera.position.z,now/1000,reactM?exciteSide:ex,pt?(x,z,y)=>attnM.gazeYaw('fan',x,z,y,pt):null);return}
   const beat=(now/1000)*BPM/60*2,ts=now/1000;
   for(let i=0;i<crowdN;i++){const f=people[i];let up=Math.max(0,Math.sin(now*.008+f.ph))*ex*.5;
     if(live&&f.team===batTeam)up+=Math.max(0,Math.sin(beat*Math.PI))*.1*(i%2?1:.6);
     dummy.position.set(f.wx,f.wy+up,f.wz);dummy.rotation.set(f.rx,f.ry,0,'YXZ');dummy.scale.setScalar(f.k);dummy.updateMatrix();
     const cheer=f.ui!==undefined&&up>CROWD_CHEER_ON;crowd.setMatrixAt(i,cheer?HIDE:dummy.matrix);if(f.ui!==undefined)crowdUp.setMatrixAt(f.ui,cheer?dummy.matrix:HIDE);
-    dummy.rotation.set(f.rx,f.ry+f.hy+Math.sin(ts*.3+f.ph)*CROWD_SWAY,0,'YXZ');dummy.updateMatrix();heads.setMatrixAt(i,dummy.matrix)}
-  crowd.instanceMatrix.needsUpdate=true;crowdUp.instanceMatrix.needsUpdate=true;heads.instanceMatrix.needsUpdate=true;
+    dummy.rotation.set(f.rx,f.ry+f.hy+Math.sin(ts*.3+f.ph)*CROWD_SWAY,0,'YXZ');dummy.updateMatrix();heads.setMatrixAt(i,dummy.matrix);accMesh.setMatrixAt(i,dummy.matrix)}
+  crowd.instanceMatrix.needsUpdate=true;crowdUp.instanceMatrix.needsUpdate=true;heads.instanceMatrix.needsUpdate=true;accMesh.instanceMatrix.needsUpdate=true;
 }
 /* light towers + sky */
 const TOWER_I=.16*Math.PI,BEAM_K=BEAM_DEFAULT,TOWER_ANGLE=.6,TOWER_PENUMBRA=1,TOWER_AIM=[0,-24],TOWER_AIM_K=.1;/* Keep only a hint of light beam, so the camera passing through it does not white out */
@@ -398,6 +470,7 @@ function updateBugs(t){const {pos,seed}=bugs;for(let i=0;i<seed.length;i++){cons
   bugs.pts.geometry.attributes.position.needsUpdate=true;if(skyCur.motes&&gfxMax)updateMotes(t)}/* motes ride the bugs' call: tiers 0-1 only (envOn) */
 /* Close-up grass blades: blades only where the camera looks (closer than BLADE_SHOW m), placed by a world-grid hash so they do not jitter as the camera moves. Grass areas of the field map only */
 const BLADE_N=16000,BLADE_R=6,BLADE_SHOW=15,BLADE_CELL=.08,BLADE_SNAP=1;
+const BLADE_TONE=(()=>{const a=new THREE.Color(0x317a36),b=new THREE.Color(OFF.has('claytone')?0x317a36:0x276211);return[b.r/a.r,b.g/a.g,b.b/a.b]})();/* #1618: the close-up blades take the grass tone too: new stripe paint over the old (= turf.js CLAY_TONE.grass); `?off=claytone` = 1 */
 const blades=(()=>{const geo=new THREE.BufferGeometry(),w=.006;geo.setAttribute('position',new THREE.Float32BufferAttribute([-w,0,0,w,0,0,0,1,.15,w,0,0,-w,0,0,0,1,.15],3));geo.setAttribute('normal',new THREE.Float32BufferAttribute([0,1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,1,0],3));/* Two faces, both normals pointing up (with DoubleSide the back normal flips down and goes black) *//* Normals point up: lit like the ground, so individual blades do not turn black */
   const m=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.85});
   const im=new THREE.InstancedMesh(geo,m,BLADE_N);im.count=0;im.frustumCulled=false;im.receiveShadow=true;im.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(BLADE_N*3),3);scene.add(im);return{im,key:''}})();
@@ -412,8 +485,33 @@ function updateBlades(){const cp=camera.getWorldPosition(_cw),dir=camera.getWorl
     const x=(i+hash2(i,j,k))*BLADE_CELL,z=(j+hash2(j,i,k+7))*BLADE_CELL,d=Math.hypot(x-cx*BLADE_SNAP,z-cz*BLADE_SNAP);if(d>BLADE_R||!isGrassAt(x,z))continue;
     const fade=1-sat01((d-BLADE_R*.5)/(BLADE_R*.5)),hgt=(.02+hash2(i,j,k+3)*.03)*fade;if(hgt<.006)continue;
     _be.set((hash2(i,j,k+5)-.5)*.7,hash2(i,j,k+9)*6.28,(hash2(i,j,k+11)-.5)*.5);_bqq.setFromEuler(_be);_bs.set(.6+hash2(j,i,k)*.6,hgt,1);_bp.set(x,0,z);
-    im.setMatrixAt(n,_bm.compose(_bp,_bqq,_bs));const v=.8+hash2(i,j,k+13)*.45;im.setColorAt(n,_bc.setRGB(.085*v,.26*v,.055*v));n++}
+    im.setMatrixAt(n,_bm.compose(_bp,_bqq,_bs));const v=.8+hash2(i,j,k+13)*.45;im.setColorAt(n,_bc.setRGB(.085*v*BLADE_TONE[0],.26*v*BLADE_TONE[1],.055*v*BLADE_TONE[2]));n++}
   im.count=n;im.instanceMatrix.needsUpdate=true;im.instanceColor.needsUpdate=true}
+/* #1420 part 6: real grass on the game ground (render/park_looks/turf_mesh.js, the look B1 tufts): near + far instanced tuft layers on the
+   field map's grass, count by tier (turf.js gameTurf, part 11: plus the dense edge band and mound-to-plate strip; tiers 0-1 draw, lower none). While they draw, the close-up blades
+   above stay hidden. Zoom-aware (uLod = lodDist(1, fov)), so the centre-field pitch camera sees mound-to-plate grass as near grass.
+   Root/tip colour from the field map's grass stripe (turf.js FIELD_COL.stripe[0]); part 7: the park's turf uniforms (turfU, applyTurf) recolour them too, and warmUp compiles them. `?off=grass` (dev) = today's ground. */
+const CLAYTONE=!OFF.has('claytone'),REAL_GRASS_SRGB=CLAYTONE?0x276211:0x317a36,/* #1618: = turf.js FIELD_COL.stripe[0] (FIELD_COL_WAS with ?off=claytone) */IS_MOBILE_TURF=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches;let realGrass=null;
+const REAL_GRASS_WAIT_MS=3000;/* part 7: warmUp waits at most this long for the tuft module before it compiles without them */
+const realGrassReady=OFF.has('grass')?Promise.resolve():import(new URL('park_looks/turf_mesh.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
+  const g=new THREE.Color(REAL_GRASS_SRGB).toArray(),G=M.realTurf({phone:IS_MOBILE_TURF,grass:g,gain:turfU.grass,even:turfU.even,lip:!OFF.has('lip')&&!OFF.has('crisp')&&!OFF.has('groundvary')});/* #1619 part 2: edge tufts up to the clay line, on the step (off with the lip) */G.group.visible=false;scene.add(G.group);realGrass={M,G,n:-1}}).catch(err=>console.warn('real grass off',err));
+/* #1420 part 9: the part 4 ground variation (look B1's dirt patches, damp areas, raked streaks, near grain; grass patches and grain) on the
+   game ground, every tier, phones included (shader cost only). `?off=groundvary` = the ground before part 9.
+   Part 10: the grass/dirt/chalk layout and colours from the analytic shapes (fieldCrisp), sharp at any zoom instead of the 8.5 cm/px field map
+   magnified ~10x by the broadcast lens; `?off=crisp` = the field map's colours with the variation. warmUp waits for it with the tufts.
+   #1619 part 1: the infield grass/clay edge reads as a 3 cm step on every tier (turf.js LIP, fieldCrisp's third argument); `?off=lip` = the flat edge. */
+/* #1566 (part 2 of #1564): pbr.js reliefs on the non-max ground and stand concrete (park_looks/ground_relief.js); `?off=relief` = before */
+const groundReliefReady=OFF.has('relief')?Promise.resolve():Promise.all(['park_looks/ground_relief.js','pbr.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([M,P])=>{
+  GREL={M,dirt:P.reliefMaps('dirt'),cast:P.reliefMaps('cast')};if(groundN)groundN.again();
+  const S=M.standRelief(TSL,{maps:GREL.cast});standMat.normalNode=S.normal;standMat.roughnessNode=S.rough(standMat.roughnessNode);standMat.needsUpdate=true}).catch(err=>console.warn('ground relief off',err));
+/* #1617: stochastic tiling of the ground tiles on the non-max tiers, taps by tier (park_looks/ground_stile.js stileTaps: 3 = hex on tiers 0-1, part 2: 2 = noise bands on tier 2, 0 on tier 3; touch screens off); `?off=stile` = the plain repeat */
+const groundStileReady=OFF.has('stile')?Promise.resolve():import(new URL('park_looks/ground_stile.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{STILE_M=M;stileSync()}).catch(err=>console.warn('ground stochastic tiling off',err));
+function stileSync(){if(STILE_M&&groundN&&groundN.taps()!==(ZOOMTEX?STILE_M.stileTaps(gfxTier,IS_MOBILE_TURF):0))groundN.again()}/* the tap count follows the tier: rebuild the ground material only when it changes */
+const groundVaryReady=OFF.has('groundvary')?Promise.resolve():import(new URL('park_looks/ground_vary.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{
+  if(!groundN)return;M.fieldPaint(!CLAYTONE);/* #1618: ?off=claytone = the paint before it */const {m,w,base,build}=groundN,F=OFF.has('crisp')?null:M.fieldCrisp(w,base.rgb,!OFF.has('lip')),isG=F?F.isGrass:TSL.smoothstep(MAP_GRASS_LO,MAP_GRASS_HI,base.g.sub(base.r)),v=M.groundVary(w,groundLodU);
+  build(F?F.rgb:base.rgb,isG,TSL.mix(v.dirt,v.grass,isG),F&&F.tilt);m.needsUpdate=true}).catch(err=>console.warn('ground variation off',err));
+function updateRealGrass(){if(!realGrass)return false;const {M,G}=realGrass,c=M.gameTurf(gfxTier,IS_MOBILE_TURF),k=typeof gCounts==='number'?gCounts:1;/* #1465 part 2: the frame guard's count dial */for(const j in c)c[j]=Math.round(c[j]*k);const n=c.near+c.far+c.edge;/* part 11: edge band + hero zone (turf.js GAME_TURF) */
+  if(n!==realGrass.n){realGrass.n=n;G.set(c.near,c.far,c.edge);G.group.visible=n>0}if(n<=0)return false;G.uLod.value=M.lodDist(1,camera.fov);return true}
 
 /* ---------- Post-processing: AO (contact shadows) + bloom + vignette + FXAA; lightweight version for the WebGL fallback or phones ---------- */
 const HQ=(window.FORCE_HQ||!!(renderer.backend&&renderer.backend.isWebGPUBackend))&&!/Mobi|Android/i.test(navigator.userAgent);
@@ -447,7 +545,7 @@ function setupPost(){try{const {int,pass,mrt,output,normalView,velocity,screenUV
     if(sr){const r=FX.ssr(sp.getTextureNode('output'),dep,nor,{metalnessNode:nor.a,roughnessNode:sp.getTextureNode('diffuse').a,camera});
       r.resolutionScale=MAX_SSR_RES;r.maxDistance.value=MAX_SSR_DIST;r.thickness.value=MAX_SSR_THICK;r.quality.value=MAX_SSR_Q;c=blendColor(c,r)}
     if(df)c=FX.dof(c,sp.getViewZNode('depth'),dofU.focus,dofU.len,dofU.scale);/* #211 item 4: scale 0 outside the tight and plate shots = pass-through */
-    if(mb){const v=sp.getTextureNode('velocity').xy.mul(mbU.scale);c=FX.motionBlur(c,v.mul(mbU.cap.div(length(v).max(mbU.cap))),int(MB_SAMPLES))}/* #211 item 4: scale 0 outside the shots = pass-through; streak capped */
+    if(mb){const v=sp.getTextureNode('velocity').xy.mul(mbU.scale);c=FX.motionBlur(mbM?mbM.mbSource(c,TSL.convertToTexture):TSL.convertToTexture(c),v.mul(mbU.cap.div(length(v).max(mbU.cap))),int(MB_SAMPLES))}/* #211 item 4: scale 0 outside the shots = pass-through; streak capped */
     if(mx)c=FX.traa(c,dep,sp.getTextureNode('velocity'),camera)}
   else c=sp.getTextureNode();
   c=c.add(FX.bloom(c,.3,.3,1.6));
@@ -456,8 +554,11 @@ function setupPost(){try{const {int,pass,mrt,output,normalView,velocity,screenUV
       gr=fract(sin(dot(screenCoordinate.xy.add(finU.f.mul(vec2(37.2,17.9))),vec2(12.9898,78.233))).mul(43758.5453)).sub(.5).mul(finU.amt.mul(2));
     c=vec4(rl(c.r).add(gr),rl(c.g).add(gr),rl(c.b).add(gr),c.a)}
   const d=length(screenUV.sub(.5));c=vec4(c.rgb.mul(mix(float(1),float(.7),smoothstep(.3,.85,d))),1);
-  pp.outputColorTransform=false;pp.outputNode=mx?renderOutput(c):FX.fxaa(renderOutput(c));pp.scenePass=sp;pp.max=gfxMax;pp.fx=key;return pp}catch(e){console.error('post',e);return null}}
+  pp.outputColorTransform=false;pp.outputNode=mx?renderOutput(c):FX.fxaa(renderOutput(c));pp.scenePass=sp;pp.max=gfxMax;pp.fx=key;return pp}catch(e){console.error('post',e);if(gfxMax)setTimeout(()=>maxDrop('post: '+(e&&e.message||e)),0);return null}}
 let gfxLow=false;try{gfxLow=localStorage.getItem('zu_gfx')==='low'}catch(e){}
+/* #1569: the quality HUD's post switch (render/postpref.js): off = no post pass on any tier; phones start off. Without the module: on, as before */
+const POSTP=window.POSTPREF||null;let postOn=true;try{if(POSTP)postOn=POSTP.want(localStorage.getItem(POSTP.KEY),IS_MOBILE_TURF)}catch(e){}
+const postWant=()=>POSTP?POSTP.build({on:postOn,low:gfxLow,off:OFF.has('post')||probeNoPost,tier:gfxTier}):!(gfxTier>=2||gfxLow||OFF.has('post')||probeNoPost);
 /* ---------- max tier (#211): the owner's desktop, above tier 0 ----------
    Dev site only: ?q=max (or the 畫面 button's 最高 step) turns it on and zu_max remembers it; ?q=<anything else> turns it off. WebGPU backend
    only: on the WebGL fallback the wish is kept but nothing changes (🐞 tier=0(max-gl)). While on: tier 0 at the screen's native pixel ratio,
@@ -468,10 +569,15 @@ const IS_GPU=!!(renderer.backend&&renderer.backend.isWebGPUBackend),IS_DEV=!!(wi
    neighbours send (was 4: four times that), MAX_GI_CAP = most bounce light one pixel takes (direct ~1.06 on the plate + .45 stays under bloom's 1.6). SSR: half resolution, rays up to MAX_SSR_DIST m. */
 const MAX_GI_SLICES=2,MAX_GI_STEPS=8,MAX_GI_RADIUS=4,MAX_GI_I=1,MAX_GI_CAP=.45,MAX_GI_AO=1,MAX_SSR_ROUGH=.35,MAX_SSR_F0=.04,MAX_SSR_RES=.5,MAX_SSR_DIST=25,MAX_SSR_THICK=.05,MAX_SSR_Q=.5;
 const MAX_SHADOW_MAP=4096,MAX_SHADOW_RADIUS=2.5,TIER_SHADOW_RADIUS=1,MAX_AO_RES=1,AO_RES=.5,MAX_IBL_I=.6,SKY_ENV_FAR=1000,SKY_ENV_MIN_R=400;
-let maxWish=false;try{if(IS_DEV){const q=new URLSearchParams(location.search).get('q');if(q!==null)localStorage.setItem('zu_max',q==='max'?'1':'0');maxWish=localStorage.getItem('zu_max')==='1'}}catch(e){}
-let gfxMax=maxWish&&IS_GPU&&HQ&&!gfxLow&&!OFF.has('post');
+/* #236 (owner 2026-12-02): until max is proven on a real GPU it is never auto-selected: only an explicit ?q=max (or the 畫面 button) turns it on;
+   the old remembered choice (zu_max) is cleared, it had parked the owner's own desktop on a black max picture */
+let maxWish=false;try{if(IS_DEV){const q=new URLSearchParams(location.search).get('q');localStorage.removeItem('zu_max');maxWish=window.MAXGUARD?MAXGUARD.wish(q):q==='max'}}catch(e){}
+let gfxMax=maxWish&&IS_GPU&&HQ&&!gfxLow&&postOn&&!OFF.has('post');
+if(window.PL&&PL.setCleats&&OFF.has('cleat'))PL.setCleats(false);/* #1421 part 10: ?off=cleat = shoes all dark (before) */
+if(window.PL&&PL.setCapPanels&&OFF.has('cappanels'))PL.setCapPanels(false);/* #1678 part 3: ?off=cappanels = smooth cap dome (before) */
+if(window.PL&&PL.setBeltLoops&&OFF.has('beltloops'))PL.setBeltLoops(false);if(window.PL&&PL.setFigCull&&OFF.has('figcull'))PL.setFigCull(false);if(window.PL&&PL.setTrimSock&&OFF.has('trimsock'))PL.setTrimSock(false);if(window.PL&&PL.setSlotPairs&&OFF.has('slotpair'))PL.setSlotPairs(false);if(window.PL&&PL.setJerseyPants&&OFF.has('jerseypants'))PL.setJerseyPants(false);if(window.PL&&PL.setSoleJoin&&OFF.has('solejoin'))PL.setSoleJoin(false);if(window.PL&&PL.setSkinHair&&OFF.has('skinhair'))PL.setSkinHair(false);/* #1465 D1(b) step 5: ?off=skinhair = hair as its own draw (before) *//* #1465 D1(b) step 4: ?off=solejoin = shoe sole as its own draw (before) *//* #1465 D1(b) step 3: ?off=jerseypants = jersey and pants as two draws (before) *//* #1465 D1(b) step 2: ?off=slotpair = shoe/belt and eye white/iris as separate draws (before) *//* #1465 D1(b): ?off=trimsock = trim and socks as two draws (before) *//* #1516: ?off=figcull = bodies drawn even off screen (before) *//* #1421 part 17: ?off=beltloops = belt without loops (before) */
 if(window.PL&&PL.SKIN)PL.SKIN.on=()=>gfxMax;/* #207: the real skin maps follow max (players.js polls it; nothing extra loads while max is off) */
-const maxSave=v=>{maxWish=v;try{localStorage.setItem('zu_max',v?'1':'0')}catch(e){}};
+const maxSave=v=>{maxWish=v};/* #236: no longer remembered (see maxWish) */
 /* the max modules are fetched only when max is on; each one may fail alone (max then keeps FXAA / GTAO / no reflections). ?off=traa,ssgi,ssr skips one on dev; a skipped one is not fetched */
 const MAX_MODS=[['traa','TRAANode'],['ssgi','SSGINode'],['ssr','SSRNode'],['dof','DepthOfFieldNode'],['motionBlur','MotionBlur']];
 const maxLoad=()=>Promise.all(MAX_MODS.map(([k,f])=>FX[k]||OFF.has(k)?0:import(`three/addons/tsl/display/${f}.js`).then(m=>{FX[k]=m[k]}).catch(e=>console.warn(`${f} failed to load; max goes on without it`,e))));
@@ -479,18 +585,26 @@ const maxLoad=()=>Promise.all(MAX_MODS.map(([k,f])=>FX[k]||OFF.has(k)?0:import(`
 let skyEnvRT=null;
 function skySource(){let s=null;scene.traverse(o=>{const g=o.geometry&&o.geometry.parameters;if(!s&&o.isMesh&&o.material&&o.material.side===THREE.BackSide&&o.material.fog===false&&g&&g.radius>=SKY_ENV_MIN_R)s=o});return s}
 function skyEnv(){if(skyEnvRT){skyEnvRT.dispose();skyEnvRT=null}scene.environment=null;if(!gfxMax)return;const sky=skySource();if(!sky)return;
-  try{const sc=new THREE.Scene();sc.add(new THREE.Mesh(sky.geometry,sky.material));const g=new THREE.PMREMGenerator(renderer);skyEnvRT=g.fromScene(sc,0,1,SKY_ENV_FAR);g.dispose();
+  try{const sc=new THREE.Scene();sc.add(new THREE.Mesh(sky.geometry,sky.material));const g=new THREE.PMREMGenerator(renderer);/* #236 part 15: no scene-pass MRT on the PMREM target (a warm-up hold left it on: empty WGSL OutputType) */skyEnvRT=WARMHOLD.bare(renderer,()=>g.fromScene(sc,0,1,SKY_ENV_FAR));g.dispose();
     scene.environment=skyEnvRT.texture;scene.environmentIntensity=MAX_IBL_I}catch(e){console.warn('sky env failed',e);scene.environment=null}}
 window.skyEnv=skyEnv;
-PP=gfxLow?null:setupPost();
-if(gfxMax)maxLoad().then(()=>{if(gfxMax&&typeof setTier==='function')setTier(0)});
+PP=gfxLow||!postOn?null:setupPost();
+/* #236: the boot warm-up waits for these modules (see warmUp() at the end): compiling tier 0 first and then everything again for max (run 2)
+   made two full compiles on the owner's GPU, and the start button waited for the second one */
+const maxBoot=gfxMax?Promise.all([maxLoad(),PARK_LATE.ready().then(k=>BOOT_MARK(k==='in'?'pk':'pkT'))]).then(()=>{if(gfxMax&&typeof setTier==='function')setTier(0)}):null;/* part 18: and for the late park */
+/* #236: max can never leave a black picture. The first max render failure logged (pipeline creation failed, TSL error, GPU validation;
+   render/maxguard.js) drops this session to the normal tier-0 chain (high), says so (note + the dev tier tag) and marks maxfail in BOOT.t */
+let maxFail='';
+function maxDrop(why){if(!gfxMax)return;gfxMax=false;maxFail=String(why||'?');BOOT_MARK('maxfail');entryNote('maxfail');
+  if(typeof setTier==='function'){setTier(0);tierT0=performance.now()}gfxText();note('最高畫質畫不出來，這次改用精緻畫面')}
+if(window.MAXGUARD)MAXGUARD.watch(console,()=>gfxMax,maxDrop);
 const gfxText=()=>{$('gfx').innerHTML=(gfxLow?'畫面：順暢':gfxMax?'畫面：最高':'畫面：精緻')+'<small>卡卡的就選順暢</small>'};gfxText();
 $('gfx').onclick=()=>{
   /* dev: 精緻 -> 最高 (WebGPU only) -> 順暢 -> 精緻; production keeps the two steps */
-  if(IS_DEV&&IS_GPU&&HQ&&!gfxLow&&!gfxMax){gfxMax=true;maxSave(true);gfxText();note('畫面最高：原生解析度、柔和陰影、不自動降畫質（給桌機）');
+  if(IS_DEV&&IS_GPU&&HQ&&!gfxLow&&!gfxMax&&postOn){gfxMax=true;maxSave(true);gfxText();note('畫面最高：原生解析度、柔和陰影、不自動降畫質（給桌機）');
     maxLoad().then(()=>{if(gfxMax){setTier(0);tierT0=performance.now()}});return}
   if(gfxMax){gfxMax=false;maxSave(false)}
-  gfxLow=!gfxLow;try{localStorage.setItem('zu_gfx',gfxLow?'low':'high')}catch(e){}PP=gfxLow?null:(PP||setupPost());if(typeof setTier==='function'){setTier(gfxLow?2:(IS_MOBILE?1:0));tierT0=performance.now()}gfxText();note(gfxLow?'畫面順暢：簡化光影，比較不卡':'畫面精緻：開啟完整光影')};
+  gfxLow=!gfxLow;try{localStorage.setItem('zu_gfx',gfxLow?'low':'high')}catch(e){}PP=gfxLow||!postOn?null:(PP||setupPost());if(typeof setTier==='function'){setTier(gfxLow?2:(IS_MOBILE?1:0));tierT0=performance.now()}gfxText();note(gfxLow?'畫面順暢：簡化光影，比較不卡':'畫面精緻：開啟完整光影')};
 {const on=(()=>{try{return localStorage.getItem('zu_gl')==='1'}catch(e){return false}})();$('compat').setAttribute('aria-pressed',on);$('compat').textContent=on?'已切換相容畫面（點一下換回來）':'畫面怪怪的？點這裡';
  $('compat').onclick=()=>{try{localStorage.setItem('zu_gl',on?'0':'1')}catch(e){}note(on?'換回一般畫面，重新載入…':'改用相容畫面，重新載入…');setTimeout(()=>location.reload(),800)}}
 /* ---------- Team logos: the owner's own team marks, assets/logos/<team id>_<px>.webp (see assets/SOURCES.md), found by team id.
@@ -559,16 +673,22 @@ const BACKDROPS={
     trees2:{n:140,r:[395,412],a:[[-72,72]],s:[6,11],c:[0x2f5a2a,0x3c6a30,0x27502a]}},
   mountains:{ridges:[{r:330,a:[-180,180],h:[34,78],c:0x2c4a30,seed:7},{r:470,a:[-180,180],h:[100,170],c:0x3e5668,seed:8}],
     trees:{n:90,r:[126,150],a:[[-85,85]],s:[4,7],c:[0x2f5a2a,0x3c6a30,0x4a7034]}}};
-const bdWinU=TSL.uniform(1),bdKits={};let bdMats=null;
+/* #1565 part 3: day-sky backdrop haze. The scene fog thins with height (HAZE_FLOOR), so a far ridge got only 10-30% haze by day and never met the sky.
+   The four backdrop materials add one more exp2 mix toward the same haze colour from view distance alone (BD_HAZE_D, no height term); it is 0 at dusk
+   and night (lamp > BD_DAY_LAMP), where the scene fog already hides the kit. Uniform only: no extra pass, no recompile on a park change. */
+const BD_HAZE_D=.003;
+const bdWinU=TSL.uniform(1),bdHazeU=TSL.uniform(0),bdKits={};let bdMats=null;
+function bdHazed(m){const {positionView,vec4,mix}=TSL,d=bdHazeU.mul(positionView.z.negate());
+  m.setupFog=function(builder,o){const r=THREE.MeshStandardNodeMaterial.prototype.setupFog.call(this,builder,o);return vec4(mix(r.rgb,hazeU.color,d.mul(d).negate().exp().oneMinus()),r.a)};return m}
 const bdTowers=[[-62,10],[62,10],[-100,-70],[100,-70],[-55,-135],[55,-135]];/* same spots as the light towers below */
 function bdMaterials(){if(bdMats)return bdMats;
-  const ridge=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,side:THREE.DoubleSide}),tree=new THREE.MeshStandardMaterial({roughness:1,flatShading:true}),
-    water=new THREE.MeshStandardMaterial({color:LC(0xffffff),roughness:.2,metalness:0});
-  let block;if(!PARK_SHADERS)block=new THREE.MeshStandardMaterial({roughness:.9});else{const {positionWorld:p,normalWorld:n,fract,floor,sin,dot,vec2,vec3,step,abs,mix,float,color}=TSL;
+  const ridge=bdHazed(new THREE.MeshStandardNodeMaterial({vertexColors:true,roughness:1,side:THREE.DoubleSide})),tree=bdHazed(new THREE.MeshStandardNodeMaterial({roughness:1,flatShading:true})),
+    water=bdHazed(new THREE.MeshStandardNodeMaterial({color:LC(0xffffff),roughness:.2,metalness:0}));
+  let block;if(!PARK_SHADERS)block=bdHazed(new THREE.MeshStandardNodeMaterial({roughness:.9}));else{const {positionWorld:p,normalWorld:n,fract,floor,sin,dot,vec2,vec3,step,abs,mix,float,color}=TSL;
     const u=dot(p.xz,vec2(n.z.negate(),n.x)).div(BD_BAY),v=p.y.div(BD_FLOOR),cell=floor(vec2(u,v)),f=fract(vec2(u,v));
     const win=step(.2,f.x).mul(step(f.x,.8)).mul(step(.3,f.y)).mul(step(f.y,.82)).mul(step(abs(n.y),.5)).mul(step(1,p.y)),
       lit=step(1-BD_LIT,fract(sin(dot(cell,vec2(12.9898,78.233))).mul(43758.5453)));
-    block=new THREE.MeshStandardNodeMaterial({roughness:.85});block.colorNode=vec3(mix(float(1),float(BD_GLASS),win));
+    block=bdHazed(new THREE.MeshStandardNodeMaterial({roughness:.85}));block.colorNode=vec3(mix(float(1),float(BD_GLASS),win));
     block.emissiveNode=color(LC(BD_WIN_C)).mul(win.mul(lit).mul(bdWinU).mul(BD_WIN_I))}
   return bdMats={ridge,tree,water,block}}
 function bdRidge(R0){const {r,h:[h0,h1],c,seed}=R0,a0=R0.a[0]*D2R,a1=R0.a[1]*D2R,full=R0.a[1]-R0.a[0]>=360,N=Math.max(24,Math.round((a1-a0)/D2R*1.2)),rnd=mulberry32(seed+BD_SEED),
@@ -598,7 +718,7 @@ function bdBuild(id){const K=BACKDROPS[id];if(!K)return null;bdMaterials();const
   g.traverse(o=>{o.castShadow=o.receiveShadow=false});g.updateMatrixWorld(true);scene.add(g);return g}
 function applyBackdrop(P,S){const want=OFF.has('backdrop')?null:(P.shape||{}).backdrop;
   if(want&&!bdKits[want])bdKits[want]=bdBuild(want);for(const k in bdKits)if(bdKits[k])bdKits[k].visible=k===want;
-  bdWinU.value=Math.max(0,(S.lamp-BD_DAY_LAMP)/(1-BD_DAY_LAMP))}
+  bdWinU.value=Math.max(0,(S.lamp-BD_DAY_LAMP)/(1-BD_DAY_LAMP));bdHazeU.value=S.lamp>BD_DAY_LAMP?0:BD_HAZE_D}
 /* ---------- #203 item 5 slice 2: stand levels and roof per park (PARKS[id].shape.upper). Additive: built behind or on top of the three infield
    stands (the fans, the old stand meshes, the old roof and render/props/ are not touched), once on first use, then shown or hidden like the
    backdrops. Local stand frame as stand(): +z away from the field, back wall face at z = rows*ROW_D+1, wall top = FRONT_H+rows*ROW_RISE+BACK_WALL.
@@ -720,11 +840,11 @@ import(new URL('dust.js',document.currentScript&&document.currentScript.src||loc
   const tex=new THREE.CanvasTexture(c);
   for(let i=0;i<DUST_MAX;i++){const m=new THREE.SpriteNodeMaterial({transparent:true,depthWrite:false});m.colorNode=TSL.texture(tex);const sp=new THREE.Sprite(m);sp.name='old:dust';sp.visible=false;sp.frustumCulled=false;scene.add(sp);dustSprites.push(sp)}}).catch(err=>console.warn('slide dust off',err));
 function applySky(S){skyCur=S;csSoft=GRADE?GRADE.softOf(S.mood):csSoft;const mood=GRADE?GRADE.moodOf(S.mood):null,gr=h=>mood?GRADE.grade(h,mood):h;renderer.toneMappingExposure=S.exposure*(mood?mood.exp:1);key.intensity=S.key*Math.PI;key.color.set(gr(S.keyC));fill.intensity=S.fill*Math.PI;fill.color.set(gr(S.fillC));
-  hemi.intensity=S.hemi*Math.PI;hemi.color.set(gr(S.hemiC));hemi.groundColor.set(S.ground);scene.fog.color.set(S.fog).lerp(new THREE.Color(...S.horizon),S.hazeSky);scene.fog.density=S.fogD;hazeU.color.value.copy(scene.fog.color);hazeU.dens.value=S.fogD;
+  if(impCrowd)impGain.value=impCrowd.gain(S);hemi.intensity=S.hemi*Math.PI;hemi.color.set(gr(S.hemiC));hemi.groundColor.set(S.ground);scene.fog.color.set(S.fog).lerp(new THREE.Color(...S.horizon),S.hazeSky);scene.fog.density=S.fogD;hazeU.color.value.copy(scene.fog.color);hazeU.dens.value=S.fogD;
   skyU.horizon.value.set(...S.horizon);skyU.zenith.value.set(...S.zenith);skyU.glow.value.set(...S.glow);skyU.beam.value=S.beam;
   for(const sp of towerSpots)sp.intensity=S.tower*Math.PI;glowMat.opacity=S.lamp;lampMat.color.setRGB(...LAMP_RGB.map(v=>Math.max(1,v*S.lamp)));
   stars.visible=S.stars;bugs.pts.material.visible=S.bugs;/* material switch: the tier code keeps owning bugs.pts.visible */
-  cloudSet();dampSet();if(scene.environment)skyEnv()}/* #211 max: the image-based light follows the new sky; only once setTier has turned it on (renderer ready), same shaders, new texture */
+  pitchLightSet();cloudSet();dampSet();if(scene.environment)skyEnv()}/* #211 max: the image-based light follows the new sky; only once setTier has turned it on (renderer ready), same shaders, new texture */
 const PARK_Q=(()=>{try{return new URLSearchParams(location.search).get('park')||''}catch(e){return''}})();
 const PROP_Q=(()=>{try{return new URLSearchParams(location.search).get('prop')}catch(e){return null}})();if(PROP_Q!==null)import(new URL('props/viewer.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>M.startViewer({name:PROP_Q,renderer,scene,tier:()=>gfxTier,max:()=>gfxMax,dugout,park:()=>PARKS[parkCur&&parkCur.id]||PARK_DEFAULT})).catch(err=>console.warn('prop viewer off',err));/* #215: ?prop=<object> = one polished prop alone on a neutral floor (render/props/viewer.js, imported only with the switch) */
 let parkCur=null;
@@ -740,8 +860,9 @@ function drawParkLogo(id){const g=parkLogoC.getContext('2d');g.clearRect(0,0,PAR
   if(im&&im.complete&&im.naturalWidth)g.drawImage(im,0,0,PARK_LOGO_PX,PARK_LOGO_PX);parkLogoTex.needsUpdate=true}
 function applyPark(){const T=TEAMS.find(t=>t.id===PARK_Q)||TEAMS[game&&game.teams?game.teams[1]:1]||{};if(parkCur&&parkCur.id===T.id)return;
   const P=PARKS[T.id]||PARK_DEFAULT,c=new THREE.Color(P.trim);parkCur={id:T.id,home:T.short||'',trimCss:'#'+c.getHexString()};
-  const S=SKIES[P.sky]||SKIES.night;applySky(S);applyBackdrop(P,S);applyUpper(P);applyLinks(P);applyTurf(P);drawAds(P.pad);adTex.needsUpdate=true;yellowPaint.color.copy(c);yellowPaint.emissive.copy(c);for(const m of deckRings||[])m.color.copy(c);drawParkLogo(T.id);sbKey=''}
+  const S=SKIES[P.sky]||SKIES.night;applySky(S);applyBackdrop(P,S);applyUpper(P);applyLinks(P);applyTurf(P);drawAds(P.pad,T.id);adTex.needsUpdate=true;yellowPaint.color.copy(c);yellowPaint.emissive.copy(c);for(const m of deckRings||[])m.color.copy(c);drawParkLogo(T.id);sbKey=''}
 parkHook=applyPark;applyPark();
+import(new URL('ads.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{ADS=M;if(parkCur){drawAds((PARKS[parkCur.id]||PARK_DEFAULT).pad,parkCur.id);adTex.needsUpdate=true}}).catch(err=>console.warn('ad boards default',err));
 
 /* ---------- figures ---------- */
 const GEO={torso:new THREE.CylinderGeometry(.24,.19,.62,12),hips:new THREE.CylinderGeometry(.2,.22,.28,12),head:new THREE.SphereGeometry(.12,16,12),cap:new THREE.SphereGeometry(.13,16,8,0,Math.PI*2,0,Math.PI/2),brim:new THREE.BoxGeometry(.2,.02,.14),
@@ -749,7 +870,7 @@ const GEO={torso:new THREE.CylinderGeometry(.24,.19,.62,12),hips:new THREE.Cylin
 GEO.torso.scale(1,1,.62);GEO.hips.scale(1,1,.7);
 const SM=(h,r=.6)=>new THREE.MeshStandardMaterial({color:LC(h),roughness:r});
 const skin=SM(0xc99572,.7),pants=SM(0xeeeeee,.75),dark=SM(0x1a1a1e,.5),leather=SM(0x8a5a2b,.6),shadowMat=new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.35,depthWrite:false});
-const matDef=SM(0xffffff,.55),matOff=SM(0xffffff,.55),matCo=SM(0xffffff,.55),matMgr=SM(0xffffff,.55),matUmp=SM(0x111318,.7),matBn=[SM(0xffffff,.55),SM(0xffffff,.55)];/* #612: the two benches' kits *//* matCo: base coaches (#42), the batting team's kit; matMgr: the fielding team's manager on a pitching change (#81) */
+const matDef=SM(0xffffff,.55),matOff=SM(0xffffff,.55),matCo=SM(0xffffff,.55),matMgr=SM(0xffffff,.55),matUmp=SM(0x111318,.7),matBn=[SM(0xffffff,.55),SM(0xffffff,.55)],matDm=[SM(0xffffff,.55),SM(0xffffff,.55)];/* matDm: each team's manager standing at his rail (#1676 part 3) *//* #612: the two benches' kits *//* matCo: base coaches (#42), the batting team's kit; matMgr: the fielding team's manager on a pitching change (#81) */
 {const n=tex('fabric_n'),r=tex('fabric_orm');n.repeat.set(5,5);r.repeat.set(5,5);/* Fabric texture is only used for jerseys and pants, so set the repeat directly */
  for(const m of [matDef,matOff,matUmp,pants]){m.normalMap=n;m.normalScale.set(.6,.6);m.roughnessMap=r;m.roughness=1;/* Roughness is in the G channel */}}
 {const c=tex('leather_c',1),n=tex('leather_n');leather.map=c;leather.color.setHex(0xb08060);leather.normalMap=n;leather.roughness=.5}
@@ -772,15 +893,52 @@ function figureBlocky(m,pm=pants,glove=false){
   const [torso,hips,neck,head,cap,brim,l0,l1,a0,a1,nm]=g.children.slice(),up=new THREE.Group();up.position.y=.95;g.add(up);
   for(const o of [torso,a0,a1,nm]){up.add(o);o.position.y-=.95}
   const hg=new THREE.Group();hg.position.y=.7;up.add(hg);for(const o of [neck,head,cap,brim]){hg.add(o);o.position.y-=1.65}
-  hips.scale.set(1.08,1,1.08);f.rig={up,hips,hg,l0,l1,a0,a1};return f}
+  hips.scale.set(1.08,1,1.08);f.rig={up,hips,hg,l0,l1,a0,a1};ALL_FIGS.push(f);return f}
 /* Skinned players: players.js (MakeHuman CC0 bodies + 16 bones) with the same proxy-joint interface as the block figures, so the old keyframes still work.
    role:'batter' skips the inner mirror; everyone else defaults to right-handed (inner mirror, arms[1] is the right hand). On a substitution call setBuild(build, height), and setThrows for pitchers */
 function figure(m,pm=pants,glove=false,o={}){
   if(!window.PL)return figureBlocky(m,pm,glove);
   const f=PL.makePlayer({jersey:m,pants:pm,sock:m,kit:kitOf(m),skin,glove,head:o.head||'cap',role:o.role,throws:'R',parent:scene});
   if(f.glove)f.glove.traverse(x=>{if(x.isMesh)x.material=leather});
-  return f}
-const KITS=new Map(),kitOf=m=>window.PL&&PL.makeKit&&(m===matDef||m===matOff||m===matCo||m===matMgr||m===matBn[0]||m===matBn[1])?KITS.get(m)||KITS.set(m,PL.makeKit(m)).get(m):undefined,paintKit=(m,t)=>{const k=window.PL&&kitOf(m);if(k)PL.setKit(k,TEAMS[t],t===1);else m.color.setHex(TEAMS[t].color)};/* #204: side 1 = home (white), side 0 = road */
+  ALL_FIGS.push(f);if(!OFF.has('shadowdiet'))SHADOW_FIGS.push(f);return f}
+/* #1465 D1(a): shadow-pass draw-call diet. The shadow pass draws one call per material group, so a skinned body with 11 groups cost 11
+   draws a figure (143 of 213 shadow draws in the pitch shot). Each body casts through a one-group twin instead: same skeleton, same vertex
+   buffers, no groups, on SHADOW_LAYER only (the main camera never sees it), so the shadow is the same silhouette for 1 draw. Decal planes
+   (numbers, names, logos) lie on the body and add nothing to its shadow, and parts under SHADOW_MIN_R (hair tufts, buttons: a 2048 map
+   over the 150 m key-light box is 7 cm a texel) cannot show in it: they stop casting. Builds swap the body geometry (setBuild), so the
+   twin follows its source every frame; new gear / caps are picked up by the sweep every SHADOW_SWEEP frames. ?off=shadowdiet = the old pass. */
+/* #1670 part 2 (render/stand.js): every figure made by figure() stands on the drawn mound. The poses keep y 0; the mound height under
+   each one is added just before the draw and taken off right after. The surface is props/mound.js moundY while that mesh is drawn (max),
+   else 0 (the lower tiers paint the mound flat). The ball rolls over it. `?off=stand` = everyone at y 0 as before. */
+const ALL_FIGS=[],STAND_LOOK_MS=1000,STAND_CULL=3.3;let STAND=null,standY=null,standReg=null,standG=null,standLook=0,unStand=null,standC=[0,-18.4],moundLite=null,standMaxReq=false;
+const STAND_BASE=document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/');let standReq=OFF.has('stand');
+/* #1670 part 4: every tier. stand.js and mound_shape.js are small and pure, fetched at once; props/mound.js (three.js, the max mound) only once max is on. */
+function standLoad(){standReq=true;
+  import(new URL('stand.js',STAND_BASE).href).then(M=>{STAND=M;return import(new URL('mound_shape.js',STAND_BASE).href)}).then(S=>{standReg=S.regMoundY;standC=S.MOUND_REG.C}).catch(err=>console.warn('stand off',err))}
+function standMaxLoad(){standMaxReq=true;import(new URL('props/mound.js',STAND_BASE).href).then(M=>{standY=M.moundY}).catch(err=>console.warn('stand max mound off',err))}
+const standShown=o=>{for(;o;o=o.parent)if(!o.visible)return false;return true};
+/* the surface is whichever mound mesh is drawn: the max one (moundY, with its trench and digs) or the cheap one (regMoundY); none drawn = 0 */
+function standSurf(x,z){if(Math.hypot(x-standC[0],z-standC[1])>STAND_CULL)return 0;
+  if(standG&&standY&&standShown(standG))return standY(x,z);if(moundLite&&standReg&&standShown(moundLite))return standReg(x,z);return 0}
+function standOn(now){if(unStand)unStand();/* a frame that threw before its draw: take its lift off first */if(!standReq)standLoad();if(gfxMax&&!standMaxReq&&!OFF.has('stand'))standMaxLoad();if(!STAND||!standReg)return;
+  if(!standG&&gfxMax&&now-standLook>STAND_LOOK_MS){standLook=now;standG=scene.getObjectByName('mound')||null}
+  const undo=STAND.liftFigures(ALL_FIGS,standSurf,scene);let bl=0;
+  if(ball.visible){bl=STAND.ballFloor(ball.position.y,ball.position.x,ball.position.z,BALL_R*ball.scale.y,standSurf);ball.position.y+=bl}
+  unStand=()=>{undo();ball.position.y-=bl;unStand=null}}
+const SHADOW_LAYER=7,SHADOW_SWEEP=30,SHADOW_MIN_R=.04,SHADOW_FIGS=[],SHADOW_TWINS=[],twinGeos=new WeakMap();let shadowSweepN=0;
+key.shadow.camera.layers.enable(SHADOW_LAYER);/* a shadow camera with only layer 0 copies the main camera's mask; with layer 7 too it keeps its own */
+function twinGeo(src){let g=twinGeos.get(src);if(g)return g;g=new THREE.BufferGeometry();g.setIndex(src.index);
+  for(const k in src.attributes)g.setAttribute(k,src.attributes[k]);g.boundingSphere=src.boundingSphere;g.boundingBox=src.boundingBox;twinGeos.set(src,g);return g}
+function shadowTwin(m){const t=new THREE.SkinnedMesh(twinGeo(m.geometry),SHADOW_TWIN_MAT);t.layers.set(SHADOW_LAYER);t.castShadow=true;t.receiveShadow=false;
+  t.frustumCulled=false;t.bindMode=m.bindMode;m.add(t);t.bind(m.skeleton,m.bindMatrix);m.castShadow=false;m.userData.shadowTwin=t;SHADOW_TWINS.push([m,t])}
+const SHADOW_TWIN_MAT=new THREE.MeshBasicMaterial({colorWrite:false});
+function shadowDiet(){for(const [m,t] of SHADOW_TWINS){if(t.geometry!==twinGeos.get(m.geometry))t.geometry=twinGeo(m.geometry)}
+  if(shadowSweepN--%SHADOW_SWEEP)return;shadowSweepN=SHADOW_SWEEP-1;
+  for(const f of SHADOW_FIGS)f.g.traverse(o=>{if(!o.isMesh||o.layers.mask===1<<SHADOW_LAYER)return;
+    if(o.isSkinnedMesh&&Array.isArray(o.material)&&o.geometry.groups.length>1&&!o.userData.shadowTwin&&o.skeleton)shadowTwin(o);
+    else if(o.castShadow&&o.geometry&&(o.geometry.type==='PlaneGeometry'||tinyPart(o)))o.castShadow=false})}
+function tinyPart(o){const g=o.geometry;if(!g.boundingSphere)g.computeBoundingSphere();const sc=o.scale;return g.boundingSphere.radius*Math.max(Math.abs(sc.x),Math.abs(sc.y),Math.abs(sc.z))<SHADOW_MIN_R}
+const KITS=new Map(),kitOf=m=>window.PL&&PL.makeKit&&(m===matDef||m===matOff||m===matCo||m===matMgr||m===matDm[0]||m===matDm[1]||m===matBn[0]||m===matBn[1])?KITS.get(m)||KITS.set(m,PL.makeKit(m)).get(m):undefined,paintKit=(m,t)=>{const k=window.PL&&kitOf(m);if(k)PL.setKit(k,TEAMS[t],t===1);else m.color.setHex(TEAMS[t].color)};/* #204: side 1 = home (white), side 0 = road */
 const BODY_OF=(team,name)=>{const R=ROSTERS[team];return R.bat.find(x=>x.name===name)||(R.bench||[]).find(x=>x.name===name)||R.pit.find(x=>x.name===name)};
 /* Body-type weights are snapped to .25 steps so the geometry cache is not one entry per player */
 const qBody=b=>{const o={};for(const k in b){const v=Math.round(b[k]*4)/4;if(v)o[k]=v}return o};
@@ -789,6 +947,10 @@ function prewarmBodies(){if(!window.PL)return;const dummies=[PL.makePlayer({head
   for(const t of [0,1])for(const p of [...ROSTERS[t].bat,...(ROSTERS[t].bench||[]),...ROSTERS[t].pit])list.push(p);
   const step=()=>{const t0=performance.now();while(list.length&&performance.now()-t0<8){const p=list.shift();for(const d of dummies)d.setBuild(p.body?qBody(p.body):'normal',p.ht,headIx(p))}if(list.length)(window.requestIdleCallback||setTimeout)(step)};step()}
 const headIx=p=>OFF.has('faces')||!window.PL?0:PL.headOfPlayer(p);/* ?off=faces: one head shape for all */
+/* #941 part 6: running stride per player (render/gait.js, display only: cadence, leg and arm swing over the same ground). ?off=gait = the old uniform stride. */
+let GAIT=null;import(new URL('gait.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{GAIT=M}).catch(err=>console.warn('gait off',err));
+const GAIT_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='gait'}catch(err){return false}})(),GAIT_UNIT={cadence:1,leg:1,arm:1,lean:0};
+function gaitOf(f){if(!GAIT||GAIT_OFF||!f.gp)return GAIT_UNIT;if(!f.gait)f.gait=GAIT.gaitFor(GAIT.playerKey(f.gp),f.gp.body,f.gp.ht);return f.gait}
 function dress(f,p){if(f.setName)f.setName(p&&p.name);/* #204: family name on the back */if(!p){f.setBuild('normal');return}f.setBuild(p.body?qBody(p.body):'normal',p.ht,headIx(p))}
 const fielders={};for(const k of FIELDER_KEYS){const f=figure(matDef,pants,true);f.home=spotXZ(...FIELD_SPOTS[k]);fielders[k]=f}
 fielders.C.home=[0,1.75];
@@ -810,6 +972,7 @@ const bat=window.PL?PL.makeBat(0xc9a06a):new THREE.Mesh(new THREE.CylinderGeomet
 /* #43 items 2-3: the bat he lets go when he sets off (render/batdrop.js plans the flight: HR flip, toss, walk lay). One loose copy in world
    space, handle origin at the group origin like batPivot; shown from the batter's st0 to the end of the event. Dev switch ?off=batdrop. */
 const looseBat=new THREE.Group(),looseIn=bat.clone();looseBat.add(looseIn);looseBat.visible=false;scene.add(looseBat);let batM=null;
+let PTM=null;import(new URL('pitchtime.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{PTM=M}).catch(err=>console.warn('pitch time off',err));
 import(new URL('batdrop.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{batM=M}).catch(err=>console.warn('bat drop off',err));
 const _lb0=new THREE.Vector3(),_lb1=new THREE.Vector3(),_lbq=new THREE.Quaternion(),_lbq2=new THREE.Quaternion(),_lba=new THREE.Vector3();
 /* Release pose = the held bat at st0 (the batter re-posed there: pure in (event, time)), then the planned arc, slerped to lying flat and
@@ -860,7 +1023,7 @@ const BAT_K_REST_AT=[.35,.8],BAT_K_REST_DUR=.6,BAT_K_WALK_V=1.3,BAT_K_RAMP=1.8;
 const BAT_LOOK_AT=.45,BAT_LOOK_IN=.3,BAT_LOOK_OUT=.35,BAT_LOOK_HEAD=-.8,BAT_LOOK_YAW=-.3;
 const BAT_ONE={hx:.33,hy:-.02,hz:.12,bx:.08,by:-.8,bz:.5},BAT_ONE_AT=1.15,BAT_ONE_DUR=.45,BAT_FREE_HAND=[-.32,-.02,.04];
 const batLookW=(e,u)=>e.r!=='cstr'?0:Math.min(ease(sat01((u-(ARRIVE+BAT_LOOK_AT))/BAT_LOOK_IN)),1-ease(sat01((u-(BAT_AWAY_AT-BAT_LOOK_OUT))/BAT_LOOK_OUT)));
-const batKOut=e=>!!(e.pa&&e.bat&&(e.r==='cstr'||e.r==='sstr')&&!(e.moves||[]).some(m=>m[0]===0));
+const batKOut=e=>!!(e.pa&&e.bat&&(e.r==='cstr'||e.r==='sstr')&&!k3Moves(e).some(m=>m[0]===0));
 const BAT_LOAD_LEAD=.9,BAT_LOAD_DUR=.6,BAT_SWING_LEAD=.22,BAT_SWING_DUR=.3,BAT_FT_DELAY=.06,BAT_FT_DUR=.3,BAT_ARM_LEN=.6,BAT_SHOULDER_X=.3,BAT_SHOULDER_Y=.57;
 const _bv=new THREE.Vector3(),_bq=new THREE.Quaternion(),_dn=new THREE.Vector3(0,-1,0),_up=new THREE.Vector3(0,1,0),sat01=t=>Math.max(0,Math.min(1,t)),ease=t=>t*t*(3-2*t);
 function aimArm(a,sx,tx,ty,tz){_bv.set(tx-sx,ty-BAT_SHOULDER_Y,tz);const d=_bv.length();_bq.setFromUnitVectors(_dn,_bv.normalize());a.quaternion.copy(_bq);a.scale.y=Math.max(ARM_S_MIN,Math.min(1.2,d/BAT_ARM_LEN))}
@@ -879,6 +1042,11 @@ const BUNT={yaw:1.25,hips:.75,head:1.45,lean:.45,gap:.32},BUNT_SQUARE_LEAD=1.05,
 const BUNT_DIR=[.25,.18,1],BUNT_SWEET=.55,BUNT_SWEET_X=.42,BUNT_KNEE=.3,BUNT_KNEE_REF=.92,BUNT_KNEE_LOW=.25,BUNT_KNEE_MIN=.2,BUNT_KNEE_MAX=.4,BUNT_HAND_MIN=.6,BUNT_HAND_MAX=1.25,BUNT_RISE=.3;
 const _ugm=new THREE.Matrix4(),_ugh=new THREE.Vector3(),_ugd=new THREE.Vector3(),_ugs=new THREE.Vector3();
 let buntK=0,buntDrop=0;const buntPt=[0,1,.3];
+/* #655: a bunt attempt that goes foul (engine e.r 'foul', e.bunt) is squared around like a bunt in play, then he straightens up; the ball dribbles foul near the plate */
+const buntE=e=>e.r==='inplay'&&!!e.play&&!!e.play.bunt||e.r==='foul'&&!!e.bunt;
+const BUNT_FOUL_HOLD=.5,BUNT_FOUL_UP=.4;/* seconds after ARRIVE he stays squared, then straightens over BUNT_FOUL_UP */
+const bfbRel=(e,u)=>e.r==='foul'&&e.bunt?1-ease(sat01((u-ARRIVE-BUNT_FOUL_HOLD)/BUNT_FOUL_UP)):1;
+let FBB=null;import(new URL('foul_bunt.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{FBB=M}).catch(err=>console.warn('foul bunt ball off',err));/* #655: render/foul_bunt.js */
 /* Convert a point (or direction) from the batter's ground frame into the upper-body frame batPivot lives in */
 function groundToUp(v,dir){batter.g.updateMatrixWorld(true);_ugm.copy(batter.g.matrixWorld).invert().multiply(BR.up.matrixWorld).invert();return dir?v.transformDirection(_ugm):v.applyMatrix4(_ugm)}
 /* Hit by pitch: the ball ends on the batter's body (spot picked from the pitch height, on the pitcher's side of him), he flinches and turns away,
@@ -893,10 +1061,42 @@ function hbpBall(e,u){const S=hbpSpot(e),t=u-ARRIVE,sg=S[0]>0?-1:1;/* he stands 
   if(t<HBP_DROP_DUR)return arc(S,g1,HBP_DROP_PEAK,t/HBP_DROP_DUR);
   if(t<HBP_DROP_DUR+HBP_HOP_DUR)return arc(g1,g2,HBP_HOP_PEAK,(t-HBP_DROP_DUR)/HBP_HOP_DUR);
   return t<HBP_BALL_GONE?g2:null}
+/* #941: the batter's stance (render/stance.js, display only). Cached per batter key and hand. */
+let STANCE=null;import(new URL('stance.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{STANCE=M}).catch(err=>console.warn('stance off',err));
+const stanceCache=new Map(),STANCE_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='stance'}catch(err){return false}})();
+/* #941 part 7: the batter's idle habit before the load (render/habit.js, display only): the top hand leaves the bat for the helmet / sleeve / mouth. ?off=habit = none. */
+let HABIT=null;import(new URL('habit.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{HABIT=M}).catch(err=>console.warn('habit off',err));
+const HABIT_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='habit'}catch(err){return false}})(),habitCache=new Map();
+function batHabit(e,u){if(!HABIT||HABIT_OFF||!e.bat||u<=HABIT.HAB_AT)return null;const b=batOf(e);if(!b)return null;const key=HABIT.playerKey(b);let h=habitCache.get(key);if(!h){h=HABIT.habitFor(key);habitCache.set(key,h)}
+  const n=e.bat[1]*4+(e.c0?e.c0[0]+e.c0[1]:0);if(!HABIT.habitOn(key,n))return null;const r=HABIT.habitHand(h,u-HABIT.HAB_AT);return r.w>0?r:null}
+function batStance(e){if(!STANCE||!e.bat||STANCE_OFF)return null;const b=batOf(e);if(!b)return null;const key=STANCE.playerKey(b),h=b.hand==='L'?'L':'R',ck=key+'|'+h;
+  let s=stanceCache.get(ck);if(!s){s=STANCE.stanceFor(key,h);stanceCache.set(ck,s)}return s}
+/* #941 part 9: the seven fielders' idle habit before the pitch (habit.js fieldOn / fieldHand): the bare hand to the cap / mouth / sleeve / glove,
+   each man on his own pitches and with his own start, only while he stands on his spot and no other pose holds him. ?off=habit = none. */
+const FIELD_HAB_STILL=.05;/* m: a fielder further than this off his spot is walking, no habit */
+function poseFieldHabits(e,u,ei){if(!HABIT||HABIT_OFF||!HABIT.fieldHand||e.k!=='P'||e.bk||e.po||u<=HABIT.HAB_AT||u>=HABIT.FIELD_END)return;
+  for(const k of FIELDER_KEYS){if(k==='P'||k==='C')continue;const f=fielders[k];if(!f.who||f.armsHeld||!f.auto||!f.pos)continue;
+    if(Math.hypot(f.g.position.x-f.pos[0],f.g.position.z-f.pos[1])>FIELD_HAB_STILL)continue;
+    const key=HABIT.playerKey(f.who);if(!HABIT.fieldOn(key,ei))continue;let h=habitCache.get(key);if(!h){h=HABIT.habitFor(key);habitCache.set(key,h)}
+    const r=HABIT.fieldHand(h,u-HABIT.HAB_AT,HABIT.fieldLag(key));if(!(r.w>0))continue;f.auto=false;f.noAnim=true;/* he stands: no stride swing over the held arm */pbArm(f.rig.a1,T_SX,r.p,r.w)}}
+/* #1421 part 3 (render/rest.js, display only): the seven fielders on their spots in a pitch frame stand with weight and sink into the ready
+   stance with the delivery (readyWeight / mixPose); it is gone by the time anyone breaks (contact, a steal's cover). Runs last in the frame,
+   so only a man still on his spot gets it; a habit.js gesture keeps its arm. ?off=rest = the plain pose. */
+let REST=null;import(new URL('rest.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{REST=M}).catch(err=>console.warn('rest off',err));
+const REST_STILL=.05;/* m: a fielder further than this off his spot is moving, plain pose (animate owns him) */
+function poseFieldStance(e,u){if(!REST||OFF.has('rest')||e.k!=='P')return;
+  const brk=e.sbGo?RELEASE:e.r==='inplay'||e.r==='foul'||e.r==='hbp'||e.wp||(e.k3&&e.plan&&e.plan.k3)?ARRIVE:null,
+    wR=e.bk||e.po?0:REST.readyWeight(u,{release:RELEASE,arrive:ARRIVE,react:FIELD_REACT,breakAt:brk}),habEnd=HABIT&&HABIT.FIELD_END||0;
+  for(const k of FIELDER_KEYS){if(k==='P'||k==='C')continue;const f=fielders[k];if(!f.who||!f.pos||!f.g.visible||f.armsHeld)continue;
+    const hab=!f.auto&&f.noAnim&&u<habEnd;if(!hab&&(!f.auto||f.noAnim))continue;
+    if(Math.hypot(f.g.position.x-f.pos[0],f.g.position.z-f.pos[1])>REST_STILL)continue;
+    const key=STANCE?STANCE.playerKey(f.who):String(f.who.name||k);
+    f.g.position.y=-REST.mixPose(f.rig,1,wR,{key,keepA1:hab})*(f.k||1);f.noAnim=true}}
 function poseBatter(e,u){
-  const bn=e.r==='inplay'&&e.play&&e.play.bunt?ease(sat01((u-(ARRIVE-BUNT_SQUARE_LEAD))/BUNT_SQUARE_DUR)):0;
-  const ld=ease(sat01((u-(ARRIVE-BAT_LOAD_LEAD))/BAT_LOAD_DUR)),sw=e.swing&&!bn?ease(sat01((u-(ARRIVE-BAT_SWING_LEAD))/BAT_SWING_DUR)):0,ft=e.swing&&!bn?ease(sat01((u-(ARRIVE+BAT_FT_DELAY))/BAT_FT_DUR)):0;
-  const K=(k,c)=>{const a=BK[k];let v=lerp(a[0],a[1],ld);v=lerp(v,c===undefined?a[2]:c,sw);return lerp(v,a[3],ft)};
+  const bn=buntE(e)?ease(sat01((u-(ARRIVE-BUNT_SQUARE_LEAD))/BUNT_SQUARE_DUR))*bfbRel(e,u):0;
+  const hs=chkHalf(e,u),ld=ease(sat01((u-(ARRIVE-BAT_LOAD_LEAD))/BAT_LOAD_DUR)),sw=hs&&!bn?Math.min(ease(sat01((u-(ARRIVE-BAT_SWING_LEAD))/BAT_SWING_DUR)),hs.cap)*(1-hs.back):e.swing&&!bn?ease(sat01((u-(ARRIVE-BAT_SWING_LEAD))/BAT_SWING_DUR)):0,ft=e.swing&&!bn&&!hs?ease(sat01((u-(ARRIVE+BAT_FT_DELAY))/BAT_FT_DUR)):0;
+  const SD=batStance(e),wg=SD&&STANCE?STANCE.waggleAt(SD.waggle,u,(1-ld)*(1-sw)*(1-bn)):0;
+  const K=(k,c)=>{const a=BK[k],o=SD?SD.d[k]||0:0;let v=lerp(a[0]+o+(k==='bx'||k==='bz'?wg:0),a[1]+o,ld);v=lerp(v,c===undefined?a[2]:c,sw);return lerp(v,a[3],ft)};
   const stay=!(e.pa&&e.r!=='ibb'),kOut=batKOut(e),rw=kOut?ease(sat01((u-(ARRIVE+BAT_K_REST_AT[e.r==='sstr'?1:0]))/BAT_K_REST_DUR)):stay?Math.max(ease(sat01((u-(ARRIVE+BAT_REST_AT))/BAT_REST_DUR)),(e.c0[0]+e.c0[1]>0&&e.c0[0]+e.c0[1]!==undefined)?1-ease(sat01(u/BAT_UNREST_DUR)):0):0;
   const lk=kOut?batLookW(e,u):0,oh=kOut&&e.r==='sstr'?ease(sat01((u-(ARRIVE+BAT_ONE_AT))/BAT_ONE_DUR)):0;
   const yaw=lerp(lerp(K('yaw'),BAT_REST.yaw,rw),BAT_LOOK_YAW,lk),py=.45+e.zy*.75,dyC=Math.max(-.7,Math.min(.2,(py-1.33)/.85));
@@ -917,7 +1117,8 @@ function poseBatter(e,u){
   const gap=lerp(BAT_HAND_GAP,BUNT.gap,bn);
   /* Hands apart on the bat: bottom hand (arms[1], a right-handed batter's left hand) on the handle, top hand (arms[0]) BAT_HAND_GAP toward the barrel */
   const tx=gx+_bv.x*gap,ty=gy+_bv.y*gap,tz=gz+_bv.z*gap;/* top hand on the bat, or (swinging K, oh) let go and hanging at his side */
-  aimArm(BR.a0,-BAT_SHOULDER_X,lerp(tx,BAT_FREE_HAND[0],oh),lerp(ty,BAT_FREE_HAND[1],oh),lerp(tz,BAT_FREE_HAND[2],oh));aimArm(BR.a1,BAT_SHOULDER_X,gx,gy,gz)}
+  const hb2=batHabit(e,u),hw=hb2?hb2.w*(1-ld)*(1-sw)*(1-bn):0,hp=hb2?hb2.p:BAT_FREE_HAND;
+  aimArm(BR.a0,-BAT_SHOULDER_X,lerp(lerp(tx,BAT_FREE_HAND[0],oh),hp[0],hw),lerp(lerp(ty,BAT_FREE_HAND[1],oh),hp[1],hw),lerp(lerp(tz,BAT_FREE_HAND[2],oh),hp[2],hw));aimArm(BR.a1,BAT_SHOULDER_X,gx,gy,gz)}
 /* #185 act 1: the real swing (CMU 124_07, assets/mocap) on the skinned batter, over the keyframes above. Clip time runs at real speed
    with the clip's contact frame (SW_CONTACT, set by hand: the clip's auto release frame is noise for a swing) exactly at ARRIVE, held
    between SW_START (stance) and SW_END (follow-through held). Blends in from the stance (SW_IN before the load starts) and out to the
@@ -927,7 +1128,7 @@ function poseBatter(e,u){
 const SWING_CLIP_URL='assets/mocap/swing_124_07.json',SW_FPS=30,SW_CONTACT=85/SW_FPS,SW_START=1.6,SW_END=3.6,SW_IN=.4,SW_OUT=[ARRIVE+.6,ARRIVE+1.1],SW_OUT_HIT=[ARRIVE+.2,ARRIVE+.35],SW_HAND_GAP_MIN=.03;
 let swingClip=null,swingClipP=null;const _sw0=new THREE.Vector3(),_sw1=new THREE.Vector3(),_swm=new THREE.Matrix4();
 const swTime=u=>Math.max(SW_START,Math.min(SW_END,SW_CONTACT+(u-ARRIVE)));
-function swW(e,u){if(!e.swing||(e.play&&e.play.bunt))return 0;const a=ARRIVE-BAT_LOAD_LEAD-SW_IN,o=e.r==='inplay'?SW_OUT_HIT:SW_OUT;
+function swW(e,u){if(!e.swing||buntE(e)||chkHalf(e,u))return 0;/* #708: a check swing is the keyframe half swing, not the full clip */const a=ARRIVE-BAT_LOAD_LEAD-SW_IN,o=e.r==='inplay'?SW_OUT_HIT:SW_OUT;
   return Math.min(ease(sat01((u-a)/SW_IN)),1-ease(sat01((u-o[0])/(o[1]-o[0]))))}
 /* #303: a bunt plays bunt_124_08.json instead (square 52-64, hold 64-80, time warp and weight in render/bunt_clip.js). The clip has its
    own crouch, so the knee-bend drop of the ground frame (buntDrop) is taken back by the clip weight; the bat follows the hands as on the swing,
@@ -935,17 +1136,41 @@ function swW(e,u){if(!e.swing||(e.play&&e.play.bunt))return 0;const a=ARRIVE-BAT
 let buntClip=null,buntClipP=null,BCL=null;
 /* #646: base-hit roll under friction (render/roll.js); null until loaded -> the old fixed .8 s arc */
 let RL=null;import(new URL('roll.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{RL=M}).catch(err=>console.warn('roll off',err));
+let TIPB=null;import(new URL('tipball.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{TIPB=M}).catch(err=>console.warn('tip ball off',err));/* #631 */
+let GRDP=null;/* #718: ground-rule double ball (render/grd_path.js) */
+import(new URL('grd_path.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{GRDP=M}).catch(err=>console.warn('grd path off',err));
+let IFD=null;/* #739: dropped infield fly ball (render/iffdrop.js dropPlan / dropAt; ?off=iffdrop) */
+import(new URL('iffdrop.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('iffdrop'))IFD=M}).catch(err=>console.warn('iff drop off',err));
 let GBP=null;/* #645: grounder hops (render/gb_path.js gbPath / gbGlove) */
+let TFC=null;/* #1673 part 2: a fielder's turn from the catch to the throw target takes real time (render/throw_face.js); `?off=throwface` = the old snap */
+import(new URL('throw_face.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('throwface'))TFC=M}).catch(err=>console.warn('throw face off',err));
+let BPTH=null;/* #1621 part 1: one ball path (ballAt) for the ball mesh, the glove and the chasing fielder's run and heading (render/ball_path.js); `?off=ballpath` = the old separate formulas */
+import(new URL('ball_path.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('ballpath'))BPTH=M}).catch(err=>console.warn('ball path off',err));
+let FREACT=null;/* #1621 part 2: the fielders who do not make the play lean toward the ball and are back on their spot at the catch (render/fielder_react.js); `?off=freact` = they stand */
+import(new URL('fielder_react.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('freact'))FREACT=M}).catch(err=>console.warn('fielder react off',err));
 import(new URL('gb_path.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{GBP=M}).catch(err=>console.warn('gb path off',err));
 import(new URL('bunt_clip.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{BCL=M}).catch(err=>console.warn('bunt clip off',err));
+/* #649 part 4: the mocap swing meets the ball ~1.5 m high wherever the pitch is, so the batter is moved (world shift of his ground frame, like the bunt's
+   knee drop) by the gap between the bat's sweet spot and the pitch's contact point at ARRIVE, clamped per axis (SW_WARP_MAX: x, y, z), weighted by a window
+   around ARRIVE (y clamp .85 since part 5: foul:2 .164 -> .072). The gap is measured once per event on the unshifted swing (swRaw guards the re-entry). Only the picture moves: the ball path is unchanged. */
+const SW_WARP_MAX=[.4,.85,.4],SW_WARP_IN=.4,SW_WARP_OUT_AT=.12,SW_WARP_OUT=.25;
+let swRaw=false,swWarpAt=null;const _swc=new THREE.Vector3();
+const swWarpW=u=>ease(sat01((u-(ARRIVE-SW_WARP_IN))/SW_WARP_IN))*(1-ease(sat01((u-ARRIVE-SW_WARP_OUT_AT)/SW_WARP_OUT)));
+function swingWarp(e,u){if(swRaw||OFF.has('swingwarp')||!(e.r==='inplay'||e.r==='foul')||!e.swing||swWarpW(u)<=0)return null;
+  if(!(swWarpAt&&swWarpAt.e===e&&swWarpAt.c===swingClip)){const c=contactPt(e);swRaw=true;
+    poseBatter(e,ARRIVE);batterWalk(e,ARRIVE);batterMocap(e,ARRIVE);batter.g.updateMatrixWorld(true);_swc.set(0,BUNT_SWEET,0);bat.localToWorld(_swc);
+    const d=new THREE.Vector3(c[0]-_swc.x,c[1]-_swc.y,c[2]-_swc.z);for(let i=0;i<3;i++){const m=SW_WARP_MAX[i];d.setComponent(i,clamp(d.getComponent(i),-m,m))}
+    swWarpAt={e,c:swingClip,d};poseBatter(e,u);batterWalk(e,u);batterMocap(e,u);swRaw=false}
+  return swWarpAt.d}
 function batterMocap(e,u){if(!batter.setMocap||OFF.has('mocap'))return;
-  const bu=e.r==='inplay'&&e.play&&e.play.bunt;let w;
+  const bu=buntE(e);let w;
   if(bu){if(BCL&&!buntClipP&&window.PL&&PL.loadClip)buntClipP=PL.loadClip(BCL.BUNT_CLIP_URL).then(c=>{buntClip=c}).catch(x=>console.warn('mocap',x));
     w=buntClip&&BCL&&batter.g.visible?BCL.buntClipW(true,u,ARRIVE,BUNT_SQUARE_LEAD,BUNT_SQUARE_DUR):0;
     batter.setMocap(buntClip,w>0?BCL.buntClipTime(u,ARRIVE,BUNT_SQUARE_LEAD,BUNT_SQUARE_DUR):0,w,false,BCL?BCL.BUNT_CLIP_T0:0,0);if(w<=0)return;
     batter.g.position.y+=buntDrop*w}
   else{if(!swingClipP&&window.PL&&PL.loadClip)swingClipP=PL.loadClip(SWING_CLIP_URL).then(c=>{swingClip=c}).catch(x=>console.warn('mocap',x));
-    w=swingClip&&batter.g.visible?swW(e,u):0;batter.setMocap(swingClip,swTime(u),w,false,SW_START,0);if(w<=0)return}
+    w=swingClip&&batter.g.visible?swW(e,u):0;batter.setMocap(swingClip,swTime(u),w,false,SW_START,0);if(w<=0)return;
+    const sh=swingWarp(e,u);if(sh){batter.g.position.addScaledVector(sh,swWarpW(u));batter.g.updateMatrixWorld(true);batter.setMocap(swingClip,swTime(u),w,false,SW_START,0)}}
   batter.handWorld(1,_sw0);batter.handWorld(0,_sw1);/* bottom hand (arms[1]) holds the handle, top hand (arms[0]) gives the axis */
   const up=batPivot.parent;up.updateMatrixWorld(true);_sw1.sub(_sw0);const L=_sw1.length();
   up.worldToLocal(_sw0);batPivot.position.lerp(_sw0,w);
@@ -1001,7 +1226,7 @@ function odSwingS(u){const a=OD_SWING_AT,b=a+OD_SWING_DUR,r=ease(sat01((a-u)/OD_
 function odPath(pts){const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));return{pts,cum,L:cum[cum.length-1]}}
 function odAt(P,k){const d=k*P.L;let i=1;while(i<P.pts.length-1&&P.cum[i]<d)i++;const a=P.pts[i-1],b=P.pts[i],s=P.cum[i]-P.cum[i-1],t=s>0?sat01((d-P.cum[i-1])/s):1;
   return[lerp(a[0],b[0],t),lerp(a[1],b[1],t),b[0]-a[0],b[1]-a[1]]}
-const odGap=k=>k==='VOTE'||k==='CHG'||k==='VIS'||k==='SUB';/* frames with no pitch inside a half inning: a vote, a pitching change, a mound visit, a pinch hitter / runner (#436) */
+const odGap=k=>k==='VOTE'||k==='CHG'||k==='VIS'||k==='CVIS'||k==='SUB';/* frames with no pitch inside a half inning: a vote, a pitching change, a mound visit, a pinch hitter / runner (#436) */
 /* #436 part 4: who holds a lineup slot at a frame (render/lineup.js: pinch hitters and runners stay in). Module not in yet, or no
    substitution: the roster's own `bat`, as before. */
 let lineM=null,luG=null,luF=null;
@@ -1062,18 +1287,54 @@ let railM=null;import(new URL('rail.js',document.currentScript&&document.current
 let csigM=null;import(new URL('coachsig.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{csigM=M}).catch(err=>console.warn('coach signals off',err));
 function coachSigPose(f,e,u){if(!csigM||OFF.has('coachsig')||!e||e.k!=='P')return;const g=csigM.signalAt(csigM.coachSignals(e),u),h=g&&csigM.handsFor(g);if(!h)return;
   f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h.r[0],h.r[1],h.r[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h.l[0],h.l[1],h.l[2])}
+/* #612 part 3: the first-base coach pumps both palms down ("back!") on a pickoff throw (P event with po), same switch. */
+function coachBackPose(f,e,u){if(!csigM||OFF.has('coachsig')||!e||e.k!=='P'||!e.po)return;const g=csigM.signalAt(csigM.backSignals(e),u),h=g&&csigM.handsFor(g);if(!h)return;
+  f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h.r[0],h.r[1],h.r[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h.l[0],h.l[1],h.l[2])}
 const railFigs=[0,1].map(t=>[0,1,2,3].map(()=>figure(matBn[t],pants,false)));
+/* #1676 part 4 (re-land of part 3, which broke the 300 draw-call smoke budget): one manager per dugout, max tier only like the pen people at the plate end of the rail (rail.js mgrSlot), his STAFF number and name, in his team's kit; he is hidden only while the walking `mgr` below is out on a visit for his team (it starts from the same dugout) */
+const dugMgr=[0,1].map(t=>{const f=figure(matDm[t],pants,false);f.restKey='dugmgr-'+t;return f});
 function poseRail(e,u){const R=railM;for(const t of [0,1]){const n=!R||OFF.has('rail')?0:gfxMax?R.RAIL_N:2,P=ROSTERS[t].bench||[],c=R&&e&&e.s0&&e.s0.half===t?R.clapAt(R.scoreTimes(e),u):{w:0,phase:0};
   if(R)paintKit(matBn[t],t);
   railFigs[t].forEach((f,i)=>{f.g.visible=i<n;if(i>=n)return;const sl=R.railSlot(dugout(t),i),h=R.handsAt(sl,c.w,c.phase),b=P[i];
     resetPose(f);f.noAnim=true;f.g.position.set(sl.x,0,sl.z);face(f,sl.fx,sl.fz);setNum(f,b?b.num:undefined);
-    if(h){f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else f.armsHeld=false})}}
+    if(h){f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else f.armsHeld=false;
+    if(sl.sit){const q=R.sitPoseAt(f.k,c.w);f.auto=false;crouch(f,f.rig,1,q.fwd,q.splay,q.lean,q.shrink)}/* #1676 part 5: odd slots sit on the bench (rail.js sitPose: hips on the bench top) */
+    else if(REST&&!OFF.has('rest'))f.g.position.y=-REST.blendStand(f.rig,1,{key:b?String(b.name):`rail-${t}-${i}`,keepArms:f.armsHeld})*(f.k||1);
+    f.g.position.y+=gfxMax?R.FLOOR_MAX:R.FLOOR_LITE});/* on the dugout floor slab, not under it */
+  const m=dugMgr[t],S=staffM&&staffM.STAFF||[],q=S.find(x=>x.id===`${teamIdOf(t)}-manager`);m.g.visible=!!(R&&e&&gfxMax&&!OFF.has('rail'));if(!m.g.visible)continue;
+  const sl=R.mgrSlot(dugout(t)),h=R.handsAt(sl,c.w,c.phase);resetPose(m);m.noAnim=true;m.g.position.set(sl.x,R.FLOOR_MAX,sl.z);face(m,sl.fx,sl.fz);setNum(m,q?q.num:undefined);if(m.setName)m.setName(q&&q.name);paintKit(matDm[t],t);
+  if(h){m.auto=false;m.armsHeld=true;aimArm(m.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(m.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else m.armsHeld=false;
+  if(REST&&!OFF.has('rest'))m.g.position.y=R.FLOOR_MAX-REST.blendStand(m.rig,1,{key:'dugmgr-'+t,keepArms:m.armsHeld})*(m.k||1)}}/* #1421 part 5: weight on one leg at the rail */
+/* #612 part 4 (render/pen.js): two relievers and a bullpen catcher in each pen (max tier only, like the pen props). From a pitching vote (VOTE kind P) one reliever walks to the
+   rubber, throws to the crouched catcher until the change or a "stay", then walks back / on to the gate where the reliever of #611 takes over. Off with ?off=pen. */
+let penM=null;import(new URL('pen.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{penM=M}).catch(err=>console.warn('pen people off',err));
+const penFigs=[0,1].map(t=>[0,1,2].map(()=>figure(matBn[t],pants,false)));
+function posePen(e,u){const M=penM;if(!M)return;const T=e&&Number.isFinite(e.t)?e.t+u:0;
+  for(const t of [0,1]){const side=M.sideOf(t);penFigs[t].forEach((f,i)=>{const on=gfxMax&&!OFF.has('pen')&&e;f.g.visible=!!on;if(!on)return;resetPose(f);f.noAnim=true;
+    if(i===2){const [x,z]=M.penWorld(side,M.PEN_CATCHER[0],M.PEN_CATCHER[1]),[fx,fz]=M.penDir(side,-1,0);f.g.position.set(x,0,z);face(f,fx,fz);setNum(f,undefined);
+      crouch(f,f.rig,1,CROUCH_FWD,CROUCH_SPLAY,CROUCH_LEAN,CROUCH_SHRINK);aimArm(f.rig.a0,-BAT_SHOULDER_X,-.3,.5,.6);return}
+    const st=M.warmAt(game&&game.ev,t,i,T);if(st&&st.over){f.g.visible=false;return}
+    const r=M.relieverAt(i,st),[x,z]=M.penWorld(side,r.p[0],r.p[1]),[fx,fz]=M.penDir(side,r.face[0],r.face[1]);f.g.position.set(x,0,z);face(f,fx,fz);setNum(f,undefined);
+    if(st&&st.k==='throw'){const h=M.throwHands(st.tt);f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h.r[0],h.r[1],h.r[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h.l[0],h.l[1],h.l[2])}
+    else if(st&&st.f<1&&st.f>0){f.noAnim=false;f.armsHeld=false}else f.armsHeld=false})}}
+/* #612 part 6 (render/ballkid.js): a ball kid sits out on each foul line in the home team's colours, idle, the whole game (nobody appears or vanishes). Off with ?off=ballkid. */
+let kidM=null;const kidFigs=[1,-1].map(()=>{const f=figure(matBn[1],pants,false);f.g.scale.setScalar(.88);f.g.visible=false;return f});
+import(new URL('ballkid.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{kidM=M;kidFigs.forEach(f=>f.g.scale.setScalar(M.KID_SCALE))}).catch(err=>console.warn('ball kids off',err));
+/* #612 part 7: the kid on a foul bunt's side fetches the dribbled ball (ballkid.js kidAt from the seconds since that pitch arrived, read over the last 3 events so the trip runs on into the next frame); showing only, the compact cut keeps him idle */
+function kidFoulTT(e,u,ei){if(cpOn()||!game||!game.ev||!Number.isFinite(ei)||!Number.isFinite(e.t))return null;for(let j=ei;j>=0&&j>=ei-2;j--){const q=game.ev[j];if(q&&q.k==='P'&&q.r==='foul'&&q.bunt&&Number.isFinite(q.t))return{side:q.foulDir,tt:e.t+u-(q.t+ARRIVE)}}return null}
+function poseKids(e,u,ei){const ft=kidM&&e?kidFoulTT(e,u,ei):null;kidFigs.forEach((f,i)=>{const on=!!(kidM&&e&&!OFF.has('ballkid'));f.g.visible=on;if(!on)return;const side=i?-1:1,a=ft&&ft.side===side?kidM.kidAt(side,ft.tt):kidM.kidAt(side,null);
+  resetPose(f);f.noAnim=a.k==='idle';f.g.position.set(a.x,0,a.z);face(f,a.fx,a.fz);setNum(f,undefined);f.rig.up.rotation.x=a.lean})}
 const umpB=stUmpAt.map(()=>{const f=figure(matUmp,matUmp,false);f.g.scale.y=.95;return f}),coaches=ST_ROLE.map(()=>figure(matCo,pants,false));
+/* #1421 part 5 (render/rest.js, display only): base umpires, base coaches and the manager stand with weight while they stand still; the
+   weight follows animate()'s step speed (stillWeight) and eases (easeToward), a seek / cut starts it at its target. ?off=rest = the plain pose. */
+umpB.forEach((f,i)=>{f.restKey='ump-'+ST_CREW[i]});coaches.forEach((f,i)=>{f.restKey='coach-'+ST_ROLE[i]});
+function staffStand(f,sp,dt){if(!REST||OFF.has('rest')||!f.rig||!f.rig.l0)return;const t=REST.stillWeight(sp);f.restW=f.restW===undefined?t:REST.easeToward(f.restW,t,dt);
+  if(f.restW>1e-3)f.g.position.y=-REST.blendStand(f.rig,f.restW,{key:f.restKey,keepArms:f.armsHeld})*(f.k||1)}
 /* #81: on a pitching change (CHG) the fielding team's manager (STAFF `<team>-manager`, his number and name) walks from his dugout to the
    mound and back inside the frame: render/visit.js plans it (pure). A mound visit (engine VIS frame) is the same walk by the pitching coach
    (STAFF `<team>-pitching`). Until that module is in he stays in the dugout and cpEvents keeps the
    whole frame. */
-const mgr=figure(matMgr,pants,false);mgr.g.visible=false;let visitM=null;
+const mgr=figure(matMgr,pants,false);mgr.g.visible=false;mgr.restKey='manager';let visitM=null;
 /* #266 item 2: on a home run WELCOME_N teammates come out of the batting team's dugout, line up along the scorers' path (peelPath) and
    hop with their arms up as the runners come through, then walk back behind the batter: render/welcome.js plans it (pure). The walk back
    runs into the next frames of the same half, so the pose looks back up to WEL_LOOK s for the latest home run. Who: lineup men not
@@ -1092,7 +1353,16 @@ function poseWelcome(e,u,ei){welF.forEach(f=>f.g.visible=false);if(!game||!welM|
     setNum(f,p?p.num:undefined);dress(f,p);face(f,a.fx,a.fz);if(a.arms>0){const R=f.rig;R.a0.quaternion.identity();R.a1.quaternion.identity();R.a0.scale.y=R.a1.scale.y=1;R.a0.rotation.set(-2.8*a.arms,0,-.35*a.arms);R.a1.rotation.set(-2.8*a.arms,0,.35*a.arms)}})}
 
 import(new URL('visit.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{visitM=M}).catch(err=>console.warn('mound visit off',err));
+let pbM=null,pbOn=false,pbS=0,pbSeed=0,pbEi=0,pbDur=12,pbSit=null;/* #642 part 2: pitcher seed (id hash), event index and frame length for the rubber routine */
+const pbGlove=h=>{if(!pbOn||!pbM||OFF.has('pbback'))return h;const g=fielders.P.handWorld(0);return[g.x,g.y,g.z]};/* #642 part 1: the pitcher's return-throw routine (pitchback.js); pbOn = this frame is a pitch the catcher lobs back */
+import(new URL('pitchback.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{pbM=M}).catch(err=>console.warn('pitcher routine off',err));
 const visitOf=e=>visitM&&e&&(e.k==='CHG'||e.k==='VIS')?visitM.visitPlan(dugout(e.def!==undefined?e.def:1-e.s0.half),fielders.P.home,e.d):null;
+/* #758: the catcher's mound visit (CVIS frame): mask off, jog to the mound, talk, jog back, mask on, crouch (render/catchervisit.js, pure). Dev switch ?off=cvisit. */
+let cvM=null;import(new URL('catchervisit.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('cvisit'))cvM=M}).catch(err=>console.warn('catcher visit off',err));
+const cvisitOf=e=>cvM&&e&&e.k==='CVIS'?cvM.catcherVisitPlan(fielderStart('C',e.s0.b,e.s0.outs),fielders.P.home,e.d):null;
+function poseCatcherVisit(e,u){const pl=cvisitOf(e);if(!pl)return;const C=fielders.C,a=cvM.catcherVisitAt(pl,u);
+  C.g.position.set(a.x,0,a.z);face(C,a.fx,a.fz);C.noAnim=!a.moving;if(a.crouch>0){C.noAnim=true;C.auto=false;crouch(C,CR,a.crouch,CROUCH_FWD,CROUCH_SPLAY,CROUCH_LEAN,CROUCH_SHRINK);armsDown(CR)}
+  if(C.mask)C.mask.visible=a.maskOn}
 let staffM=null;const stHere=document.currentScript&&document.currentScript.src;
 import(new URL('../league/staff.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{staffM=M}).catch(err=>console.warn('staff numbers off',err));
 const stCrew=new Map(),teamIdOf=t=>{const T=TEAMS[game&&game.teams?game.teams[t]:t];return T&&T.id};
@@ -1119,18 +1389,63 @@ let u2wM=null;import(new URL('u2watch.js',stHere||location.href.replace(/[^/]*$/
 function u2Watch(f,e,u){if(!u2wM)return;const w=u2wM.watchWeight(bcCalls(e),1,u,{up:BC_UP,hold:BC_HOLD,down:BC_DOWN});if(w<=0)return;
   const p=f.g.position,[bx,bz]=BASES[1];f.g.rotation.y=u2wM.turnYaw(f.g.rotation.y,p.x,p.z,bx,bz,u2wM.U2_WATCH.TURN*w)}
 const u2End=(ev,i)=>{const q=u2Plan(ev,i);return q&&q.pl?q.pl.go+q.pl.t:0};/* cpEvents: he moves until here */
+/* #612 part 8 (render/umpout.js): U1 / U3 run out toward a deep fly ball on their side, hold for the out call, walk back within the event. Off with ?off=umpout. */
+let attnM=null;import(new URL('attention.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{attnM=M}).catch(err=>console.warn('attention off',err));/* #1620: the one attention point (crowd first; figures in later parts) */
+/* #1620 part 2: the jointed figures who are not acting watch the same point, by the one rule of attention.js (gazeWeight + gazeFigure): head first, then the
+   torso (a twist above the hips, the feet for the rest), after the role's reaction delay, no faster than the role turns. Runs after the poses and animate() of
+   the frame, on top of the facing they left (every figure here is reset and faced again each frame, so nothing piles up). Acting = his pose holds his arms or
+   his body (armsHeld / auto off: glove, throw, tag, signal, habit; noAnim is no sign, rest.js sets it on every man who stands), he is on the move, or the point is on him: his own clip wins and the turn is given back. The rail men
+   never turn their feet: head, and a twist only while the hands are off the rail. Part 3 adds the battery (not in a pitch frame), the plate umpire and the on-deck batter; batter and runners keep their own poses.
+   `?off=gaze` = figures as before (the crowd keeps watching); `?off=attn` = nobody watches. */
+function gazeOne(f,role,e,u,dt,jump,busy,feet,pts){if(!f.g.visible||!f.rig||!f.rig.hg){f.gz=null;f.gzx=undefined;return}
+  const R=f.rig,P=f.g.position,pt=pts[role]||(pts[role]=attnM.attentionAt(e,u-attnM.ATTN_ROLE[role].delay).p);
+  const v=jump||f.gzx===undefined?0:Math.hypot(P.x-f.gzx,P.z-f.gzz)/Math.max(dt,1e-3),sp=Math.min(v,f.gzv||0);f.gzx=P.x;f.gzz=P.z;f.gzv=v;/* two frames in a row: a new frame's start spot is not a run */
+  const g=f.gz=attnM.gazeFigure(jump?null:f.gz,role,P.x,P.z,f.g.rotation.y,pt,jump?1e3:dt,busy?0:attnM.gazeWeight(P.x,P.z,pt,sp,R.up.rotation.y),feet);
+  const sg=(f.mirrored?-1:1)*(f.g.scale.x<0?-1:1);/* players.js: the rig sits under the inner mirror (and a left-hander's g.scale.x), where a yaw runs the other way */
+  R.hg.rotation.y+=sg*g.head;if(feet||!f.armsHeld)R.up.rotation.y+=sg*g.twist;f.g.rotation.y+=g.feet}
+function gazeTick(e,u,dt,jump){if(!attnM||!attnM.gazeFigure||!e||OFF.has('attn')||OFF.has('gaze'))return;const pts={},held=f=>f.armsHeld||!f.auto;
+  for(const k of FIELDER_KEYS)if(k!=='P'&&k!=='C'){const f=fielders[k];gazeOne(f,'fielder',e,u,dt,jump,held(f),true,pts)}
+  if(e.k!=='P'){/* #1620 part 3: after the pitch the battery and the plate umpire watch too; during it their pitch / crouch poses win */
+    for(const k of['P','C']){const f=fielders[k];gazeOne(f,'fielder',e,u,dt,jump,held(f),true,pts)}
+    gazeOne(ump,'umpire',e,u,dt,jump,held(ump),true,pts)}
+  if(odDeck.g.visible)gazeOne(odDeck,'ondeck',e,u,dt,jump,held(odDeck),true,pts);/* the man on the circle: his walk to the plate is the speed term */
+  for(const f of umpB)gazeOne(f,'umpire',e,u,dt,jump,held(f),true,pts);
+  for(const f of coaches)gazeOne(f,'coach',e,u,dt,jump,held(f),true,pts);
+  for(const t of railFigs)for(const f of t)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts)}
+let uoM=null;import(new URL('umpout.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{uoM=M}).catch(err=>console.warn('ump out off',err));
+const uoCache=new WeakMap();
+/* part 9: U2 goes out on a deep fly to centre too, from his current spot, only in an event where he does not jog (ev, ei given) */
+function uoPlan(e,i,ev,ei){if(!uoM||OFF.has('umpout')||!e||e.k!=='P'||e.r!=='inplay')return null;let m=uoCache.get(e);if(!m){m=new Map();uoCache.set(e,m)}
+  if(!m.has(i)){let pl=null,post=i===1?null:usPost(ev,ei,i);if(i===1){const q=ev&&Number.isFinite(ei)?u2Plan(ev,ei):null;post=q&&!q.pl?u2Spot(q.a):null}
+    if(post)for(const c of bcCalls(e))if(c.b===i+1&&c.at){const q=uoM.outPlan(c,post,bcLen(),e.d,i===1);if(q&&(!pl||c.t>pl.t0)){pl=q;q.t0=c.t}}if(usM||i===1)m.set(i,pl);else return pl}return m.get(i)}/* U1 / U3 posts move once umpspot.js is in: no cache before */
+const uoEnd=(e,ev,ei)=>{let t=0;for(const i of[0,1,2]){const q=uoPlan(e,i,ev,ei);if(q)t=Math.max(t,q.end)}return t};/* cpEvents: they move until here */
+/* #612 part 9 (render/umpcov.js): the plate umpire covers third while U3 is out on a deep fly with a runner on. Off with ?off=umpcov. */
+let ucM=null;import(new URL('umpcov.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{ucM=M}).catch(err=>console.warn('ump cover off',err));
+const ucCache=new WeakMap();
+/* #612 part 10 (render/umpspot.js): U1 moves up behind first with a runner on first, U3 behind third with a runner on third, and walk back to
+   their deep posts when the base empties, inside the event (never a jump). Until the module is in (or ?off=umpspot) they stay deep. */
+let usM=null;import(new URL('umpspot.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{usM=M}).catch(err=>console.warn('ump spots off',err));
+const usCache=new WeakMap(),usOpt=()=>({ARRIVE,BRK_ON_AT,BRK_OFF_AT});/* read late: those constants are declared further down */
+function usPlan(ev,i,k){if(!usM||OFF.has('umpspot')||!ev||!Number.isFinite(i)||!ev[i])return null;const e=ev[i];let m=usCache.get(e);if(!m){m=new Map();usCache.set(e,m)}
+  if(!m.has(k))m.set(k,usM.spotPlan(ev,i,k,usOpt()));return m.get(k)}
+/* his spot when he stands still all event (the post of uoPlan / ucPlan), null when he walks between spots in it */
+const usPost=(ev,ei,k)=>{if(!usM||OFF.has('umpspot'))return stUmpAt[k];const q=usPlan(ev,ei,k);return q?q.pl?null:usM.spotOf(k,q.a):stUmpAt[k]};
+const usEnd=(ev,i)=>usM?Math.max(usM.spotEnd(usPlan(ev,i,0)),usM.spotEnd(usPlan(ev,i,2))):0;/* cpEvents: they walk until here */
+function ucPlan(e,ev,ei){if(!ucM||OFF.has('umpcov')||!e||!e.s0||!e.s0.b||!e.s0.b.some(Boolean))return null;if(ucCache.has(e))return ucCache.get(e);const o=uoPlan(e,2,ev,ei),q=o?ucM.covPlan(o,o.from,true):null;if(usM)ucCache.set(e,q);return q}
 function u2At(ev,i,u){const q=u2Plan(ev,i);if(!q)return[...ST_U2_POST,0,0,false];if(!q.pl)return[...u2Spot(q.a),0,0,false];
   const k=sat01((u-q.pl.go)/q.pl.t),[x,z,dx,dz]=odAt(q.pl.path,k);return[x,z,dx,dz,k>0&&k<1]}
 function poseStaff(e,u,ei){const crew=crewNums(seedCur);setNum(ump,crew?crew.plate:undefined);
-  umpB.forEach((f,i)=>{let [x,z]=stUmpAt[i],mv=null;if(i===1&&game&&Number.isFinite(ei)){const p=u2At(game.ev,ei,u);x=p[0];z=p[1];if(p[4])mv=p}resetPose(f);f.noAnim=false;f.g.visible=true;f.gw=1;f.g.position.set(x,0,z);if(mv)face(f,mv[2],mv[3]);else face(f,-x,-z);setNum(f,crew?crew[ST_CREW[i]]:undefined);bcPose(f,i+1,e,u);lineSigPose(f,i+1,e,u);infSigPose(f,i+1,e,u);
+  umpB.forEach((f,i)=>{let [x,z]=stUmpAt[i],mv=null;if(i===1&&game&&Number.isFinite(ei)){const p=u2At(game.ev,ei,u);x=p[0];z=p[1];if(p[4])mv=p}
+    else if(i!==1&&game){const q=usPlan(game.ev,ei,i);if(q){const s=usM.spotAt(q,i,u);x=s.x;z=s.z;if(s.moving)mv=[x,z,s.fx,s.fz,true]}}{const up=uoM?uoPlan(e,i,game&&game.ev,ei):null,o=up?uoM.outAt(up,u):null;if(o&&o.active){x=o.x;z=o.z;mv=[x,z,o.fx,o.fz,true]}}resetPose(f);f.noAnim=false;f.g.visible=true;f.gw=1;f.g.position.set(x,0,z);if(mv)face(f,mv[2],mv[3]);else face(f,-x,-z);setNum(f,crew?crew[ST_CREW[i]]:undefined);bcPose(f,i+1,e,u);lineSigPose(f,i+1,e,u);infSigPose(f,i+1,e,u);obsSigPose(f,i+1,e,u);grdSigPose(f,i+1,e,u);chkSigPose(f,i+1,e,u);
     if(i===1&&!mv&&!f.armsHeld&&x===ST_U2_IN[0]&&z===ST_U2_IN[1])u2Watch(f,e,u)});
   const off=e.s0?e.s0.half:0,brk=e.k==='BRK',on=brk&&u>=BRK_ON_AT,team=on?1-off:off,leave=brk&&!on||e.k==='END',walk=brk||e.k==='PRE'||e.k==='END',t0=on?BRK_ON_AT:brk?BRK_OFF_AT:0;
   paintKit(matCo,team);const tid=teamIdOf(team),S=staffM&&staffM.STAFF||[];
   coaches.forEach((f,i)=>{const P=stPath(i,team),k=walk?sat01((u-t0)/(P.L/ST_JOG_V)):1,[x,z,dx,dz]=odAt(P,leave?1-k:k),p=S.find(q=>q.id===`${tid}-${ST_ROLE[i]}`);
     resetPose(f);f.noAnim=false;f.g.visible=!(leave&&k>=1);f.gw=!walk?1:leave?0:sat01((k-GW_ARRIVE)/(1-GW_ARRIVE));f.g.position.set(x,0,z);if(k>0&&k<1)face(f,leave?-dx:dx,leave?-dz:dz);else face(f,-x,-z);
-    setNum(f,p?p.num:undefined);if(f.setName)f.setName(p&&p.name);if(i===1&&!walk)coachSigPose(f,e,u)});
-  poseRail(e,u);
+    setNum(f,p?p.num:undefined);if(f.setName)f.setName(p&&p.name);if(i===1&&!walk)coachSigPose(f,e,u);if(i===0&&!walk)coachBackPose(f,e,u)});
+  poseRail(e,u);posePen(e,u);poseKids(e,u,ei);
   const vp=visitOf(e),va=visitM&&vp?visitM.visitAt(vp,u):null;mgr.g.visible=!!(va&&va.visible);
+  if(mgr.g.visible)dugMgr[e.def!==undefined?e.def:1-off].g.visible=false;/* #1676 part 3: the one walking to the mound is the dugout's manager */
   if(mgr.g.visible){const dt=e.def!==undefined?e.def:1-off,m=S.find(q=>q.id===`${teamIdOf(dt)}-${e.k==='VIS'?'pitching':'manager'}`);paintKit(matMgr,dt);resetPose(mgr);mgr.noAnim=false;
     mgr.g.position.set(va.x,0,va.z);face(mgr,va.fx,va.fz);setNum(mgr,m?m.num:undefined);if(mgr.setName)mgr.setName(m&&m.name)}}
 /* #42 slice 6 (item 3: "step out of the way ... rather than be walked through"): after the frame is posed, each base umpire and base
@@ -1180,7 +1495,6 @@ function bcPose(f,b,e,u){let c=null;for(const q of bcCalls(e))if(q.b===b&&u>=q.t
   const L0=[-BC_REST[0],BC_REST[1],BC_REST[2]],r=BC_REST.map((v,i)=>lerp(v,Rt[i],w)),l=L0.map((v,i)=>lerp(v,Lt[i],w));
   aimArm(R.a1,BAT_SHOULDER_X,r[0],r[1],r[2]);aimArm(R.a0,-BAT_SHOULDER_X,l[0],l[1],l[2])}
 /* Throws: speed THROW_V m/s (about 120 km/h, including the grip transfer before release); flight time = distance / speed; longer throws arc higher but stay flat */
-const THROW_ARC=.05;
 const BALL_R=.042,BUNT_GROUND_Y=BALL_R,/* #43: a rolling bunt sits on the dirt, not 15 cm above it */BALL_MIN_PX=1.5,BALL_MAX=3.5,_cw=new THREE.Vector3();
 const ZONE_W=.43,ZONE_LO=.55,ZONE_HI=1.1,ZONE_Z=0;
 const zoneBox=new THREE.Line(new THREE.BufferGeometry().setFromPoints([[-1,0],[1,0],[1,1],[-1,1],[-1,0]].map(([x,y])=>new THREE.Vector3(x*ZONE_W/2,ZONE_LO+y*(ZONE_HI-ZONE_LO),ZONE_Z))),new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.75,toneMapped:false}));scene.add(zoneBox);
@@ -1197,10 +1511,12 @@ function leadPose(r,u,ld,st0){const M=leadM;if(!M||!r)return;const b=M.breakW(u,
   const x=r.g.position.x,z=r.g.position.z,P=fielders.P.home,cw=M.LEAD_CROUCH*w,sp=M.leadSplay(ld,w);
   r.g.rotation.y=M.yawMix(r.g.rotation.y,M.leadYaw(x,z,P[0],P[1]),w);crouch(r,r.rig,cw,CROUCH_FWD,sp/cw,CROUCH_LEAN,CROUCH_SHRINK);
   if(b>=1){r.noAnim=true;r.px=x;r.pz=z}}
-function animate(f,dt){const x=f.g.position.x,z=f.g.position.z,s=Math.hypot(x-f.px,z-f.pz)/Math.max(dt,1e-3);f.px=x;f.pz=z;
-  const sp=Math.min(s,9);f.ph+=sp*dt*2.4;const sw=Math.sin(f.ph)*Math.min(1,sp/6)*.9;f.legs[0].rotation.x=sw;f.legs[1].rotation.x=-sw;if(!f.armsHeld){f.arms[0].rotation.x=-sw*.8;f.arms[1].rotation.x=sw*.8}
+function animate(f,dt){const x=f.g.position.x,z=f.g.position.z;if(f.still){f.px=x;f.pz=z;f.still=false}/* #687: the last frame did not animate him, so px / pz are old: no stride from them */const s=Math.hypot(x-f.px,z-f.pz)/Math.max(dt,1e-3);f.px=x;f.pz=z;
+  const sp=Math.min(s,9),g=gaitOf(f);const GP=GAIT&&!GAIT_OFF?GAIT:null;/* #1681: no skating at a jog, render/gait.js phasePerM */f.ph+=sp*dt*(GP?GP.phasePerM(sp,g):2.4*g.cadence);const sw=Math.sin(f.ph)*(GP?GP.legSwing(sp,g):Math.min(1,sp/6)*.9*g.leg),sa=sw*.8*g.arm;f.legs[0].rotation.x=sw;f.legs[1].rotation.x=-sw;if(!f.armsHeld){f.arms[0].rotation.x=-sa;f.arms[1].rotation.x=sa}
+  /* #941 part 7: forward lean from the gait, only where no other pose owns the torso (x is 0 or still last frame's lean) */
+  if(GAIT&&!GAIT_OFF&&f.rig&&f.rig.up){const U=f.rig.up.rotation;if(U.x===0||U.x===f.leanSet){f.leanSet=GAIT.leanAt(g,sp);U.x=f.leanSet}else f.leanSet=undefined}
   /* f.mix: limb angles of the motion this run grows out of (the pitcher's follow-through), faded out by f.mix.k */
-  const m=f.mix;if(m&&m.k>0){f.legs[0].rotation.x=lerp(sw,m.l0,m.k);f.legs[1].rotation.x=lerp(-sw,m.l1,m.k);f.arms[0].rotation.x=lerp(-sw*.8,m.a0,m.k);f.arms[1].rotation.x=lerp(sw*.8,m.a1,m.k)}return sp}
+  const m=f.mix;if(m&&m.k>0){f.legs[0].rotation.x=lerp(sw,m.l0,m.k);f.legs[1].rotation.x=lerp(-sw,m.l1,m.k);f.arms[0].rotation.x=lerp(-sa,m.a0,m.k);f.arms[1].rotation.x=lerp(sa,m.a1,m.k)}return sp}
 /* Batter: before the first pitch of each plate appearance he walks from BAT_FROM (where the on-deck walk-up left him, just outside the
    box: #42 slice 4 moved it in from [-7, 2.6], a 6.6 m/s dash) into the box; if the PA ends without him running (strikeout) he walks
    back to his own team's dugout (dugout(t), behind the plate at OD_BEHIND_Z when it is on the far side; slice 4: it was a fixed
@@ -1219,7 +1535,7 @@ function batterWalk(e,u){
   if(e.c0[0]===0&&e.c0[1]===0&&u<BAT_WALK_DUR){
     const t=ease(sat01(u/BAT_WALK_DUR)),k=sat01((u-(BAT_WALK_DUR-BAT_TURN))/BAT_TURN),wy=Math.atan2(BAT_BOX[0]-BAT_FROM[0],BAT_BOX[1]-BAT_FROM[1]);
     x=lerp(BAT_FROM[0],BAT_BOX[0],t);z=lerp(BAT_FROM[1],BAT_BOX[1],t);yaw=lerp(wy,Math.PI/2,k);sw=Math.sin(u*2*Math.PI*BAT_STEP_HZ)*BAT_STEP_AMP*(1-k)}
-  else if(e.pa&&e.bat&&!(e.moves||[]).some(m=>m[0]===0)&&u>=(e.r==='inplay'?BAT_AWAY_AT_HIT:BAT_AWAY_AT)){
+  else if(e.pa&&e.bat&&!k3Moves(e).some(m=>m[0]===0)&&u>=(e.r==='inplay'?BAT_AWAY_AT_HIT:BAT_AWAY_AT)){
     const at=e.r==='inplay'?BAT_AWAY_AT_HIT:BAT_AWAY_AT,P=batAway(e),[d,v]=batAwayD(e,u-at),t=d/P.L;
     if(t>=1)batter.g.visible=false;
     const [px,pz,dx,dz]=odAt(P,Math.min(t,1));x=px;z=pz;yaw=Math.atan2(dx,dz);sw=Math.sin(u*2*Math.PI*BAT_STEP_HZ)*BAT_STEP_AMP*Math.min(1,v/BAT_AWAY_SPEED)}
@@ -1228,6 +1544,17 @@ function batterWalk(e,u){
   batter.g.position.set(lf?-x:x,-buntDrop,z);batter.g.rotation.y=lf?-yaw:yaw;batter.legs[0].rotation.x=sw;batter.legs[1].rotation.x=-sw}
 
 /* pitching delivery: Catmull-Rom keyframes in event-local seconds. angles: limb x-rotation (neg = forward/up), arm a1 keeps increasing through the top (2π = back to hanging) */
+/* #941 part 5: delivery.js (pure, per pitcher) warps the clip time (pause at the top, tempo into the kick) and scales the keyframe leg lift; ?off=delivery = the plain map */
+let DELIV=null;import(new URL('delivery.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{DELIV=M}).catch(err=>console.warn('delivery off',err));
+const delivCache=new Map(),DELIV_OFF=(()=>{try{return new URLSearchParams(location.search).get('off')==='delivery'}catch(err){return false}})();
+function deliveryOf(b){if(!DELIV||!b||DELIV_OFF)return null;const h=b.throws==='L'?'L':'R',ck=DELIV.playerKey(b)+'|'+h;let d=delivCache.get(ck);if(!d){d=DELIV.deliveryFor(DELIV.playerKey(b),h);delivCache.set(ck,d)}return d}
+/* #1673 part 1: the clip's performer strides and throws ~24 deg to his glove side of the clip's own forward, so the whole delivery pointed off the
+   plate (chest 63 deg past the plate line at the release, 90 in the follow-through). render/clip_aim.js measures the clip's stride line (pivot ankle
+   at the set -> stride ankle at the release frame) and the clip is turned by that about its start spot, at the clip's own weight (in over PM_IN, out
+   over PM_OUT). Travel, landing spot and release hand are all read with the turn on. ?off=pitchaim (dev) = the clip as recorded */
+let AIM=null;import(new URL('clip_aim.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{AIM=M}).catch(err=>console.warn('clip aim off',err));
+const pmYawOf=new WeakMap(),pmYaw=c=>{if(!AIM||!c||OFF.has('pitchaim'))return 0;let y=pmYawOf.get(c);if(y===undefined){y=AIM.clipAimYaw(c,PM_START,c.release.hand==='right');pmYawOf.set(c,y)}return y};
+let pmDel=null;
 const kf=(u,K)=>{const n=K.length;if(u<=K[0][0])return K[0][1];if(u>=K[n-1][0])return K[n-1][1];let i=1;while(u>K[i][0])i++;
   const [t0,v0]=K[i-1],[t1,v1]=K[i],h=t1-t0,s=(u-t0)/h,m=j=>j<=0||j>=n-1?0:(K[j+1][1]-K[j-1][1])/(K[j+1][0]-K[j-1][0]),m0=m(i-1)*h,m1=m(i)*h,s2=s*s,s3=s2*s;
   return(2*s3-3*s2+1)*v0+(s3-2*s2+s)*m0+(-2*s3+3*s2)*v1+(s3-s2)*m1};
@@ -1264,31 +1591,45 @@ function pmBack(u,S,k){if(u<PM_BACK[0])return null;
     after=(ft,n)=>{let m=0;for(let j=1;j<=n;j++)if((j-1)%2===ft)m=j;return m?at(m):S},sw=i%2,
     F=[0,1].map(ft=>ft===sw?lerp(after(ft,i),after(ft,i+1),f):after(ft,i)),z=(F[0]+F[1])/2;
   return{z,leg:F.map(Fz=>Math.asin(clamp((z-Fz)/(PM_LEG*k),-PM_FOOT_MAX,PM_FOOT_MAX))),sc:[0,1].map(ft=>ft===sw?1-PM_LIFT*Math.sin(Math.PI*f):1)}}
-const pmTime=(u,c)=>{const tr=c.release.frame/c.fps;return u<PM_KNEE_U?PM_START+Math.max(0,u)*(PM_KNEE-PM_START)/PM_KNEE_U:u<RELEASE?PM_KNEE+(u-PM_KNEE_U)*(tr-PM_KNEE)/(RELEASE-PM_KNEE_U):Math.min(PM_END,tr+(u-RELEASE))};
+const pmTime=(u,c)=>DELIV?DELIV.pitchClipTime(u,pmDel,{start:PM_START,knee:PM_KNEE,kneeU:PM_KNEE_U,release:RELEASE,tr:c.release.frame/c.fps,end:PM_END}):(()=>{const tr=c.release.frame/c.fps;return u<PM_KNEE_U?PM_START+Math.max(0,u)*(PM_KNEE-PM_START)/PM_KNEE_U:u<RELEASE?PM_KNEE+(u-PM_KNEE_U)*(tr-PM_KNEE)/(RELEASE-PM_KNEE_U):Math.min(PM_END,tr+(u-RELEASE))})();
 const pmW=u=>Math.min(ease(sat01(u/PM_IN)),1-ease(sat01((u-PM_OUT[0])/(PM_OUT[1]-PM_OUT[0]))));
 /* #274 part 2: the stride leg (legs[0]) keeps the clip PM_STRIDE_LAG s longer than the body, then leaves it over PM_OUT_STRIDE s (ends with
    PM_OUT): the clip plants that foot, and the keyframe leg turned it while the whole-body weight was still > .9, so it glided ~10 cm.
    Values from render/tools/pitch_foot_scan.py (lag 0 / -.1 glide 10-27 cm, .1 6.8, .2-.3 4.7) */
 const PM_STRIDE_LAG=.2,PM_OUT_STRIDE=.4,pmStrideW=u=>Math.min(ease(sat01(u/PM_IN)),1-ease(sat01((u-PM_OUT[0]-PM_STRIDE_LAG)/PM_OUT_STRIDE)));
-function pitchPose(u){const P=fielders.P,y=kf(u,PK.yaw),L=kf(u,PK.lean),th=kf(u,PK.a1),bx=P.g.position.x,bz=P.g.position.z;
-  PR.up.rotation.set(L,y,0);PR.hg.rotation.y=-y*.9;P.legs[0].rotation.x=kf(u,PK.l0);P.legs[1].rotation.x=kf(u,PK.l1);P.arms[0].rotation.x=kf(u,PK.a0);P.arms[1].rotation.x=th;
-  const mo=P.setMocap&&!OFF.has('mocap'),c=mo?pitchClip:null,mkey=[bx,bz,P.buildKey,P.throws,P.k].join();
-  let S=PM_LAND;if(c&&P.moTravel){S=pmLand.get(mkey);if(S===undefined){S=P.moTravel(c,PM_END,PM_START);pmLand.set(mkey,S)}}
-  const dz=u<PM_OUT[0]?kf(u,PK.dz):S,B=pmBack(u,S,P.k||1);P.legs[0].scale.y=P.legs[1].scale.y=1;
+/* #941 part 8: arm slot + trunk lean (delivery.js trunkTiltAt) bend the mocap trunk; the release hand is measured with the tilt on. ?off=slot (dev) = none */
+/* #941 part 10: stride length (delivery.js strideOffsetAt) as extra body travel until the stride foot is down; the stride leg's clip weight fades it out once that foot is up. ?off=stride (dev) = none */
+const STRIDE_PLANT_U=1.4,pmStrideOff=(u,S)=>DELIV&&pmDel&&!OFF.has('stride')?DELIV.strideOffsetAt(u,pmDel,{kneeU:PM_KNEE_U,plant:STRIDE_PLANT_U,travel:S})*pmStrideW(u):0;
+const pmTilt=u=>DELIV&&pmDel&&!OFF.has('slot')?DELIV.trunkTiltAt(u,pmDel,{kneeU:PM_KNEE_U,release:RELEASE,out:PM_OUT[1]}):null;
+function pitchPose(u){const P=fielders.P,y=kf(u,PK.yaw),L=kf(u,PK.lean),th=kf(u,PK.a1),bx=P.g.position.x,bz=P.g.position.z;pmDel=P.dlv||null;
+  PR.up.rotation.set(L,y,0);PR.hg.rotation.y=-y*.9;P.legs[0].rotation.x=kf(u,PK.l0)*(pmDel?pmDel.kick:1);P.legs[1].rotation.x=kf(u,PK.l1);P.arms[0].rotation.x=kf(u,PK.a0);P.arms[1].rotation.x=th;
+  const mo=P.setMocap&&!OFF.has('mocap'),c=mo?pitchClip:null,yw=pmYaw(c),mkey=[bx,bz,P.buildKey,P.throws,P.k,yw].join();
+  let S=PM_LAND;if(c&&P.moTravel){S=pmLand.get(mkey);if(S===undefined){S=P.moTravel(c,PM_END,PM_START,yw,c.release.hand==='right');pmLand.set(mkey,S)}}
+  pbS=S;const PB=pbOn&&pbM&&!OFF.has('pbback')?pbM.pbAt(u,BALL_BACK_AT+BALL_BACK_DUR,S):null,dz=(u<PM_OUT[0]?kf(u,PK.dz):S)+(c?pmStrideOff(u,S):0),B=PB?(PB.moving?{z:PB.z,leg:[PB.swing,-PB.swing],sc:[1,1]}:null):pmBack(u,S,P.k||1);P.legs[0].scale.y=P.legs[1].scale.y=1;
   if(B){P.legs[0].rotation.x=B.leg[0];P.legs[1].rotation.x=B.leg[1];P.legs[0].scale.y=B.sc[0];P.legs[1].scale.y=B.sc[1]}
   /* #274: both feet leave the ground as soon as the hand-off starts moving them (each used to slide 13-14 cm along the ground first):
      the stride foot rises over the first half of PM_OUT and stays up until PM_BACK; the back foot, coming down from the follow-through,
      stays off the ground until the blend has put it at its keyframe spot under the hips (a lift of PM_LIFT_B over PM_OUT) */
   else if(u>=PM_OUT[0]){const o=sat01((u-PM_OUT[0])/(PM_OUT[1]-PM_OUT[0]));
-    P.legs[0].scale.y=1-PM_LIFT*Math.max(Math.sin(Math.PI*Math.min(o,.5)),Math.sin(Math.PI*sat01((u-PM_OUT[0])/(PM_BACK[0]-PM_OUT[0]))));
+    P.legs[0].scale.y=1-PM_LIFT*(PB?1-ease(sat01((u-PM_OUT[1])/(PM_BACK[0]-PM_OUT[1]))):1)/* #687: the return-throw routine has no pmBack to put the stride leg down: let the lift go over PM_OUT[1]..PM_BACK[0], it stayed .88 to the frame end */*Math.max(Math.sin(Math.PI*Math.min(o,.5)),Math.sin(Math.PI*sat01((u-PM_OUT[0])/(PM_BACK[0]-PM_OUT[0]))));
     P.legs[1].scale.y=1-PM_LIFT_B*Math.sin(Math.PI*o)}
-  P.g.position.z+=B?B.z:dz;
+  P.g.position.z+=B?B.z:PB&&u>=PM_OUT[0]?PB.z:dz;
+  if(PB){PR.up.rotation.x+=PB.look*pbM.PB_LOOK_LEAN;P.g.rotation.y+=PB.yaw;if(PB.glove>0)gloveTo(P,PB.glove,null)}
+  if(PB&&!OFF.has('pbrubber')){const Q=pbM.pbRubberAt(u,pbM.pbRubberPlan(pbM.pbPlan(BALL_BACK_AT+BALL_BACK_DUR,S).end,pbDur,pbSeed,pbEi,pbSit)),W=pbM.PB_POLE;/* #642 part 2: habit, sign, set */
+    PR.up.rotation.x+=Q.lean;PR.hg.rotation.y+=Q.headYaw;PR.hg.rotation.x+=Q.headPitch;
+    if(Q.handW>0){P.auto=false;pbArm(P.rig.a1,T_SX,Q.hand,Q.handW,Q.hand===pbM.PB_HAND.cap?W.cap:null)}
+    if(Q.set>0){P.auto=false;pbArm(P.rig.a1,T_SX,pbM.PB_SET_T,Q.set,W.setT);pbArm(P.rig.a0,G_SX,pbM.PB_SET_G,Q.set,W.setG)}}
   let rel=pitchTipAt(RELEASE,bx,bz);
   if(mo){if(!pitchClipP&&window.PL&&PL.loadClip)pitchClipP=PL.loadClip(PITCH_CLIP_URL).then(c=>{pitchClip=c}).catch(e=>console.warn('mocap',e));
-    if(c){const mir=c.release.hand==='right',key=[bx,bz,P.buildKey,P.throws].join();let r=pmRel.get(key);
-      if(!r){const z=P.g.position.z,dR=kf(RELEASE,PK.dz);P.g.position.z=bz+dR;P.setMocap(c,pmTime(RELEASE,c),1,mir,PM_START,dR);const q=P.handWorld(1);r=[q.x,q.y,q.z];pmRel.set(key,r);P.g.position.z=z}
-      const w=pmW(u);P.setMocap(c,pmTime(u,c),w,mir,PM_START,dz,[pmStrideW(u),w]);if(w>0)rel=r}}
+    if(c){const mir=c.release.hand==='right',tR=pmTilt(RELEASE),key=[bx,bz,P.buildKey,P.throws,tR?tR.x+'/'+tR.z:0,yw].join();let r=pmRel.get(key);
+      if(!r){const z=P.g.position.z,dR=kf(RELEASE,PK.dz)+pmStrideOff(RELEASE,S);P.g.position.z=bz+dR;P.setMocap(c,pmTime(RELEASE,c),1,mir,PM_START,dR,null,tR,yw);const q=P.handWorld(1);r=[q.x,q.y,q.z];pmRel.set(key,r);P.g.position.z=z}
+      const w=pmW(u);P.setMocap(c,pmTime(u,c),w,mir,PM_START,dz,[pmStrideW(u),w],pmTilt(u),yw);if(w>0)rel=r}}
   return{tip:pitchTipAt(u,bx,bz),rel}}
+/* #643: the release time of this pitch from its shown km/h (render/pitchtime.js); the hand is measured at the clip's release frame, which is
+   the same point whatever the warp, so one call at RELEASE gives it. Cached per event; balk / pickoff / module not loaded: RELEASE. */
+const prCache=new WeakMap();
+function pitchRel(e){if(!PTM||e.bk||e.po||!e.kmh||e.r==='ibb')return RELEASE;let r=prCache.get(e);if(r!==undefined)return r;
+  const hbp=e.r==='hbp',T=hbp?hbpSpot(e):[e.zx,.45+e.zy*.75,.6],P=fielders.P,z0=P.g.position.z,h=pitchPose(RELEASE).rel;P.g.position.z=z0;r=PTM.pitchRelease(Math.hypot(T[0]-h[0],T[1]-h[1],T[2]-h[2]),e.kmh,RELEASE,ARRIVE);if((pitchClip&&(AIM||OFF.has('pitchaim')))||!fielders.P.setMocap||OFF.has('mocap'))prCache.set(e,r);return r}/* the mocap hand is known only once the clip is in: no cache before it */
 /* #274 item 2: a pitcher who fields the ball or covers a bag used to drop the clip at ARRIVE (the run code moves his proxies, which
    unkeys setMocap): a snap from the follow-through to the proxy pose. Now the clip stays on, at pmW(u) times a fade from 1 at ARRIVE to
    0 after PF_FADE s (FIELD_REACT + P_RUN_BLEND, the same span his trunk and limbs grow into the run) or at his first plan action (tP,
@@ -1298,15 +1639,24 @@ const pmFieldW=(u,tP)=>{const T=pfFade(tP);return T>0?pmW(u)*(1-ease(sat01((u-AR
 let pmField=null;
 function pmFieldSet(e,u){pmField=null;const P=fielders.P,c=pitchClip;if(!c||!P.setMocap||OFF.has('mocap')||u<ARRIVE)return;
   const tP=Math.min(...((e.plan&&e.plan.actions)||[]).filter(a=>a.f==='P').map(a=>a.t)),w=pmFieldW(u,tP);
-  if(w>0)pmField={c,t:pmTime(u,c),w,mir:c.release.hand==='right',dz:kf(ARRIVE,PK.dz)}}
-function pmFieldApply(){const m=pmField;if(m)fielders.P.setMocap(m.c,m.t,m.w,m.mir,PM_START,m.dz)}
+  if(w>0)pmField={c,t:pmTime(u,c),w,mir:c.release.hand==='right',dz:kf(ARRIVE,PK.dz),tilt:pmTilt(u),yaw:pmYaw(c)}}
+/* #1621 part 9: the pitcher backs up a throw home (fielder_react.js BACKUP[4]); he leaves the follow-through the same way as when he fields */
+const pBackHome=e=>!!(FREACT&&FREACT.backupKey&&e.plan&&e.plan.CV&&e.plan.CV.key&&!e.plan.solo&&FREACT.backupKey(e.plan.CV.base)==='P'&&![e.play.fielder,e.plan.CV.key,e.plan.PV].includes('P')&&!OFF.has('freact'));
+function pmFieldApply(){const m=pmField;if(m)fielders.P.setMocap(m.c,m.t,m.w,m.mir,PM_START,m.dz,null,m.tilt,m.yaw)}
+/* #1621 part 2: a thrown ball = the one throw formula of render/ball_path.js (`?off=ballpath`: the old arc) */
+let BBcur=null;/* #1621 part 6: this play's ball plan, so its throws become legs of ballAt */
+/* #1621 part 7: a held ball is a window of `ballAt` too: the hand it sits in is read when the frame gets there (pri = the order of the chain below) */
+function heldAt(pri,t0,t1,fn,u){const g=t=>{const q=fn(t);return[q.x,q.y,q.z]};if(BPTH&&BBcur){const q=BPTH.holdPut(BBcur,pri,t0,t1,g,u);if(q)return q}return g(u)}
+function thrownAt(rel,to,TT,t0,u){if(BPTH&&BBcur){const q=BPTH.legPut(BBcur,rel,to,TT,t0,u);if(q)return q}return BPTH?BPTH.throwArc(rel,to,TT,u-t0):arc(rel,to,throwPeak(TT),(u-t0)/TT)}
 function arc(p0,p1,peak,t){return[lerp(p0[0],p1[0],t),lerp(p0[1],p1[1],t)+peak*4*t*(1-t),lerp(p0[2],p1[2],t)]}
+const THROW_G=9.81,throwPeak=TT=>THROW_G*TT*TT/8; /* #647: a throw is a gravity parabola over its flight time TT: peak above the chord = g*TT^2/8 */
 /* #644: pitch break by type. Metres at the plate beyond the old straight-plus-hump line (the fastball look): [vertical, arm-side horizontal]
    (vertical + = up, horizontal + = toward the throwing-arm side, flipped for a lefty by the release x). Public Statcast pitch-tracking
    averages, induced break in inches (vertical vs gravity-only / horizontal): 直球 +16 / 8 arm, 滑球 +2 / 3 glove, 曲球 -10 / 10 glove,
    變速球 +8 / 14 arm, 指叉球 +4 / 12 arm; vertical here is that minus the fastball's +16 (the hump already draws it), 1 in = .0254 m. */
 const PITCH_BRK_IN={'直球':[0,8],'滑球':[-14,-3],'曲球':[-26,-10],'變速球':[-8,14],'指叉球':[-12,12]},IN_M=.0254;
-const pitchBreak=(pt,hand)=>{const b=PITCH_BRK_IN[pt]||PITCH_BRK_IN['直球'];return[b[1]*IN_M*(hand[0]<0?-1:1),b[0]*IN_M]};
+/* #1100 part 9: `pf` is the engine's per-pitch factor on the pitch event (absent = 1): a better-rated pitch breaks more, a poorer one less, same factor that scales its stuff in the outcome */
+const pitchBreak=(pt,hand,pf)=>{const b=PITCH_BRK_IN[pt]||PITCH_BRK_IN['直球'],k=pf>0?pf:1;return[b[1]*IN_M*k*(hand[0]<0?-1:1),b[0]*IN_M*k]};
 /* the hump path plus a quadratic bend that is 0 at release and at the plate, so it still ends exactly on the engine's spot: the ball leaves
    aimed `brk` short of it and is pulled there, so the break at the plate vs its release line is exactly `brk` */
 function pitchArc(p0,p1,peak,t,brk){const q=arc(p0,p1,peak,t),k=t*t-t;return[q[0]+brk[0]*k,q[1]+brk[1]*k,q[2]]}
@@ -1318,8 +1668,12 @@ const CHASE_VMIN=5,CHASE_VMAX=9;
 const CHEST=[0,.32,.34],G_SX=-BAT_SHOULDER_X,T_SX=BAT_SHOULDER_X;
 const resetPose=f=>{const R=f.rig;f.auto=true;f.mix=null;if(f.bend){f.bend.elbow[0]=f.bend.elbow[1]=0}armsDown(R);R.l0.rotation.set(0,0,0);R.l1.rotation.set(0,0,0);R.l0.scale.y=R.l1.scale.y=1;R.up.rotation.set(0,0,0);R.hg.rotation.set(0,0,0);R.hips.rotation.set(0,0,0);f.g.position.y=0};
 /* Reach the glove to world point w; bend at waist and knees for low balls */
-function reachGlove(f,w){f.auto=false;const R=f.rig,low=w[1]<.7;if(low)crouch(f,R,clamp((.7-w[1])/.5,0,1),.5,.3,.7,.3);aimWorld(R,R.a0,G_SX,w[0],w[1],w[2]);aimArm(R.a1,T_SX,CHEST[0]+.05,CHEST[1]-.1,CHEST[2])}
+const CATCH_CROUCH_TOP=1.2,CATCH_CROUCH_SPAN=1;/* #650: a fielder bends from 1.2 m down (was .7) so the glove arm, at most 1.2 x .6 m, reaches a ball at .2 m */
+const CATCH_LEAN_K=1.2,CATCH_LEAN_MAX=.7,CATCH_LIFT_FROM=1.7,CATCH_LIFT_SPAN=.5,CATCH_LIFT=.25,CATCH_DEEP=.25;/* #650 part 3: the body leans toward a ball beside him (z lean per m, max rad), rises on his toes for a high one (m), crouches CATCH_DEEP deeper (shrink) */
+function reachGlove(f,w){f.auto=false;const R=f.rig,low=w[1]<CATCH_CROUCH_TOP;f.g.updateWorldMatrix(true,false);_tv.set(w[0],0,w[2]);f.g.worldToLocal(_tv);const lx=_tv.x;if(low)crouch(f,R,clamp((CATCH_CROUCH_TOP-w[1])/CATCH_CROUCH_SPAN,0,1),.5,.3,.7,.3+CATCH_DEEP);R.up.rotation.z=clamp(lx*CATCH_LEAN_K,-CATCH_LEAN_MAX,CATCH_LEAN_MAX);f.g.position.y+=CATCH_LIFT*clamp((w[1]-CATCH_LIFT_FROM)/CATCH_LIFT_SPAN,0,1);aimWorld(R,R.a0,G_SX,w[0],w[1],w[2]);aimArm(R.a1,T_SX,CHEST[0]+.05,CHEST[1]-.1,CHEST[2])}
 /* Throw receiver: reach 0->1 raises the glove to chest height, slightly forward; hold 0->1 brings the throwing hand over to take the ball after the catch */
+/* #642 part 2: blend an arm from the pose it has now (keyframes) toward a hand target by w (pole: where the elbow points) */
+const _pbq=new THREE.Quaternion();function pbArm(a,sx,t,w,pole){_pbq.copy(a.quaternion);const sy=a.scale.y;if(pole)aimArmPole(a,sx,t[0],t[1],t[2],pole,1);else aimArm(a,sx,t[0],t[1],t[2]);const ty=a.scale.y;a.quaternion.copy(_pbq.slerp(a.quaternion,w));a.scale.y=sy+(ty-sy)*w}
 function gloveTo(f,reach,hold){f.auto=false;const R=f.rig;aimArm(R.a0,G_SX,-.05,lerp(.1,.42,reach),lerp(.25,.55,reach));
   if(hold==null)return;aimArm(R.a0,G_SX,-.05,lerp(.42,CHEST[1],hold),lerp(.55,CHEST[2],hold));aimArm(R.a1,T_SX,lerp(.25,.05,hold),lerp(-.3,CHEST[1],hold),lerp(.1,CHEST[2],hold))}
 /* t seconds after the catch: 0-45% transfer (both hands to the chest, other hand takes the ball), then arm up, stride, release, follow-through */
@@ -1343,14 +1697,18 @@ function throwRelease(e,f,at,xfer,tgt){const key=e.t+':'+xfer;let r=relCache.get
   resetPose(f);f.g.position.set(at[0],0,at[1]);face(f,tgt[0]-at[0],tgt[2]-at[1]);throwPose(f,xfer,xfer,tgt);const q=f.handWorld(1);r=[q.x,q.y,q.z];
   f.g.position.copy(o[0]);f.g.quaternion.copy(o[1]);[R.up,R.hips,R.hg,R.l0,R.l1,R.a0,R.a1].forEach((x,i)=>{x.quaternion.copy(o[2+2*i]);x.scale.copy(o[3+2*i])});
   if(relCache.size>200)relCache.clear();relCache.set(key,r);return r}
-/* Batted-ball path: the simulation already decided the outcome (landing point, hang time); here we solve back for the launch velocity and draw it with a drag integration (Cd ~ .33, an assumed coefficient):
-   steeper rise and straighter fall than a parabola. Solved once per event and stored as a sample table */
-const AIR_K=1.2*.33*Math.PI*.0366*.0366/(2*.145),GRAV=9.81,FLY_DT=1/120,flyCache=new Map();
+/* Batted-ball path: the simulation already decided the outcome (landing point, hang time); here we solve back for the launch velocity and draw it with a drag integration (Cd .33, an assumed coefficient):
+   steeper rise and straighter fall than a parabola. Solved once per event and stored as a sample table.
+   #648: a ball whose solved exit speed would pass EV_MAX (197 km/h = 122.4 mph, the hardest Statcast-tracked ball) gets less drag, the most that keeps it at EV_MAX
+   (CD_MIN 0: the engine's hang and distance for the hardest ~2% of balls need near-vacuum flight, any real Cd leaves 207-227 km/h); it still lands where and when the engine says. Balls under EV_MAX draw as before. */
+const CD_MAX=.33,CD_MIN=0,EV_MAX=197/3.6,airK=cd=>1.2*cd*Math.PI*.0366*.0366/(2*.145),GRAV=9.81,FLY_DT=1/120,flyCache=new Map();
 function flyPath(e,p0,p1,T){const key=e.t;let tab=flyCache.get(key);
-  if(!tab){const n=Math.max(2,Math.ceil(T/FLY_DT)),h=T/n,sim=v=>{const P=p0.slice(),V=v.slice(),out=[P.slice()];for(let i=0;i<n;i++){const sp=Math.hypot(...V);for(let k=0;k<3;k++)V[k]+=h*(-AIR_K*sp*V[k]-(k===1?GRAV:0));for(let k=0;k<3;k++)P[k]+=h*V[k];out.push(P.slice())}return out};
-    let v=[(p1[0]-p0[0])/T,(p1[1]-p0[1])/T+GRAV*T/2,(p1[2]-p0[2])/T];
-    for(let it=0;it<40;it++){const end=sim(v)[n],err=[p1[0]-end[0],p1[1]-end[1],p1[2]-end[2]];if(Math.hypot(...err)<.01)break;for(let k=0;k<3;k++)v[k]+=err[k]/T*(k===1?1:1.3)}
-    tab={pts:sim(v),h,v0:v};if(flyCache.size>200)flyCache.clear();flyCache.set(key,tab)}
+  if(!tab){const n=Math.max(2,Math.ceil(T/FLY_DT)),h=T/n,sim=(v,K)=>{const P=p0.slice(),V=v.slice(),out=[P.slice()];for(let i=0;i<n;i++){const sp=Math.hypot(...V);for(let k=0;k<3;k++)V[k]+=h*(-K*sp*V[k]-(k===1?GRAV:0));for(let k=0;k<3;k++)P[k]+=h*V[k];out.push(P.slice())}return out},
+    solve=cd=>{const K=airK(cd),v=[(p1[0]-p0[0])/T,(p1[1]-p0[1])/T+GRAV*T/2,(p1[2]-p0[2])/T];
+      for(let it=0;it<40;it++){const end=sim(v,K)[n],err=[p1[0]-end[0],p1[1]-end[1],p1[2]-end[2]];if(Math.hypot(...err)<.01)break;for(let k=0;k<3;k++)v[k]+=err[k]/T*(k===1?1:1.3)}return v};
+    let cd=CD_MAX,v=solve(cd);
+    if(Math.hypot(...v)>EV_MAX){let lo=CD_MIN,hi=CD_MAX,vl=solve(lo);if(Math.hypot(...vl)<=EV_MAX){for(let i=0;i<12;i++){const m=(lo+hi)/2,vm=solve(m);if(Math.hypot(...vm)>EV_MAX)hi=m;else{lo=m;vl=vm}}}cd=lo;v=vl}
+    tab={pts:sim(v,airK(cd)),h,v0:v,cd};if(flyCache.size>200)flyCache.clear();flyCache.set(key,tab)}
   return t=>{const x=clamp(t/tab.h,0,tab.pts.length-1),i=Math.min(tab.pts.length-2,Math.floor(x)),a=x-i,P=tab.pts[i],Q=tab.pts[i+1];return[lerp(P[0],Q[0],a),lerp(P[1],Q[1],a),lerp(P[2],Q[2],a)]}}
 
 const INTRO_GAP=.7,INTRO_RUN=4.5,INTRO_X=26,INTRO_Z=-6;
@@ -1360,9 +1718,20 @@ const CROUCH_FWD=.7,CROUCH_SPLAY=.45,CROUCH_LEAN=.4,CROUCH_SHRINK=.5,UMP_FWD=.35
 const JOG_SPEED=6.5,JOG_GAP=.3,BRK_OFF_AT=1,BRK_ON_AT=17.5,_tv=new THREE.Vector3();
 const jogRank=k=>JOG_ORDER.indexOf(k),JOG_ORDER=FIELDER_KEYS.slice().sort((a,b)=>Math.hypot(...fielders[b].home)-Math.hypot(...fielders[a].home));
 const dugout=t=>[(t===0?1:-1)*INTRO_X,INTRO_Z];
-/* #313: the cheap dugouts every tier draws (4 unlit-cheap boxes each, no textures); props/index.js hides them while max shows the polished ones (named old:dugout) */
-import(new URL('dugout_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{for(const t of [0,1]){const [dx,dz]=dugout(t),D=M.liteDugout(dx,dz),g=new THREE.Group();g.name='old:dugout';g.position.set(dx,0,dz);g.rotation.y=D.rotY;
-  for(const p of D.parts){const m=new THREE.Mesh(new THREE.BoxGeometry(p.w,p.h,p.d),new THREE.MeshLambertMaterial({color:p.color}));m.name='old:dugout';m.position.set(p.x,p.y,p.z);g.add(m)}scene.add(g)}}).catch(err=>console.warn('lite dugouts off',err));
+/* #313: the cheap dugouts every tier draws; props/index.js hides them while max shows the polished ones (named old:dugout). #1676 part 2: two meshes per dugout
+   (was one mesh and one material per box, 18 each): the shell with the baked colours of dugout_lite.js as vertex colours, and the pads in the colour of the team
+   that sits there (tm(t).color), rebuilt when a regen brings other teams (parkHook). 4 draw calls for both dugouts, 2 x 19 boxes = 456 triangles. */
+import(new URL('dugout_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const c=new THREE.Color(),mat=new THREE.MeshLambertMaterial({vertexColors:true}),pads=[];
+  const geo=ps=>crowdGeo(ps.map(p=>{c.setHex(p.color);return[cBox(p.w,p.h,p.d,p.x,p.y,p.z),[c.r,c.g,c.b]]}));
+  for(const t of [0,1]){const [dx,dz]=dugout(t),D=M.liteDugout(dx,dz),g=new THREE.Group();g.name='old:dugout';g.position.set(dx,0,dz);g.rotation.y=D.rotY;
+    const sh=new THREE.Mesh(geo(D.parts.filter(p=>!p.pad)),mat),pd=new THREE.Mesh(new THREE.BufferGeometry(),mat);sh.name=pd.name='old:dugout';g.add(sh,pd);pads.push(pd);scene.add(g)}
+  let key='';const paint=()=>{const k=[0,1].map(t=>tm(t).color).join();if(k===key)return;key=k;
+    pads.forEach((pd,t)=>{const [dx,dz]=dugout(t);pd.geometry.dispose();pd.geometry=geo(M.liteDugout(dx,dz,{pad:tm(t).color}).parts.filter(p=>p.pad))})};
+  paint();const was=parkHook;parkHook=()=>{if(was)was();paint()}}).catch(err=>console.warn('lite dugouts off',err));
+/* #1670 part 4 (render/mound_lite.js): the cheap regulation mound every tier draws (one Lambert mesh, clay colour of the painted map); props/mound.js hides it while max draws its own (named old:mound). Everyone stands on it (stand.js). */
+import(new URL('mound_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const D=M.liteMound(),g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(D.pos,3));g.setIndex(new THREE.BufferAttribute(D.idx,1));g.computeVertexNormals();
+  const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:M.LITE_MOUND.COLOR}));m.name='old:mound';m.receiveShadow=true;m.visible=!gfxMax;scene.add(m);moundLite=m}).catch(err=>console.warn('lite mound off',err));
 /* #392: the cheap on-deck circles every tier draws (a mat disc and a trim-colour ring each, 4 meshes, no textures); props/index.js hides them while max shows the polished ones (named old:ondeck). applyPark recolours the rings. */
 var deckRings=[];
 import(new URL('ondeck_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const trim=(PARKS[parkCur&&parkCur.id]||PARK_DEFAULT).trim;for(const side of [-1,1])for(const p of M.liteOnDeck(side)){
@@ -1390,13 +1759,24 @@ const C_GLOVE_X=-.1,C_SHIFT_K=.8,C_SHIFT_MAX=.25,cShift=e=>clamp((e.zx-C_GLOVE_X
 const PLATE_UP_AT=.25,PLATE_UP_DUR=.45,PLATE_DOWN_AT=1,PLATE_DOWN_DUR=.6,ARM_HANG=[0,BAT_SHOULDER_Y-BAT_ARM_LEN,0];/* hand straight below the shoulder (x = the shoulder's own x) */
 /* #609 part 1: plate signals for foul, hit by pitch, intentional walk and balk (render/umpsig.js, pure function of event and time). Dev switch ?off=umpsig. */
 let sigM=null;const SIG_T={ARRIVE,BK_CALL_AT};import(new URL('umpsig.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('umpsig'))sigM=M}).catch(err=>console.warn('plate signals off',err));
+/* #708: check-swing appeal (render/chkswing.js, pure function of event and time): half swing, the catcher points at the base umpire, who signals swing / no swing. Dev switch ?off=chkswing. */
+var chkM=null;const CHK_T={ARRIVE,CHECK_APPEAL_AT};import(new URL('chkswing.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('chkswing')&&Number.isFinite(CHECK_APPEAL_AT))chkM=M}).catch(err=>console.warn('check-swing appeal off',err));
+function chkHalf(e,u){return chkM?chkM.halfSwing(e,u,CHK_T):null}
 /* #609 part 2: line umpires (U1 right line, U3 left line) signal foul, a fair ball near the line and a home run (render/umpline.js, pure function of event and time). Dev switch ?off=umpline. */
 let lsM=null;import(new URL('umpline.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('umpline'))lsM=M}).catch(err=>console.warn('line signals off',err));
+/* #718 part 3: ground-rule double signal, both arms up (render/umpgrd.js, pure function of event and time). Dev switch ?off=umpgrd. */
+let GRDR=null;import(new URL('grd_run.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('grdrun'))GRDR=M}).catch(err=>console.warn('ground-rule trot off',err));/* #718 part 4: runners trot once the ball is dead. Dev switch ?off=grdrun. */
+let grdM=null;import(new URL('umpgrd.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('umpgrd'))grdM=M}).catch(err=>console.warn('ground-rule signal off',err));
 let infM=null;import(new URL('umpinf.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('umpinf'))infM=M}).catch(err=>console.warn('infield fly signal off',err));
 /* #609 part 3a: plate umpire time (VOTE / CHG / VIS / SUB frame starts) and play (the pitch after one) (render/umptime.js, pure function of event, previous event and time). Dev switch ?off=umptime. */
+/* #612 part 5: after a foul out of play the plate umpire takes a new ball from his bag and hands it to the catcher, who lobs it to the pitcher (render/newball.js, pure function of event and time). Full-speed showing only (a compact cut ends the frame first, like the return throw). Dev switch ?off=newball. */
+let nbM=null;import(new URL('newball.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('newball'))nbM=M}).catch(err=>console.warn('new ball off',err));
+const nbNow=(e,u)=>nbM&&e&&e.k==='P'&&!cpOn()?nbM.newBallAt(nbM.newBallPlan(e,SIG_T),u):null;
 let tmM=null;import(new URL('umptime.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('umptime'))tmM=M}).catch(err=>console.warn('time/play signals off',err));
 /* #620 part 1: on a caught foul pop-up the catcher pulls his mask off and tosses it away from the ball (render/maskoff.js, pure function of event and time); it lies there to the end of the play. Dev switch ?off=maskoff. */
 /* #620 part 3: on a caught foul fly 1B / 3B drift toward the stands side-on and LF / RF run at the line facing their run, turning to the ball for the catch (render/foulchase.js, pure). Dev switch ?off=foulchase. */
+let ITRY=null,itryC={e:null,P:null};/* #1671: an infielder the batted ball passes steps and reaches for it, turns with it, jogs back (render/infield_try.js; plans cached per event); `?off=itry` = he stands */
+import(new URL('infield_try.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('itry'))ITRY=M}).catch(err=>console.warn('infield try off',err));
 let chaseM=null;import(new URL('foulchase.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('foulchase'))chaseM=M}).catch(err=>console.warn('foul chase off',err));
 let maskM=null,looseMask=null;import(new URL('maskoff.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('maskoff'))maskM=M}).catch(err=>console.warn('mask toss off',err));
 function poseMask(e,u){const C=fielders.C;if(!C.mask)return;const m=maskM&&e.k==='P'?maskM.maskAt(e,u,SIG_T,C.pos):null;C.mask.visible=!m;
@@ -1407,20 +1787,42 @@ function lineSigPose(f,b,e,u){const s=lsM&&!f.armsHeld&&(b===1||b===3)?lsM.lineS
   f.auto=false;f.armsHeld=true;const R=f.rig,L0=[-BC_REST[0],BC_REST[1],BC_REST[2]],r=BC_REST.map((v,i)=>lerp(v,s.arms[i],s.w)),l=L0.map((v,i)=>lerp(v,s.arms[3+i],s.w));
   aimArm(R.a1,BAT_SHOULDER_X,r[0],r[1],r[2]);aimArm(R.a0,-BAT_SHOULDER_X,l[0],l[1],l[2])}
 /* #609 part 3b infield fly: the nearest base umpire points up while the ball is in the air (render/umpinf.js) */
+function chkSigPose(f,b,e,u){const s=chkM&&!f.armsHeld?chkM.appealSignal(e,u,b,CHK_T):null;if(!s)return;
+  f.auto=false;f.armsHeld=true;const R=f.rig,L0=[-BC_REST[0],BC_REST[1],BC_REST[2]],r=BC_REST.map((v,i)=>lerp(v,s.arms[i],s.w)),l=L0.map((v,i)=>lerp(v,s.arms[3+i],s.w));
+  aimArm(R.a1,BAT_SHOULDER_X,r[0],r[1],r[2]);aimArm(R.a0,-BAT_SHOULDER_X,l[0],l[1],l[2])}
 function infSigPose(f,b,e,u){const s=infM&&!f.armsHeld?infM.infSignal(e,u,b,SIG_T):null;if(!s)return;
   f.auto=false;f.armsHeld=true;const R=f.rig,L0=[-BC_REST[0],BC_REST[1],BC_REST[2]],r=BC_REST.map((v,i)=>lerp(v,s.arms[i],s.w)),l=L0.map((v,i)=>lerp(v,s.arms[3+i],s.w));
   aimArm(R.a1,BAT_SHOULDER_X,r[0],r[1],r[2]);aimArm(R.a0,-BAT_SHOULDER_X,l[0],l[1],l[2])}
+/* #841 part 1 (render/umpobs.js): on an obstruction play U1 points at the first baseman from the batter's arrival at first until he has second. Off with ?off=umpobs. */
+let obsLM=null;import(new URL('obslane.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('obslane'))obsLM=M}).catch(err=>console.warn('obstruction lane off',err));/* #841 part 2 (render/obslane.js): the first baseman stands in the batter's lane, the batter slows at the contact and is still on time at second. Off with ?off=obslane. */
+let obsM=null;import(new URL('umpobs.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('umpobs'))obsM=M}).catch(err=>console.warn('obstruction signal off',err));
+const OBS_T={runTime,BASE_PATH:window.ENGINE.BASE_PATH};
+function obsSigPose(f,b,e,u){const s=obsM&&!f.armsHeld?obsM.obsSignal(e,u,b,OBS_T):null;if(!s)return;
+  f.auto=false;f.armsHeld=true;const R=f.rig,L0=[-BC_REST[0],BC_REST[1],BC_REST[2]],r=BC_REST.map((v,i)=>lerp(v,s.arms[i],s.w)),l=L0.map((v,i)=>lerp(v,s.arms[3+i],s.w));
+  aimArm(R.a1,BAT_SHOULDER_X,r[0],r[1],r[2]);aimArm(R.a0,-BAT_SHOULDER_X,l[0],l[1],l[2])}
+function grdSigPose(f,b,e,u){const s=grdM&&!f.armsHeld?grdM.grdSignal(e,u,b,SIG_T):null;if(!s)return;
+  f.auto=false;f.armsHeld=true;const R=f.rig,L0=[-BC_REST[0],BC_REST[1],BC_REST[2]],r=BC_REST.map((v,i)=>lerp(v,s.arms[i],s.w)),l=L0.map((v,i)=>lerp(v,s.arms[3+i],s.w));
+  aimArm(R.a1,BAT_SHOULDER_X,r[0],r[1],r[2]);aimArm(R.a0,-BAT_SHOULDER_X,l[0],l[1],l[2])}
+const CHK_REACH=.75,CHK_POINT_Y=1.05;/* #708: the catcher's pointing hand: CHK_REACH m from his body toward the base umpire, CHK_POINT_Y m up (world) */
+function chkPointAt(C,b){const U=umpB[b===1?0:2].g.position,s=[U.x,U.z],x=C.g.position.x,z=C.g.position.z,dx=s[0]-x,dz=s[1]-z,d=Math.hypot(dx,dz)||1;return[x+dx/d*CHK_REACH,CHK_POINT_Y,z+dz/d*CHK_REACH]}
+/* #732 part 2 (render/cireach.js): on a catcher's interference pitch the mitt reaches forward and toward the batter. Off with ?off=cireach. */
+let ciM=null;import(new URL('cireach.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{ciM=M}).catch(err=>console.warn('ci reach off',err));
+function ciReachOf(e,u){return ciM&&!OFF.has('cireach')&&e&&e.r==='ci'?ciM.ciReach(e,u,{ARRIVE},!!(e.bat&&batOf(e).hand==='L')):null}
 function poseBattery(e,u,prev){
   const C=fielders.C,set=e.k==='P'||e.k==='VOTE'||e.k==='CHG'||e.k==='VIS',isP=e.k==='P',up=isP&&(e.r==='inplay'||e.wp)?ease(sat01((u-ARRIVE-PLATE_UP_AT)/PLATE_UP_DUR))*(e.d?1-ease(sat01((u-(e.d-PLATE_DOWN_AT))/PLATE_DOWN_DUR)):1):0;
   const py=isP?pitchY(e):MITT_REST_Y,k=isP?ease(sat01((u-(RELEASE-MITT_SET_LEAD))/MITT_SET_DUR)):0,
     back=isP&&!e.sbGo?Math.max(up,ease(sat01((u-(ARRIVE+CATCH_SNAP+MITT_HOLD))/MITT_BACK))):0,rk=isP?ease(sat01((u-(ARRIVE-C_RISE_LEAD))/C_RISE_LEAD)):0,rise=C_HIGH_RISE*sat01((py-C_HIGH_Y)/C_HIGH_SPAN)*rk*(1-back),c=set?(1-rise)*(1-up):0;
+  const nb=isP?nbNow(e,u):null;
   C.noAnim=set&&up<1;if(C.noAnim)C.auto=false;/* #128: no automatic elbow bend on the glove arm, or a reach for a high/low/wide pitch falls ~.4 m short */crouch(C,CR,c,CROUCH_FWD,CROUCH_SPLAY,CROUCH_LEAN,CROUCH_SHRINK);
   if(isP&&up<1)C.g.position.x+=cShift(e)*k*(1-back)*(1-up);
   if(set&&up<1){const gx=lerp(lerp(0,isP?e.zx:0,k),0,back),gy=lerp(lerp(MITT_REST_Y,py,k),MITT_REST_Y,back);
-    aimWorld(CR,CR.a0,-BAT_SHOULDER_X,gx,gy,MITT_Z);aimWorld(CR,CR.a1,BAT_SHOULDER_X,gx*.8,gy-.15,MITT_Z+.2)}else armsDown(CR);
-  const cl=isP?umpCall(e,u):UC_NONE,sg=isP&&sigM?sigM.plateSignal(e,u,SIG_T):null,tm=!sg&&tmM?tmM.timeSignal(e,prev,u):null,cu=(set?1:0)*(1-(cl.k?UC_K_STAND:CALL_STAND)*cl.w)*(1-(sg?sigM.SIG_STAND*sg.w:0))*(1-(tm?tmM.TM_STAND*tm.w:0))*(1-up);
+    const nh=nb&&nb.cat>0?nbM.handSpot(C.g.position.x,C.g.position.z):null,rw=nh?nb.cat:0;/* #612 part 5: bare hand back over his right shoulder for the new ball */
+    const cp=isP&&chkM?chkM.catcherPoint(e,u,CHK_T):null,pt=cp?chkPointAt(C,cp.b):null,pw=pt?cp.w:0;/* #708: bare hand points at the base umpire for the appeal */
+    const cr=isP?ciReachOf(e,u):null,crx=cr?cr.dx:0,crz=cr?cr.dz:0;/* #732 part 2: catcher's interference, the mitt meets the bat */
+    aimWorld(CR,CR.a0,-BAT_SHOULDER_X,gx+crx,gy,MITT_Z+crz);aimWorld(CR,CR.a1,BAT_SHOULDER_X,lerp(lerp(gx*.8,nh?nh[0]:0,rw),pt?pt[0]:0,pw),lerp(lerp(gy-.15,nh?nh[1]:0,rw),pt?pt[1]:0,pw),lerp(lerp(MITT_Z+.2,nh?nh[2]:0,rw),pt?pt[2]:0,pw))}else armsDown(CR);
+  const cl=isP?umpCall(e,u):UC_NONE,sg=isP&&sigM?sigM.plateSignal(e,u,SIG_T):null,tm=!sg&&tmM?tmM.timeSignal(e,prev,u):null,cu=(set?1:0)*(1-(cl.k?UC_K_STAND:CALL_STAND)*cl.w)*(1-(sg?sigM.SIG_STAND*sg.w:0))*(1-(tm?tmM.TM_STAND*tm.w:0))*(1-(nb?nbM.NB_STAND*nb.stand:0))*(1-up);
   crouch(ump,UR,cu,UMP_FWD,UMP_SPLAY,UMP_LEAN,UMP_SHRINK);UR.up.rotation.y=UC_K_TURN*cl.turn;UR.hg.rotation.x=-UMP_HEAD_UP*cu;UR.hg.rotation.y=-UC_K_TURN*cl.turn*UC_K_HEAD_KEEP;ump.noAnim=(set||!!tm)&&up<1;
-  if((set||tm)&&up<1){const h=(v,i,sx)=>lerp(v,i?ARM_HANG[i]:sx,up),R=umpArms(cl);if(sg)for(let i=0;i<6;i++)R[i]=lerp(R[i],sg.arms[i],sg.w);if(tm)for(let i=0;i<6;i++)R[i]=lerp(R[i],tm.arms[i],tm.w);aimArmPole(UR.a1,BAT_SHOULDER_X,h(R[0],0,BAT_SHOULDER_X),h(R[1],1),h(R[2],2),UC_HAMMER_POLE,cl.w*(1-cl.k)*(1-up));aimArm(UR.a0,-BAT_SHOULDER_X,h(R[3],0,-BAT_SHOULDER_X),h(R[4],1),h(R[5],2))}else armsDown(UR)}
+  if((set||tm)&&up<1){const h=(v,i,sx)=>lerp(v,i?ARM_HANG[i]:sx,up),R=umpArms(cl);if(sg)for(let i=0;i<6;i++)R[i]=lerp(R[i],sg.arms[i],sg.w);if(tm)for(let i=0;i<6;i++)R[i]=lerp(R[i],tm.arms[i],tm.w);if(nb&&nb.reach>0){const H=nbM.handSpot(C.g.position.x,C.g.position.z);UR.up.updateWorldMatrix(true,false);_tv.set(H[0],H[1],H[2]);UR.up.worldToLocal(_tv);const hl=[_tv.x,_tv.y,_tv.z];for(let i=0;i<3;i++)R[i]=lerp(lerp(lerp(R[i],nbM.NB_BAG[i],nb.reach),hl[i],nb.give),R[i],nb.drop)}/* #612 part 5: right hand to the ball bag, forward to the catcher, back */aimArmPole(UR.a1,BAT_SHOULDER_X,h(R[0],0,BAT_SHOULDER_X),h(R[1],1),h(R[2],2),UC_HAMMER_POLE,cl.w*(1-cl.k)*(1-up));aimArm(UR.a0,-BAT_SHOULDER_X,h(R[3],0,-BAT_SHOULDER_X),h(R[4],1),h(R[5],2))}else armsDown(UR)}
 /* #124 strike calls (owner 11/21 and 11/22: the arm straight up over the head read as a pupil raising his hand). Targets are hands in the
    umpire's upper-body frame (+z forward, +x = his RIGHT: arms[1] at +x is the calling arm; checked on a front studio shot, the old call raised it). All start UC_DELAY s after the
    ball is in the mitt (ARRIVE + CATCH_SNAP), never before; the mask stays on the plate (the head turns back against the torso turn).
@@ -1452,23 +1854,25 @@ function umpArms(c){const R=[],L=[];for(let i=0;i<3;i++){
    batting team's dugout, where scorers peel off), stays until UMP_HOLD s after the last runner reaches home, and is back on his spot
    before he crouches again at the end of the play */
 const UMP_X=.3,UMP_Z=2.6,UMP_GIVE=[2,2.1],UMP_GO_AT=PLATE_UP_AT+PLATE_UP_DUR,UMP_HOLD=1.5,UMP_WALK=2.2,UMP_BACK_PAD=PLATE_DOWN_AT+.2;
-function placeUmp(e,u){const lf=e.bat&&batOf(e).hand==='L',hx=lf?-UMP_X:UMP_X;let x=hx,z=UMP_Z,yaw=Math.PI;
+function placeUmp(e,u,ei){const lf=e.bat&&batOf(e).hand==='L',hx=lf?-UMP_X:UMP_X;let x=hx,z=UMP_Z,yaw=Math.PI;
   if(e.r==='inplay'){const last=Math.max(-Infinity,...(e.moves||[]).filter(m=>m[1]===4).map(m=>m[3].arriveT)),gx=-Math.sign(dugout(e.s0.half)[0])*UMP_GIVE[0],gz=UMP_GIVE[1],tw=Math.hypot(gx-hx,gz-UMP_Z)/UMP_WALK,t0=ARRIVE+UMP_GO_AT,
       end=e.d||Math.max(t0,last)+UMP_HOLD+2*tw+UMP_BACK_PAD,tb=Math.max(t0+tw,Math.min(last>-Infinity?last+UMP_HOLD:Infinity,end-tw-UMP_BACK_PAD)),go=ease(sat01((u-t0)/tw)),bk=ease(sat01((u-tb)/tw));
     x=lerp(lerp(hx,gx,go),hx,bk);z=lerp(lerp(UMP_Z,gz,go),UMP_Z,bk);
     if(go>0&&go<1)yaw=Math.atan2(gx-hx,gz-UMP_Z);else if(bk>0&&bk<1)yaw=Math.atan2(hx-gx,UMP_Z-gz);else if(go>=1&&bk===0)yaw=Math.atan2(-x,-z)}
+  const uc=ucPlan(e,game&&game.ev,ei),cv=uc?ucM.covAt(uc,u):null;if(cv&&cv.w>0){x=lerp(x,cv.x,cv.w);z=lerp(z,cv.z,cv.w);yaw=Math.atan2(cv.fx,cv.fz)}
   ump.g.position.x=x;ump.g.position.z=z;ump.g.rotation.y=yaw;if(ump.noAnim){ump.px=x;ump.pz=z}}
 /* #42: jog ends from render/brkjog.js (off from where the last pitch left him, out to where the next pitch poses him); home until it is in */
 let bjM=null;import(new URL('brkjog.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{bjM=M}).catch(err=>console.warn('break jog ends off',err));
 const brkEndsOf=(ev,i,k)=>bjM&&ev&&ev[i]&&ev[i].k==='BRK'?bjM.brkEnds(ev,i,k,fielderStart):null;
 /* #42: the opening jog ends on the spot the first pitch poses each fielder on (the catcher's spot is .45 m in front of his home) */
 const preEndOf=(ev,i,k)=>bjM&&ev&&ev[i]&&ev[i].k==='PRE'&&ev[i+1]&&ev[i+1].s0?bjM.brkEnds(ev,i,k,fielderStart).to:null;
-function brkSwap(e,u,off,def,ei){const ev=game&&game.ev&&game.ev[ei]===e?game.ev:null;FIELDER_KEYS.forEach((k,i)=>{const f=fielders[k],be=brkEndsOf(ev,ei,k),on=u>=BRK_ON_AT,[dx,dz]=dugout(on?off:def),t0=(on?BRK_ON_AT:BRK_OFF_AT)+jogRank(k)*JOG_GAP,[ax,az]=on?[dx,dz]:be?be.from:f.pos,[bx,bz]=on?be?be.to:f.home:[dx,dz],tt=sat01((u-t0)/(Math.hypot(bx-ax,bz-az)/JOG_SPEED)),x=lerp(ax,bx,tt),z=lerp(az,bz,tt);
-  f.g.visible=on?u>=t0:tt<1;f.g.position.set(x,tt>0&&tt<1?Math.abs(Math.sin(u*9+i))*.07:0,z);if(tt>0&&tt<1)face(f,bx-ax,bz-az);else face(f,-x,-z)})}
+function brkSwap(e,u,off,def,ei){const ev=game&&game.ev&&game.ev[ei]===e?game.ev:null;FIELDER_KEYS.forEach((k,i)=>{const f=fielders[k],be=brkEndsOf(ev,ei,k),on=u>=BRK_ON_AT,[dx,dz]=dugout(on?off:def),t0=(on?BRK_ON_AT:BRK_OFF_AT)+jogRank(k)*JOG_GAP,[ax,az]=on?[dx,dz]:be?be.from:f.pos,[bx,bz]=on?be?be.to:f.home:[dx,dz],
+    J=bjM?bjM.brkJog(on,[ax,az],[bx,bz],t0,u,JOG_SPEED):null,tt=J?J.k:sat01((u-t0)/(Math.hypot(bx-ax,bz-az)/JOG_SPEED)),x=J?J.x:lerp(ax,bx,tt),z=J?J.z:lerp(az,bz,tt);/* #1622: render/brkjog.js brkJog (measured) */
+  f.g.visible=J?J.visible:on?u>=t0:tt<1;f.g.position.set(x,tt>0&&tt<1?Math.abs(Math.sin(u*9+i))*.07:0,z);if(tt>0&&tt<1)face(f,bx-ax,bz-az);else face(f,-x,-z)})}
 const curPit=[0,0],numOf=(t,name)=>{const R=ROSTERS[t],b=R.bat.find(x=>x.name===name)||(R.bench||[]).find(x=>x.name===name);return b?b.num:undefined};
 function applyNums(e,off,def){const R=ROSTERS[def];if(e.pit&&e.pit[0]!==undefined)curPit[e.pit[0]]=e.pit[1];
   const LU=lineupNow(e,def)||R.bat;/* #436: a pinch hitter / runner who stayed in plays his man's position */
-  for(const k of FIELDER_KEYS){const b=k==='P'?R.pit[curPit[def]]:LU.find(x=>x.pos===k);setNum(fielders[k],b?b.num:undefined);dress(fielders[k],b);if(k==='P')fielders.P.setThrows(b&&b.throws||'R')}
+  for(const k of FIELDER_KEYS){const b=k==='P'?R.pit[curPit[def]+(e.k==='CHG'&&R.pit[curPit[def]+1]?1:0)]:LU.find(x=>x.pos===k);/* #611 part 3: on a CHG frame the figure on the mound is the reliever, the old pitcher is dsOut */setNum(fielders[k],b?b.num:undefined);dress(fielders[k],b);fielders[k].who=b;if(k==='P'){fielders.P.setThrows(b&&b.throws||'R');fielders.P.dlv=deliveryOf(b)}}
   const bb=e.k==='P'&&e.bat?batOf(e):null;setNum(batter,bb?bb.num:undefined);if(bb)dress(batter,bb)}
 /* Slide pose (feet first): k 0->1; torso leans back, lead leg straight, trail leg bent, arms up, centre of mass low */
 const SLIDE_HOLD=.6,SLIDE_UP=.45;
@@ -1477,6 +1881,12 @@ const SLIDE_HOLD=.6,SLIDE_UP=.45;
    LEAD_WALK_DUR s; never past the end of the event. leadWalk = metres off the bag toward the next base at u. */
 const LEAD_WALK_WAIT=SLIDE_HOLD+SLIDE_UP+.2,LEAD_WALK_DUR=2;
 const leadWalk=(u,from,end)=>{const t1=Math.min(from+LEAD_WALK_WAIT+LEAD_WALK_DUR,end),t0=Math.max(from,t1-LEAD_WALK_DUR);return LEAD_PRIMARY*ease(sat01((u-t0)/Math.max(t1-t0,.01)))};
+/* #1671 part 3: head-first dive, the mirror of slidePose: trunk pitched forward to the grass, arms out past the head, legs trailing */
+const DIVE_TRUNK=1.35,DIVE_HIPS=.35,DIVE_LEG=[.75,1.05],DIVE_KNEE=.5,DIVE_ARM=[-2.9,-2.6],DIVE_HEAD=-.7,DIVE_DROP=.6;
+function divePose(f,k){const R=f.rig;f.noAnim=true;f.auto=false;R.up.rotation.set(DIVE_TRUNK*k,0,0);R.hips.rotation.set(DIVE_HIPS*k,0,0);
+  R.l0.rotation.set(DIVE_LEG[0]*k,0,0);R.l1.rotation.set(DIVE_LEG[1]*k,0,0);if(f.bend){f.bend.knee[0]=DIVE_KNEE*k;f.bend.knee[1]=DIVE_KNEE*k}
+  R.a0.quaternion.identity();R.a1.quaternion.identity();R.a0.scale.y=R.a1.scale.y=1;R.a0.rotation.set(DIVE_ARM[0]*k,0,-.15*k);R.a1.rotation.set(DIVE_ARM[1]*k,0,.15*k);R.hg.rotation.set(DIVE_HEAD*k,0,0);
+  f.g.position.y=-DIVE_DROP*k*(f.k||1)}
 function slidePose(f,k){const R=f.rig;f.noAnim=true;f.auto=false;R.up.rotation.set(lerp(0,-1.05,k),0,0);R.hips.rotation.set(lerp(0,-.5,k),0,0);
   R.l0.rotation.set(lerp(0,-1.4,k),0,0);R.l1.rotation.set(lerp(0,-.75,k),0,lerp(0,.25,k));if(f.bend){f.bend.knee[0]=0;f.bend.knee[1]=1.5*k}
   R.a0.quaternion.identity();R.a1.quaternion.identity();R.a0.scale.y=R.a1.scale.y=1;R.a0.rotation.set(lerp(0,-2.5,k),0,lerp(0,-.3,k));R.a1.rotation.set(lerp(0,-2.2,k),0,lerp(0,.3,k));R.hg.rotation.set(lerp(0,.6,k),0,0);
@@ -1553,7 +1963,69 @@ const bkU=u=>u<BK_STOP?u:u<BK_CALL_AT+.3?BK_STOP:Math.max(0,BK_STOP*(1-(u-BK_CAL
    lobs the ball back to the pitcher (plan.back: throwPose over POF_BACK_XFER s, the pitcher's glove up POF_GLOVE_UP s before it lands),
    who turns back to the plate over PO_TURN s. Pure function of (event, time). */
 const PO_LEAD_FROM=.2,PO_LEAD_GROW=.8,PO_TURN=.3,PO_XFER=.35,PO_REACT=.3,PO_SLIDE_D=1.6,PO_OFF=1.6,POF_TAG_LATE=.05,POF_BACK_XFER=.45,POF_GLOVE_UP=.4,POF_CATCH_Y=1.4;
+/* #726: rundown on a pickoff (e.rd, plan.rundown): runner, 1B, SS and ball from render/rundown.js (pure, plan times); module not in yet -> plain pickoff. Dev switch ?off=rundown */
+let rdM=null;import(new URL('rundown.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('rundown'))rdM=M}).catch(err=>console.warn('rundown off',err));
+const RD_XFER=.3,RD_REL_Y=1.6,RD_TGT_Y=1.2,RD_PEAK=.3,RD_REACH=.45;
+const rdOn=e=>!!(rdM&&e.plan&&e.plan.rundown&&e.plan.rd);
+/* #890: rundown off second (play.rd2, plan.rd2): runner, the two covers and the ball from render/rd2.js (pure, plan times, seconds after contact); module not in yet -> the plain groundout. Dev switch ?off=rd2 */
+let rd2M=null;import(new URL('rd2.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('rd2'))rd2M=M}).catch(err=>console.warn('rd2 off',err));
+const rd2On=e=>!!(rd2M&&e.r==='inplay'&&e.plan&&e.plan.rd2);
+function rd2Run(e,u,nm,show){const S=e.plan,u2=u-ARRIVE,R=S.rd2;if(!rd2M.rd2Go(S,u2))return false;if(rd2M.rd2Gone(S,u2))return true;const [x,z]=BASES[2],[ux,uz]=rd2M.LINE_DIR,d=rd2M.rd2Runner(S,u2),back=u2>=(S.arrive+R.backAt)/2&&u2<R.tagAt;
+  const r=show(x+ux*d,z+uz*d,-x,-z,nm);if(r)face(r,back?-ux:ux,back?-uz:uz);return true}
+function rd2Field(e,u2,bp){const S=e.plan,R=S.rd2,k3=fielders[R.key3],k2=fielders[R.key2],[ux,uz]=rd2M.LINE_DIR,p3=rd2M.rd2Cover3(S,u2,k3.ret),p2=rd2M.rd2Cover2(S,u2,k2.pos,k2.ret);
+  const rel=rd2M.rd2Cover3(S,R.s0,k3.ret),tgt2=rd2M.rd2Cover2(S,R.r3,k2.pos,k2.ret),a=[rel[0],RD_REL_Y,rel[1]],b=[tgt2[0],RD_TGT_Y,tgt2[1]];
+  const home=u2>R.tagAt+rd2M.RD2_HOME_AT;
+  if(u2>=S.arrive){k3.g.position.set(p3[0],0,p3[1]);
+    if(home){resetPose(k3);k3.noAnim=false;face(k3,k3.ret[0]-p3[0],k3.ret[1]-p3[1])}
+    else if(u2>=R.s0-RD_XFER&&u2<R.s0+RD_XFER){k3.noAnim=true;face(k3,p2[0]-p3[0],p2[1]-p3[1]);throwPose(k3,u2-(R.s0-RD_XFER),RD_XFER,b)}
+    else if(u2>=S.arrive+.25){resetPose(k3);k3.noAnim=false;face(k3,-ux,-uz)}}
+  k2.g.position.set(p2[0],0,p2[1]);
+  if(home){resetPose(k2);k2.noAnim=false;face(k2,k2.ret[0]-p2[0],k2.ret[1]-p2[1])}
+  else if(u2>=R.r3-RD_REACH){face(k2,p3[0]-p2[0],p3[1]-p2[1]);if(u2<R.r3){k2.noAnim=true;gloveTo(k2,ease(sat01((u2-(R.r3-RD_REACH))/RD_REACH)),null)}else tagPose(k2,u2,R.r3,R.tagAt,2,true)}
+  else{resetPose(k2);k2.noAnim=false;face(k2,u2<R.r3-RD_REACH-.5?rd2M.SECOND_SPOT[0]-k2.pos[0]:ux,u2<R.r3-RD_REACH-.5?rd2M.SECOND_SPOT[1]-k2.pos[1]:uz)}
+  const B=rd2M.rd2Ball(S,u2);if(u2<S.arrive)return bp;if(!B)return null;
+  if(B.hold){const q=fielders[R[B.hold]].handWorld(B.hold==='key3'?1:0);return[q.x,q.y,q.z]}
+  return arc(a,b,RD_PEAK,B.k)}
+/* #868: rundown off third (play.rd3, plan.rd3): runner, the catcher, the third-base cover and the ball from render/rd3.js (pure, plan times, seconds after contact); the first throw goes home; module not in yet -> the plain groundout. Dev switch ?off=rd3 */
+let rd3M=null;import(new URL('rd3.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('rd3'))rd3M=M}).catch(err=>console.warn('rd3 off',err));
+const rd3On=e=>!!(rd3M&&e.r==='inplay'&&e.plan&&e.plan.rd3);
+function rd3Run(e,u,nm,show){const S=e.plan,u2=u-ARRIVE,R=S.rd3;if(!rd3M.rd3Go(S,u2))return false;if(rd3M.rd3Gone(S,u2))return true;const [x,z]=BASES[3],[ux,uz]=rd3M.LINE_DIR,d=rd3M.rd3Runner(S,u2),back=u2>=(S.arrive+R.backAt)/2&&u2<R.tagAt;
+  const r=show(x+ux*d,z+uz*d,-x,-z,nm);if(r)face(r,back?-ux:ux,back?-uz:uz);return true}
+function rd3Field(e,u2,bp){const S=e.plan,R=S.rd3,C=fielders.C,k=fielders[R.key],[ux,uz]=rd3M.LINE_DIR,pc=rd3M.rd3Catcher(S,u2,C.pos,C.ret),pk=rd3M.rd3Cover(S,u2,k.pos,k.ret);
+  const rel=rd3M.rd3Catcher(S,R.s0,C.pos,C.ret),tgtK=rd3M.rd3Cover(S,R.r3,k.pos,k.ret),a=[rel[0],RD_REL_Y,rel[1]],b=[tgtK[0],RD_TGT_Y,tgtK[1]];
+  const home=u2>R.tagAt+rd3M.RD3_HOME_AT;
+  C.g.position.set(pc[0],0,pc[1]);
+  if(u2>=S.arrive-.45){
+    if(home){resetPose(C);C.noAnim=false;face(C,C.ret[0]-pc[0],C.ret[1]-pc[1])}
+    else if(u2>=R.s0-RD_XFER&&u2<R.s0+RD_XFER){C.noAnim=true;face(C,pk[0]-pc[0],pk[1]-pc[1]);throwPose(C,u2-(R.s0-RD_XFER),RD_XFER,b)}
+    else if(u2<S.arrive+.25){C.noAnim=true;face(C,e.plan.stand[0]-pc[0],e.plan.stand[1]-pc[1]);gloveTo(C,lerp(.45,1,ease(sat01((u2-(S.arrive-.45))/.3))),u2<S.arrive?null:sat01((u2-S.arrive)/.25))}
+    else{resetPose(C);C.noAnim=false;face(C,-ux,-uz)}}
+  if(u2>=S.arrive){k.g.position.set(pk[0],0,pk[1]);
+    if(home){resetPose(k);k.noAnim=false;face(k,k.ret[0]-pk[0],k.ret[1]-pk[1])}
+    else if(u2>=R.r3-RD_REACH){face(k,pc[0]-pk[0],pc[1]-pk[1]);if(u2<R.r3){k.noAnim=true;gloveTo(k,ease(sat01((u2-(R.r3-RD_REACH))/RD_REACH)),null)}else tagPose(k,u2,R.r3,R.tagAt,3,true,0)}
+    else{resetPose(k);k.noAnim=false;face(k,u2<R.r3-RD_REACH-.5?rd3M.THIRD_SPOT[0]-k.pos[0]:ux,u2<R.r3-RD_REACH-.5?rd3M.THIRD_SPOT[1]-k.pos[1]:uz)}}
+  const B=rd3M.rd3Ball(S,u2);if(u2<S.arrive)return bp;if(!B)return null;
+  if(B.hold){const q=(B.hold==='C'?C:k).handWorld(B.hold==='C'?1:0);return[q.x,q.y,q.z]}
+  return arc(a,b,RD_PEAK,B.k)}
+function rdRunnerDraw(e,u,nm,show){const S=e.plan,R=S.rd;if(u>R.tagAt+rdM.RD_OFF)return;const [x,z]=BASES[1],[ux,uz]=rdM.LINE_DIR;
+  const d=u<R.goAt?lerp(LEAD_PRIMARY,S.lead,ease(sat01((u-PO_LEAD_FROM)/PO_LEAD_GROW))):rdM.rdRunner(S,u);
+  const r=show(x+ux*d,z+uz*d,-x,-z,nm);if(!r||u<R.goAt)return;const back=u>=(R.r2+R.backAt)/2;face(r,back?-ux:ux,back?-uz:uz)}
+/* the 1B > SS and SS > 1B throws: release at the thrower's spot at release time, target the receiver's spot at the catch (fixed points, pure) */
+const rdThrowEnds=(S,from)=>{const R=S.rd,ss=fielders.SS.pos,t1=from==='1B'?R.r1:R.s0,t2=from==='1B'?R.r2:R.r3,
+  p=from==='1B'?rdM.rdFirst(S,t1):rdM.rdShort(S,t1,ss),q=from==='1B'?rdM.rdShort(S,t2,ss):rdM.rdFirst(S,t2);return[[p[0],RD_REL_Y,p[1]],[q[0],RD_TGT_Y,q[1]]]};
+function rdField(e,u,bp){const S=e.plan,R=S.rd,c=fielders['1B'],s=fielders.SS,f1=rdM.rdFirst(S,u),fs=rdM.rdShort(S,u,s.pos);
+  c.g.position.set(f1[0],0,f1[1]);s.g.position.set(fs[0],0,fs[1]);
+  const [ux,uz]=rdM.LINE_DIR,toSS=[fs[0]-f1[0],fs[1]-f1[1]];if(u>=S.arrive)face(c,toSS[0],toSS[1]);if(u>=R.r2-RD_REACH)face(s,-ux,-uz);
+  const [a1,b1]=rdThrowEnds(S,'1B'),[a2,b2]=rdThrowEnds(S,'SS'),tagA=S.actions.find(a=>a.a==='tag');
+  if(u>=R.r1-RD_XFER&&u<R.r1+RD_XFER){c.noAnim=true;throwPose(c,u-(R.r1-RD_XFER),RD_XFER,b1)}
+  else if(u>=R.r3-RD_REACH){c.noAnim=u>=R.r3;if(u<R.r3)gloveTo(c,ease(sat01((u-(R.r3-RD_REACH))/RD_REACH)),null);else tagPose(c,u,R.r3,tagA?tagA.t:R.tagAt,1,true,2)}
+  if(u>=R.r2-RD_REACH&&u<R.r2+.1){s.noAnim=true;gloveTo(s,ease(sat01((u-(R.r2-RD_REACH))/RD_REACH)),null)}
+  else if(u>=R.s0-RD_XFER&&u<R.s0+RD_XFER){s.noAnim=true;throwPose(s,u-(R.s0-RD_XFER),RD_XFER,b2)}
+  const B=rdM.rdBall(S,u);if(!B)return bp;
+  if(B.hold){const q=fielders[B.hold].handWorld(B.hold==='SS'?1:0);return[q.x,q.y,q.z]}
+  return B.from==='1B'?arc(a1,b1,RD_PEAK,B.k):arc(a2,b2,RD_PEAK,B.k)}
 function poRunner(e,u,nm,show){const S=e.plan,[x,z]=BASES[1],[nx,nz]=BASES[2],dx=nx-x,dz=nz-z,L=Math.hypot(dx,dz),b0=S.t0+(S.react??PO_REACT);
+  if(rdOn(e))return rdRunnerDraw(e,u,nm,show);
   if(!S.safe&&u>S.runnerAt+PO_OFF)return;
   const out=lerp(LEAD_PRIMARY,S.lead,ease(sat01((u-PO_LEAD_FROM)/PO_LEAD_GROW))),k=sat01((u-b0)/(S.runnerAt-b0)),ld=u<b0?out:u<S.runnerAt||!S.safe?out*(1-k*k):leadWalk(u,S.runnerAt,e.d||Infinity);/* #23 part 1: from the primary lead; safe: back out to it */
   const r=show(x+dx/L*ld,z+dz/L*ld,-x,-z,nm);if(!r||u<b0)return;
@@ -1562,7 +2034,7 @@ function poField(e,u){const S=e.plan,P=fielders.P,c=fielders[S.CV.key],sp=S.CV.s
   c.g.position.set(sp[0],0,sp[1]);face(c,px-sp[0],pz-sp[1]);c.noAnim=true;
   const B=S.safe?S.back:null,bs=B?B.t0-POF_BACK_XFER:Infinity,ptgt=[px,POF_CATCH_Y,pz];
   const tagA=S.actions.find(a=>a.a==='tag');if(u>=S.t0-.2){if(u<S.arrive)gloveTo(c,lerp(.45,1,ease(sat01((u-(S.arrive-.45))/.3))),null);
-    else if(!B)tagPose(c,u,S.arrive,tagA.t,1,true,2);else if(u<bs)tagPose(c,u,S.arrive,S.arrive+POF_TAG_LATE,1,false,2);else throwPose(c,u-bs,POF_BACK_XFER,ptgt)}
+    else if(!B&&!rdOn(e))tagPose(c,u,S.arrive,tagA.t,1,true,2);else if(!B)gloveTo(c,1,null);else if(u<bs)tagPose(c,u,S.arrive,S.arrive+POF_TAG_LATE,1,false,2);else throwPose(c,u-bs,POF_BACK_XFER,ptgt)}
   const ts=S.t0-PO_XFER,y0=P.g.rotation.y,y1=Math.atan2(sp[0]-px,sp[1]-pz),w=ease(sat01((u-(ts-PO_TURN))/PO_TURN))*(B?1-ease(sat01((u-B.arrive)/PO_TURN)):1);
   P.g.rotation.y=y0+Math.atan2(Math.sin(y1-y0),Math.cos(y1-y0))*w;
   if(B&&u>=B.arrive-POF_GLOVE_UP){P.noAnim=true;gloveTo(P,1-ease(sat01((u-B.arrive-.3)/.4)),null)}
@@ -1572,7 +2044,7 @@ function poField(e,u){const S=e.plan,P=fielders.P,c=fielders[S.CV.key],sp=S.CV.s
   else if(B&&u>=B.t0&&u<B.arrive){const rel=throwRelease(e,c,sp,POF_BACK_XFER,ptgt);bp=arc(rel,ptgt,.6,(u-B.t0)/B.TT)}
   else if(B&&u>=B.arrive){const q=P.handWorld(0);bp=[q.x,q.y,q.z]}
   else if(B||u<S.arrive+2.5){const q=c.handWorld(0);bp=[q.x,q.y,q.z]}else bp=null;
-  return bp}
+  return rdOn(e)?rdField(e,u,bp):bp}
 const BALL_BACK_AT=3.4,BALL_BACK_DUR=.9;/* a pitch not put in play: the catcher holds the ball until BALL_BACK_AT s into the frame, then lobs it back to the pitcher over BALL_BACK_DUR s */
 /* #38 wild pitch (engine: e.wp, runners' runner_advance how 'wild_pitch'): the ball hits the dirt in front of the plate, skips under the mitt
    and rolls toward the backstop (left or right by the pitch's side); the catcher gets up, runs it down, picks it up and walks back to his spot.
@@ -1596,11 +2068,53 @@ function wpCatcher(e,u){const C=fielders.C,W=wpPlan(e),t=u-ARRIVE-WP_C_REACT;if(
   const [hx,hz]=W.c0;let d;
   if(u<W.reach)d=Math.min(W.L,runDist(t,WP_C_SPEED));else if(u<W.back)d=W.L;else d=Math.max(0,W.L-(u-W.back)*WP_BACK_V);
   const [x,z,dx,dz]=wpAt(W,d);C.g.position.set(x,0,z);C.noAnim=false;if(u<W.back)face(C,dx,dz);else if(d>0)face(C,-dx,-dz);else face(C,-hx,-hz)}
+/* #671 dropped third strike (engine: e.k3, e.plan.k3 with t0 = pickup, arrive = the throw lands in the 1B glove, CV = 1B cover): the pitch glances off
+   the mitt and rolls toward the backstop on the wild-pitch path (wpPlan), only as far as the catcher can run by plan.t0; he chases it, picks it up
+   at t0, throws to first (arc over plan.TT), and walks back. The batter runs from e.moves like any advance. Pure function of (event, time). */
+const K3_MIN_D=2.5,K3_XFER=.35,K3_BACK_HOLD=.6,K3_TAG_HOLD=.7,K3_TAG_BEHIND=.45;
+/* The batter's run to first on a dropped third strike: the engine gives him no move when he is out (tag or force), so he is drawn from the same
+   timeline the engine used (runnerTimeline wp); a tagged batter stops where the catcher's tag lands (plan.tagAt) and goes off like any out. */
+function k3Moves(e){const m=e.moves||[];if(!(e.k3&&e.plan&&e.plan.k3)||m.some(x=>x[0]===0)||!e.bat)return m;
+  if(!e._k3mv){const tl={...runnerTimeline(0,1,{kind:'wp'})};if(e.plan.k3tag){tl.arriveT=e.plan.tagAt;tl.tagStop=e.plan.tagAt}e._k3mv=[...m,[0,1,batOf(e).name,tl]]}
+  return e._k3mv}
+/* Where he leaves the box: from the box he stood in, not from the middle of the plate. Walk / hit by pitch from the third-base-side box: he crosses the plate in an arc BAT_CROSS_FWD out in front of it, clear of the crouched catcher (#43) */
+function batLeave(e,prog,x,z){const lf=e.bat&&batOf(e).hand==='L',w=1-ease(sat01(prog/BAT_LEAVE_BLEND));x+=(lf?-BAT_BOX[0]:BAT_BOX[0])*w;z+=BAT_BOX[1]*w;
+  if(e.r!=='inplay'&&!lf)z-=BAT_CROSS_FWD*4*w*(1-w);return[x,z]}
+function k3Plan(e){const W=wpPlan(e),S=e.plan,D=Math.max(K3_MIN_D,Math.min(W.L,(S.t0-ARRIVE-WP_C_REACT)*WP_C_SPEED)),r=wpAt(W,D),K={W,D,Db:D,rest:[r[0],.04,r[1]],t0:S.t0,back:S.t0+K3_BACK_HOLD};
+  if(S.k3tag){/* #671 part: he picks it up and runs up the line to tag the batter (plan.k3tag: pickup t0, tag at tagAt, no throw) */
+    const tl=runnerTimeline(0,1,{kind:'wp'}),pr=runDist(S.tagAt-tl.st0,tl.spd),[px,pz]=pathPos(0,1,pr),[qx,qz]=pathPos(0,1,pr+1),[bx,bz]=batLeave(e,pr,px,pz),L=Math.hypot(qx-px,qz-pz)||1,ux=(qx-px)/L,uz=(qz-pz)/L,
+      P=[bx-ux*K3_TAG_BEHIND,bz-uz*K3_TAG_BEHIND],s0=wpAt(W,0);
+    Object.assign(K,{tag:{P,u:[ux,uz],r:[r[0],r[1]],s0:[s0[0],s0[1]]},back:S.tagAt+K3_TAG_HOLD,Db:Math.hypot(P[0]-s0[0],P[1]-s0[1])})}
+  return K}
+function k3Ball(e,u,plate,K){const S=e.plan,dirt=[plate[0],plate[1],MITT_Z];
+  if(u<ARRIVE)return null;const roll=Math.max(.2,Math.min(WP_ROLL,S.t0-ARRIVE-WP_SKIP-.1));
+  if(u<ARRIVE+WP_SKIP)return arc(plate,dirt,0,(u-ARRIVE)/WP_SKIP);
+  if(u<ARRIVE+WP_SKIP+roll){const k=(u-ARRIVE-WP_SKIP)/roll;return arc(dirt,K.rest,.3*(1-k),1-(1-k)*(1-k))}
+  if(u<S.t0)return K.rest;
+  if(K.tag){const q=fielders.C.handWorld(1);return[q.x,q.y,q.z]}/* in his hand until the tag is made */
+  const C=fielders.C,f=fielders[S.CV.key],sp=S.CV.spot,tgt=[sp[0],1.2,sp[1]];
+  if(u<S.arrive){const rel=throwRelease(e,C,[C.g.position.x,C.g.position.z],K3_XFER,tgt);return arc(rel,tgt,throwPeak(S.TT),(u-S.t0)/S.TT)}
+  if(u<S.arrive+2.5){const q=f.handWorld(0);return[q.x,q.y,q.z]}
+  return null}
+function k3Catcher(e,u,K){const C=fielders.C,S=e.plan,W=K.W,t=u-ARRIVE-WP_C_REACT;if(t<=0)return;
+  const [hx,hz]=W.c0;let d;
+  if(K.tag&&u>=K.t0){const T=K.tag,k=ease(sat01((u-K.t0)/(S.tagAt-K.t0))),w=sat01((u-K.back)*WP_BACK_V/(K.Db||1));let x,z;C.noAnim=false;
+    if(u<K.back){x=lerp(T.r[0],T.P[0],k);z=lerp(T.r[1],T.P[1],k);C.g.position.set(x,0,z);face(C,T.u[0],T.u[1]);tagPose(C,u,K.t0,S.tagAt,0,true,1)}
+    else{x=lerp(T.P[0],T.s0[0],w);z=lerp(T.P[1],T.s0[1],w);C.g.position.set(x,0,z);if(w<1)face(C,T.s0[0]-T.P[0],T.s0[1]-T.P[1]);else face(C,-hx,-hz)}
+    return}
+  if(u<K.t0)d=Math.min(K.D,runDist(t,WP_C_SPEED));else if(u<K.back)d=K.D;else d=Math.max(0,K.D-(u-K.back)*WP_BACK_V);
+  const [x,z,dx,dz]=wpAt(W,d);C.g.position.set(x,0,z);C.noAnim=false;
+  if(u<K.t0-K3_XFER)face(C,dx,dz);
+  else if(u<K.back){const sp=S.CV.spot;face(C,sp[0]-x,sp[1]-z);C.noAnim=true;throwPose(C,Math.max(0,u-(K.t0-K3_XFER)),K3_XFER,[sp[0],1.2,sp[1]])}
+  else if(d>0)face(C,-dx,-dz);else face(C,-hx,-hz)}
+/* #671: the first baseman breaks for the bag (the engine's cover time) and takes the throw with the glove out */
+function k3First(e,u){const S=e.plan;if(!S.CV)return;const f=fielders[S.CV.key],sp=S.CV.spot,D=Math.hypot(sp[0]-f.pos[0],sp[1]-f.pos[1]),k=D<.3?1:clamp(runDist(u-ARRIVE-FIELD_REACT,COVER_SPEED)/D,0,1);
+  f.g.position.set(lerp(f.pos[0],sp[0],k),0,lerp(f.pos[1],sp[1],k));if(k>=1&&u<S.arrive+.5){face(f,-sp[0],-sp[1]);f.noAnim=true;gloveTo(f,lerp(.45,1,ease(sat01((u-(S.arrive-.45))/.3))),null)}}
 /* #526: a pitch followed by a pitch of the same half ends on the spot the NEXT pitch poses each fielder on (fielderStart of its s0: holding a
    runner, double-play depth), not the spot of its own start, so no one pops 1-4 m at the boundary (render/tools/edge_probe.py). Anyone the
    play does not move walks there at RET_V m/s, starting RET_GAP s before the event ends (an in-play pitch: when the play returns, PL.rt) */
 const RET_V=6.5,RET_GAP=.3,RET_SKIP=['P','C'];
-const RET_NEXT=['P','VOTE','CHG','VIS'];
+const RET_NEXT=['P','VOTE','CHG','VIS','CVIS'];
 const retNext=(e,ei)=>{const nx=game&&game.ev&&game.ev[ei]===e?game.ev[ei+1]:null;return e.k==='P'&&nx&&RET_NEXT.includes(nx.k)&&nx.s0&&e.s0&&nx.s0.half===e.s0.half?nx:null};
 function retSpot(e,ei,k,pos){const nx=retNext(e,ei);return nx?fielderStart(k,nx.s0.b,nx.s0.outs):pos}
 /* #42: event-local time the last retDrift walk of a pitch not in play ends (0 = nobody moves); cpEvents must not cut it */
@@ -1612,6 +2126,11 @@ function retDrift(e,u,ei){const nx=retNext(e,ei);if(!nx)return;const dur=Number.
 /* #611 part 1: a pinch runner (SUB frame with `base`) jogs out from his dugout to the bag while the man he replaces jogs off,
    paths and pace in render/subjog.js; module not in yet -> the old swap on the bag */
 let sjM=null;import(new URL('subjog.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{sjM=M}).catch(err=>console.warn('pinch-run jog off',err));
+/* #822: a hit-and-run runner doubled off on a line drive (plan.ldDp / plan.ldTp, #614 parts 13-14): nobody advances in e.moves, so the picture draws him from the plan.
+   He breaks with the pitch from LEAD_PRIMARY (both broke: his `off` is the hit-and-run one; always with a triple play, sometimes with a double play whose second throw was late) or on contact from LEAD_PITCH, is `off` metres off the bag at the catch, turns (LD_RETURN_TURN)
+   and is back on the bag at en.runnerAt (the engine's time); the same numbers the engine used, so the ball is held on the bag before he gets there. d = metres off his base, run = 1 out, -1 back; null = gone. Pure. */
+const ldOff=(P,en,u)=>{const both=Math.abs(en.off-(LEAD_PRIMARY+runDist(P.catchT+ARRIVE-RELEASE,RUN_SPEED)))<1e-6,go=both?RELEASE:ARRIVE+BAT_RUN_DELAY,l0=both?LEAD_PRIMARY:LEAD_PITCH,tc=ARRIVE+P.catchT,tr=ARRIVE+en.runnerAt;if(u>=tr+.6)return null;if(u<go)return{d:both?LEAD_PRIMARY:leadAt(u),run:0};if(u<tc)return{d:l0+runDist(u-go,RUN_SPEED),run:1};if(u<tc+LD_RETURN_TURN)return{d:en.off,run:1};return{d:Math.max(0,en.off-runDist(u-tc-LD_RETURN_TURN,RUN_SPEED)),run:-1}};
+const ldEntry=(e,b)=>{const P=e.r==='inplay'&&e.plan;return P?P.ldDp&&P.ldDp.base===b?P.ldDp:P.ldTp&&P.ldTp.base===b?P.ldTp:null:null};
 function prRunners(e,u,i,off,standRunner,showRunner){const [bx,bz]=BASES[i+1],[nx,nz]=BASES[i+2],dx=nx-bx,dz=nz-bz,L=Math.hypot(dx,dz),ld=leadAt(0),spot=[bx+dx/L*ld,bz+dz/L*ld];
   const J=sjM.prJog(spot,dugout(off),u,e.d,[-bx,-bz]),oldN=e.s0.b[i],newN=e.s1.b[i];
   if(J.out&&oldN)showRunner(...J.out,oldN);
@@ -1619,17 +2138,18 @@ function prRunners(e,u,i,off,standRunner,showRunner){const [bx,bz]=BASES[i+1],[n
 /* #611 part 2: a defensive replacement (SUB frame, role 'defensive') jogs the new fielder out from the dugout to his position while
    the man he replaces jogs off (dsOut, a spare fielder-kit figure); paths in render/subjog.js dsJog; lineup or module missing -> old swap */
 const dsOut=figure(matDef,pants,true);dsOut.g.visible=false;
-/* #611 part 3: a pitching change (CHG): the old pitcher (dsOut, still on the mound at u 0) walks to the dugout, the reliever (the P figure) jogs in
-   from the pen gate; paths in render/subjog.js pitChange. curPit is still the old pitcher here (the next P frame advances it). */
-function chgPitchers(e,u,def){if(!sjM||!sjM.pitChange)return;const R=ROSTERS[def],od=R.pit[curPit[def]],nw=R.pit[curPit[def]+1],P=fielders.P;if(!od||!nw)return;
-  const J=sjM.pitChange(P.pos,dugout(def),sjM.reliefGate(def),u,e.d),bob=Math.abs(Math.sin(u*9))*.07,still=q=>q[0]===P.pos[0]&&q[1]===P.pos[1];
-  if(J.in){P.g.visible=true;P.g.position.set(J.in[0],still(J.in)?0:bob,J.in[1]);face(P,J.in[2],J.in[3]);setNum(P,nw.num);dress(P,nw);P.setThrows(nw.throws||'R')}else P.g.visible=false;
-  if(J.out){resetPose(dsOut);dsOut.noAnim=false;dsOut.g.visible=true;dsOut.g.position.set(J.out[0],still(J.out)?0:bob,J.out[1]);setNum(dsOut,od.num);dress(dsOut,od);face(dsOut,J.out[2],J.out[3])}}
 function dsFielders(e,u,ei,def){const L=luOf();if(!sjM||!sjM.dsJog||!L||ei<1)return;
   const nw=(L.lineupAt(e,def)||[])[e.lineup],od=(L.lineupAt(game.ev[ei-1],def)||[])[e.lineup],f=nw&&fielders[nw.pos];if(!f||!od)return;
   const J=sjM.dsJog(f.pos,dugout(def),u,e.d),bob=Math.abs(Math.sin(u*9))*.07;
   if(J.in){f.g.position.set(J.in[0],bob,J.in[1]);face(f,J.in[2],J.in[3])}else f.g.visible=false;
   if(J.out){resetPose(dsOut);dsOut.noAnim=false;dsOut.g.visible=true;dsOut.g.position.set(J.out[0],bob,J.out[1]);setNum(dsOut,od.num);dress(dsOut,od);face(dsOut,J.out[2],J.out[3])}}
+/* #611 part 3: a pitching change (CHG frame): the old pitcher (dsOut, his own number and kit) walks to his dugout, the reliever (the P figure,
+   already carrying the new number) comes in from his bullpen gate and stops on the rubber; paths and pace in render/chgwalk.js; module not in yet -> old swap */
+let cwM=null;import(new URL('chgwalk.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{cwM=M}).catch(err=>console.warn('pitching change walk off',err));
+function chgPitchers(e,u,def){const R=ROSTERS[def],i=curPit[def],od=R.pit[i],nw=R.pit[i+1];if(!cwM||!od||!nw)return;
+  const f=fielders.P,m=f.pos,dug=dugout(def),bob=Math.abs(Math.sin(u*9))*.07,O=cwM.oldAt(m,dug,u,e.d),N=cwM.newAt(m,cwM.bullpenGate(dug),u,cwM.bullpenExit?cwM.bullpenExit(dug):null);
+  if(O){resetPose(dsOut);dsOut.noAnim=false;dsOut.g.visible=true;dsOut.g.position.set(O[0],u>cwM.CW_OLD_GO?bob:0,O[1]);setNum(dsOut,od.num);dress(dsOut,od);face(dsOut,O[2],O[3])}
+  if(N){f.g.visible=true;f.g.position.set(N[0],u<cwM.CW_SIGNAL+cwM.CW_JOG?bob:0,N[1]);face(f,N[2],N[3])}else f.g.visible=false}
 /* #613 end of the game: render/finale.js plans it from the END frame (winner from the final score, walk-off = the winners were batting).
    Winners on the field jog to the ring between mound and plate and slap hands, walk-off winners (the runners' six, the two on-deck men) run
    out of their dugout and mob the scorer at the plate; then the winners line up behind the plate, bow to the stands, and leave; the losers
@@ -1648,53 +2168,72 @@ function poseFinale(e,u,ei,off,def){if(!FINM)return;const P=finPlanOf(e,off,def)
   if(winner==='off'){const R=ROSTERS[off].bat;P.W.forEach((g,i)=>{const f=pool[i];if(!f)return;resetPose(f);if(f.bend)f.bend.knee[0]=f.bend.knee[1]=0;f.finI=i;if(f.batP)f.batP.visible=false;
     const pl=R[i%R.length];setNum(f,pl?pl.num:undefined);dress(f,pl);finFig(f,g.at(u),u)})}
   [ump,...umpB].forEach((f,i)=>{const c=P.U[i].at(u);f.g.visible=c.vis;if(c.vis){f.g.position.set(c.x,0,c.z);face(f,c.fx,c.fz);f.noAnim=false}})}
+/* #611 part 4: the ball on a pitching change: old pitcher -> manager (at the mound) -> reliever's glove (render/chgwalk.js holdAt); dev switch ?off=chgball */
+const CW_REL_FWD=.9,CW_REL_Y=1.75,CW_MITT_FWD=.35,CW_MITT_Y=.7;/* #611 part 5: warm-up release point (m in front of the rubber, height) and the crouched catcher's mitt (m in front of him, height) */
+/* the reliever's warm-up wind-up on a CHG frame (pen.js throwHands, release at chgwalk.js CW_WARM_REL); after the arm resets of poseScene */
+function chgWarmArms(e,u){if(!cwM||!cwM.warmAt||!penM||OFF.has('chgwarm'))return;const w=cwM.warmAt(u,e.d);if(!w)return;const f=fielders.P,h=penM.throwHands(Math.min(w.tt,penM.PEN_THROW_PERIOD*.999));
+  f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h.r[0],h.r[1],h.r[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h.l[0],h.l[1],h.l[2])}
+function chgBall(e,u){if(!cwM||!cwM.holdAt||!visitM||OFF.has('chgball'))return;const vp=visitOf(e),h=cwM.holdAt(!!vp,u);if(!h)return;
+  const q=fielders.P.handWorld(0);let b=[q.x,q.y,q.z];
+  if(h.who==='P'&&!OFF.has('chgwarm')){const w=cwM.warmAt&&cwM.warmAt(u,e.d);if(w){const P=fielders.P,C=fielders.C.g.position,px=P.pos[0],pz=P.pos[1],dx=px-C.x,dz=pz-C.z,L=Math.hypot(dx,dz)||1;
+    const rel=[px-dx/L*CW_REL_FWD,CW_REL_Y,pz-dz/L*CW_REL_FWD],mitt=[C.x+dx/L*CW_MITT_FWD,CW_MITT_Y,C.z+dz/L*CW_MITT_FWD],wb=cwM.warmBall(w,rel,mitt,b);
+    if(wb)b=wb;else if(w.tt<cwM.CW_WARM_REL){const r=P.handWorld(1);b=[r.x,r.y,r.z]}}}/* #611 part 5: warm-up pitches (chgwalk.js warmAt); ?off=chgwarm */
+  if(h.who!=='P'){const va=visitM.visitAt(vp,u),L=Math.hypot(va.fx,va.fz)||1,m=[va.x+va.fx/L*.3,1.05,va.z+va.fz/L*.3];b=h.who==='mgr'?m:[m[0]+(q.x-m[0])*h.k,m[1]+(q.y-m[1])*h.k,m[2]+(q.z-m[2])*h.k]}
+  ball.visible=true;ball.position.set(b[0],b[1],b[2]);ballSh.position.set(b[0],.03,b[2]);ballSh.visible=true}
 function poseScene(e,u,dt,ei){
   dsOut.g.visible=false;pmField=null;/* #274: set again below only for a fielding pitcher */
   const s=u>=(e.showAt||0)?e.s1:e.s0,off=e.s0.half,def=1-off,defT=e.k==='BRK'&&u>=BRK_ON_AT?off:def;
   paintKit(matDef,defT);paintKit(matOff,e.k==='BRK'&&u>=BRK_ON_AT?def:off);/* #42: after the change the walkers out of the dugout are the new batting side */
   applyNums(e,off,defT);
   /* fielders default */
-  for(const k of FIELDER_KEYS){const f=fielders[k];resetPose(f);f.noAnim=false;f.pos=f.ret=fielderStart(k,e.s0.b,e.s0.outs);if(k!=='P')f.ret=retSpot(e,ei,k,f.pos);f.g.position.set(f.pos[0],0,f.pos[1]);face(f,-f.pos[0],-f.pos[1]);f.g.visible=e.k!=='END'&&e.k!=='PRE'||k==='P'||k==='C'}
+  for(const k of FIELDER_KEYS){const f=fielders[k];f.still=f.noAnim;resetPose(f);f.noAnim=false;f.pos=f.ret=fielderStart(k,e.s0.b,e.s0.outs);if(k!=='P')f.ret=retSpot(e,ei,k,f.pos);f.g.position.set(f.pos[0],0,f.pos[1]);face(f,-f.pos[0],-f.pos[1]);f.g.visible=e.k!=='END'&&e.k!=='PRE'||k==='P'||k==='C'}
   retDrift(e,u,ei);
   if(e.k==='SUB'&&e.role==='defensive')dsFielders(e,u,ei,def);
-  ump.auto=true;ump.armsHeld=false;/* ump never gets resetPose: undo a call of the last frame (#42 slice 8) */ump.g.visible=e.k!=='END'&&e.k!=='PRE';/* #81: introScene hides every figure under the entry card; like the catcher, the plate umpire is shown again by his own pose every frame */poseBattery(e,u,ei>0?game.ev[ei-1]:null);poseMask(e,u);
+  if(e.k==='CHG')chgPitchers(e,u,def);
+  ump.auto=true;ump.armsHeld=false;/* ump never gets resetPose: undo a call of the last frame (#42 slice 8) */ump.g.visible=e.k!=='END'&&e.k!=='PRE';/* #81: introScene hides every figure under the entry card; like the catcher, the plate umpire is shown again by his own pose every frame */poseBattery(e,u,ei>0?game.ev[ei-1]:null);poseMask(e,u);poseCatcherVisit(e,u);
   if(e.k==='BRK')brkSwap(e,u,off,def,ei);
   const P=fielders.P;P.arms[1].rotation.x=0;PR.up.rotation.set(0,0,0);PR.hg.rotation.set(0,0,0);P.noAnim=e.k==='P';
-  if(e.k==='CHG')chgPitchers(e,u,def);
   /* opening ceremony: defenders jog in from the 1B-side dugout one by one */
-  if(e.k==='PRE'){const ev=game&&game.ev&&game.ev[ei]===e?game.ev:null;FIELDER_KEYS.forEach((k,i)=>{const f=fielders[k],h=preEndOf(ev,ei,k)||f.home,d0=jogRank(k)*JOG_GAP,sx=dugout(def)[0],sz=INTRO_Z,tt=sat01((u-d0)/(Math.hypot(h[0]-sx,h[1]-sz)/JOG_SPEED));
-    f.g.visible=u>=d0;f.g.position.set(lerp(sx,h[0],tt),tt>0&&tt<1?Math.abs(Math.sin(u*9+i))*.07:0,lerp(sz,h[1],tt));
+  if(e.k==='PRE'){const ev=game&&game.ev&&game.ev[ei]===e?game.ev:null;FIELDER_KEYS.forEach((k,i)=>{const f=fielders[k],h=preEndOf(ev,ei,k)||f.home,d0=jogRank(k)*JOG_GAP,sx=dugout(def)[0],sz=INTRO_Z,
+    J=bjM?bjM.brkJog(true,[sx,sz],h,d0,u,JOG_SPEED):null,tt=J?J.k:sat01((u-d0)/(Math.hypot(h[0]-sx,h[1]-sz)/JOG_SPEED));/* #1622 part 7: the opening jog is render/brkjog.js brkJog too (measured) */
+    f.g.visible=J?J.visible:u>=d0;f.g.position.set(J?J.x:lerp(sx,h[0],tt),tt>0&&tt<1?Math.abs(Math.sin(u*9+i))*.07:0,J?J.z:lerp(sz,h[1],tt));
     if(tt<1)face(f,h[0]-sx,h[1]-sz);else face(f,-h[0],-h[1])})}
   batter.g.visible=e.k==='P';runners.forEach(r=>r.g.visible=false);ball.visible=false;looseBat.visible=false;
   batter.g.position.set(-.9,0,.15);batter.g.rotation.y=Math.PI/2;
   odNext.batP.visible=odDeck.batP.visible=true;/* #613: hidden only in the finale mob */
   poseOnDeck(e,u,ei);poseStaff(e,u,ei);poseWelcome(e,u,ei);
   let ri=0;const showRunner=(x,z,fx,fz,nm)=>{const r=runners[ri++];if(!r)return;resetPose(r);if(r.bend)r.bend.knee[0]=r.bend.knee[1]=0;r.noAnim=false;r.g.visible=true;r.g.position.set(x,0,z);setNum(r,numOf(off,nm));dress(r,BODY_OF(off,nm));if(fx!==undefined)face(r,fx,fz)};
+  const ldRunner=(e2,uu,i,nm,en)=>{const o=ldOff(e2.plan,en,uu);if(!o)return;const [x,z]=BASES[i+1],[nx,nz]=BASES[i+2],dx=nx-x,dz=nz-z,L=Math.hypot(dx,dz),ex=dx/L,ez=dz/L;/* #822 */
+    showRunner(x+ex*o.d,z+ez*o.d,o.run>0?ex:o.run<0?-ex:-x,o.run>0?ez:o.run<0?-ez:-z,nm);if(o.run===0)leadPose(runners[ri-1],uu,o.d,Infinity)};
   const standRunner=(i,uu,nm)=>{const [x,z]=BASES[i+1],[nx,nz]=BASES[i+2],dx=nx-x,dz=nz-z,L=Math.hypot(dx,dz),ld=leadAt(uu);showRunner(x+dx/L*ld,z+dz/L*ld,-x,-z,nm);leadPose(runners[ri-1],uu,ld,Infinity)};
   /* Scorers of earlier plays (same batting team) still jogging to their dugout */
   const peelers=()=>{const T=e.t+u;for(let j=ei-1;j>=0&&T-game.ev[j].t<PEEL_LOOK;j--){const q=game.ev[j];if(q.k!=='P'||q.s0.half!==off)continue;
     for(const [,to,name,tl] of q.moves||[])if(to===4){const P=peelAt(off,tl,T-q.t-tl.arriveT);if(P)showRunner(...P,name)}}};
-  if(e.k!=='P'){const pr=e.k==='SUB'&&e.base>=1&&e.base<=3&&sjM?e.base-1:-1;for(let i=0;i<3;i++)if(s.b[i]&&e.k!=='BRK'&&i!==pr)standRunner(i,0,s.b[i]);if(pr>=0)prRunners(e,u,pr,off,standRunner,showRunner);peelers();poseBatBoy(e,u,ei);if(e.k==='END')poseFinale(e,u,ei,off,def);return s}
+  if(e.k!=='P'){const pr=e.k==='SUB'&&e.base>=1&&e.base<=3&&sjM?e.base-1:-1;for(let i=0;i<3;i++)if(s.b[i]&&e.k!=='BRK'&&i!==pr)standRunner(i,0,s.b[i]);if(pr>=0)prRunners(e,u,pr,off,standRunner,showRunner);peelers();poseBatBoy(e,u,ei);if(e.k==='CHG'){chgWarmArms(e,u);chgBall(e,u)}if(e.k==='END')poseFinale(e,u,ei,off,def);return s}
   /* pitch */
-  const pp=pitchPose(e.bk?bkU(u):e.po?0:u),tip=pp.tip;
+  pbOn=e.r!=='inplay'&&e.r!=='foul'&&e.r!=='hbp'&&!e.wp&&!(e.k3&&e.plan&&e.plan.k3)&&!e.bk&&!e.po&&!e.sbGo&&!cpOn();if(pbOn&&pbM){const nx=game&&game.ev&&game.ev[ei+1];pbSeed=pbM.pbSeedOf(e.pit?e.pit.join(':'):'');pbEi=ei;pbSit={b:e.s0&&e.s0.b,c:e.c0};pbDur=nx&&nx.t>e.t?nx.t-e.t:12}/* compact showing keeps the old walk (done by PITCH_STILL); the same frames the catcher lobs the ball back (see the ball below) */
+  const pr=pitchRel(e),pp=pitchPose(e.bk?bkU(u):e.po?0:PTM&&pr!==RELEASE?PTM.pitchU(u,pr,RELEASE):u),tip=pp.tip;
   /* A pitcher who fields the ball or covers first starts from where his delivery stride left him at contact (not from the rubber, which
      was a ~1 m jump), and his limbs and trunk grow out of the follow-through into the run over P_RUN_BLEND s (P.mix, read by animate) */
-  if(e.r==='inplay'&&(e.play.fielder==='P'||e.plan.CV.key==='P')&&u>=ARRIVE){pmFieldSet(e,u);const k=1-ease(sat01((u-ARRIVE-FIELD_REACT)/P_RUN_BLEND));
+  if(e.r==='inplay'&&(e.play.fielder==='P'||e.plan.CV.key==='P'||pBackHome(e))&&u>=ARRIVE){pmFieldSet(e,u);const k=1-ease(sat01((u-ARRIVE-FIELD_REACT)/P_RUN_BLEND));
     P.pos=[P.pos[0],P.pos[1]+kf(ARRIVE,PK.dz)];P.noAnim=false;PR.up.rotation.x*=k;PR.up.rotation.y*=k;PR.hg.rotation.y*=k;
     P.mix={k,l0:P.legs[0].rotation.x,l1:P.legs[1].rotation.x,a0:P.arms[0].rotation.x,a1:wrapA(P.arms[1].rotation.x)}}
-  const hand=pp.rel,plate=[e.zx,.45+e.zy*.75,.6],bunt=e.r==='inplay'&&e.play.bunt,hbp=e.r==='hbp';
-  const moving=new Set((e.moves||[]).map(m=>m[2]));
-  for(let i=0;i<3;i++){const n=e.s0.b[i];if(n&&!moving.has(n)){if(e.po&&i===0)poRunner(e,u,n,(...a)=>{showRunner(...a);return runners[ri-1]});else standRunner(i,u,n)}}
+  const hand=pp.rel,plate=[e.zx,.45+e.zy*.75,.6],bunt=e.r==='inplay'&&e.play.bunt,hbp=e.r==='hbp',fbunt=e.r==='foul'&&!!e.bunt;
+  const moving=new Set(k3Moves(e).map(m=>m[2]));
+  for(let i=0;i<3;i++){const n=e.s0.b[i];if(n&&!moving.has(n)){if(e.po&&i===0)poRunner(e,u,n,(...a)=>{showRunner(...a);return runners[ri-1]});else if(rd3On(e)&&i===2){if(!rd3Run(e,u,n,(...a)=>{showRunner(...a);return runners[ri-1]}))standRunner(i,u,n)}else if(rd2On(e)&&i===1){if(!rd2Run(e,u,n,(...a)=>{showRunner(...a);return runners[ri-1]}))standRunner(i,u,n)}else if(ldEntry(e,i+1))ldRunner(e,u,i,n,ldEntry(e,i+1));else standRunner(i,u,n)}}
   const contact=e.r==='inplay'||e.r==='foul';
-  poseBatter(e,u);batterWalk(e,u);batterMocap(e,u);placeUmp(e,u);bcPose(ump,4,e,u);/* #42 slice 8: his calls at the plate and on pop-ups */
-  const hit0=bunt?buntHit(e,u):contact?contactPt(e):null;if(hit0)plate.splice(0,3,...hit0);
+  poseBatter(e,u);batterWalk(e,u);batterMocap(e,u);placeUmp(e,u,ei);bcPose(ump,4,e,u);poseFieldHabits(e,u,ei);/* #42 slice 8: his calls at the plate and on pop-ups */
+  const hit0=bunt||fbunt?buntHit(e,u):contact?contactPt(e):null;if(hit0)plate.splice(0,3,...hit0);
   let bp=null;
-  if(u<RELEASE||e.bk){const q=fielders.P.handWorld(1);bp=[q.x,q.y,q.z]}/* balk: the ball never leaves his hand */
-  else if(u<ARRIVE)bp=pitchArc(hand,hbp?hbpSpot(e):plate,.3,(u-RELEASE)/(ARRIVE-RELEASE),pitchBreak(e.pt,hand));
+  if(u<pr||e.bk){const q=fielders.P.handWorld(1);bp=[q.x,q.y,q.z]}/* balk: the ball never leaves his hand */
+  else if(u<ARRIVE)bp=pitchArc(hand,hbp?hbpSpot(e):plate,.3,(u-pr)/(ARRIVE-pr),pitchBreak(e.pt,hand,e.pf));
   else if(!contact&&e.wp){bp=wpBall(e,u,plate);wpCatcher(e,u)}
+  else if(!contact&&e.k3&&e.plan&&e.plan.k3){const K=k3Plan(e);bp=k3Ball(e,u,plate,K);k3Catcher(e,u,K);k3First(e,u)}
   else if(!contact){ if(hbp)bp=hbpBall(e,u);
-    else if(u<ARRIVE+CATCH_SNAP){const q=fielders.C.handWorld(0);bp=arc(plate,[q.x,q.y,q.z],0,(u-ARRIVE)/CATCH_SNAP)}/* #128: into the mitt where it really is (no jump to the hand after the snap) */else if(u<BALL_BACK_AT){const q=fielders.C.handWorld(0);bp=[q.x,q.y,q.z]}else if(u<BALL_BACK_AT+BALL_BACK_DUR){const q=fielders.C.handWorld(0);bp=arc([q.x,q.y,q.z],hand,3,(u-BALL_BACK_AT)/BALL_BACK_DUR)}}
-  else if(e.r==='foul'){const tt=(u-ARRIVE)/1.6;if(tt<1)bp=arc(hit0,[e.foulDir*24,9,22],12,tt)}
+    else if(u<ARRIVE+CATCH_SNAP){const q=fielders.C.handWorld(0);bp=e.tip&&TIPB?TIPB.tipPath(plate,[q.x,q.y,q.z],e.bat&&batOf(e).hand==='L'?1:-1,(u-ARRIVE)/CATCH_SNAP):arc(plate,[q.x,q.y,q.z],0,(u-ARRIVE)/CATCH_SNAP)}/* #631: a foul tip bends once at the bat (render/tipball.js) *//* #128: into the mitt where it really is (no jump to the hand after the snap) */else if(u<BALL_BACK_AT){const q=fielders.C.handWorld(0);bp=[q.x,q.y,q.z]}else if(u<BALL_BACK_AT+BALL_BACK_DUR){const q=fielders.C.handWorld(0);bp=arc([q.x,q.y,q.z],pbGlove(hand),3,(u-BALL_BACK_AT)/BALL_BACK_DUR)}}
+  else if(fbunt&&FBB){bp=FBB.foulBuntBall(hit0,e.foulDir,u-ARRIVE,BUNT_GROUND_Y);if(kidM&&!OFF.has('ballkid')&&!cpOn()){const tt=u-ARRIVE,ka=kidM.kidAt(e.foulDir,tt),T=kidM.kidTrip(e.foulDir);/* #612 part 7: it lies there until the kid picks it up, then rides in his hand */if(ka.ball)bp=ka.ball;else if(tt<T.tPick-kidM.KID_PICK/2&&!bp&&tt>=FBB.FB_GONE){const E=kidM.restSpot(e.foulDir);bp=[E[0],BUNT_GROUND_Y,E[1]]}}}
+  else if(e.r==='foul'){const tt=(u-ARRIVE)/1.6;if(tt<1)bp=arc(hit0,[e.foulDir*24,9,22],12,tt);
+    else{const nb=nbNow(e,u);if(nb&&nb.ball){const q=nb.ball==='ump'?ump.handWorld(1):fielders.C.handWorld(1);bp=nb.ball==='lob'?arc([q.x,q.y,q.z],hand,3,nb.k):[q.x,q.y,q.z]}}}/* #612 part 5: the new ball from the umpire's bag to the catcher, then to the pitcher */
   /* steal: the engine planned the catcher's throw and who covers the bag (e.plan: SS at second, 3B at third, #38); draw it */
   if(e.sbGo&&e.plan){const S=e.plan,c=fielders[S.CV.key],sp=S.CV.spot,D2=Math.hypot(sp[0]-c.pos[0],sp[1]-c.pos[1]),kc=D2<.3?1:clamp(runDist(u-RELEASE-FIELD_REACT,COVER_SPEED)/D2,0,1),D2b=Math.hypot(sp[0]-c.ret[0],sp[1]-c.ret[1]),bk=D2b<.3?0:clamp(runDist(u-(S.arrive+2.2),COVER_SPEED)/D2b,0,1);
     c.g.position.set(lerp(lerp(c.pos[0],sp[0],kc),c.ret[0],bk),0,lerp(lerp(c.pos[1],sp[1],kc),c.ret[1],bk));
@@ -1702,21 +2241,20 @@ function poseScene(e,u,dt,ei){
     if(bk===0&&u>S.t0-.2){face(c,-c.g.position.x,-c.g.position.z);c.noAnim=true;if(u<S.arrive)gloveTo(c,lerp(.45,1,ease(sat01((u-(S.arrive-.45))/.3))),null);else tagPose(c,u,S.arrive,tagT,S.CV.base,!!tagA)}
     const C=fielders.C,ct=catcherThrow(e,u,S,sp);
     if(u>=ARRIVE+CATCH_SNAP&&u<S.t0){const q=C.handWorld(ct.xferT<ct.xfer*XFER_HAND_SWAP?0:1);bp=[q.x,q.y,q.z]}
-    else if(u>=S.t0&&u<S.arrive)bp=arc(ct.rel,ct.tgt,Math.min(3,S.TD*THROW_ARC*(32/S.v)),(u-S.t0)/S.TT);
+    else if(u>=S.t0&&u<S.arrive)bp=arc(ct.rel,ct.tgt,throwPeak(S.TT),(u-S.t0)/S.TT);
     else if(u>=S.arrive&&u<S.arrive+2.5){const q=c.handWorld(0);bp=[q.x,q.y,q.z]}
     else if(u>=S.arrive+2.5)bp=null}
   if(e.po&&e.plan)bp=poField(e,u);/* #38 pickoff: the pitcher's throw to first, the first baseman's catch and tag */
   /* runner moves: when each runner starts, slides and arrives is decided by the engine (4th element of a move) */
   const flyOut=e.r==='inplay'&&e.play.res==='out'&&e.play.type!=='GB';let batGone=Infinity;
-  for(const [from,to,name,tl] of e.moves||[]){
+  for(const [from,to,name,tl0] of k3Moves(e)){
+    const tl=GRDR?GRDR.grdTl(e,tl0,SIG_T,runDist,from,to):tl0;/* #718 part 4: trot once the ball is over the wall */
     const {st0,spd,slide,ts,slideTime:ST,arriveT}=tl,lead=from>0&&u<st0?(tl.tag?tagLeadAt(u,st0):leadAt(u)):tl.lead,Ltot=(to-from)*27.43;
     if(from===0)batGone=st0;
-    let prog;if(u<ts)prog=runDist(u-st0,spd)+lead;else{const sl=sat01((u-ts)/ST);prog=Ltot-SLIDE_D+SLIDE_D*(1-(1-sl)*(1-sl))}
+    let prog;const gp=GRDR?GRDR.grdProg(tl,u,Ltot):null;if(gp!=null)prog=gp;else if(u<ts)prog=runDist(Math.min(from===0&&obsLM?u-obsLM.obsLag(e,u,OBS_T):u,tl.tagStop??Infinity)-st0,spd)+lead;else{const sl=sat01((u-ts)/ST);prog=Ltot-SLIDE_D+SLIDE_D*(1-(1-sl)*(1-sl))}
     let [x,z,done]=pathPos(from,to,prog);
     if(from===0&&u<st0)continue;
-    if(from===0){const lf=e.bat&&batOf(e).hand==='L',w=1-ease(sat01(prog/BAT_LEAVE_BLEND));x+=(lf?-BAT_BOX[0]:BAT_BOX[0])*w;z+=BAT_BOX[1]*w;/* Leave from the box he stood in, not from the middle of the plate */
-      /* Walk / hit by pitch from the third-base-side box: he crosses the plate in an arc BAT_CROSS_FWD out in front of it, clear of the crouched catcher (#43) */
-      if(e.r!=='inplay'&&!lf)z-=BAT_CROSS_FWD*4*w*(1-w)}
+    if(from===0)[x,z]=batLeave(e,prog,x,z);
     if(to===4&&u>=arriveT){const P=peelAt(off,tl,u-arriveT);if(!P)continue;showRunner(...P,name);const r=runners[ri-1];
       if(r&&slide){const k=ease(sat01((u-ts)/(ST*.35)))*(1-ease(sat01((u-arriveT-SLIDE_HOLD)/SLIDE_UP)));if(k>0)slidePose(r,k)}continue}
     const stays=to<4&&e.s1.b[to-1]===name;
@@ -1739,69 +2277,110 @@ function poseScene(e,u,dt,ei){
   if(e.r==='inplay'){
     /* the whole defensive play (who fields, who covers, every throw and its timing) is e.plan, computed by the engine */
     const p=e.play,PL=e.plan,f=fielders[p.fielder],T=p.hang,u2=u-ARRIVE,hr=p.res==='HR',hit=PL.hit;
+    const nt=hr||!!(p.groundRule&&GRDP);/* #718 part 2: a home run or a ground-rule double is dead at the wall: the fielder pulls up short, no catch, pickup or throw is drawn */
     const land=[p.lx,hr?6+(p.dist-114)*.15:bunt&&BCL?BUNT_GROUND_Y:(hit||p.type==='GB'?.15:1.5),p.lz];
     const rollEnd=[PL.target[0],bunt&&BCL?BUNT_GROUND_Y:.15,PL.target[1]];
     /* #43 item 5: a bunt goes down off the bat, hops low and rolls slowing to the engine's stop point at T (render/bunt_clip.js buntRoll) */
-    const RP=hit&&!hr&&RL?RL.rollPlan(land,rollEnd,PL.catchT-T,!!(DUST&&DUST.onDirt(p.lx,p.lz))):null;if(RP&&bunt)RP.hop=RP.th=0;
+    const RP=hit&&!hr&&RL?RL.rollPlan(land,rollEnd,PL.catchT-T,!!(DUST&&DUST.onDirt(p.lx,p.lz)),p.type==='GB'?0:Math.min(30,9.81*T/2)):null;if(RP&&bunt){RP.hop=RP.th=0;RP.hops=[]}/* impact speed of the fly arc ~ g*T/2 */
     const rollDur=RP?RP.dur:.8,rollBall=t=>RP?RL.rollAt(RP,land,rollEnd,t):arc(land,rollEnd,rollPk,t/.8);/* #646: the roll lasts rollDur, then he waits at rollEnd for the pickup */
     /* #645: any other grounder drops off the bat, hops with gravity (dirt or grass at the land point) and rolls to the land point at T, then into the glove by catchT (render/gb_path.js) */
     const gbHop=!bunt&&GBP&&p.type==='GB',gbP=gbHop?GBP.gbPlan(hit0,land,T,!!(DUST&&DUST.onDirt(p.lx,p.lz))):null;
     const gbAt=t=>bunt&&BCL?BCL.buntRoll(hit0,land,T,t):gbHop?GBP.gbPath(hit0,land,T,t,false,gbP):arc(hit0,land,p.peak,t/T),rollPk=bunt&&BCL?0:.3;
-    const CV=PL.CV,tagPlay=PL.tagPlay,tagA=PL.actions.find(a=>a.a==='tag'&&a.f===CV.key),tg=tagA?{t:tagA.t,out:true}:tagPlay?{t:PL.arrive+TAG_LATE_SWEEP,out:false}:null,solo=PL.solo,dp=PL.dp,PV=PL.PV,PVspot=PL.PVspot,pv=dp?fielders[PV]:null,PIVOT_XFER=PL.pxfer;
+    const CV=PL.CV,tagPlay=PL.tagPlay,tagA=PL.actions.find(a=>a.a==='tag'&&a.f===CV.key),tg=tagA?{t:tagA.t,out:true}:tagPlay?{t:PL.arrive+TAG_LATE_SWEEP,out:false}:null,solo=PL.solo,dp=PL.dp,PV=PL.PV,PVspot=PL.PVspot,pv=dp?fielders[PV]:null,PIVOT_XFER=PL.pxfer,tp=!!PL.tp,B3=PL.bag3,touch3=PL.touch3;/* #775: 5-4-3, 3B steps on third (touch3), then throws from the bag */
     const catchT=PL.catchT,D=PL.D,cx=PL.stand[0],cz=PL.stand[1];
-    const tgt=[CV.spot[0],PL.wild?.15:1.4,CV.spot[1]],tgtF=dp?[PVspot[0],1.4,PVspot[1]]:tgt,TD=PL.TD,TH={v:PL.v,xfer:PL.xfer},TD2=PL.TD2,V2=PL.V2,TT2=PL.TT2;
+    const DR0=IFD&&PL.drop?IFD.dropPlan(e):null,armT=DR0?DR0.at:catchT;/* #739: a dropped infield fly: he gets there when it comes down (dropAt), picks it up at catchT */
+    const BB=BPTH&&hit0?BPTH.ballPlan({p0:hit0,land,rollEnd,stand:PL.stand,T,catchT,type:p.type,hit,hr,grd:!!p.groundRule,dirt:!!(DUST&&DUST.onDirt(p.lx,p.lz)),flat:bunt,restY:bunt&&BCL?land[1]:.15,pre:p.type==='GB'?(bunt&&BCL?t=>BCL.buntRoll(hit0,land,T,t):null):flyPath(e,hit0,land,T),drop:DR0?t=>IFD.dropAt(DR0,t):null}):null;/* #1621: the one path of the batted ball until someone holds it */BBcur=BB;
+    const CH=BB?BPTH.chasePlan(D,armT,FIELD_REACT,RUN_ACCEL):null,chFin=CH?BPTH.chaseFinal(BB,PL.stand,armT,hit?[land[0],land[2]]:[hit0[0],hit0[2]]):0;/* #1621: his run is there at armT whatever the distance; he squares up to where the ball comes from */
+    const R3=rd3On(e),tgt=R3?[rd3M.HOME_SPOT[0],1.4,rd3M.HOME_SPOT[1]]:[CV.spot[0],PL.wild?.15:1.4,CV.spot[1]],tgtF=dp?[PVspot[0],1.4,PVspot[1]]:tgt,TD=PL.TD,TH={v:PL.v,xfer:tp?PL.t0-PL.touch3:PL.xfer},TD2=PL.TD2,V2=PL.V2,TT2=PL.TT2;
     const BAG=[BASES[1][0],BASES[1][1]],DB=Math.hypot(BAG[0]-cx,BAG[1]-cz),soloAt=PL.soloAt;
     const crowd=!!CV.key&&CV.key!==p.fielder&&Math.hypot(f.pos[0]-CV.spot[0],f.pos[1]-CV.spot[1])<BAG_CROWD_R;
     const t0=solo?Infinity:PL.t0,TT=PL.TT,rt=PL.rt,a1=dp?PL.a1:t0+TT,t1=dp?PL.t1:a1,arrive=PL.arrive;
     const rtF=crowd?Math.max(rt,arrive+COVER_BACK_AT+CROWD_CLEAR_T):rt;
-    if(u2>0){const tc=catchT-FIELD_REACT,cc=tc<=0?1:tc<RUN_ACCEL?.5*tc*tc/RUN_ACCEL:.5*RUN_ACCEL+(tc-RUN_ACCEL),vCh=clamp(D/cc,CHASE_VMIN,CHASE_VMAX);/* Chase speed: arrive exactly at the catch moment (capped at 9 m/s) */
-      const k=D<.5?1:clamp(runDist(u2-FIELD_REACT,vCh)/D,0,1),kk=hr?Math.min(k,.5):k,tx=lerp(f.pos[0],cx,kk),tz=lerp(f.pos[1],cz,kk);
-      if(CV.key){const c=fielders[CV.key],D2=Math.hypot(CV.spot[0]-c.pos[0],CV.spot[1]-c.pos[1]),kc=D2<.3?1:clamp(runDist(u2-FIELD_REACT-COVER_REACT,COVER_SPEED)/D2,0,1),D2b=Math.hypot(CV.spot[0]-c.ret[0],CV.spot[1]-c.ret[1]),bk=D2b<.3?0:clamp(runDist(u2-(arrive+COVER_BACK_AT),COVER_SPEED)/D2b,0,1);
+    const TFP=TFC&&!nt&&!solo&&!tp&&!PL.ldTp&&TH.xfer>0&&isFinite(t0)?TFC.turnPlan(CH?BPTH.chaseFace(CH,f.pos,PL.stand,PL.stand,ballAt(catchT),chFin,catchT):Math.atan2(-p.lx,-p.lz),TFC.yawTo(PL.stand,[tgtF[0],tgtF[2]]),catchT,catchT+TH.xfer):null;/* #1673 part 2: plant-turn-throw (render/throw_face.js), was a one-frame snap onto the target at the catch */
+    /* #822: line-drive triple play: the man holding the ball on the first runner's bag (the catcher of the liner when he touched it himself) throws on at LT.t0, the cover of the other bag holds it at LT.arrive */
+    const LT=PL.ldTp||null,LTAT=solo?BAG:CV.spot,LTX=LT?[LT.spot[0],1.4,LT.spot[1]]:null,LTR=LT?LT.t0-XFER_RUSH:0,RB=PL.rb||null,RBX=RB?[RB.to[0],1.4,RB.to[1]]:null,cBack=LT?Math.max(rt,arrive+COVER_BACK_AT):RB?RB.arrive+COVER_BACK_AT:arrive+COVER_BACK_AT;/* relay man returns the ball to the pitcher (plan.rb) and stays put until he has thrown */
+    if(u2>0){const tc=armT-FIELD_REACT,cc=tc<=0?1:tc<RUN_ACCEL?.5*tc*tc/RUN_ACCEL:.5*RUN_ACCEL+(tc-RUN_ACCEL),vCh=clamp(D/cc,CHASE_VMIN,CHASE_VMAX);/* Chase speed: arrive exactly at the catch moment (capped at 9 m/s) */
+      const k=CH?BPTH.chaseShare(CH,u2):D<.5?1:clamp(runDist(u2-FIELD_REACT,vCh)/D,0,1),kk=hr?Math.min(k,.5):nt?GRDP.grdPull(k):k,tx=lerp(f.pos[0],cx,kk),tz=lerp(f.pos[1],cz,kk);
+      if(CV.key){const c=fielders[CV.key],D2=Math.hypot(CV.spot[0]-c.pos[0],CV.spot[1]-c.pos[1]),kc=D2<.3?1:clamp(runDist(u2-FIELD_REACT-COVER_REACT,COVER_SPEED)/D2,0,1),D2b=Math.hypot(CV.spot[0]-c.ret[0],CV.spot[1]-c.ret[1]),bk=D2b<.3?0:clamp(runDist(u2-cBack,COVER_SPEED)/D2b,0,1);
         c.g.position.set(lerp(lerp(c.pos[0],CV.spot[0],kc),c.ret[0],bk),0,lerp(lerp(c.pos[1],CV.spot[1],kc),c.ret[1],bk));/* #42: back to his pitch spot (the rubber for a pitcher covering first); #526: the next pitch's spot */
         if(tagPlay&&CV.key==='C'){resetPose(c);c.g.position.y=0}
         const fromX=dp?PVspot[0]:cx,fromZ=dp?PVspot[1]:cz;if(bk===0&&u2>arrive-TT-(dp?TT2:0)-.2){face(c,fromX-c.g.position.x,fromZ-c.g.position.z);c.noAnim=true;
           /* Receiving a throw: glove meets the ball, then the other hand takes it */
           const reach=ease(sat01((u2-(arrive-.45))/.3)),hold=sat01((u2-arrive)/.25);
-          if(tg&&u2>=arrive)tagPose(c,u2,arrive,tg.t,CV.base,tg.out);/* A runner to tag (FC lead runner, tag-up at home or third): the tag */
+          if(LT&&u2>=LTR){face(c,LTX[0]-c.g.position.x,LTX[2]-c.g.position.z);throwPose(c,u2-LTR,XFER_RUSH,LTX)}else if(RB&&u2>=arrive+.25){face(c,RBX[0]-c.g.position.x,RBX[2]-c.g.position.z);throwPose(c,u2-arrive,RB.xfer,RBX)}else if(tg&&u2>=arrive)tagPose(c,u2,arrive,tg.t,CV.base,tg.out);/* A runner to tag (FC lead runner, tag-up at home or third): the tag */
           else gloveTo(c,lerp(.45,1,reach),u2<arrive?null:hold)}
         else face(c,p.lx-c.g.position.x,p.lz-c.g.position.z)}
+      if(LT){const c2=fielders[LT.key],E2=Math.hypot(LT.spot[0]-c2.pos[0],LT.spot[1]-c2.pos[1]),k2=E2<.3?1:clamp(runDist(u2-FIELD_REACT-COVER_REACT,COVER_SPEED)/E2,0,1),E2b=Math.hypot(LT.spot[0]-c2.ret[0],LT.spot[1]-c2.ret[1]),b2=E2b<.3?0:clamp(runDist(u2-(LT.arrive+COVER_BACK_AT),COVER_SPEED)/E2b,0,1);/* #822 */
+        c2.g.position.set(lerp(lerp(c2.pos[0],LT.spot[0],k2),c2.ret[0],b2),0,lerp(lerp(c2.pos[1],LT.spot[1],k2),c2.ret[1],b2));
+        if(b2===0&&u2>LT.arrive-LT.TT-.2){face(c2,LTAT[0]-c2.g.position.x,LTAT[1]-c2.g.position.z);c2.noAnim=true;gloveTo(c2,lerp(.45,1,ease(sat01((u2-(LT.arrive-.45))/.3))),u2<LT.arrive?null:sat01((u2-LT.arrive)/.25))}else face(c2,p.lx-c2.g.position.x,p.lz-c2.g.position.z)}
       if(dp){const D3=Math.hypot(PVspot[0]-pv.pos[0],PVspot[1]-pv.pos[1]),kp=D3<.3?1:clamp(runDist(u2-FIELD_REACT,PIVOT_SPEED)/D3,0,1),D3b=Math.hypot(PVspot[0]-pv.ret[0],PVspot[1]-pv.ret[1]),bp2=D3b<.3?0:clamp(runDist(u2-(t1+1.5),6.5)/D3b,0,1);
         pv.g.position.set(lerp(lerp(pv.pos[0],PVspot[0],kp),pv.ret[0],bp2),0,lerp(lerp(pv.pos[1],PVspot[1],kp),pv.ret[1],bp2));
-        if(bp2===0&&u2>a1-.6){pv.noAnim=true;if(u2<a1){face(pv,cx-pv.g.position.x,cz-pv.g.position.z);gloveTo(pv,ease(sat01((u2-(a1-.45))/.3)),null)}
+        if(bp2===0&&u2>a1-.6){pv.noAnim=true;if(u2<a1){face(pv,(tp?B3[0]:cx)-pv.g.position.x,(tp?B3[1]:cz)-pv.g.position.z);gloveTo(pv,ease(sat01((u2-(a1-.45))/.3)),null)}
           else{face(pv,tgt[0]-pv.g.position.x,tgt[2]-pv.g.position.z);throwPose(pv,u2-a1,PIVOT_XFER,tgt)}}else if(kp<1)face(pv,PVspot[0]-pv.g.position.x,PVspot[1]-pv.g.position.z)}
-      const [sx0,sz0]=solo&&u2>=rt?[BAG[0],BAG[1]]:[tx,tz],DR=Math.hypot(f.ret[0]-sx0,f.ret[1]-sz0),back=DR<.5?0:clamp(runDist(u2-rtF,6.5)/DR,0,1);f.g.position.set(lerp(sx0,f.ret[0],back),0,lerp(sz0,f.ret[1],back));/* Back to position: walk back from wherever he last stood; #42: a pitcher who fielded walks back to the rubber (f.ret), not to his stride spot, so the next frame does not jump ~1 m */
+      const [sx0,sz0]=solo&&u2>=rt?[BAG[0],BAG[1]]:tp&&u2>=catchT?tpStand(cx,cz,B3,catchT,touch3,u2):[tx,tz],DR=Math.hypot(f.ret[0]-sx0,f.ret[1]-sz0),back=DR<.5?0:clamp(runDist(u2-rtF,6.5)/DR,0,1);f.g.position.set(lerp(sx0,f.ret[0],back),0,lerp(sz0,f.ret[1],back));/* Back to position: walk back from wherever he last stood; #42: a pitcher who fielded walks back to the rubber (f.ret), not to his stride spot, so the next frame does not jump ~1 m */
       if(solo&&u2>catchT+.15&&back===0){const k2=DB<.3?1:clamp(runDist(u2-catchT-.15,6.5)/DB,0,1);f.g.position.set(lerp(tx,BAG[0],k2),0,lerp(tz,BAG[1],k2));if(k2<1){face(f,BAG[0]-cx,BAG[1]-cz);f.noAnim=false}}
       const fx=f.g.position.x,fz=f.g.position.z;
       if(back>0&&back<1)face(f,f.ret[0]-sx0,f.ret[1]-sz0);
-      else if(!hr&&u2>=catchT&&u2<rt)face(f,tgtF[0]-fx,tgtF[2]-fz);/* Ball caught -> turn toward the throw target */
+      else if(tp&&u2>=catchT&&u2<touch3-.1)face(f,B3[0]-fx,B3[1]-fz);else if(TFP&&back===0&&u2>=TFP.start&&u2<rt)f.g.rotation.y=TFC.turnYaw(TFP,u2);else if(!nt&&u2>=catchT&&u2<rt)face(f,tgtF[0]-fx,tgtF[2]-fz);/* Ball caught -> turn toward the throw target */
       else if(crowd&&u2<rtF)face(f,CV.spot[0]-fx,CV.spot[1]-fz);/* Waiting off the bag: watch the coverer */
-      else{const fc=chaseM&&chaseM.foulChaseFace(e,u2,catchT,f.pos);if(fc)face(f,fc[0],fc[1]);else face(f,-p.lx,-p.lz)}/* #620 part 3: corner fielders drift / run on a foul fly instead of backpedalling */
+      else{const fc=chaseM&&chaseM.foulChaseFace(e,u2,catchT,f.pos);if(fc)face(f,fc[0],fc[1]);else if(CH&&!nt&&back===0&&u2<catchT)f.g.rotation.y=BPTH.chaseFace(CH,f.pos,PL.stand,[fx,fz],ballAt(u2),chFin,u2);/* #1621: watches the ball, turns into a long run, squares up for the pickup (was: faced the plate all the way) */else if(p.fielder==='P'&&back>=1)face(f,-f.ret[0],-f.ret[1]);/* #687: a pitcher back on the rubber stands as the next frame poses him (facing the plate), not away from where the ball landed */else face(f,-p.lx,-p.lz)}/* #620 part 3: corner fielders drift / run on a foul fly instead of backpedalling */
       /* Catch motion: glove reaches toward the ball in the last .35 s; after the catch both hands come to the chest for the transfer; then arm up and throw */
-      if(!hr&&back===0&&u2>catchT-.35&&(u2<rt||!crowd)){f.noAnim=true;const low=p.type==='GB'||hit;
+      if(!nt&&back===0&&u2>armT-.35&&(u2<rt||!crowd)){f.noAnim=true;const low=p.type==='GB'||hit;
         if(u2<catchT+.12){const bpos=ballAt(u2+.04);reachGlove(f,bpos||[fx,low?.25:1.6,fz])}
-        else if(solo){if(u2>=soloAt-.05){f.noAnim=true;gloveTo(f,1,null)}}/* Glove raised holding the ball while touching the base */
-        else throwPose(f,u2-catchT,TH.xfer,tgtF)}}
-    if(u2>0&&u2<T)bp=p.type==='GB'?gbAt(u2):flyPath(e,hit0,land,T)(u2);
+        else if(solo){if(LT&&u2>=LTR){face(f,LTX[0]-fx,LTX[2]-fz);throwPose(f,u2-LTR,XFER_RUSH,LTX)}else if(u2>=soloAt-.05){f.noAnim=true;gloveTo(f,1,null)}}/* Glove raised holding the ball while touching the base */
+        else if(tp&&u2<touch3){f.noAnim=u2>=touch3-.15;gloveTo(f,1,null)}/* #775: runs to third with the ball in the glove */
+        else throwPose(f,tp?u2-touch3:u2-catchT,TH.xfer,tgtF)}}
+    const BK=FREACT&&FREACT.backupKey&&!solo&&CV.key&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)?FREACT.backupKey(CV.base):null;/* #1621 part 7: the outfielder behind the base thrown to backs the throw up (display only, added on top of the walk to the next spot) */
+    if(BK&&!busyK(BK)&&fielders[BK].pos&&!fielders[BK].armsHeld){const g=fielders[BK],o=FREACT.backupAt(FREACT.backupPlan(g.pos,PL.stand,CV.spot,FIELD_REACT,a1,e.d-ARRIVE,FREACT.BACKUP_BEHIND[CV.base]),u2);
+      if(o){g.g.position.x+=o.dx;g.g.position.z+=o.dz;if(Math.hypot(o.dx,o.dz)>.05)face(g,o.face[0],o.face[1])}}
+    function busyK(k){return [p.fielder,CV.key,PV,LT&&LT.key].includes(k)}
+    if(FREACT&&u2>0&&u2<catchT&&!hr&&!nt&&!p.foul&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)){/* #1621 part 2: bystanders (not the fielder, the cover, the pivot man, the second cover): one rule table, display only, back on the spot at catchT */
+      const busy=[p.fielder,CV.key,PV,LT&&LT.key];
+      for(const k of FIELDER_KEYS){if(busy.includes(k)||k===BK)continue;const g=fielders[k],o=g.pos&&!g.armsHeld?FREACT.reactAt(k,g.pos,[p.lx,p.lz],u2,FIELD_REACT,catchT):null;
+        if(o){g.g.position.set(g.pos[0]+o.dx,0,g.pos[1]+o.dz);if(Math.hypot(o.dx,o.dz)>.05)face(g,o.face[0],o.face[1])}}}
+    if(BB&&u2>0&&u2<BB.until)bp=BPTH.ballAt(BB,u2);/* #1621: the same function the glove and the fielder read */
+    else if(u2>0&&u2<T)bp=p.type==='GB'?gbAt(u2):flyPath(e,hit0,land,T)(u2);
+    else if(DR0&&u2>=DR0.at&&u2<DR0.pick)bp=IFD.dropAt(DR0,u2);/* #739: off the glove, onto the grass, lying there until the pick-up */
+    else if(u2>=T&&!hr&&p.groundRule&&GRDP)bp=GRDP.grdAt(GRDP.grdPlan(land),u2-T);/* #718: one bounce on the warning track and over the wall; the ball is dead, nobody picks it up */
     else if(u2>=T&&!hr){
       if(hit&&u2<T+rollDur)bp=rollBall(u2-T);
       else{const fx=f.g.position.x,fz=f.g.position.z,c=CV.key&&fielders[CV.key];
         if(u2<catchT)bp=hit?[rollEnd[0],rollEnd[1],rollEnd[2]]:gbHop?GBP.gbGlove(land,PL.stand,T,catchT,u2):[p.lx,bunt&&BCL?land[1]:.15,p.lz];
-        else if(solo&&u2>=catchT){if(u2<rt+.3){const q=f.handWorld(0);bp=[q.x,q.y,q.z]}}
-        else if(u2>=catchT&&u2<t0){const q=f.handWorld(u2-catchT<TH.xfer*.45?0:1);bp=[q.x,q.y,q.z]}/* In the glove first, in the throwing hand after the transfer */
-        else if(u2>=t0&&u2<a1){const rel=throwRelease(e,f,[cx,cz],TH.xfer,tgtF);bp=arc(rel,tgtF,Math.min(3,TD*THROW_ARC*(32/TH.v)),(u2-t0)/TT)}
-        else if(dp&&u2<t1){const q=pv.handWorld(u2-a1<PIVOT_XFER*.45?0:1);bp=[q.x,q.y,q.z]}
-        else if(dp&&u2<arrive){const rel=throwRelease({t:e.t+.5},pv,PVspot,PIVOT_XFER,tgt);bp=arc(rel,tgt,Math.min(3,TD2*THROW_ARC*(32/V2)),(u2-t1)/TT2)}
-        else if(u2<arrive+3.2){if(c){const q=c.handWorld(tg||u2-arrive<.25?0:1);bp=[q.x,q.y,q.z]}else bp=tgt}}}
+        else if(LT&&u2>=LT.t0){if(u2<LT.arrive)bp=thrownAt(throwRelease({t:e.t+.75},solo?f:c,LTAT,XFER_RUSH,LTX),LTX,LT.TT,LT.t0,u2);else if(u2<LT.arrive+3.2)bp=heldAt(0,LT.arrive,LT.arrive+3.2,t=>fielders[LT.key].handWorld(t-LT.arrive<.25?0:1),u2)}/* #822: the second throw, then held on the other bag */
+        else if(solo&&u2>=catchT){if(u2<rt+.3)bp=heldAt(1,catchT,rt+.3,t=>f.handWorld(0),u2)}
+        else if(u2>=catchT&&u2<t0)bp=heldAt(2,catchT,t0,t=>f.handWorld((tp?t-touch3:t-catchT)<TH.xfer*.45?0:1),u2)/* In the glove first, in the throwing hand after the transfer */
+        else if(u2>=t0&&u2<a1){const rel=throwRelease(e,f,tp?B3:[cx,cz],TH.xfer,tgtF);bp=thrownAt(rel,tgtF,TT,t0,u2)}
+        else if(dp&&u2<t1)bp=heldAt(3,a1,t1,t=>pv.handWorld(t-a1<PIVOT_XFER*.45?0:1),u2)
+        else if(dp&&u2<arrive){const rel=throwRelease({t:e.t+.5},pv,PVspot,PIVOT_XFER,tgt);bp=thrownAt(rel,tgt,TT2,t1,u2)}
+        else if(RB&&u2>=RB.t0&&u2<RB.arrive){const rel=throwRelease({t:e.t+.5},c,RB.from,RB.xfer,RBX);bp=thrownAt(rel,RBX,RB.TT,RB.t0,u2)}/* cutoff man -> pitcher */
+        else if(RB&&u2>=RB.arrive&&u2<RB.arrive+3.2)bp=heldAt(4,RB.arrive,RB.arrive+3.2,t=>fielders.P.handWorld(t-RB.arrive<.25?0:1),u2)
+        else if(u2<arrive+3.2){if(c)bp=heldAt(5,dp?arrive:a1,arrive+3.2,t=>c.handWorld(tg||t-arrive<.25?0:1),u2);else bp=tgt}}}
+    if(u2>0&&rd2On(e))bp=rd2Field(e,u2,bp);/* #890 */
+    if(u2>0&&R3)bp=rd3Field(e,u2,bp);/* #868 */
     if(hr&&u2>0&&u2<T+.2&&!bp)bp=null;
-    function ballAt(t){if(t<=0)return null;if(t<T)return p.type==='GB'?gbAt(t):flyPath(e,hit0,land,T)(t);if(hit)return t<T+rollDur?rollBall(t-T):rollEnd;if(gbHop&&t<=catchT)return GBP.gbGlove(land,PL.stand,T,catchT,t);return null}
+    if(ITRY&&BB&&u2>0&&!hr&&!nt&&!PL.drop&&!R3&&!rd2On(e)&&!(obsLM&&p.obstruction)){/* #1671: display only (rules 10, 12): never the fielder, the cover, the pivot man or the second cover; he stays TRY_SHORT_M off the path */
+      if(itryC.e!==e){const busy=[p.fielder,CV.key,PV,LT&&LT.key],P={};for(const k of ITRY.TRY_KEYS)if(!busy.includes(k)&&fielders[k].pos)P[k]=ITRY.tryPlan(fielders[k].pos,fielders[k].pos,ballAt,BB.until,PL.stand);itryC={e,P}}
+      for(const k of ITRY.TRY_KEYS){const Q=itryC.P[k],g=fielders[k];if(!Q||g.armsHeld||u2>=Q.done)continue;const o=ITRY.tryAt(Q,u2);
+        g.g.position.x+=o.x-Q.spot[0];g.g.position.z+=o.z-Q.spot[1];/* on top of retDrift's walk to the next pitch's spot */
+        if(o.look){const w=u2<BB.until&&bp?bp:[f.g.position.x,0,f.g.position.z],dx=w[0]-g.g.position.x,dz=w[2]-g.g.position.z;if(Math.hypot(dx,dz)>.6)g.g.rotation.y+=wrapA(Math.atan2(dx,dz)-g.g.rotation.y)*(1-o.home)*ease(sat01((u2-ITRY.TRY_REACT)/ITRY.TRY_TURN_T))}
+        if(o.dive>0){g.g.rotation.y+=wrapA(Math.atan2(Q.ux,Q.uz)-g.g.rotation.y)*o.dive;divePose(g,o.dive)}/* #1671 part 3: lays out toward the path */
+        else if(u2>Q.tN-ITRY.TRY_GLOVE_T&&u2<Q.tN+ITRY.TRY_HOLD_T){g.noAnim=true;reachGlove(g,u2<Q.tN&&ballAt(u2+.04)||Q.q)}}
+      if(u2<BB.until&&ITRY.watchAt){const bq=ballAt(u2);if(bq)for(const k of [CV.key,PV,LT&&LT.key]){const g=k&&k!==p.fielder&&fielders[k];if(!g||g.armsHeld||g.noAnim)continue;/* #1671 part 2: the run stays the engine's; he turns to the ball and puts the glove out */
+        const w=ITRY.watchAt(Math.hypot(bq[0]-g.g.position.x,bq[2]-g.g.position.z),bq[1],true);if(w.look>0){const a=Math.atan2(bq[0]-g.g.position.x,bq[2]-g.g.position.z);g.g.rotation.y+=wrapA(a-g.g.rotation.y)*.6*w.look}
+        if(w.reach>.5){g.noAnim=true;reachGlove(g,bq)}}}}
+    function ballAt(t){if(BB)return BPTH.ballAt(BB,t);if(t<=0)return null;if(t<T)return p.type==='GB'?gbAt(t):flyPath(e,hit0,land,T)(t);if(DR0){const q=IFD.dropAt(DR0,t);if(q)return q}if(hit)return t<T+rollDur?rollBall(t-T):rollEnd;if(gbHop&&t<=catchT)return GBP.gbGlove(land,PL.stand,T,catchT,t);return null}
   }
+  if(!bp&&pbOn&&pbM&&!OFF.has('pbback')&&u>=BALL_BACK_AT+BALL_BACK_DUR&&pbM.pbAt(u,BALL_BACK_AT+BALL_BACK_DUR,pbS).holdsBall){const g=fielders.P.handWorld(0);bp=[g.x,g.y,g.z]}/* #642: the ball stays in his glove through the look, the turn and the walk */
   if(bp){ball.visible=true;ball.position.set(bp[0],bp[1],bp[2]);ballSh.position.set(bp[0],.03,bp[2]);const dB=ball.position.distanceTo(camera.getWorldPosition(_cw)),pxR=BALL_R*(innerHeight/2)/(dB*Math.tan(camera.fov*Math.PI/360)),bs=clamp(BALL_MIN_PX/pxR,1,BALL_MAX);ball.scale.setScalar(bs);ballSh.scale.setScalar(.35*bs)}
   ballSh.visible=ball.visible;
+  if(obsLM&&e.r==='inplay'&&e.play&&e.play.obstruction){const k=obsLM.obsStand(e,u,OBS_T),f1=fielders['1B'];/* #841 part 2: no ball, not fielding: he steps off his spot onto the home-first line just short of the bag and faces the batter coming up it */
+    if(k>0&&f1&&!f1.armsHeld){const [lx,lz]=pathPos(0,1,27.43-obsLM.OBS_LANE_BEFORE);f1.g.position.set(lerp(f1.ret[0],lx,k),0,lerp(f1.ret[1],lz,k));if(k>=1)face(f1,-lx,-lz)}}
+  poseFieldStance(e,u);
   /* sound cues */
   const cue=(name,at,fn)=>{const key=e.t+name;if(u>=at&&u<at+.6&&!cues.has(key)){cues.add(key);fn()}};
   if(contact)cue('crack',ARRIVE,()=>crack(bunt?BUNT_CRACK:e.r==='inplay'?1:.5));
   else if(e.r!=='hbp'&&!e.bk&&!e.po&&(!e.wp||e.pb))cue('pop',ARRIVE+.05,pop);/* a passed ball still hits the mitt */
-  if(e.big)cue('roar',e.showAt,()=>roar(e.big));
+  if(e.big)cue('roar',e.showAt,()=>roar(e.big,e));
   return s;
 }
 
@@ -1812,7 +2391,7 @@ function setDots(el,n){el.querySelectorAll('i').forEach((d,i)=>d.classList.toggl
 const dotRows=document.querySelectorAll('.sit .dots');
 const {bugPlace,applyLayout,editing:isEditing}=window.UILAYOUT({$,clamp,note});/* #4: ui/layout.js */
 
-let bugKey='';
+let bugKey='',bugPrev=null;/* #1571: bugPrev = last drawn {sc,inn,half}; null after a seek (nothing animates) */
 function hudBug(e,u,s,c){const P=e.k==='P'&&e.r!=='ibb'&&e.r!=='bk'&&!e.po,np=P?(u>=ARRIVE?e.pc:e.pc-1):'',sh=P&&u>=RELEASE+.05&&u<ARRIVE+4,k=[s.sc,s.inn,s.half,s.outs,s.b.map(Boolean),c,P?e.t:'',np,sh,e.k==='END'].join('|');if(k===bugKey)return;bugKey=k;
   const dot=(n,t,cl)=>{let h='';for(let i=0;i<t;i++)h+=`<span style="color:${i<n?cl:'rgba(255,255,255,.28)'}">●</span>`;return h};
   let bp='',bb='';
@@ -1820,10 +2399,12 @@ function hudBug(e,u,s,c){const P=e.k==='P'&&e.r!=='ibb'&&e.r!=='bk'&&!e.po,np=P?
     bp=`<b>P</b> ${Pp.name}`+(sh?`<span class="sp">${e.kmh} km/h ${e.pt}</span>`:'')+`<span class="st">NP ${np}</span>`;
     bb=`<b>${B.num}</b> ${B.name}${B.hand==='L'?'<small>（左打）</small>':''}<span class="av"><i>AVG</i> ${B.avg.toFixed(3).replace(/^0/,'')}</span><span class="st">今日 ${e.line.replace(' 打數 ','打 ').replace(' 安打','安').replace('，',' ')}</span>`}
   const on=i=>s.b[i]&&e.k!=='BRK'?'#ffd24d':'rgba(255,255,255,.18)',dia=`<svg class="dia" viewBox="0 0 66 46"><g stroke="rgba(255,255,255,.7)" stroke-width="1.2"><rect x="26" y="4" width="14" height="14" transform="rotate(45 33 11)" fill="${on(1)}"/><rect x="43" y="21" width="14" height="14" transform="rotate(45 50 28)" fill="${on(0)}"/><rect x="9" y="21" width="14" height="14" transform="rotate(45 16 28)" fill="${on(2)}"/></g></svg>`;
-  for(let t=0;t<2;t++)$('bt'+t).style.background=`linear-gradient(180deg,${TEAMS[t].css},${TEAMS[t].css}aa)`,$('bt'+t).innerHTML=`${logoOf(t)?`<span class="lg">${logoOf(t)}</span>`:''}<span class="tn">${TEAMS[t].short}</span><span class="sc">${s.sc[t]}</span>`;
+  for(let t=0;t<2;t++)$('bt'+t).style.background=`linear-gradient(180deg,${tm(t).css},${tm(t).css}aa)`,$('bt'+t).innerHTML=`${logoOf(tmi(t))?`<span class="lg">${logoOf(tmi(t))}</span>`:''}<span class="tn">${tm(t).short}</span><span class="sc">${s.sc[t]}</span>`;
   $('bin').textContent=e.k==='END'?'終':`${s.half?'▼':'▲'}${s.inn}`;$('bs').innerHTML=dia;
   $('bso').innerHTML=`<div><b>B</b>${dot(c[0],3,'#4cd964')}</div><div><b>S</b>${dot(c[1],2,'#ffd24d')}</div><div><b>O</b>${dot(Math.min(s.outs,2)+(s.outs>=3?1:0),2,'#ff5a5a')}</div>`;
-  if(P){const bc=TEAMS[e.bat[0]].css,pc=TEAMS[e.pit[0]].css;$('bb').style.borderLeft=`6px solid ${bc}`;$('bb').style.background=`linear-gradient(90deg,${bc}40,transparent 65%)`;$('bp').style.borderLeft=`6px solid ${pc}`;$('bp').style.background=`linear-gradient(90deg,${pc}40,transparent 65%)`}
+  {const BA=window.BUGANIM,cur={sc:s.sc.slice(),inn:s.inn,half:s.half},pl=BA?BA.plan(bugPrev,cur,matchMedia('(prefers-reduced-motion:reduce)').matches):null;bugPrev=cur;/* #1571 */
+   if(pl){pl.roll.forEach((r,i)=>{if(r)$('bt'+i).querySelector('.sc').classList.add('roll')});if(pl.wipe){const b=$('bug');b.classList.remove('wipe');void b.offsetWidth;b.classList.add('wipe');setTimeout(()=>b.classList.remove('wipe'),BA.WIPE_MS+50)}}}
+  if(P){const bc=tm(e.bat[0]).css,pc=tm(e.pit[0]).css;$('bb').style.borderLeft=`6px solid ${bc}`;$('bb').style.background=`linear-gradient(90deg,${bc}40,transparent 65%)`;$('bp').style.borderLeft=`6px solid ${pc}`;$('bp').style.background=`linear-gradient(90deg,${pc}40,transparent 65%)`}
   $('bp').innerHTML=bp;$('bb').innerHTML=bb;$('bp').style.display=bp?'':'none';$('bb').style.display=bb?'':'none';bugPlace()}
 function hud(e,u,s){
   const T=e.t+u;
@@ -1832,7 +2413,7 @@ function hud(e,u,s){
   const key=[JSON.stringify(s.ls),s.H,s.E,s.inn,s.half,s.outs,s.b.map(Boolean),c].join('|');
   if(key!==hudKey){hudKey=key;
     const n=Math.max(9,s.ls[0].length,s.ls[1].length);let h='<tr><th></th>';for(let i=1;i<=n;i++)h+=`<th class="num">${i}</th>`;h+='<th class="num rhe">R</th><th class="num">H</th><th class="num">E</th></tr>';
-    for(let t=0;t<2;t++){h+=`<tr><td><i class="chip" style="background:${TEAMS[t].css}"></i>${TEAMS[t].short}</td>`;for(let i=0;i<n;i++){const v=s.ls[t][i];h+=`<td class="num">${v===undefined?'':v}</td>`}h+=`<td class="num rhe R">${s.sc[t]}</td><td class="num">${s.H[t]}</td><td class="num">${s.E[t]}</td></tr>`}
+    for(let t=0;t<2;t++){h+=`<tr><td><i class="chip" style="background:${tm(t).css}"></i>${tm(t).short}</td>`;for(let i=0;i<n;i++){const v=s.ls[t][i];h+=`<td class="num">${v===undefined?'':v}</td>`}h+=`<td class="num rhe R">${s.sc[t]}</td><td class="num">${s.H[t]}</td><td class="num">${s.E[t]}</td></tr>`}
     $('ls').innerHTML=h;$('inn').textContent=e.k==='END'?'比賽結束':inningLabel(s);
     setDots(dotRows[0],c[0]);setDots(dotRows[1],c[1]);setDots(dotRows[2],Math.min(s.outs,2)+(s.outs>=3?1:0));
     document.querySelectorAll('.bases i').forEach((d,i)=>d.classList.toggle('on',!!s.b[[1,0,2][i]]&&e.k!=='BRK'))}
@@ -1866,8 +2447,8 @@ function drum(t,f,v){const o=ac.createOscillator(),g=ac.createGain();o.frequency
 function clap(t,v){const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noiseBuf;f.type='highpass';f.frequency.value=1500;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);s.connect(f).connect(g).connect(ac.destination);s.start(t,Math.random()*2,.15)}
 function crack(v){if(!on())return;const t=ac.currentTime,s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noiseBuf;f.type='bandpass';f.frequency.value=2400;f.Q.value=.8;g.gain.setValueAtTime(1.6*v,t);g.gain.exponentialRampToValueAtTime(.001,t+.09);s.connect(f).connect(g).connect(ac.destination);s.start(t,1,.1)}
 function pop(){if(!on())return;drum(ac.currentTime,420,.22)}
-let excite=0,drumOn=false;
-function roar(level){excite=level>1?1:.6;if(!on())return;const t=ac.currentTime;cGain.gain.cancelScheduledValues(t);cGain.gain.setTargetAtTime((level>1?1.1:.6)*talkDuck,t,.08);cFilt.frequency.setTargetAtTime(2600,t,.1)}
+let excite=0,drumOn=false,exciteSide=[0,0];/* #1674 part 5: the same excitement per side (render/crowd_react.js): the favoured side's fans stand, the other side stays seated */
+function roar(level,ev){excite=level>1?1:.6;if(reactM)exciteSide=reactM.reactTargets(ev);if(!on())return;const t=ac.currentTime;cGain.gain.cancelScheduledValues(t);cGain.gain.setTargetAtTime((level>1?1.1:.6)*talkDuck,t,.08);cFilt.frequency.setTargetAtTime(2600,t,.1)}
 function updateAudio(playing){if(!on())return;const t=ac.currentTime;
   cGain.gain.setTargetAtTime((.1+excite*.5)*talkDuck,t,.5);cFilt.frequency.setTargetAtTime(650+excite*1600,t,.5);
   if(!playing){nextBeat=t+.1;return}
@@ -1883,19 +2464,21 @@ const VOICE=window.COMMENTARY.createVoice({onTalk:talk=>{talkDuck=talk?window.CO
 let sayOn=false,booth=null,boothFor=null,hello=null;
 function say(who,text,urgent){if(sayOn)VOICE.say(WHO[who]||who,text,{urgent:!!urgent})}
 /* #133: one fetch per script, shared by the booth, the compact clock and the highlights, and started behind the entry card (createBooth copies the lines, so sharing the parsed script is safe) */
-const scriptP=new Map(),loadScript=seed=>{if(window.FARM||window.LEDGER_GAME)return Promise.reject(new Error('replayed record: no commentary script (silent, feed only, #600 #592)'));if(!scriptP.has(seed))scriptP.set(seed,window.COMMENTARY.loadScript(seed).catch(err=>{scriptP.delete(seed);throw err}));return scriptP.get(seed)};
+const scriptP=new Map(),loadScript=seed=>{if(window.FARM||window.LEDGER_GAME||window.FRIENDLY||window.TRIAL_GAME)return Promise.reject(new Error('replayed record: no commentary script (silent, feed only, #600 #592 #751 #743)'));if(!scriptP.has(seed))scriptP.set(seed,window.COMMENTARY.loadScript(seed).catch(err=>{scriptP.delete(seed);throw err}));return scriptP.get(seed)};
+if(!window.READY)window.READY=new Promise(ok=>{window.READY_OK=ok});/* #1114: normally made by BOOTWAIT.ready in play.html; here when absent */
 if(window.FARM_NOTE)window.READY.then(()=>note(window.FARM_NOTE));
 if(window.OPENING)loadScript(window.OPENING.seed).catch(()=>{});/* fetched while the park compiles, not after the click */
-function makeBooth(script){const g=game;return window.COMMENTARY.createBooth({stream:g.stream,seed:g.seed,bank:window.COMMENTARY_BANK,script,teams:g.teams.map(i=>TEAMS[i]),describe:x=>g.ev[x.f].desc})}
+function makeBooth(script,manifest){const g=game;return window.COMMENTARY.createBooth({stream:g.stream,seed:g.seed,bank:window.COMMENTARY_BANK,script,manifest,teams:g.teams.map(i=>TEAMS[i]),describe:x=>g.ev[x.f].desc})}
 function showAiTag(){const v=!(sayOn&&booth&&booth.recorded);if(aiTag.hidden!==v)aiTag.hidden=v}
 /* lines: [[who,text],...] said by the browser voice only if this game turns out to have no recorded voice */
 function sayHello(lines){if(boothFor===game&&booth){if(!booth.recorded)for(const [w,t] of lines)say(w,t)}else hello=lines}
 function setBooth(b,T0){booth=b;VOICE.setRecorded(b.recorded);b.due(T0-BOOTH_PRIME);showAiTag();
   const h=hello;hello=null;if(h&&!b.recorded)for(const [w,t] of h)say(w,t)}
 function commentary(T){if(!sayOn||!window.COMMENTARY_BANK)return;
-  if(boothFor!==game){const g=boothFor=game;booth=null;VOICE.setRecorded(false);loadScript(g.seed).then(sc=>{if(boothFor===g)setBooth(makeBooth(sc),T)},()=>{})}
+  if(boothFor!==game){const g=boothFor=game;booth=null;VOICE.setRecorded(false);Promise.all([loadScript(g.seed),window.COMMENTARY.loadBankManifest()]).then(([sc,mf])=>{if(boothFor===g)setBooth(makeBooth(sc,mf),T)},()=>{})}
   if(!booth)return;showAiTag();
-  for(const l of booth.due(T,{fast:mode!=='live'&&speed>1}))if(seekGame!==game||l.at>=seekFloor)VOICE.say(l.speaker,l.text,{urgent:l.priority>=2&&l.speaker==='pbp',audio:l.audio,cast:l.cast,aside:l.aside})}
+  const due=booth.due(T,{fast:mode!=='live'&&speed>1});if(booth.recorded&&(due.length||!booth.fetched)){booth.fetched=true;VOICE.prefetch(window.COMMENTARY.prefetchFiles(booth.lines,T))}/* #605 part 4: bank clips of the next lines load ahead, never the whole bank */
+  for(const l of due)if(seekGame!==game||l.at>=seekFloor)VOICE.say(l.speaker,l.text,{urgent:l.priority>=2&&l.speaker==='pbp',audio:l.audio,clipFiles:l.clipFiles,cast:l.cast,aside:l.aside})}
 const sayBtn=$('say');
 /* "AI 語音" licence note (#26): shown while recorded voice can play. Styled here; a ui/ stylesheet rule for .ai-voice overrides it. */
 const aiTag=document.createElement('span');aiTag.className='ai-voice';aiTag.textContent='AI 語音';aiTag.hidden=true;
@@ -1922,9 +2505,23 @@ const tightW=(e,u)=>!e||e.k!=='P'||e.r==='ibb'||e.r==='bk'||e.po||!e.c0||e.c0[0]
 /* #209 item 1 (render/platecam.js): the play at the plate, auto seat only. A high home camera behind the net on a narrow lens while a runner is tagged
    or tags up at home; weight = pure function of (event, time), camera only. Loaded by dynamic import: until it is in, the weight is 0. */
 let leadM=null;import(new URL('lead.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{leadM=M}).catch(err=>console.warn('runner lead stance off',err));/* #268 */
+/* #1457 part 1 (render/pitchframe.js): on an upright phone the auto seat is a low shot behind the umpire, plate group in the lower frame, pitcher above.
+   Part 4: landscape keeps the telecast seat on a tighter lens (`?off=widecam` = old lens). Camera only. Until the module is in (or with `?off=portraitcam`) the old seat is used. */
+let pfM=null;import(new URL('pitchframe.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{pfM=M}).catch(err=>console.warn('portrait pitch shot off',err));
 let platecamM=null;import(new URL('platecam.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{platecamM=M}).catch(err=>console.warn('plate camera off',err));
 /* #211: tight key-shadow frustum on the batter while the tight shot is on, max only (render/keyfit.js, pure). Light direction is unchanged. */
-let keyfitM=null,keyTight=false;import(new URL('keyfit.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{keyfitM=M}).catch(err=>console.warn('key fit off',err));
+/* #1457 part 6 (item c): on the pitch shot (keyMode 'pitch') the fill, hemisphere and far-side tower spots drop by render/pitchlight.js's factor
+   so a body at the plate shows a lit and a shaded side (about 4 : 1), and the key shadow gets darker; the key and key-side towers stay whole.
+   Other shots and `?off=pitchlight` keep the park sky as it is. Visual only (rules 10, 12). */
+var plM=null;/* var: applySky runs before this line on load; plM stays null until the import lands */import(new URL('pitchlight.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{plM=M;pitchLightSet()}).catch(err=>console.warn('pitch light off',err));
+/* Part 7: on a tower-lit sky (night, dusk) the pitch-shot key moves to the key-side light tower (m.keyOff, same distance), `?off=nightkey` keeps the
+   park key direction; leaving the pitch shot or a day sky puts the key back on keyfit's KEY_OFFSET. */
+function pitchLightSet(){const S=skyCur;if(!plM||!S)return;const T=towerSpots.map(sp=>({pos:sp.position.toArray(),aim:sp.target.position.toArray()}));
+  const m=plM&&keyMode==='pitch'&&!OFF.has('pitchlight')?plM.pitchLight(S,T,OFF.has('nightkey')||!keyfitM?null:key.target.position.toArray()):null,plFar=m?m.farTowers:null;
+  fill.intensity=S.fill*Math.PI*(m?m.fill:1);hemi.intensity=S.hemi*Math.PI*(m?m.hemi:1);towerSpots.forEach((sp,i)=>{sp.intensity=S.tower*Math.PI*(m&&plFar[i]?m.far:1)});key.shadow.intensity=m?m.shadow:KEY_SHADOW_I;
+  if(keyMode==='pitch'&&keyfitM){const o=m&&m.keyOff||keyfitM.KEY_OFFSET;key.position.copy(key.target.position).add(_plK.set(...o))}}
+const _plK=new THREE.Vector3();
+let keyfitM=null,keyMode='';import(new URL('keyfit.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{keyfitM=M}).catch(err=>console.warn('key fit off',err));
 /* #211 item 4: depth of field on the tight batter shot and the plate camera, max only (render/dof.js, pure). Focus = distance to the batter / the plate aim. */
 let dofM=null;import(new URL('dof.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{dofM=M}).catch(err=>console.warn('dof off',err));
 function dofFrame(tw,pw){if(!dofM||!dofU.scale)return;let d=0;if(gfxMax){const t=pw>=dofM.DOF_MIN_W&&platecamM?_dofT.set(...platecamM.PLATE_AIM):tw>0?batter.g.position:null;if(t)d=rig.position.distanceTo(t)}
@@ -1936,12 +2533,14 @@ function mbFrame(tw,pw,dt){if(!mbM||!mbU.scale)return;const p=mbM.mbParams(gfxMa
 /* #209 item 3: video finish on max (render/finish.js, pure). The grain frame is a function of the game time, so a seek shows the grain of playing there. */
 let finM=null;import(new URL('finish.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{finM=M;if(finU.knee){finU.knee.value=M.ROLL_KNEE;finU.max.value=M.ROLL_MAX;finU.amt.value=M.GRAIN_AMT;finU.lift.value=M.SOFT_LIFT}}).catch(err=>console.warn('finish off',err));
 function finFrame(){if(finM&&finU.f)finU.f.value=finM.grainFrame(curT())}
-function fitKey(on){if(!keyfitM)return;on=on&&gfxMax;if(!on&&!keyTight)return;const f=keyfitM.keyFit(on?batter.g.position:null),c=key.shadow.camera;keyTight=on;key.target.position.set(...f.target);key.position.set(...f.position);Object.assign(c,{left:-f.half,right:f.half,top:f.half,bottom:-f.half});c.updateProjectionMatrix();key.target.updateMatrixWorld()}
+/* #1457 part 5: mode 'tight' (max tight batter shot), 'pitch' (the portrait / landscape pitch shot, any tier with the key shadow; `?off=pitchkey`
+   keeps the park box) or '' (the whole park). The box only moves when the mode changes, except 'tight', which follows the batter. */
+function fitKey(mode){if(!keyfitM)return;if(mode===keyMode&&mode!=='tight')return;const f=mode==='tight'?keyfitM.keyFit(batter.g.position):mode==='pitch'&&keyfitM.keyFitPitch?keyfitM.keyFitPitch():keyfitM.keyFit(null),c=key.shadow.camera;keyMode=mode;key.target.position.set(...f.target);key.position.set(...f.position);pitchLightSet();Object.assign(c,{left:-f.half,right:f.half,top:f.half,bottom:-f.half});c.updateProjectionMatrix();key.target.updateMatrixWorld()}
 function directorShot(){const e=curEvent,u=curU;let id=5;
   if(e&&e.k==='P'){if(u<ARRIVE+.35)id=3;else if(e.r==='inplay'&&u<ARRIVE+e.play.hang+.6)id=4;else id=5}
-  if(id!==shotNow){shotNow=id;FOLLOW_T.set(0,1.3,-9);camera.fov=fitFov(SEATS[id].follow?30:SEATS[id].fov);camera.updateProjectionMatrix()}
+  if(id!==shotNow){shotNow=id;FOLLOW_T.set(0,1.3,-9);camera.fov=fitFov(SEATS[id].follow?30:(pfM&&!OFF.has('portraitcam')?pfM.pitchSeat(SEATS[id],camera.aspect,!OFF.has('widecam')):SEATS[id]).fov);camera.updateProjectionMatrix()}
   return SEATS[id]}
-function placeCamera(dt){const s=SEATS[seat].director?directorShot():SEATS[seat];
+function placeCamera(dt){const s0=SEATS[seat].director?directorShot():SEATS[seat],s=pfM&&!OFF.has('portraitcam')?pfM.pitchSeat(s0,camera.aspect,!OFF.has('widecam')):s0;
   if(renderer.xr&&renderer.xr.isPresenting){const v=s.cam?SEATS[0]:s;rig.position.set(v.x,v.y,v.z);rig.rotation.set(0,look(v.x,0,v.z,v.tx,0,v.tz)[0],0);return}
   rig.rotation.set(0,0,0);camera.position.set(0,0,0);
   const hit=!!(s.auto&&curEvent&&curEvent.k==='P'&&(curEvent.r==='inplay'||curEvent.r==='foul')&&curU>=ARRIVE&&ball.visible);
@@ -1953,14 +2552,14 @@ function placeCamera(dt){const s=SEATS[seat].director?directorShot():SEATS[seat]
   if(s.auto&&autoSeat!==seat)FOLLOW_T.set(s.tx,s.ty,s.tz);autoSeat=s.auto?seat:-1;
   if(s.follow||s.auto){const want=s.follow?(ball.visible?ball.position:_fw.set(0,1.3,-9)):(trk?_fw.set(HITCAM.mid[0],HITCAM.mid[1],HITCAM.mid[2]).lerp(ball.position,.35):_fw.set(s.tx,s.ty,s.tz)),k=Math.min(1,dt*(ball.visible&&(s.follow||trk)?7:s.auto?4:2.5));FOLLOW_T.lerp(want,k);tx=FOLLOW_T.x;ty=FOLLOW_T.y;tz=FOLLOW_T.z;
     const d=Math.hypot(tx-s.x,tz-s.z);if(s.follow)bf=clamp(2*Math.atan(14/Math.max(d,8))*180/Math.PI,16,40);else if(trk)bf=HITCAM.fov}
-  const tw=s.auto&&!trk&&!zoomed&&batter.g.visible?tightW(curEvent,curU):0;
+  const tw=s.auto&&!s.portrait&&!trk&&!zoomed&&batter.g.visible?tightW(curEvent,curU):0;/* #1457: the portrait shot is already close; the 2.4 deg tight lens is for the 112 m seat */
   if(tw>0){const bp=batter.g.position;tx=lerp(tx,bp.x,tw);ty=lerp(ty,TIGHT_AIM_Y*(batter.k||1),tw);tz=lerp(tz,bp.z,tw)}
   const pw=s.auto&&!zoomed&&platecamM?platecamM.plateW(curEvent,curU,ARRIVE):0;
   if(pw>0){rig.position.set(lerp(cs.x,0,pw),lerp(py,platecamM.PLATE_CAM_Y,pw),lerp(cs.z,platecamM.PLATE_CAM_Z,pw));const A=platecamM.plateAim?platecamM.plateAim(curEvent,curU,ARRIVE):platecamM.PLATE_AIM;tx=lerp(tx,A[0],pw);ty=lerp(ty,A[1],pw);tz=lerp(tz,A[2],pw)}
   const rp=rig.position,[y,p]=look(rp.x,rp.y,rp.z,tx,ty,tz);camera.rotation.set(clamp(p+pitchOff,-1.3,.9),y+yawOff,0);
   const fov=fitFov(zoomed?bf*.4:pw>0?lerp(tw>0?lerp(bf,TIGHT_FOV,tw):bf,platecamM.PLATE_FOV,pw):tw>0?lerp(bf,TIGHT_FOV,tw):bf);
   if(tw>0||tightPrev||pw>0||platePrev){if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}}/* the tight shot is a cut in and a timed ease out: no lag */
-  else if(Math.abs(camera.fov-fov)>.05){camera.fov+=(fov-camera.fov)*Math.min(1,dt*6);camera.updateProjectionMatrix()}tightPrev=tw>0;platePrev=pw>0;fitKey(tw>0&&gfxMax);dofFrame(tw,pw);mbFrame(tw,pw,dt);finFrame()}
+  else if(Math.abs(camera.fov-fov)>.05){camera.fov+=(fov-camera.fov)*Math.min(1,dt*6);camera.updateProjectionMatrix()}tightPrev=tw>0;platePrev=pw>0;fitKey(tw>0&&gfxMax?'tight':(s.portrait||s.wide)&&!trk&&!(pw>0)&&!zoomed&&key.castShadow&&!OFF.has('pitchkey')?'pitch':'');dofFrame(tw,pw);mbFrame(tw,pw,dt);finFrame()}
 $('seats').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;seat=+b.dataset.seat;yawOff=pitchOff=0;for(const x of $('seats').children)x.setAttribute('aria-pressed',x===b)});
 $('gear').onclick=()=>{if(isEditing())return;const b=$('bar');b.classList.toggle('collapsed');$('gear').textContent=b.classList.contains('collapsed')?'⚙ 設定':'✕ 收起';bugPlace()};
 
@@ -1972,11 +2571,11 @@ addEventListener('orientationchange',()=>setTimeout(()=>{camera.aspect=innerWidt
 const ENTRY_WATCH_MS=15000;let entryT0=0,entryDraw=0,entryGap=0;const entryLog=[];
 const entryNote=x=>{if(entryT0&&entryLog.length<12)entryLog.push(`${x}@${Math.round(performance.now()-entryT0)}`)};
 function entryFrame(now){if(!entryT0||now-entryT0>ENTRY_WATCH_MS)return;if(!entryDraw)entryNote('f1');else entryGap=Math.max(entryGap,now-entryDraw);entryDraw=now}
-$('report').onclick=async()=>{const B=window.BOOT,code=`#BUG entry=${entryLog.join(',')||'-'},gap${Math.round(entryGap)} boot=${B&&B.str?B.str()||'-':'-'}${OFF.size?` off=${[...OFF].join('+')}`:''} fps=${fpsAvg.toFixed(0)} tier=${gfxMax?`max(${PP?PP.fx:'nopost'})`:gfxTier}${maxWish&&!gfxMax?`(max-${IS_GPU?'off':'gl'})`:''} be=${IS_GPU?'gpu':'gl'} px=${renderer.domElement.width}x${renderer.domElement.height} seed=${seedCur} t=${curT().toFixed(1)} seat=${seat} zoom=${zoomed} mode=${mode} dec=${JSON.stringify(decisions||{})} ev=${curEvent?curEvent.k+(curEvent.r?'/'+curEvent.r:''):''} u=${curU.toFixed(2)}${studio?` act=${studio.key}#${studio.n+1}`:''}`;
+$('report').onclick=async()=>{const B=window.BOOT,code=`#BUG entry=${entryLog.join(',')||'-'},gap${Math.round(entryGap)} boot=${B&&B.str?B.str()||'-':'-'}${OFF.size?` off=${[...OFF].join('+')}`:''} fps=${fpsAvg.toFixed(0)} tier=${gfxMax?`max(${PP?PP.fx:'nopost'})`:gfxTier}${maxWish&&!gfxMax?`(max-${IS_GPU?'off':'gl'})`:''} be=${IS_GPU?'gpu':'gl'} px=${renderer.domElement.width}x${renderer.domElement.height} seed=${seedCur} t=${curT().toFixed(1)} seat=${seat} zoom=${zoomed} mode=${mode} dec=${JSON.stringify(decisions||{})} ev=${curEvent?curEvent.k+(curEvent.r?'/'+curEvent.r:''):''} u=${curU.toFixed(2)}${studio?` act=${studio.key}#${studio.n+1}`:''}${probeLast&&probeM?' '+probeM.probeField(probeLast):''}${probeSwLast&&probeM?' '+probeM.sweepField(probeSwLast):''}`;
   try{await navigator.clipboard.writeText(code);note('已複製，貼給 Claude 就能重現這一刻')}catch(err){prompt('複製這行貼給 Claude：',code)}};
 const luEl=$('lu');
-function showLineup(){let h='<div class="cols">';for(let t=0;t<2;t++){const R=ROSTERS[t],f=game.ev.find(x=>x.k==='P'&&x.pit&&x.pit[0]===t),sp=f?R.pit[f.pit[1]]:R.pit[0];
-  h+=`<div><h3 style="border-left:6px solid ${TEAMS[t].css};padding-left:6px">${TEAMS[t].short}</h3><table>${R.bat.map((b,i)=>`<tr><td>${i+1}</td><td>${b.pos}</td><td>${b.num}</td><td>${b.name}</td><td>.${Math.round(b.avg*1000)}</td></tr>`).join('')}</table><div class="sp"><b style="color:#8fd0ff">先發投手</b> ${sp.num} ${sp.name}</div></div>`}
+function showLineup(){let h='<div class="cols">';for(let t=0;t<2;t++){const R=ROSTERS[tmi(t)],f=game.ev.find(x=>x.k==='P'&&x.pit&&x.pit[0]===t),sp=f?R.pit[f.pit[1]]:R.pit[0];
+  h+=`<div><h3 style="border-left:6px solid ${tm(t).css};padding-left:6px">${tm(t).short}</h3><table>${R.bat.map((b,i)=>`<tr><td>${i+1}</td><td>${b.pos}</td><td>${b.num}</td><td>${b.name}</td><td>.${Math.round(b.avg*1000)}</td></tr>`).join('')}</table><div class="sp"><b style="color:#8fd0ff">先發投手</b> ${sp.num} ${sp.name}</div></div>`}
   luEl.innerHTML=h+'</div><div class="hint">AVG 為預設值，點一下關閉</div>';luEl.hidden=false}
 $('lineup').onclick=()=>{if(luEl.hidden)showLineup();else luEl.hidden=true;if(!$('bar').classList.contains('collapsed'))$('gear').click()};
 luEl.onclick=()=>luEl.hidden=true;
@@ -1995,8 +2594,8 @@ const LIVE_ENABLED=false;
 function startPractice(){stopTalk();mode='practice';gameStart=Date.now();seedCur=(Math.random()*4294967296)>>>0;decisions={};myVotes={};resolving.clear();regen();lastIdx=-1;cues.clear();replayT=0;voteKey='';subscribeGame();
   $('seedTag').textContent=`開發版・種子 #${seedCur.toString(16)}`;$('spd').hidden=false;if(LIVE_ENABLED)$('mode').hidden=false;$('mode').textContent='回到直播'}
 /* The frozen first game (league/preseason/opening.json, loaded by play.html): the recorded stream is played from the top, nothing is simulated. */
-function startOpening(){const O=window.OPENING;stopTalk();mode='opening';gameStart=Date.now();seedCur=O.seed;decisions={};myVotes={};resolving.clear();game=O.game;lastIdx=-1;cues.clear();replayT=0;speed=1;voteKey='';subscribeGame();plReset();cpLoad(game);
-  $('seedTag').textContent=`季前熱身賽・重播・引擎 ${O.engine}・種子 #${seedCur}`;$('spd').hidden=false;$('spd').textContent='1×';$('mode').hidden=true}
+function startOpening(){const O=window.OPENING;stopTalk();mode='opening';gameStart=Date.now();seedCur=O.seed;decisions={};myVotes={};resolving.clear();game=tpFix(O.game);lastIdx=-1;cues.clear();replayT=0;speed=1;voteKey='';subscribeGame();plReset();cpLoad(game);
+  $('seedTag').textContent=`${window.FRIENDLY?'友誼賽（非正式）':'季前熱身賽'}・重播${O.engine?`・引擎 ${O.engine}`:''}・種子 #${seedCur}`;$('spd').hidden=false;$('spd').textContent='1×';$('mode').hidden=true}
 $('practice').onclick=()=>{startPractice();note('新的一場：兩隊都由你調度，暫停時速度會自動回到 1×')};
 $('spd').onclick=e=>{speed=speed===1?4:speed===4?16:1;e.currentTarget.textContent=speed+'×'};
 /* ---------- player bar (#47): play / pause, elapsed / total, a mark at every half inning, click or drag to move. Frozen game only (mode 'opening').
@@ -2024,7 +2623,7 @@ function plCurve(){const g=game;plDots=[];$('plCurve').innerHTML='';$('plDots').
 function plNear(T){const a=plStarts;let lo=0,hi=a.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(a[m]<=T)lo=m;else hi=m-1}return lo<a.length-1&&a[lo+1]-T<T-a[lo]?lo+1:lo}
 const plSnap=T=>plStarts[plNear(clamp(T,0,game.dur))];
 /* floorEv (highlights, #118): land exactly on T, not on a play start, and say only lines bound to event floorEv or later */
-function seekTo(T,floorEv){const from=replayT,t=floorEv==null?plSnap(T):clamp(T,0,game.dur);replayT=t;plFresh=true;lastIdx=-1;cues.clear();bugKey=hudKey=feedKey='';
+function seekTo(T,floorEv){const from=replayT,t=floorEv==null?plSnap(T):clamp(T,0,game.dur);replayT=t;plFresh=true;lastIdx=-1;cues.clear();bugKey=hudKey=feedKey='';bugPrev=null;
   VOICE.stop();hello=null;const ei=floorEv==null?findIdx(t):floorEv,st=game.stream||[];let j=0;while(j<st.length&&st[j].f<ei)j++;seekFloor=j;seekGame=game;
   if(booth&&boothFor===game)booth.due(t-SEEK_EPS);
   dispatchEvent(new CustomEvent('cloudball:seek',{detail:{from,to:t}}))}
@@ -2067,24 +2666,28 @@ const jogEnd=(from,t0,end)=>t0+Math.max(...FIELDER_KEYS.map(k=>{const h=end&&end
 /* [{t, d, head, tail, kind}] for render/compact.js: nothing moves in [0, head) and [tail, d) of each event (event-local s). A ball in play,
    a steal and a hit batsman are never cut (their motion depends on the whole plan). Scorers of earlier plays still peeling off to their
    dugout (drawn until PEEL_LOOK s after their play) keep any event they cross moving. */
+const TIME_FRAMES=new Set(['VOTE','CHG','VIS','CVIS','SUB']);/* frames that open with the plate ump's time signal (umptime.js TIME_KINDS) */
 function cpEvents(g){const ev=g.ev;
   return ev.map((e,i)=>{const off=e.s0?e.s0.half:0;let pe=0,head=0,tail=e.d;
     for(let j=i-1;j>=0&&e.t-ev[j].t<PEEL_LOOK;j--){const q=ev[j];if(q.k!=='P'||q.s0.half!==off)continue;
       for(const [,to,,tl] of q.moves||[])if(to===4)pe=Math.max(pe,Math.min(q.t+PEEL_LOOK,q.t+tl.arriveT+peelLen(off,tl))-e.t)}
     {const w=welNow(ev,i,e.t,off);if(w)pe=Math.max(pe,w[0].end-w[1])}/* #266: teammates of a home run still walking back */
     if(e.k==='VOTE'){head=e.d;tail=0}
-    else if(e.k==='CHG'||e.k==='VIS'){const vp=visitOf(e);if(vp){head=vp.go;tail=vp.end}else if(visitM){head=e.d;tail=0}}/* #81: the manager's walk to the mound and back; module not in yet -> keep it all */
-    else if(e.k==='BRK'){head=BRK_OFF_AT;tail=Math.max(jogEnd(dugout(off),BRK_ON_AT),jogEnd(dugout(off),BRK_ON_AT,k=>{const b=brkEndsOf(ev,i,k);return b&&b.to}),stJogEnd(1-off,BRK_ON_AT),odEnd(ev,i),u2End(ev,i))}/* #42: base coaches, leadoff and on-deck men too */
+    else if(e.k==='CHG'||e.k==='VIS'){const vp=visitOf(e);if(vp){head=vp.go;tail=vp.end}else if(visitM){head=e.d;tail=0}if(e.k==='CHG'&&cwM&&cwM.warmEnd&&!OFF.has('chgwarm')){head=Math.min(head,cwM.warmStart());tail=Math.max(tail,cwM.warmEnd(e.d))}}/* #611 part 5: warm-up pitches *//* #81: the manager's walk to the mound and back; module not in yet -> keep it all */
+    else if(e.k==='CVIS'){const vp=cvisitOf(e);if(vp){head=vp.go;tail=vp.end}else if(cvM){head=e.d;tail=0}}/* #758: the catcher's walk to the mound and back; module not in yet -> keep it all */
+    else if(e.k==='BRK'){head=BRK_OFF_AT;tail=Math.max(jogEnd(dugout(off),BRK_ON_AT),jogEnd(dugout(off),BRK_ON_AT,k=>{const b=brkEndsOf(ev,i,k);return b&&b.to}),stJogEnd(1-off,BRK_ON_AT),odEnd(ev,i),u2End(ev,i),usEnd(ev,i))}/* #42: base coaches, leadoff and on-deck men too */
     else if(e.k==='PRE')tail=Math.max(jogEnd([dugout(1-off)[0],INTRO_Z],0),jogEnd([dugout(1-off)[0],INTRO_Z],0,k=>preEndOf(ev,i,k)),stJogEnd(off,0),odEnd(ev,i));
-    else if(e.k==='P'&&e.r!=='inplay'&&e.r!=='hbp'&&!e.sbGo){const mv=e.moves||[];tail=PITCH_STILL;
+    else if(e.k==='P'&&e.r!=='inplay'&&e.r!=='hbp'&&!e.sbGo){const mv=k3Moves(e);tail=PITCH_STILL;
       if(e.pa&&e.bat&&!mv.some(m=>m[0]===0))tail=Math.max(tail,BAT_AWAY_AT+batAwayT(e,batAway(e).L));/* strikeout: he walks off to his dugout */
       const od=odPlan(ev,i);if(od)tail=Math.max(tail,od.go+Math.max(od.t1,od.t2));/* #42: next batter walks up, the one after him to the circle */
       for(const [,to,,tl] of mv)tail=Math.max(tail,tl.arriveT+(to===4?peelLen(off,tl):Math.max(CP_RUNNER_SETTLE,LEAD_WALK_WAIT+LEAD_WALK_DUR)));/* #23: walk-out to the lead */
-      if(e.wp)tail=Math.max(tail,wpPlan(e).end);if(e.bk)tail=Math.max(tail,BK_CALL_AT+.3+BK_BACK);if(e.po&&e.plan)tail=Math.max(tail,e.plan.safe?Math.max(e.plan.back.arrive+PO_TURN,e.plan.runnerAt+LEAD_WALK_WAIT+LEAD_WALK_DUR):e.plan.runnerAt+PO_OFF)}/* walk: runners trot on; #38 wild pitch: the catcher walks back; balk: the pitcher winds back */
+      if(e.wp)tail=Math.max(tail,wpPlan(e).end);if(e.k3&&e.plan&&e.plan.k3){const K=k3Plan(e);tail=Math.max(tail,K.back+K.Db/WP_BACK_V)}if(e.bk)tail=Math.max(tail,BK_CALL_AT+.3+BK_BACK);if(e.po&&e.plan)tail=Math.max(tail,e.plan.safe?Math.max(e.plan.back.arrive+PO_TURN,e.plan.runnerAt+LEAD_WALK_WAIT+LEAD_WALK_DUR):e.plan.runnerAt+PO_OFF)}/* walk: runners trot on; #38 wild pitch: the catcher walks back; balk: the pitcher winds back */
     if(e.k==='P'&&e.r!=='inplay')tail=Math.max(tail,retEnd(ev,i));/* #42: fielders walking to the next pitch's depth (retDrift) */
-    if(e.k==='P')tail=Math.max(tail,u2End(ev,i));if(e.k==='P'&&DUST)tail=Math.max(tail,DUST.dustEnd(e,DUST_BASES));/* #208: slide dust is motion too *//* #42 slice 9: U2 jogs between his inside spot and his post */
+    if(e.k==='P')tail=Math.max(tail,u2End(ev,i),uoEnd(e,ev,i),usEnd(ev,i));if(e.k==='P'&&DUST)tail=Math.max(tail,DUST.dustEnd(e,DUST_BASES));/* #208: slide dust is motion too *//* #42 slice 9: U2 jogs between his inside spot and his post */
+    {const tc=tmM?tmM.timeCall(e,ev[i-1]):null;/* #638: the plate ump's time / play signal (#609 part 3a) moves him in VOTE/CHG/VIS/SUB and the next pitch */
+      if(tc){head=0;/* not tc.at: a figure can still settle in the frame's first steps (pitcher after a strikeout, edge_probe) */tail=Math.max(tail,tmM.timeEnd(e,ev[i-1]))}else if(!tmM&&!OFF.has('umptime')&&TIME_FRAMES.has(e.k)){head=0;tail=e.d}}/* module not in yet -> keep it all */
     if(pe>0){head=0;tail=Math.max(tail,pe)}
-    return{t:e.t,d:e.d,head,tail:Math.min(tail,e.d),kind:e.k==='BRK'?'half':e.k==='CHG'||e.k==='VIS'||e.k==='SUB'?'change':'pitch',jogEnd:e.k==='BRK'?Math.max(jogEnd(dugout(off),BRK_ON_AT),jogEnd(dugout(off),BRK_ON_AT,k=>{const b=brkEndsOf(ev,i,k);return b&&b.to})):0}})}/* #144: jogEnd = new defence at its posts */
+    return{t:e.t,d:e.d,head,tail:Math.min(tail,e.d),kind:e.k==='BRK'?'half':e.k==='CHG'||e.k==='VIS'||e.k==='CVIS'||e.k==='SUB'?'change':'pitch',jogEnd:e.k==='BRK'?Math.max(jogEnd(dugout(off),BRK_ON_AT),jogEnd(dugout(off),BRK_ON_AT,k=>{const b=brkEndsOf(ev,i,k);return b&&b.to})):0}})}/* #144: jogEnd = new defence at its posts */
 let cpClock=null,cpFor=null,cpReal=false;
 try{cpReal=!!(window.SITE&&window.SITE.dev)&&(localStorage.getItem('zu_realTime')==='1'||new URLSearchParams(location.search).get('rt')==='1')}catch(e){}
 /* the cuts need the booth's line times, so they are known once the script has loaded (a second or so; real time until then) */
@@ -2102,37 +2705,43 @@ if(window.SITE&&window.SITE.dev){const b=document.createElement('button');b.id='
  * segment the final score, and the reel stops. Every jump is a seekTo, so it fires 'cloudball:seek' like the bar. */
 const HL_CARD_S=3.2;/* s the card stays up after a jump (real time) */
 let hl=null;/* {segs, i, done, cardT}; segs is null while the booth's lines load */
-const hlCard=$('hlCard');
-const hlScore=sc=>`${TEAMS[0].short} ${sc[0]}：${sc[1]} ${TEAMS[1].short}`;
+const hlCard=$('hlCard'),hlSkip=$('hlSkip'),hlNext=$('hlNext'),hlBack=$('hlBack'),hlBackOn=on=>{if(hlBack)hlBack.hidden=!(on&&hlBack.dataset.href)};/* #1637 part 2: 回球團, only when play.html gave it a target; stays through the end card *//* #1637: 下一段 + 跳到結果 also in the all-game 精華 mode *//* #1299 part c: skip button, only while his clip (window.HL_CLIP, play.html &hl=<id>) plays */
+const hlScore=sc=>`${tm(0).short} ${sc[0]}：${sc[1]} ${tm(1).short}`;
 function hlShow(step,text,end){$('hlStep').textContent=step;$('hlText').textContent=text;$('hlEnd').hidden=!end;hlCard.classList.toggle('end',!!end);
   hlCard.hidden=false;hlCard.classList.remove('off');hl.cardT=end?Infinity:performance.now()+HL_CARD_S*1000}
-function hlStop(){hl=null;if(hlCard){hlCard.hidden=true;hlCard.classList.remove('end')}}
+function hlStop(){hl=null;hlBackOn(false);if(hlSkip)hlSkip.hidden=true;if(hlNext)hlNext.hidden=true;if(hlCard){hlCard.hidden=true;hlCard.classList.remove('end')}}
 function hlGo(){const s=hl.segs[hl.i],e=game.ev[s.first];if(Math.abs(replayT-s.start)>SEEK_EPS)seekTo(s.start,s.first);
-  hlShow(`精華 ${hl.i+1}／${hl.segs.length}`,`${e.s0.inn} 局${e.s0.half?'下':'上'}・${hlScore(e.s0.sc)}`)}
-function startHighlights(){const H=window.HIGHLIGHTS,g=game;if(mode!=='opening'||!H)return;hlStop();
+  if(hlNext)hlNext.hidden=hl.i+1>=hl.segs.length;
+  hlShow(`${hl.clip?'他的精華':'精華'} ${hl.i+1}／${hl.segs.length}`,`${e.s0.inn} 局${e.s0.half?'下':'上'}・${hlScore(e.s0.sc)}`)}
+function startHighlights(){const H=window.HIGHLIGHTS,C=window.HL_CLIP,g=game;if(mode!=='opening'||(!H&&!C))return;hlStop();
+  if(C){hl={segs:C,i:0,done:false,cardT:0,clip:true};paused=false;if(hlSkip)hlSkip.hidden=false;hlBackOn(true);hlGo();return}/* #1299 part c: his clip, fixed segments from the record */
   const first=H.highlightSegments(g,[])[0];if(!first)return;/* the starts do not depend on the booth: jump now, play once the ends are known */
-  hl={segs:null,i:0,done:false,cardT:0};paused=true;seekTo(first.start,first.first);hlShow('精華','準備中…');
-  const go=lines=>{if(!hl||hl.segs||game!==g)return;hl.segs=H.highlightSegments(g,lines);paused=false;hlGo()};
+  hl={segs:null,i:0,done:false,cardT:0};paused=true;seekTo(first.start,first.first);hlShow('精華','準備中…');hlBackOn(true);
+  const go=lines=>{if(!hl||hl.segs||game!==g)return;hl.segs=H.highlightSegments(g,lines);paused=false;if(hlSkip)hlSkip.hidden=false;hlGo()};
   loadScript(g.seed).then(sc=>{let ls=[];try{ls=makeBooth(sc).lines}catch(err){console.warn('highlights: no booth lines, fixed tails',err)}go(ls)},()=>go([]))}
 function hlTick(){if(!hl)return;if(mode!=='opening'){hlStop();return}
   if(performance.now()>hl.cardT)hlCard.classList.add('off');
   if(!hl.segs||hl.done||paused||replayT<hl.segs[hl.i].end)return;
   if(hl.i+1<hl.segs.length){hl.i++;hlGo();return}
-  hl.done=true;plSetPaused(true);const fin=game.ev[game.ev.length-1];hlShow('終場',hlScore(fin.s0.sc),true)}
+  hlEnd()}
+function hlEnd(){hl.done=true;if(hlSkip)hlSkip.hidden=true;if(hlNext)hlNext.hidden=true;plSetPaused(true);const fin=game.ev[game.ev.length-1];hlShow('終場',hlScore(fin.s0.sc),true);
+  dispatchEvent(new CustomEvent('cloudball:hlend'))}/* #1449 part 4: play.html shows the 預測 result line with the end card */
+if(hlSkip)hlSkip.onclick=()=>{if(hl&&!hl.done)hlEnd()};
+if(hlNext)hlNext.onclick=()=>{if(hl&&hl.segs&&!hl.done&&hl.i+1<hl.segs.length){hl.i++;hlGo()}};
 $('hlAgain').onclick=()=>startHighlights();
 $('hlFull').onclick=()=>{hlStop();seekTo(0);plSetPaused(false)};
 function statusText(){const now=Date.now(),T=(now-gameStart)/1000,next=gameStart+CYCLE*1000;
   if(mode==='studio')return{cls:'',txt:'動作片場',sub:studio?`${studio.e.desc||''}・${studio.spd}×`:''};
-  if(mode==='opening')return{cls:'',txt:window.FARM?'二軍比賽（重播）':window.LEDGER_GAME?'正式比賽（重播）':'季前熱身賽（重播）',sub:window.SITE&&window.SITE.dev?`${speed}× 速度`:''};
+  if(mode==='opening')return{cls:'',txt:window.FRIENDLY?'友誼賽（非正式）':window.TRIAL_GAME?'一軍試跑（重播）':window.FARM?'二軍比賽（重播）':window.LEDGER_GAME?'正式比賽（重播）':'季前熱身賽（重播）',sub:window.SITE&&window.SITE.dev?`${speed}× 速度`:''};
   if(mode==='practice')return{cls:'',txt:window.SITE&&window.SITE.dev?'開發模式':'季前熱身賽',sub:window.SITE&&window.SITE.dev?`${speed}× 速度・兩隊都由你調度`:''};
   if(mode==='replay')return{cls:'',txt:`重播中（${fmtT(gameStart)} 場）`,sub:`${speed}× 速度・不影響直播`};
-  if(T<game.dur)return{cls:'live',txt:'直播中',sub:`${fmtT(gameStart)} 開打・下一場 ${fmtT(next)}`};
-  const left=Math.max(0,Math.floor((next-now)/1000));return{cls:'',txt:`下一場 ${fmtT(next)} 開打`,sub:`倒數 ${Math.floor(left/60)} 分 ${left%60} 秒・可按「看重播」回顧上一場`}}
-const enter=(snd,hlWant)=>{$('intro').hidden=true;entryT0=performance.now();entryDraw=entryGap=0;entryLog.length=0;fpsAcc=fpsN=0;tierT0=performance.now();/* #133: frames drawn under the blurred entry card are not the game's frame rate */if(!LIVE_ENABLED){if(window.OPENING){startOpening();if(hlWant)startHighlights()}else startPractice()}if(snd){startAudio();if(ac){ac.resume();sndBtn.setAttribute('aria-pressed','true')}if(VOICE.available){sayOn=true;sayBtn.setAttribute('aria-pressed','true');sayHello([[0,'歡迎來到雲端職棒'],[1,'今晚一起來看球']])}}};
+  if(T<game.dur)return{cls:'live',txt:'直播中',sub:`${fmtT(gameStart)} 開賽・下一場 ${fmtT(next)}`};
+  const left=Math.max(0,Math.floor((next-now)/1000));return{cls:'',txt:`下一場 ${fmtT(next)} 開賽`,sub:`倒數 ${Math.floor(left/60)} 分 ${left%60} 秒・可按「看重播」回顧上一場`}}
+const enter=(snd,hlWant)=>{$('intro').hidden=true;flyBegin(hlWant);entryT0=performance.now();entryDraw=entryGap=0;entryLog.length=0;fpsAcc=fpsN=0;tierT0=performance.now();/* #133: frames drawn under the blurred entry card are not the game's frame rate */if(!LIVE_ENABLED){if(window.OPENING){startOpening();if(hlWant)startHighlights();else if(window.PA_JUMP){seekTo(window.PA_JUMP.t,window.PA_JUMP.i);note(window.PA_JUMP.note)}/* #804 part 8: play.html &p=<id> */}else startPractice()}if(snd){startAudio();if(ac){ac.resume();sndBtn.setAttribute('aria-pressed','true')}if(VOICE.available){sayOn=true;sayBtn.setAttribute('aria-pressed','true');sayHello([[0,'歡迎來到雲端職棒'],[1,'今晚一起來看球']])}}};
 $('enter').onclick=()=>enter(true);$('enterMute').onclick=()=>enter(false);$('enterHl').onclick=()=>enter(true,true);
-$('enterHl').hidden=!(window.OPENING&&window.HIGHLIGHTS);
+$('enterHl').hidden=!(window.OPENING&&(window.HIGHLIGHTS||window.HL_CLIP));
 /* ?hl=1 (#118): straight into the highlights, for a link in a post. Without a click the browser keeps the sound off: the first tap turns it on. */
-if(window.OPENING&&window.HIGHLIGHTS&&new URLSearchParams(location.search).get('hl')==='1')window.READY.then(()=>{enter(true,true);
+if(window.OPENING&&((window.HIGHLIGHTS&&new URLSearchParams(location.search).get('hl')==='1')||window.HL_CLIP))window.READY.then(()=>{enter(true,true);
   const unlock=()=>{removeEventListener('pointerdown',unlock,true);removeEventListener('keydown',unlock,true);if(ac&&ac.state!=='running')ac.resume()};
   addEventListener('pointerdown',unlock,true);addEventListener('keydown',unlock,true);setTimeout(()=>{if(!ac||ac.state!=='running')note('點一下畫面開聲音')},HL_CARD_S*1000)});
 
@@ -2182,6 +2791,8 @@ const STUDIO_ACTS=[
   ['跑壘','tagup','高飛犧牲打・回壘再衝本壘',e=>pl(e,p=>p.res==='out'&&p.type==='FB'&&e.runs>0)],
   ['跑壘','tag3','高飛接殺・二壘跑者回壘衝三壘',e=>pl(e,p=>p.res==='out')&&e.plan.tagPlay&&e.plan.CV.base===3],
   ['跑壘','sf23','高飛犧牲打・二壘跑者跟進三壘',e=>pl(e,p=>p.res==='out'&&p.type==='FB')&&(e.moves||[]).some(m=>m[0]===3&&m[1]===4)&&(e.moves||[]).some(m=>m[0]===2&&m[1]===3),STUDIO_SEEDS_RARE],
+  ['跑壘','k3','振落・球漏接、捕手追球傳一壘',e=>e.k==='P'&&e.k3&&e.plan&&e.plan.k3,STUDIO_SEEDS_RARE],
+  ['傳球','iffdrop','內野高飛必死球・野手漏接，撿起回傳（打者仍出局）',e=>e.k==='P'&&e.r==='inplay'&&e.plan&&e.plan.drop,STUDIO_SEEDS_RARE],/* #739 */
   ['跑壘','wp','暴投・跑者推進（捕手追球）',e=>e.k==='P'&&e.wp&&!e.pb],
   ['跑壘','pb','捕逸・球彈出手套（捕手追球）',e=>e.k==='P'&&e.pb,STUDIO_SEEDS_RARE],
   ['跑壘','bk','投手犯規・投球動作中止，跑者推進',e=>e.k==='P'&&e.bk,STUDIO_SEEDS_RARE],
@@ -2193,8 +2804,13 @@ const STUDIO_ACTS=[
   ['裁判','utime','主審・暫停（換人／教練團／球迷投票開始）雙手舉高',e=>e.k==='SUB'||e.k==='VOTE'||e.k==='CHG'||e.k==='VIS',STUDIO_SEEDS_RARE],
   ['裁判','uplay','主審・比賽繼續（暫停後第一球）指向投手',(e,ev,i)=>e.k==='P'&&!e.bk&&e.r!=='ibb'&&i>0&&['SUB','VOTE','CHG','VIS'].includes(ev[i-1].k),STUDIO_SEEDS_RARE],
   ['裁判','lfoul','邊線裁判・界外球雙手舉高',e=>e.k==='P'&&e.r==='foul'],
-  ['裁判','lfair','邊線裁判・近邊線的界內球指向界內',e=>e.k==='P'&&e.r==='inplay'&&e.play&&!e.play.bunt&&e.play.res!=='HR'&&Math.abs(e.play.spray)>=37&&Math.abs(e.play.spray)<=45,STUDIO_SEEDS_RARE],
+  ['裁判','lfair','邊線裁判・近邊線的界內球指向界內',e=>e.k==='P'&&e.r==='inplay'&&e.play&&!e.play.bunt&&e.play.res!=='HR'&&!(e.play.dist<27.43)&&Math.abs(e.play.spray)>=37&&Math.abs(e.play.spray)<=45,STUDIO_SEEDS_RARE],
+  ['裁判','pfair','主審・近邊線、未到壘的界內球指向界內',e=>e.k==='P'&&e.r==='inplay'&&e.play&&!e.play.foul&&e.play.res!=='HR'&&e.play.dist<27.43&&Math.abs(e.play.spray)>=37&&Math.abs(e.play.spray)<=45,STUDIO_SEEDS_RARE],
   ['裁判','lhr','邊線裁判・全壘打手指繞圈',e=>e.k==='P'&&e.r==='inplay'&&e.play&&e.play.res==='HR',STUDIO_SEEDS_RARE],
+  /* #611: one act per change of player (every one walks on and off, read from the CHG / SUB event) */
+  ['換人','chg','換投・後援投手從牛棚跑上投手丘、原投手走回休息區',e=>e.k==='CHG'],
+  ['換人','prun','代跑・代跑者從休息區跑到壘上、原跑者跑回',e=>e.k==='SUB'&&e.base>=1&&e.base<=3],
+  ['換人','dsub','守備替補・替補野手跑到守位、原野手跑回休息區',e=>e.k==='SUB'&&e.role==='defensive'],
 ];
 let studio=null;const stCache={};
 function studioClips(key){if(stCache[key])return stCache[key];const A=STUDIO_ACTS.find(a=>a[1]===key),f=A[3],nS=A[4]||STUDIO_SEEDS,out=[];
@@ -2226,16 +2842,21 @@ addEventListener('keydown',e=>{if(!studio||e.target.tagName==='SELECT')return;if
    0 everything on (desktop) -> 1 phone start: 1.25x resolution, 1024 shadow map -> 2 1x resolution, no post/grass blades/bugs -> 3 no realtime shadows (the contact shadows of #132 stay on every tier).
    Drop one tier whenever the average over FPS_WIN frames exceeds FPS_BUDGET_MS (down only, never up, to avoid flip-flopping); a chosen tier is saved in zu_tier and used as the start next time.
    #236: saved as "tier@ms" and used for TIER_KEEP_MS only, so one bad session (a GPU fault, a busy machine) no longer parks a browser on a low tier for good;
-   an old plain number from before is ignored. */
+   an old plain number from before is ignored.
+   #1465 part 1: render/frameguard.js judges the p75 frame time over 3 s (hitches do not count), sheds render scale (.85, .7) before a tier,
+   steps back up after 20 s of headroom (a tier only if the guard dropped it), and a stored tier lasts 6 h and only on the build that stored it.
+   The old mean-of-90 drop below is only the fallback while frameguard.js has not loaded. ?off=frameguard keeps the old guard. */
+function tierBuild(){const b=window.BOOT&&BOOT.t&&BOOT.t.build;return b&&b!=='?'?String(b):''}/* #1465: a stored tier never survives a new build */
 const IS_MOBILE=/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches,FPS_WIN=90,FPS_BUDGET_MS=19,FPS_WARMUP_MS=4000,TIER_MAX=3;
-const TIER_KEEP_MS=2*864e5;/* two days */
-let gfxTier=IS_MOBILE?1:0,fpsAcc=0,fpsN=0,fpsAvg=0,tierT0=performance.now();try{const [a,b]=(localStorage.getItem('zu_tier')||'').split('@'),t=+a,at=+b;if(at&&Date.now()-at<TIER_KEEP_MS&&t>gfxTier&&t<=TIER_MAX)gfxTier=t}catch(e){}
+const TIER_KEEP_MS=6*36e5;/* #1465: six hours (was two days) */
+let tierSig=null,envOn=true;var gScale=1,gCounts=1,gNoShadow=false,cbMs=-1,fGuard=null,tierAutoFloor=IS_MOBILE?1:0,fgShown='';/* #1465: render scale of the tier's pixel ratio; tiers above tierAutoFloor were dropped by the guard *//* #1114: declared before setTier can run (a TDZ throw left a half-built stage) */
+let gfxTier=IS_MOBILE?1:0,fpsAcc=0,fpsN=0,fpsAvg=0,tierT0=performance.now();try{const [a,b,bd]=(localStorage.getItem('zu_tier')||'').split('@'),t=+a,at=+b,b0=tierBuild();if(at&&Date.now()-at<TIER_KEEP_MS&&t>gfxTier&&t<=TIER_MAX&&!(bd&&b0&&bd!==b0))gfxTier=t}catch(e){}
 /* ---------- contact shadows (#132) ----------
    Every figure, on every tier (Low included), gets a soft dark patch at the feet plus a fan of six faint long shadows pointing away from the six
    towers, as a night game shows: what keeps players from looking pasted on the grass. Two instanced meshes, no depth write, matrices set each
    frame from the figures' positions; fan length follows the lamp height. Replaces the old tier-3 round blobs. */
 const CS_R=.3,CS_R_CROUCH=.42,CS_PATCH_A=.45,CS_FAN_OP=.12,CS_FAN_W=.5,CS_BODY_H=1.85,LAMP_H=46,CS_FAN_MIN=1.2,CS_FAN_MAX=5,CS_Y=.02,CS_TEX=64;
-const csFigs=[...Object.values(fielders),batter,ump,...runners,...umpB,...coaches,mgr],csBig=new Set([fielders.C,ump]);
+const csFigs=[...Object.values(fielders),batter,ump,...runners,...umpB,...coaches,mgr,...dugMgr],csBig=new Set([fielders.C,ump]);
 const csTex=draw=>{const c=document.createElement('canvas');c.width=c.height=CS_TEX;draw(c.getContext('2d'),CS_TEX);return new THREE.CanvasTexture(c)};
 /* #267: three gives the scene pass's side targets (normal for AO/SSGI, diffuse for SSGI, velocity for TRAA) no blending by default, so each
    patch and fan quad overwrote the ground's normal, albedo and velocity over its whole rectangle, alpha-0 corners included: AO/GI/TRAA read a
@@ -2256,7 +2877,9 @@ function updateContactShadows(){csPatch.material.opacity=csSoft.a;csFan.material
   const r=2*csSoft.r*(csBig.has(f)?CS_R_CROUCH:CS_R);dummy.position.set(p.x,p.y+CS_Y,p.z);dummy.rotation.set(0,0,0);dummy.scale.set(r,1,r);dummy.updateMatrix();csPatch.setMatrixAt(i,dummy.matrix);
   LAMPS.forEach(([lx,lz],j)=>{const dx=p.x-lx,dz=p.z-lz,d=Math.hypot(dx,dz)||1;dummy.rotation.set(0,Math.atan2(-dx/d,-dz/d),0);
     dummy.scale.set(CS_FAN_W,1,clamp(CS_BODY_H*d/(LAMP_H-CS_BODY_H),CS_FAN_MIN,CS_FAN_MAX));dummy.updateMatrix();csFan.setMatrixAt(i*LAMPS.length+j,dummy.matrix)})});
-  csPatch.instanceMatrix.needsUpdate=true;csFan.instanceMatrix.needsUpdate=true}
+  csPatch.instanceMatrix.needsUpdate=true;csFan.instanceMatrix.needsUpdate=true;
+  /* #1420 part 8: the patch lies under the real-grass tufts, so the tufts take the same patch (turf.js figFall) or the blades hide it */
+  if(realGrass&&realGrass.G.group.visible)realGrass.G.figs(csFigs.filter(f=>f.g.visible).map(f=>{const p=f.g.position;return[p.x,p.z,csSoft.r*(csBig.has(f)?CS_R_CROUCH:CS_R),csSoft.a*CS_PATCH_A]}))}
 /* #258: the tier actually drawn, always on screen on dev (the owner will not open the console). A quiet line under the dev tag in the top-right corner,
    away from the score box and the bar; setTier() is the only writer, so a ?q= force, the 畫面 button and the automatic drop all show up. A click or ?hud=0 hides it
    (kept in zu_hud), ?hud=1 brings it back. Production never shows it. `var` on purpose: setTier may run before this line has been reached. */
@@ -2266,16 +2889,26 @@ function tierHudInit(){if(!IS_DEV||tierHud!==null)return;tierHud=false;let on=tr
   try{const q=new URLSearchParams(location.search).get('hud');if(q!==null)localStorage.setItem('zu_hud',q==='0'?'0':'1');on=localStorage.getItem('zu_hud')!=='0'}catch(e){}if(!on)return;
   const el=document.createElement('div');el.id='tierTag';el.className='dev-only';el.style.cssText=TIER_HUD_CSS;
   el.onclick=ev=>{ev.stopPropagation();el.remove();tierHud=false;try{localStorage.setItem('zu_hud','0')}catch(e){}note('畫質標籤收起來了（網址加 ?hud=1 叫回來）')};
-  ($('tag')||document.body).appendChild(el);tierHud=el}
+  const tx=document.createElement('span'),sw=document.createElement('span');sw.id='postSw';sw.style.cssText=POST_SW_CSS;sw.onclick=ev=>{ev.stopPropagation();postSet(!postOn)};
+  el.append(tx,sw);($('tag')||document.body).appendChild(el);tierHud=el}
+/* #1569: the HUD's post switch; setTier(.., true) rebuilds or drops the pass and leaves the frame guard's floor and steps alone */
+const POST_SW_CSS='margin-left:6px;text-decoration:underline;cursor:pointer';
+function postSet(v){postOn=!!v;try{if(POSTP)localStorage.setItem(POSTP.KEY,POSTP.save(postOn))}catch(e){}if(!postOn&&gfxMax){gfxMax=false;maxSave(false);gfxText()}
+  setTier(gfxTier,true);tierT0=performance.now();note(postOn?'後製開：光暈、抗鋸齒、調色':'後製關：不做全畫面後製，比較省')}
 function tierHudText(){if(tierHud===null)tierHudInit();if(!tierHud)return;
-  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?'（最高沒開）':''}`;tierHud.textContent=t;
-  tierHud.title=`${gfxMax?`max: ${PP?PP.fx||'-':'no post'} (t TRAA, g SSGI, r SSR, d DoF, m motion blur; - = off)`:`0 = 最好、${TIER_MAX} = 最省`}・點一下收起來`}
-function setTier(n){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}`)}catch(e){}
-  renderer.setPixelRatio(gfxMax?devicePixelRatio:Math.min(devicePixelRatio,[2,1.25,1,1][gfxTier]));renderer.setSize(innerWidth,innerHeight);
+  const t=gfxMax?'畫質 max':`畫質 ${gfxTier}/${TIER_MAX}${maxWish&&!gfxTier?(maxFail?'（最高失敗，改精緻）':'（最高沒開）'):''}${gScale<1?`・解析度 ${Math.round(gScale*100)}%`:''}${gPxCapped&&!gfxMax?'・像素上限':''}${gCounts<1?`・草/觀眾 ${Math.round(gCounts*100)}%`:''}${gNoShadow?'・陰影關':''}${fGuard&&fGuard.last>0?`・${fGuard.last} ms`:''}${fGuard&&fGuard.lastCpu>0?`（JS ${fGuard.lastCpu}）`:''}`;tierHud.firstChild.textContent=t;tierHud.lastChild.textContent=postOn?'・後製 開':'・後製 關';
+  tierHud.title=`${gfxMax?`max: ${PP?PP.fx||'-':'no post'} (t TRAA, g SSGI, r SSR, d DoF, m motion blur; - = off)`:`${maxFail?`max failed: ${maxFail}・`:''}0 = 最好、${TIER_MAX} = 最省`}・點一下收起來`}
+var pxCap=null,gPxCapped=false;/* #1465 B item 3: render/pxcap.js caps the tier's ratio by pixel count (about 1440p), max excluded; ?off=pxcap = old */
+if(!OFF.has('pxcap'))import(new URL('pxcap.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{pxCap=M.capRatio;tierRatio()}).catch(err=>console.warn('pixel cap off',err));
+function tierRatio(){const want=Math.min(devicePixelRatio,[2,IS_MOBILE?2:1.25,1,1][gfxTier]),r=pxCap&&!gfxMax?pxCap(want,innerWidth,innerHeight):want;gPxCapped=r<want;
+  renderer.setPixelRatio(gfxMax?devicePixelRatio:r*(gScale||1));renderer.setSize(innerWidth,innerHeight)}
+function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);stileSync();if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}@${tierBuild()}`)}catch(e){}
+  if(!auto){tierAutoFloor=gfxTier;gScale=gCounts=1;gNoShadow=false;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
+  tierRatio();
   {const sm=gfxMax?MAX_SHADOW_MAP:gfxTier?1024:2048;key.shadow.mapSize.set(sm,sm);key.shadow.radius=gfxMax?MAX_SHADOW_RADIUS:TIER_SHADOW_RADIUS}/* radius is a uniform: no rebuild *//* the shadow node resizes its map from mapSize every frame: a size change needs no rebuild */
-  PP=gfxTier>=2||gfxLow||OFF.has('post')?null:(PP&&PP.max===gfxMax&&PP.fx===fxKey()?PP:setupPost());if(!!scene.environment!==gfxMax)skyEnv();
-  const sh=gfxTier<3&&!OFF.has('shadowmap');renderer.shadowMap.enabled=sh;key.castShadow=sh;
-  envOn=gfxTier<2;cloudSet();dampSet();bugs.pts.visible=envOn;setCrowdDensity(CROWD_DENSITY[gfxTier]);if(!envOn)blades.im.visible=false;
+  PP=!postWant()?null:(PP&&PP.max===gfxMax&&PP.fx===fxKey()?PP:setupPost());if(!!scene.environment!==gfxMax)skyEnv();
+  const sh=gfxTier<3&&!OFF.has('shadowmap')&&!gNoShadow;renderer.shadowMap.enabled=sh;/* #1465 part 5: the guard's CPU cut */key.castShadow=sh;if(impCrowd)impCrowd.c.mesh.castShadow=impCrowd.shadow(gfxTier,sh);/* #1565 part 2: crowd cards throw the key shadow on tier 0 */
+  envOn=gfxTier<2;cloudSet();dampSet();bugs.pts.visible=envOn;setCrowdDensity(CROWD_DENSITY[gfxTier]*(gCounts||1));if(!envOn)blades.im.visible=false;
   /* #133: only shadows on/off and post on/off change the shaders. A drop that changes neither (0->1: resolution, map size, crowd) used to
      rebuild every material and freeze the picture for the whole warm-up, right after the click on a first visit; now it costs nothing. */
   tierHudText();/* #258: before the no-rebuild return below, so every tier change shows */
@@ -2283,21 +2916,19 @@ function setTier(n){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)g
   if(!first&&key.shadow.map){key.shadow.map.dispose();key.shadow.map=null}
   scene.traverse(o=>{if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m.needsUpdate=true)}});
   if(warmStarted)warmUp()}/* a drop in play rebuilds every material: compile it off the frame instead of freezing the tab (#125) */
-let tierSig=null;
-let envOn=true;
 /* ---------- cold start (#125) ----------
    On a first visit the first frame built and compiled every material in one go: a frozen tab for seconds, right when the visitor presses enter.
    Now the loop runs without drawing while compileAsync builds the whole park (it yields between objects; frustum culling is off for that call so
    what the poster camera does not see is included; with post on it compiles for the post's scene pass). READY_FRAMES real frames follow (shadow and post passes compile there, behind the poster),
    then window.READY resolves and play.html enables the entry buttons. A quality drop in play goes through the same path. */
-const READY_FRAMES=3,READY_MAX_MS=30000;/* READY_MAX_MS: a compile that never ends (lost device) must not keep the buttons asleep for good */let warming=false,warmStarted=false,warmRun=0,readyN=0,readyOk,bootReady=false;window.READY=new Promise(ok=>readyOk=ok);
+const READY_FRAMES=3,READY_MAX_MS=30000;/* READY_MAX_MS: a compile that never ends (lost device) must not keep the buttons asleep for good */let warming=false,warmStarted=false,warmRun=0,readyN=0,bootReady=false;
 /* #162: boot must not depend on the frame rate. A throttled tab (1 frame a second) or a hidden one (no frames) would make the READY_FRAMES
    wait seconds or forever. When the compile ends and frames come slower than READY_SLOW_GAP_MS (median gap since w0), or the tab is hidden,
    or READY_FRAMES are not drawn READY_AFTER_W1_MS after it, the buttons wake at once; the frames still draw when the tab gets them. */
 const READY_SLOW_GAP_MS=200,READY_AFTER_W1_MS=500,BOOT_SLOW_N=5;/* BOOT_SLOW_N: slowest compiled objects named in BOOT.t (s1 .. s5) */const bootGaps=[];
 const rafMedian=()=>{if(!bootGaps.length)return Infinity;const a=[...bootGaps].sort((x,y)=>x-y);return a[a.length>>1]};
 function readyNow(tag){if(bootReady)return;bootReady=true;if(tag)BOOT_MARK(tag);const B=window.BOOT;if(B&&B.t)B.t.raf=bootGaps.length?Math.round(rafMedian()):'none';
-  if(warmRun===1&&!warming)warmFramesLeft=0;/* the bar does not sit near the end waiting for frames */readyOk()}
+  if(warmRun===1&&!warming)warmFramesLeft=0;/* the bar does not sit near the end waiting for frames */window.READY_OK()}
 setTimeout(()=>{if(bootReady)return;if(readyN<READY_FRAMES)BOOT_MARK(`timeout${warming?'W':'F'}${readyN}`);if(warmRun===1&&!wbar.hidden&&warming){const p=wbar.querySelector('p');if(p)p.textContent='還在準備，可以先進場'}readyNow()},READY_MAX_MS);
 function bootCompiled(){if(bootReady)return;if(document.hidden||rafMedian()>READY_SLOW_GAP_MS){readyNow(document.hidden?'rdyHidden':'rdySlow');return}
   setTimeout(()=>{if(!bootReady&&readyN<READY_FRAMES)readyNow(`rdyWait${readyN}`)},READY_AFTER_W1_MS)}/* #162: timeoutW = the compile never ended, timeoutFn = n of READY_FRAMES drawn */
@@ -2322,11 +2953,15 @@ function warmBarTick(now){const busy=warming||warmFramesLeft>0;if(!busy){if(!wba
 const WARM_PARALLEL=true,WARM_PAR_SHARE=.8;/* share of the compile part of the bar given to the parallel phase */
 /* #236: a warm-up phase that has not finished after WARM_STALL_MS is let go (the objects still building are named in BOOT.t.stall) so the
    buttons never wait for the 30 s READY_MAX_MS timeout; WARM_FAIL_N failed pipelines are named in BOOT.t.pf (count) and pf1 .. pfN. */
-const WARM_STALL_MS=12000,WARM_FAIL_N=3;let warmHold=null;/* warmHold: the renderer's own target and MRT while a warm-up holds the scene pass's */
+const WARM_STALL_MS=12000,WARM_FAIL_N=3;const WH=WARMHOLD.create(renderer);const WQ=WARMHOLD.queue(WARM_STALL_MS);/* #236 part 16: a warm-up waits until the older one's builds are done (they read the newer hold: targets[2] on max) *//* #236 part 8 (render/warmhold.js): holds the scene pass's target and MRT on the renderer during a warm-up, after a stall until the late builds settle */
 async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=performance.now();warmT0=w0;warmLoaded=warmTotal=0;warmFramesLeft=WARM_FRAMES;
   let parF=0,serF=0,nObj=0;const setF=()=>{warmTotal=1;warmLoaded=WARM_PAR_SHARE*parF+(1-WARM_PAR_SHARE)*serF;if(run===1)for(const q of BOOT_COMPILE_Q)if(warmLoaded>=q-1e-9)BOOT_MARK(`c${Math.round(q*100)}`);warmBarTick(performance.now())};
   const prog=ev=>{if(run!==warmRun)return;nObj=ev.total;serF=ev.total?ev.loaded/ev.total:1;setF()};
   if(run===1)BOOT_MARK('w0');
+  /* #1420 part 7: the real-grass tufts are compiled with the rest (shown for the compile when this tier draws them; updateRealGrass re-sets them after) */
+  await Promise.race([Promise.all([realGrassReady,groundVaryReady,groundReliefReady,groundStileReady]),new Promise(r=>setTimeout(r,REAL_GRASS_WAIT_MS))]);if(run!==warmRun)return;
+  if(realGrass&&realGrass.M.gameTurfNear(gfxTier,IS_MOBILE_TURF)>0){realGrass.G.group.visible=true;realGrass.n=-1}
+  const wq=WQ.enter();if(await wq.ready==='timeout')entryNote('wq');if(run!==warmRun){wq.leave();return}/* #236 part 16: one warm-up compiles at a time; a newer one took over while this waited */
   /* #162: time each compiled object of the first warm-up: from getForRenderAsync to its new pipelines done (or to the pipeline lookup when nothing
      new is made); the BOOT_SLOW_N slowest go into BOOT.t as s1..sN = "material name or type / object name or type, xN = instances / vN = vertices:ms".
      The same wrapper makes concurrent builds of one node cache key wait for the first one (no duplicate shader builds in the parallel phase). */
@@ -2347,9 +2982,7 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
      with two targets: refused on a real GPU ("Color target has no corresponding fragment stage output ... targets[1]"), black on every tier.
      So the scene pass's target and MRT are held for the whole warm-up (the loop does not draw while warming) and put back at its end. */
   const sp=PP&&PP.scenePass,cs=sp?sp.scene:scene,cc=sp?sp.camera:camera;
-  if(!warmHold)warmHold={rt:renderer.getRenderTarget(),mrt:renderer.getMRT()};
-  if(sp){if(sp.options.samples===undefined)sp.renderTarget.samples=renderer.samples;renderer.setRenderTarget(sp.renderTarget);renderer.setMRT(sp.getMRT())}
-  else{renderer.setRenderTarget(warmHold.rt);renderer.setMRT(warmHold.mrt)}
+  if(sp&&sp.options.samples===undefined)sp.renderTarget.samples=renderer.samples;const tok=WH.begin(sp);
   const inTarget=f=>f();
   /* a phase that never settles (a pipeline promise the driver never answers) is let go after WARM_STALL_MS */
   let stalled=false;const jobs=[],stall=pr=>{jobs.push(pr);return Promise.race([pr,new Promise(r=>setTimeout(()=>{stalled=true;r()},WARM_STALL_MS))])};
@@ -2360,6 +2993,7 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
       if(WARM_PARALLEL&&!OFF.has('par')){
         /* one object per distinct (material, geometry layout, mesh kind); objects holding lights are left to the whole-scene pass (a light passed
            twice would change the light set of the shader) */
+        if(run===1){let n=0;cs.traverseVisible(o=>{if(o.isMesh)n++});BOOT_MARK(`m${n}`)}/* #236 part 17: visible meshes when the parallel phase picks (the park still loading) */
         const reps=new Map();cs.traverseVisible(o=>{if(!(o.isMesh||o.isLine||o.isPoints||o.isSprite)||!o.material)return;let lit=false;o.traverse(c=>{if(c.isLight)lit=true});if(lit)return;
           const g=o.geometry,ms=Array.isArray(o.material)?o.material:[o.material],key=ms.map(m=>m.uuid).join('+')+'|'+(g?Object.keys(g.attributes).sort().join(',')+(g.index?'i':'')+Object.keys(g.morphAttributes||{}).join(','):'')+'|'+(o.isInstancedMesh?'I':'')+(o.isBatchedMesh?'B':'')+(o.isSkinnedMesh?'S':'')+(o.isSprite?'P':'')+(o.isLine?'L':'')+(o.isPoints?'O':'');
           if(!reps.has(key))reps.set(key,o)});
@@ -2367,29 +3001,83 @@ async function warmUp(){warmStarted=warming=true;const run=++warmRun,off=[],w0=p
         await stall(Promise.all([...reps.values()].map(o=>inTarget(()=>renderer.compileAsync(o,cc,cs)).catch(e=>console.warn('warm-up part failed',e)).finally(()=>{if(run!==warmRun)return;parF=++nd2/N;setF()}))));
         if(run===1)BOOT_MARK(`wp/${reps.size}`)}
       else parF=1;
+      if(run===1&&!stalled){let n=0;cs.traverseVisible(o=>{if(o.isMesh)n++});BOOT_MARK(`ms${n}`)}/* #236 part 17: and when the whole-scene pass starts: the difference compiles one by one there */
       if(run===warmRun&&!stalled){setF();await stall(inTarget(()=>renderer.compileAsync(cs,cc,null,prog)))}}}
   catch(e){console.warn('warm-up failed',e)}finally{for(const o of off)o.frustumCulled=true;
     const unwrap=()=>{if(gfr&&gpr&&nd.getForRenderAsync!==gfr){nd.getForRenderAsync=gfr;pl.getForRender=gpr}};
     if(stalled)Promise.allSettled(jobs).then(unwrap);else unwrap();/* after a stall the wrappers stay until the late builds end (they mark them) */
-    if(run===warmRun&&warmHold){renderer.setRenderTarget(warmHold.rt);renderer.setMRT(warmHold.mrt);warmHold=null}}/* a newer warm-up holds on */
+    {const late=stalled?Promise.allSettled(jobs):null;WH.end(tok,sp,late);wq.leave(late)}}/* a newer warm-up holds on; after a stall the hold stays until the late builds end (part 8: they built 1 output for a 2-4 target pipeline, targets[1]) */
   {const B=window.BOOT,nm=x=>x.replace(/[,@]/g,'_');if(B&&B.t){
     if(run===1){slow.sort((a,b)=>b[0]-a[0]);slow.slice(0,BOOT_SLOW_N).forEach(([ms,n],i)=>B.t[`s${i+1}`]=`${nm(n)}:${Math.round(ms)}`)}
     if(failed.length){B.t.pf=failed.length;[...new Set(failed)].slice(0,WARM_FAIL_N).forEach((n,i)=>B.t[`pf${i+1}`]=nm(n));console.warn('#236 pipelines refused by the GPU:',failed)}
     if(stalled){B.t.stall=[...t0.keys()].slice(0,WARM_FAIL_N).map(ro=>nm(roName(ro))).join('+')||'?';console.warn('#236 warm-up let go after',WARM_STALL_MS,'ms; still building:',B.t.stall)}}}
-  if(run!==warmRun)return;warming=false;if(run===1){BOOT_MARK(`w1/${nObj}`);bootCompiled()}entryNote(`w${Math.round(performance.now()-w0)}`);fpsAcc=fpsN=0;tierT0=performance.now()/* the compile is not a slow frame */}
+  if(run!==warmRun)return;warming=false;if(!bootReady){BOOT_MARK(`w1/${nObj}`+(run>1?`r${run}`:''));bootCompiled()}/* #236: the newest warm-up wakes the buttons: on max, maxLoad's setTier(0) starts run 2 during the boot and run 1 returns above */entryNote(`w${Math.round(performance.now()-w0)}`);fpsAcc=fpsN=0;tierT0=performance.now()/* the compile is not a slow frame */}
 let ftWin=null;/* #211 item 5: max-tier frame window (avg, worst, p95 ms), render/frametime.js */
 import(new URL('frametime.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{ftWin=M.frameWindow(FPS_WIN)}).catch(err=>console.warn('frame time off',err));
-function fpsTick(dtMs){const ftR=gfxMax&&ftWin?ftWin.push(dtMs):null;fpsAcc+=dtMs;fpsN++;if(fpsN<FPS_WIN)return;fpsAvg=1000/(fpsAcc/fpsN);const avg=fpsAcc/fpsN;fpsAcc=fpsN=0;
+import(new URL('frameguard.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(OFF.has('frameguard'))return;const ig=!IS_MOBILE&&!gfxMax&&!OFF.has('igpu')&&M.integratedGpu(gpuName());fGuard=M.frameGuard(ig?{startStep:2}:{});if(ig){gScale=fGuard.scale;tierRatio();tierHudText();entryNote('igpu')}}).catch(err=>console.warn('frame guard off',err));
+/* #1465 part 1: one guard step. Scale: new pixel ratio, no shader rebuild. Tier: the old path (setTier), marked auto so the guard may climb back. */
+/* #1465 part 5: the GPU's name for integratedGpu (WebGL renderer string; '' when the browser hides it) */
+/* #1465 D4: ?probe=1 (dev only) times this machine by itself once the game is on screen: render/probe.js counts the WebGL2 calls
+   (draws, UBO uploads, binds) and the time inside them for RUN_MS, then shows one table (tap = run again) and adds probe= to the 🐞 report.
+   The GL wrap is on only while a run is going. WebGPU backend: no GL numbers ('-'), the frame and callback times still count. */
+var probeM=null,probeR=null,probeGl=null,probeOut=null,probeLast=null,probeSw=null,probeSwLast=null,probeBase=null,probeHoldT=0,probeNoPost=false;
+/* #1465 C: ?probe=sweep runs the same timing per case (as is, shadows off, post off, scale .7, grass+crowd 35 %), guard held, state put back after */
+const PROBE_MODE=IS_DEV?(()=>{try{const v=new URLSearchParams(location.search).get('probe');return v==='1'||v==='sweep'?v:''}catch(e){return ''}})():'';
+if(PROBE_MODE)
+  import(new URL('probe.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{probeM=M}).catch(err=>console.warn('probe off',err));
+function probeEl(t){if(!probeOut){probeOut=document.createElement('pre');probeOut.style.cssText='position:fixed;left:8px;top:8px;z-index:60;margin:0;padding:8px 10px;background:rgba(0,0,0,.78);color:#fff;font:12px/1.35 ui-monospace,monospace;border-radius:6px;cursor:pointer;white-space:pre';probeOut.onclick=ev=>{ev.stopPropagation();if(probeSw)return;probeR=null;probeLast=null;probeSwLast=null};document.body.appendChild(probeOut)}probeOut.textContent=t}
+function probeTick(dtMs,cb){if(PROBE_MODE==='sweep'){sweepTick(dtMs,cb);return}if(!probeM||probeLast||warming||!$('intro').hidden||document.hidden)return;
+  if(!probeR){if(performance.now()-tierT0<=FPS_WARMUP_MS)return;probeR=probeM.probeRun();probeGl=!IS_GPU&&window.WebGL2RenderingContext?probeM.glCounter(WebGL2RenderingContext.prototype,()=>performance.now()):null;probeEl('probe: measuring…');return}
+  const g=probeGl?probeGl.frame():null,s=probeR.push({dt:dtMs,cb,gl:g?g.gl:NaN,draws:g?g.draws:NaN,ubo:g?g.ubo:NaN,fb:g?g.fb:NaN});
+  if(!s){probeEl(`probe: measuring… ${Math.round(probeR.progress*100)}%`);return}
+  if(probeGl){probeGl.restore();probeGl=null}probeLast=s;
+  const info={canvas:`${renderer.domElement.width}x${renderer.domElement.height}`,tier:gfxMax?'max':`${gfxTier}${gScale<1?` @${gScale}`:''}${gNoShadow?' noshadow':''}`,backend:IS_GPU?'WebGPU':'WebGL 2',gpu:gpuName()};
+  const txt=probeM.probeTable(s,info);probeEl(txt+'\n(tap: run again)');console.log('#1465 probe\n'+txt)}
+function probeCase(k){const b=probeBase;gScale=b.s;gCounts=b.c;gNoShadow=b.sh;probeNoPost=false;
+  if(k==='shadows')gNoShadow=true;else if(k==='post')probeNoPost=true;else if(k==='scale')gScale=Math.min(b.s,.7);else if(k==='counts')gCounts=Math.min(b.c,.35);
+  setTier(gfxTier,true);if(realGrass)realGrass.n=-1;probeHoldT=performance.now()+FPS_WARMUP_MS}/* setTier: ratio, crowd, shadows, post; a rebuild warms up */
+function sweepTick(dtMs,cb){if(!probeM||probeSwLast||warming||!$('intro').hidden||document.hidden)return;const now=performance.now();
+  if(!probeSw){if(now-tierT0<=FPS_WARMUP_MS)return;probeBase={s:gScale,c:gCounts,sh:gNoShadow};probeSw=probeM.probeSweep();probeCase(probeSw.step.k);probeEl('sweep: measuring…');return}
+  if(now<probeHoldT)return;if(!probeGl&&!IS_GPU&&window.WebGL2RenderingContext)probeGl=probeM.glCounter(WebGL2RenderingContext.prototype,()=>performance.now());
+  const g=probeGl&&probeGl.wrapped?probeGl.frame():null,st=probeSw.step,r=probeSw.push({dt:dtMs,cb,gl:g?g.gl:NaN,draws:g?g.draws:NaN,ubo:g?g.ubo:NaN,fb:g?g.fb:NaN});
+  if(!r){probeEl(`sweep: ${st.label}… ${Math.round(probeSw.progress*100)}%`);return}
+  if(probeGl){probeGl.restore();probeGl=null}/* off while the next case rebuilds: its warm-up is not counted */
+  if(r==='next'){probeCase(probeSw.step.k);return}
+  probeCase('base');probeSwLast=probeSw.results;probeSw=null;
+  const txt=probeM.sweepTable(probeSwLast)+`\ncanvas ${renderer.domElement.width}x${renderer.domElement.height}・tier ${gfxMax?'max':gfxTier}・${IS_GPU?'WebGPU':'WebGL 2'}・${gpuName()||'-'}`;
+  probeEl(txt+'\n(tap: run again)');console.log('#1465 sweep\n'+txt)}
+function gpuName(){try{const gl=document.createElement('canvas').getContext('webgl2');if(!gl)return '';const x=gl.getExtension('WEBGL_debug_renderer_info');const r=gl.getParameter(x?x.UNMASKED_RENDERER_WEBGL:gl.RENDERER)||'';const l=gl.getExtension('WEBGL_lose_context');if(l)l.loseContext();return r}catch(e){return ''}}
+function guardAct(a){const now=performance.now();
+  if(a.act==='shadows'){gNoShadow=!a.on;setTier(gfxTier,true);tierT0=now;if(!a.on)note('有點卡，先關掉陰影（畫面大小、草地都留著）');return}/* #1465 part 5: CPU bound (draw calls): shadows before render scale */
+  if(a.act==='step'){const was=gCounts;if(a.scale!==gScale){gScale=a.scale;tierRatio()}gCounts=a.counts;if(gCounts!==was){setCrowdDensity(CROWD_DENSITY[gfxTier]*gCounts);if(realGrass)realGrass.n=-1}tierHudText();
+    if(a.step&&!(guardAct.said>=(gCounts<1?2:1))){guardAct.said=gCounts<1?2:1;note(gCounts<1?'還是有點卡，草和觀眾先少一點，畫質等級不變':`有點卡，先把解析度降到 ${Math.round(a.scale*100)}%，草地和陰影都留著`)}return}
+  gScale=fGuard.scale;gCounts=fGuard.counts;setTier(gfxTier+a.dir,true);tierT0=now;note(a.dir>0?`還是卡，降一級畫質（${gfxTier}/${TIER_MAX}）`:`順了，畫質回到 ${gfxTier}/${TIER_MAX}`)}
+function guardTick(dtMs){if(!fGuard||gfxMax)return;const now=performance.now();
+  if(now-tierT0<=FPS_WARMUP_MS||!$('intro').hidden||document.hidden||probeSw){fGuard.hold(now);return}/* #1465 C: a sweep sets the state itself *//* warm-up, a tier change, the entry card, a hidden tab */
+  const a=fGuard.push(dtMs,now,gfxTier>tierAutoFloor,OFF.has('cpuguard')?undefined:cbMs);if(a&&!(a.act==='tier'&&a.dir>0&&gfxTier>=TIER_MAX))guardAct(a);
+  const k=`${fGuard.last}|${fGuard.lastCpu}|${gScale}|${gCounts}|${gNoShadow}`;if(k!==fgShown){fgShown=k;tierHudText()}}
+function fpsTick(dtMs){guardTick(dtMs);const ftR=gfxMax&&ftWin?ftWin.push(dtMs):null;fpsAcc+=dtMs;fpsN++;if(fpsN<FPS_WIN)return;fpsAvg=1000/(fpsAcc/fpsN);const avg=fpsAcc/fpsN;fpsAcc=fpsN=0;
   if(gfxMax){const B=window.BOOT;if(B&&B.t&&!warming){B.t.ftmax=Math.round(avg*10)/10;if(ftR)B.t.ftw=ftR.worst+'/'+ftR.p95}return}/* #211: max never drops; its frame time (ms, last FPS_WIN frames) goes to boot= */
+  if(fGuard)return;/* #1465: the guard decides (guardTick); this mean-of-90 drop is the fallback until frameguard.js loads */
   if(performance.now()-tierT0>FPS_WARMUP_MS&&$('intro').hidden&&!document.hidden&&avg>FPS_BUDGET_MS&&gfxTier<TIER_MAX){setTier(gfxTier+1);tierT0=performance.now();note(`有點卡，自動降畫質（${gfxTier}/${TIER_MAX}）`)}}
-setTier(gfxMax?0:gfxTier);
+setTier(gfxMax?0:gfxTier,true);/* #1465: a stored drop stays the guard's to undo */
 
 /* ---------- loop ---------- */
 applyLayout();let lastNow=performance.now(),stKey='',outFixed=null,introVis=null;prewarmBodies();
 /* #73: while the entry card is up the camera drifts over the empty park (render/intro_cam.js) and every figure is hidden, so nobody stands behind the card. Poses run as usual underneath; the first shot after the card closes is the normal one. */
 let introM=null;import(new URL('intro_cam.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{introM=M}).catch(err=>console.warn('intro camera off',err));
+/* #1601: opening flyover (render/flyover.js): after entry the camera starts over the outfield and eases into the normal shot in ~4 s. Camera only; tap, click or any key skips it. */
+let flyM=null,flyT=-1;import(new URL('flyover.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{flyM=M}).catch(err=>console.warn('flyover off',err));
+function flySkip(){flyT=-1;removeEventListener('pointerdown',flySkip,true);removeEventListener('keydown',flySkip,true)}
+function flyBegin(hl){try{if(!flyM||!flyM.flyWanted({reduced:matchMedia('(prefers-reduced-motion:reduce)').matches,webdriver:!!navigator.webdriver,query:new URLSearchParams(location.search).get('fly'),deepLink:!!(hl||window.PA_JUMP||window.HL_CLIP)}))return;
+  flyT=0;addEventListener('pointerdown',flySkip,true);addEventListener('keydown',flySkip,true)}catch(e){flyT=-1}}
+function flyFrame(dt){if(flyT<0||warming||!flyM||renderer.xr&&renderer.xr.isPresenting)return;
+  flyT+=dt;const b=flyM.flyBlend(flyT);if(b.done){flySkip();return}
+  const f=b.from,rp=rig.position,k=b.k,[y,p]=look(f.x,f.y,f.z,f.tx,f.ty,f.tz);
+  rig.position.set(lerp(f.x,rp.x,k),lerp(f.y,rp.y,k),lerp(f.z,rp.z,k));camera.rotation.set(lerp(p,camera.rotation.x,k),lerp(y,camera.rotation.y,k),0);
+  const fov=fitFov(lerp(f.fov,camera.fov,k));if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}}
 function introScene(now){if($('intro').hidden||!introM||renderer.xr&&renderer.xr.isPresenting)return;
-  for(const f of [...Object.values(fielders),...runners,batter,ump,odNext,odDeck,...umpB,...coaches,...railFigs.flat()])f.g.visible=false;
+  for(const f of [...Object.values(fielders),...runners,batter,ump,odNext,odDeck,...umpB,...coaches,...railFigs.flat(),...dugMgr])f.g.visible=false;
   const c=introM.introShot(now/1000),[y,p]=look(c.x,c.y,c.z,c.tx,c.ty,c.tz);rig.position.set(c.x,c.y,c.z);camera.rotation.set(p,y,0);
   const fov=fitFov(c.fov);if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}}
 /* #209 item 2, part 3 (render/wear.js): on max the scuffs of the game so far are painted on the field canvas, a function of the pitch count before the current event
@@ -2409,6 +3097,7 @@ function wearTick(i){
   }catch(e){wearN=n;console.warn('ground wear',e)}
 }
 window.CB_PLATE_UMP=()=>({visible:ump.g.visible,k:curEvent&&curEvent.k,card:!$('intro').hidden});/* #81: read-only hook for tests/smoke/play.mjs */
+window.CB_SCENE=scene;/* #1465 D1: read-only hook for render/tools/drawcount_probe.py (figure draw share) */
 renderer.setAnimationLoop(()=>{
   const now=performance.now(),dtMs=now-lastNow,dt=Math.min(dtMs/1000,.1);lastNow=now;if(!warming)fpsTick(dtMs);if(!bootReady&&warmStarted)bootGaps.push(dtMs);
   if(LIVE_ENABLED&&mode==='live'&&liveStart()!==gameStart&&(Date.now()-gameStart)/1000>game.dur){loadGame(liveStart());cues.clear()}
@@ -2420,20 +3109,24 @@ renderer.setAnimationLoop(()=>{
   const T=curT(),i=findIdx(Math.max(0,T)),e=game.ev[i],u=Math.max(0,T)-e.t;
   if(i!==lastIdx){if(lastIdx>=0&&i<lastIdx-1)cues.clear();lastIdx=i;if(e.big===2&&mode==='live'&&u<1)setTimeout(()=>bigText(e.walkoff?'再見！':'全壘打！'),Math.max(0,(e.showAt-u)*1000))}
   wearTick(i);curEvent=e;curU=u;dustTick(e,u);if(e.k==='VOTE'&&e.pending&&mode!=='replay'&&mode!=='studio'&&mode!=='opening')resolveVote(e);
-  voteEv=mode==='studio'?null:findVote(Math.max(0,T));if(voteEv&&sayOn&&!cues.has(voteEv.id+'open')&&mode!=='replay'){cues.add(voteEv.id+'open');say(0,`${TEAMS[voteEv.team].short}教練團請球迷幫忙決定。${voteEv.q}`,true)}
+  voteEv=mode==='studio'?null:findVote(Math.max(0,T));if(voteEv&&sayOn&&!cues.has(voteEv.id+'open')&&mode!=='replay'){cues.add(voteEv.id+'open');say(0,`${tm(voteEv.team).short}教練團請球迷幫忙決定。${voteEv.q}`,true)}
   const s=poseScene(e,u,dt,i);staffGiveWay();/* #42: staff step off their posts for runners and fielders */
-  if(plFresh||scrubbing){plFresh=false;for(const f of [...Object.values(fielders),...runners,ump,...umpB,...coaches,mgr]){f.px=f.g.position.x;f.pz=f.g.position.z}}/* a jump is not a stride */
-  for(const k of FIELDER_KEYS)if(!fielders[k].noAnim)animate(fielders[k],dt);runners.forEach(r=>{if(!r.noAnim)animate(r,dt)});[odNext,odDeck,...umpB,...coaches,mgr].forEach(f=>{if(f.g.visible)animate(f,dt)});welF.forEach(f=>{if(f.g.visible&&!f.noAnim)animate(f,dt)});if(!ump.noAnim)animate(ump,dt);pmFieldApply();/* #274: after animate, so its key holds */
+  const gzJump=plFresh||scrubbing;/* #1620 part 2: after a jump the watchers are already turned */
+  if(plFresh||scrubbing){plFresh=false;for(const f of [...Object.values(fielders),...runners,ump,...umpB,...coaches,mgr]){f.px=f.g.position.x;f.pz=f.g.position.z;f.restW=undefined}}/* a jump is not a stride */
+  for(const k of FIELDER_KEYS)if(!fielders[k].noAnim)animate(fielders[k],dt);runners.forEach(r=>{if(!r.noAnim)animate(r,dt)});[odNext,odDeck,...umpB,...coaches,mgr].forEach(f=>{if(f.g.visible){const sp=animate(f,dt);if(f.restKey)staffStand(f,sp,dt)}});welF.forEach(f=>{if(f.g.visible&&!f.noAnim)animate(f,dt)});if(!ump.noAnim)animate(ump,dt);pmFieldApply();/* #274: after animate, so its key holds */
+  gazeTick(e,u,dt,gzJump);
   hud(e,u,s);if(mode!=='studio'&&!scrubbing)commentary(T);renderVote(voteEv,T);plUpdate();
   {const iv=!$('intro').hidden;if(iv!==introVis){introVis=iv;$('bug').style.visibility=iv?'hidden':''}}/* Hide the scorebug on the intro screen */
   const st=statusText(),sk=st.txt+st.sub;if(sk!==stKey){stKey=sk;$('status').textContent=st.txt;$('status').className=st.cls;$('sched').textContent=st.sub;
-    $('introStatus').textContent=!LIVE_ENABLED?'按進場，馬上開一場新的比賽':st.cls==='live'?`現在 ${inningLabel(s)}，${TEAMS[0].short} ${s.sc[0]}：${s.sc[1]} ${TEAMS[1].short}，直播中`:st.txt}
-  const playing=e.k==='P'||e.k==='BRK';drumOn=false;excite=Math.max(0,excite-dt*.12);
-  if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());updateCrowd(now,excite,s.half,playing&&$('intro').hidden);updateAudio(playing&&$('intro').hidden);placeCamera(dt);introScene(now);if(CS_ON)updateContactShadows();if(envOn){updateBugs(now/1000);updateBlades()}
-  warmBarTick(now);if(warming)return;/* the last drawn picture stays up while the materials compile */
-  if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera);entryFrame(performance.now());if(warmFramesLeft>0)warmFramesLeft--;
+    $('introStatus').textContent=!LIVE_ENABLED?'按進場，馬上開一場新的比賽':st.cls==='live'?`現在 ${inningLabel(s)}，${tm(0).short} ${s.sc[0]}：${s.sc[1]} ${tm(1).short}，直播中`:st.txt}
+  const playing=e.k==='P'||e.k==='BRK';drumOn=false;excite=Math.max(0,excite-dt*.12);exciteSide=[Math.max(0,exciteSide[0]-dt*.12),Math.max(0,exciteSide[1]-dt*.12)];
+  if(gfxMax&&window.PL&&PL.setEyeClock)PL.setEyeClock(curT());if(!warming)updateCrowd(now,excite,s.half,playing&&$('intro').hidden,e,u);updateAudio(playing&&$('intro').hidden);placeCamera(dt);flyFrame(dt);groundLodU.value=Math.tan(camera.fov*Math.PI/360)/Math.tan(GROUND_REF_FOV*Math.PI/360);introScene(now);standOn(now);if(CS_ON)updateContactShadows();{const rg=!warming&&updateRealGrass();if(envOn&&!warming){updateBugs(now/1000);if(rg)blades.im.visible=false;else updateBlades()}}/* #236 part 9: crowd, bugs and blades are a function of the clock and the camera, drawn only; while warming nothing is drawn and they took ~1.5 s of main thread from the boot compile */
+  warmBarTick(now);if(warming){if(unStand)unStand();return}/* the last drawn picture stays up while the materials compile */
+  if(renderer.shadowMap.enabled&&SHADOW_FIGS.length)shadowDiet();WH.draw(()=>{if(PP){try{PP.render()}catch(err){console.error(err);PP=null}}else renderer.render(scene,camera)});if(unStand)unStand();const cbEnd=performance.now();cbMs=cbEnd-now;if(probeM)probeTick(dtMs,cbMs);/* #1465 part 5: the whole callback, game + draw submit (CPU) */entryFrame(cbEnd);if(warmFramesLeft>0)warmFramesLeft--;
   if(readyN<READY_FRAMES){++readyN;BOOT_MARK(`f${readyN}`);if(readyN===READY_FRAMES)readyNow()}
 });
-warmUp();
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+/* #236: on max one boot warm-up, after maxBoot rebuilt the post for max (setTier before warmStarted compiles nothing); warming=true meanwhile so the loop
+   does not draw (a draw would build every shader on the frame) */
+if(maxBoot){warming=true;maxBoot.catch(e=>console.warn('max boot',e)).then(()=>warmUp())}else warmUp();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();tierRatio()});/* #1465: the pixel cap depends on the window size */
 }

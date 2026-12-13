@@ -1,7 +1,7 @@
 /* Front page team logos and the loading screen behind 看重播 (#361):
  * - the 首頁 shows each team's mark (assets/logos/<id>_128.webp small, _512.webp on the team card) as a plain <img> with the team name as alt and a width and height;
  *   a file in assets/logos/ exists for each of the four teams; an id that is not a plain name draws no image;
- * - the 看重播 link on the front page goes to the game page, and that page still holds the 「球場準備中」 loading element (the progress bar) in its own HTML,
+ * - the 進球場 button on the front page (#1025; was 看重播) goes to the game page, and that page still holds the 「球場準備中」 loading element (the progress bar) in its own HTML,
  *   so a later change to the front page cannot drop the loading screen before the game starts.
  * Usage: node tests/frontlogos.check.mjs */
 import { readFileSync, existsSync } from 'node:fs';
@@ -34,7 +34,7 @@ if (logoImg('../evil"', 128, 'lg', 'x') !== '' || logoImg(undefined, 128, 'lg', 
 if (/<img/.test(render('home', combine({ teams: { teams: [{ id: 'a b', name: 'A', record: { w: 0, l: 0 } }] } })))) bad('a team id with a space drew an image');
 
 const link = replayLink('league/preseason/opening.json');
-if (!html.includes(`href="${link}">看重播<`)) bad('the front page 看重播 button no longer goes to the replay target');
+if (!html.includes(`href="${link}">進球場<`)) bad('the front page 進球場 button (#1025) no longer goes to the replay target');
 const target = path.join(ROOT, link);
 if (!existsSync(target)) bad(`the replay target ${link} does not exist`);
 else {
@@ -44,4 +44,4 @@ else {
   if (!/#warmBar\{[^}]*opacity:0/.test(page) || !/animation:wbIn/.test(page)) bad(`${link}: the loading bar is no longer shown by its own CSS`);
 }
 if (problems.length) { console.error('frontlogos.check FAILED\n - ' + problems.join('\n - ')); process.exit(1); }
-console.log('frontlogos.check OK: 10 logos on the front page, 看重播 lands on the page that holds 球場準備中');
+console.log('frontlogos.check OK: 10 logos on the front page, 進球場 lands on the page that holds 球場準備中');

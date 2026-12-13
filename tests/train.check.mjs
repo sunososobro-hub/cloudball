@@ -11,9 +11,9 @@ const sum = s => Object.values(s).reduce((t, x) => t + x, 0);
 const bat = { name: '新打者', age: 21, role: 'B', pos: 'SS', overall: 55, abilities: {}, team: null, tier: 3 }, pit = { name: '新投手', age: 22, role: 'P', pos: 'SP', overall: 48, abilities: {}, team: null, tier: 3 };
 const d = combine({ teams: [], players: { b1: bat, p1: pit }, games: [] });
 
-/* the entry: a 訓練 link on the created player, text when there is no id, the shell on #me/train */
-if (!render('me', d, 'b1').includes('href="#me/train"')) bad('我的球員 has no 訓練 link');
-if (!/你還沒有自己的球員/.test(render('me', d, '', 'train')) || render('me', d, '', 'train').includes('train-root')) bad('no player id: say so in text, no screen');
+/* #1449 F2: no 訓練 link on the created player any more (友誼賽 is the growth path); text when there is no id, the shell still on #me/train */
+if (render('me', d, 'b1').includes('href="#me/train"')) bad('#1449: 我的 must not link the old 訓練 screen');
+if (!/還沒有球員/.test(render('me', d, '', 'train')) || render('me', d, '', 'train').includes('train-root')) bad('no player id: say so in text, no screen');
 if (!render('me', d, 'b1', 'train').includes('id="train-root"')) bad('#me/train has no screen shell');
 
 /* pure helpers */
@@ -68,7 +68,7 @@ for (const [p, id, kind] of [[bat, 'b1', 'bat'], [pit, 'p1', 'pit']]) {
   t.sliders[3].value = 40; t.sliders[3].oninput(); const sv = JSON.parse(t.mem[SPLIT_KEY + 'p3']);
   if (validateSplit(k3, sv).length || sum(sv) !== 100 || sv[k3[3]] !== 40 || !t.text().includes('合計 100%')) bad('pitch list: moving a pitch slider ' + JSON.stringify(sv)); }
 if (!run(bat, 'b1').text().includes('還沒有練習紀錄')) bad('no result yet must say so');
-if (!run(bat, 'b1', null, { id: 'b1', result: { side: 'bat', mode: 'practice', hits: 5, pitches: 10, tier: 'full' } }).text().includes(`加成 +${ACTIVE_BONUS}`)) bad('result bonus number not shown');
+if (!run(bat, 'b1', null, { id: 'b1', result: { side: 'bat', mode: 'practice', hits: 5, pitches: 10, tier: 'full' } }).text().includes(`加成 +${Math.round(ACTIVE_BONUS * 10) / 10}`)) bad('result bonus number not shown');
 if (run(bat, 'b1', null, { id: 'other', result: { side: 'bat', hits: 5, pitches: 10, tier: 'full' } }).text().includes('加成')) bad("another player's result must not show");
 /* #558: call-up state from league/callup.js decide: 二軍 / 等位置 #K / 一軍, shown on 我的球員 and the 訓練 screen */
 { const cu = await import('../league/callup.js'), tr = await import('../ui/site/train.js');
@@ -81,6 +81,7 @@ if (run(bat, 'b1', null, { id: 'other', result: { side: 'bat', hits: 5, pitches:
   const pool = Object.entries(waitP).filter(([k, p]) => k === 'me' || p.tier === 2).map(([k, p]) => ({ id: k, pos: p.pos, overall: p.overall, waited: 0 }));
   const dec = cu.decide(waitP, pool).waiting.find(x => x.id === 'me');
   if (dec && (w.queue !== dec.queue || !tr.callupText(waitP, 'me').includes('#' + dec.queue))) bad('callupText queue number must equal decide');
+  if (!/一軍線 \d+，他 \d+/.test(tr.callupText(farmP, 'me'))) bad('callupText: 二軍 line must say the 一軍 line and his 綜合 (#1449 F8)');
   if (!/二軍/.test(tr.callupText(farmP, 'me')) || tr.callupText(upP, 'me') !== '一軍' || tr.callupText(P, 'nobody') !== '') bad('callupText wording');
   const dm = combine({ teams: [], players: farmP, games: [] });
   if (!render('me', dm, 'me').includes('二軍')) bad('我的球員 shows no call-up state');

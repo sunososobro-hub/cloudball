@@ -7,6 +7,7 @@ import { TEAMS } from '../league/teams.js';
 
 /* the game snaps body weights to quarter steps so geometry is cached (render/game.js qBody); the preview does the same */
 const SNAP = 4;
+export const PREVIEW_NUM = 7;   /* #1444 part 2: an unsaved player has no number yet; the back frame shows this one so the kit reads as in the game */
 export const snapBody = b => { const o = {}; for (const k in b || {}) { const v = Math.round(b[k] * SNAP) / SNAP; if (v) o[k] = v; } return o; };
 
 const mid = ([a, b]) => Math.round((a + b) / 2 * 100) / 100;
@@ -25,13 +26,17 @@ const lookOf = L => ({ head: L && Number.isInteger(L.head) ? L.head : 0, hair: L
 export function specOfChoice(c) {
   const bat = c.kind === 'bat', B = CREATE.builds[c.build] || CREATE.builds.normal;
   const body = c.body ? Object.fromEntries(Object.entries(c.body).map(([k, v]) => [k, v / 100])) : B.body;   /* #442: sliders (percent) or a preset */
-  return { kind: c.kind, hand: bat ? c.bats : c.throws, body: snapBody(body), ht: c.body ? c.ht : mid(B.ht), ...lookOf(c.look), id: null, num: null };
+  return { kind: c.kind, hand: bat ? c.bats : c.throws, body: snapBody(body), ht: c.body ? c.ht : mid(B.ht), ...lookOf(c.look), id: null, num: PREVIEW_NUM };
 }
+
+/* #1407: the maker's preview. The face comes from `faceSeed` (drawn once when the maker opens), never from the name, so typing or
+   drawing a name does not re-roll the face; name / nameDraw are not read here at all. */
+export const makerSpec = (c, faceSeed) => ({ ...specOfChoice(c), seed: String(faceSeed) });
 
 /* a row of /api/freeagents or /api/player: { kind, player, ratings } */
 export function specOfRow(row) {
   const p = row.player, bat = row.kind === 'bat';
-  return { kind: row.kind, hand: bat ? p.hand : p.throws, body: snapBody(p.body), ht: p.ht, ...lookOf(p.look), id: p.id ?? null, num: p.num ?? null };
+  return { kind: row.kind, hand: bat ? p.hand : p.throws, body: snapBody(p.body), ht: p.ht, ...lookOf(p.look), id: p.id ?? null, num: p.num ?? PREVIEW_NUM };
 }
 
 /* #441 part 3: the preview opens from the FRONT with a close-up of the head (face, hair colour and head shape read there); 轉身 flips
@@ -52,8 +57,20 @@ export const sameSpec = (a, b) => !!a && !!b && JSON.stringify(a) === JSON.strin
    `kit` and `cap` ride in the spec, so a different kit or cap is a different preview. */
 export const FREE_KIT = { jersey: 0x7d8794, pants: 0xe6e6e6, sock: 0x7d8794, cap: 0x7d8794 };
 export const KITS = [{ id: 'free', label: '自由球員' }, ...TEAMS.map(t => ({ id: t.id, label: t.short }))];
-export const DEFAULT_DRESS = { kit: 'free', cap: true };
-export const withDress = (spec, d) => ({ ...spec, kit: KITS.some(k => k.id === (d && d.kit)) ? d.kit : DEFAULT_DRESS.kit, cap: !d || d.cap !== false });
+/* #595 part 2: pose buttons. 'stand' is the preview's own standing pose (#439 bat up); 'bat' is the game's batting stance: the mocap swing clip
+   render/game.js plays (SWING_CLIP_URL) held at its stance frame (game.js SW_START, the clip time swTime() holds before the load). A batter-only pose.
+   #1444 part 5: 'ready' = the game's fielder's ready stance (render/rest.js restPose 'ready': feet wide, knees bent, trunk forward), for batter and pitcher alike. */
+export const POSES = [{ id: 'stand', label: '站姿' }, { id: 'bat', label: '打擊預備' }, { id: 'ready', label: '守備預備' }];
+export const BAT_ONLY_POSES = ['bat'];
+export const POSE_CLIPS = { bat: { url: 'assets/mocap/swing_124_07.json', t: 1.6 } };
+export const DEFAULT_DRESS = { kit: 'free', cap: true, pose: 'stand' };
+export const poseAllowed = (kind, id) => POSES.some(p => p.id === id) && (kind === 'bat' || !BAT_ONLY_POSES.includes(id));
+const poseOf = (spec, d) => (spec && poseAllowed(spec.kind, d && d.pose) ? d.pose : DEFAULT_DRESS.pose);
+export const withDress = (spec, d) => ({ ...spec, kit: KITS.some(k => k.id === (d && d.kit)) ? d.kit : DEFAULT_DRESS.kit, cap: !d || d.cap !== false, pose: poseOf(spec, d) });
+/* #1444: the team the game's setKit paints. A team entry is the game's own object (color, color2, id); the free-agent kit is a team with the grey as colour and no
+   id (no logo). The preview paints it with makeKit / setKit, so fabric, piping, belt, letters and cap come out as in the game. */
+export const FREE_TEAM = { color: FREE_KIT.jersey, color2: 0xf4f3ee };
+export const teamOfKit = id => TEAMS.find(x => x.id === id) || FREE_TEAM;
 /* PL = render/players.js (kitInk, KIT_ROAD_PANTS); returns hex colours for jersey, pants, sock, cap */
 export function kitPaint(id, PL) {
   const t = TEAMS.find(x => x.id === id); if (!t) return { ...FREE_KIT };

@@ -50,7 +50,7 @@ for (const [group, keys] of [[false, BAT_KEYS], [true, PIT_KEYS]]) for (const k 
   const tag = abilityTag(n, k);
   if ((short >= TAG_MIN_TEAMS) !== !!tag) bad(`${k}: tag ${JSON.stringify(tag)} with ${short} short teams (needs ${TAG_MIN_TEAMS})`);
 }
-if (!RBI_NOTE.includes('打點') || !RBI_NOTE.includes('長打') || !RBI_NOTE.includes('安打')) bad('RBI note must map 打點 to 長打 + 安打');
+if (!RBI_NOTE.includes('打點') || !RBI_NOTE.includes('長打') || !RBI_NOTE.includes('打擊')) bad('RBI note must map 打點 to 長打 + 打擊');
 /* the comparison reads his overall through the rating scale */
 const b = first.find(p => p.role === 'B' && p.pos === 'SS' && p.abilities.arm !== undefined);
 if (b) {

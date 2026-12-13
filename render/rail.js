@@ -14,12 +14,39 @@ export const RAIL_RAMP = .3;           /* s from idle to full clap and back */
 export const RAIL_LEAN = [.2, .5, .3]; /* hands of a leaning player: out on the rail */
 export const RAIL_TOGETHER = [.04, .62, .38], RAIL_APART = [.4, .62, .3];
 
-/* slot i of dugout point [dx, dz] (turn rotY = sign(dx) * PI/4): {x, z (world), fx, fz (facing the field), lean (idle: arms on the rail)} */
-export function railSlot(dug, i) {
-  const th = Math.sign(dug[0] || -1) * Math.PI / 4, lx = RAIL_X[i % RAIL_X.length], lz = RAIL_Z;
+/* slot at local x lx of dugout point [dx, dz] (turn rotY = sign(dx) * PI/4): {x, z (world), fx, fz (facing the field), lean} */
+function slotAt(dug, lx, lean) {
+  const th = Math.sign(dug[0] || -1) * Math.PI / 4, lz = RAIL_Z;
   return { x: dug[0] + lx * Math.cos(th) + lz * Math.sin(th), z: dug[1] - lx * Math.sin(th) + lz * Math.cos(th),
-    fx: -Math.sin(th), fz: -Math.cos(th), lean: i % 2 === 0 };
+    fx: -Math.sin(th), fz: -Math.cos(th), lean };
 }
+/* #1676 part 5: the bench. Odd slots sit on the bench along the back wall instead of standing at the rail (same figures, no new draw call):
+ * the hips on the bench top, the legs forward and down to the floor (game.js crouch with sitPose), arms down, facing the field. */
+export const BENCH_Z = 1.7 - .12 - .42 / 2; /* m: bench centre line, props/dugout.js and dugout_lite.js (D - back wall - BENCH_D / 2) */
+export const SEAT_H = .47;             /* m above the dugout floor: bench top (BENCH_H .45 + plank) */
+export const FLOOR_MAX = .3, FLOOR_LITE = .08; /* m: top of the dugout floor slab, props/dugout.js DUG.F (max) and dugout_lite.js floor (other tiers) */
+export const SIT_SHRINK = .3, SIT_SPLAY = .15, SIT_LEAN = .1; /* leg shortening (bent knees), knee splay (rad), torso lean toward the field (rad) */
+export const SIT = [false, true, false, true]; /* which rail slots sit on the bench */
+function benchSlotAt(dug, lx) { const s = slotAt(dug, lx, false), th = Math.sign(dug[0] || -1) * Math.PI / 4, dz = BENCH_Z - RAIL_Z;
+  return { ...s, x: s.x + dz * Math.sin(th), z: s.z + dz * Math.cos(th), sit: true }; }
+/* slot i of dugout point [dx, dz]: {x, z (world), fx, fz (facing the field), lean (idle: arms on the rail), sit (on the bench)} */
+export function railSlot(dug, i) { const lx = RAIL_X[i % RAIL_X.length]; return SIT[i % SIT.length] ? benchSlotAt(dug, lx) : slotAt(dug, lx, i % 2 === 0); }
+/* crouch inputs that put the hips of a figure of scale k (legs LEG_LEN * k when standing) at SEAT_H: {fwd, splay, shrink, lean}, fwd from
+ * k * leg * (1 - shrink) * cos(splay) * cos(fwd) = SEAT_H (game.js crouch drops the body by leg - that) */
+export const LEG_LEN = .86;            /* m: game.js LEG_LEN, the standing hip height of a k = 1 figure */
+export function sitPose(k = 1) {
+  const len = LEG_LEN * (k || 1) * (1 - SIT_SHRINK) * Math.cos(SIT_SPLAY), c = Math.max(-1, Math.min(1, SEAT_H / len));
+  return { fwd: Math.acos(c), splay: SIT_SPLAY, shrink: SIT_SHRINK, lean: SIT_LEAN };
+}
+/* #1676 part 6: reaction. The bench stands up when its team scores: the seated pose fades to standing as the clap weight w (0..1, clapAt) rises,
+ * so the whole bench claps on its feet and sits again RAIL_CLAP_HOLD s after the last runner is home. w 0 = sitPose, w 1 = upright (all four inputs 0). */
+export function sitPoseAt(k = 1, w = 0) {
+  const q = sitPose(k), f = 1 - Math.max(0, Math.min(1, w || 0));
+  return { fwd: q.fwd * f, splay: q.splay * f, shrink: q.shrink * f, lean: q.lean * f };
+}
+/* #1676 part 3: the manager (總教練) stands at the home-plate end of the rail, next to the steps, leaning on the rail; he claps with the bench */
+export const MGR_X = 3.2;              /* m along the dugout: past the last bench slot (RAIL_X 1.2), clear of the opening (starts at 5) */
+export function mgrSlot(dug) { return slotAt(dug, MGR_X, true); }
 /* arrival times (s since the event start) of the runners who score in event e (a P event with moves to base 4) */
 export function scoreTimes(e) {
   if (!e || e.k !== 'P') return [];

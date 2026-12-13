@@ -4,9 +4,13 @@
  * at start, and editing() to ignore the settings button while the layout editor is open. */
 window.UILAYOUT=function({$,clamp,note}){
 /* the scorebug sits above the player bar (#47) while that is shown; bottom is in the bug's own zoomed pixels */
-function bugPlace(){const bar=document.querySelector('.bar'),bug=$('bug');if(!bar||!bug)return;const pl=$('player'),z=parseFloat(getComputedStyle(bug).zoom)||1;
-  const bh=pl&&!pl.hidden?Math.round((pl.offsetHeight+parseFloat(getComputedStyle(pl).bottom)+8)/z):20;if(!L.bug)bug.style.bottom=bh+'px';const top=bh+bug.offsetHeight+8;if(!L.feed)$('feed').style.bottom=top+'px';$('vote').style.bottom=top+'px'}
-addEventListener('resize',bugPlace);
+/* #1457 part b: on a portrait phone the bug is one strip on the bottom edge (play.html CSS `#bug:not(.full)` under the same query), a tap opens the fuller box */
+const stripMq=matchMedia((window.LANDHINT||{}).STRIP_MQ||'(orientation:portrait) and (max-width:700px)'),BUGL=(window.LANDHINT||{}).bug;
+function bugPlace(){const bar=document.querySelector('.bar'),bug=$('bug');if(!bar||!bug)return;const pl=$('player'),z=parseFloat(getComputedStyle(bug).zoom)||1,shown=!!(pl&&!pl.hidden);
+  const bh=BUGL?BUGL.bottom({strip:stripMq.matches&&!L.bug,playerShown:shown,playerTop:shown?pl.offsetHeight+parseFloat(getComputedStyle(pl).bottom):0,zoom:z}):(shown?Math.round((pl.offsetHeight+parseFloat(getComputedStyle(pl).bottom)+8)/z):20);
+  if(!L.bug)bug.style.bottom=bh+'px';const top=bh+bug.offsetHeight+8;if(!L.feed)$('feed').style.bottom=top+'px';$('vote').style.bottom=top+'px'}
+addEventListener('resize',bugPlace);stripMq.addEventListener&&stripMq.addEventListener('change',()=>{$('bug').classList.remove('full');bugPlace()});
+$('bug').addEventListener('click',()=>{if(!BUGL)return;const b=$('bug'),f=BUGL.tap({strip:stripMq.matches,editing,full:b.classList.contains('full')});b.classList.toggle('full',f);bugPlace()});
 /* ---------- Layout editor: every UI element can be dragged and scaled; saved in this browser ---------- */
 const LAYOUT_KEY='zu_layout',EDIT_ELS=[['bug','A1','比分面板'],['feed','A2','戰況列'],['who','A3','左上狀態'],['gear','A4','設定鈕'],['tag','A5','版本標'],['report','A6','回報鈕']];
 const L={};let editing=false,selId='bug',ed=null;
@@ -51,12 +55,13 @@ async function goLandscape(){const d=document,inFs=d.fullscreenElement||d.webkit
   if(!ok)note('這台不能自動轉：關掉螢幕旋轉鎖定，把手機轉橫就好')}
 $('land').onclick=goLandscape;
 /* #299: hint on the entry screen (one line + 橫向) and a dismissible chip while playing; shown on every visit, gone in landscape or on desktop */
-{const mq=matchMedia('(pointer:coarse) and (orientation:portrait)'),LH=window.LANDHINT,line=$('landLine'),chip=$('landChip');let dismissed=false;
+{const mq=matchMedia('(pointer:coarse) and (orientation:portrait)'),LH=window.LANDHINT,line=$('landLine'),chip=$('landChip');let store=null;try{store=localStorage}catch(e){}
+ let dismissed=!!(LH&&LH.wasDismissed(store));/* #1457 part b: one ✕ hides the chip for good in this browser */
  const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  const inFs=()=>document.fullscreenElement||document.webkitFullscreenElement;
- const show=()=>{if(!LH||!line||!chip)return;if(!mq.matches)dismissed=false;const h=LH.decide({coarse:matchMedia('(pointer:coarse)').matches,portrait:matchMedia('(orientation:portrait)').matches,ios,intro:!$('intro').hidden,dismissed});
+ const show=()=>{if(!LH||!line||!chip)return;const h=LH.decide({coarse:matchMedia('(pointer:coarse)').matches,portrait:matchMedia('(orientation:portrait)').matches,ios,intro:!$('intro').hidden,dismissed});
   line.hidden=!h.line;chip.hidden=!h.chip;line.firstChild.textContent=chip.firstChild.textContent=h.text;$('landGo').hidden=$('landChipGo').hidden=!h.button};
- $('landGo').onclick=$('landChipGo').onclick=goLandscape;$('landX').onclick=()=>{dismissed=true;show()};
+ $('landGo').onclick=$('landChipGo').onclick=goLandscape;$('landX').onclick=()=>{dismissed=true;LH&&LH.rememberDismiss(store);show()};
  /* a tap that enters the game also asks for landscape fullscreen (only a tap may; Android Chrome) */
  for(const id of ['enter','enterHl','enterMute'])$(id).addEventListener('click',()=>{if(!ios&&mq.matches&&!inFs())goLandscape()});
  addEventListener('resize',show);addEventListener('orientationchange',show);mq.addEventListener&&mq.addEventListener('change',show);

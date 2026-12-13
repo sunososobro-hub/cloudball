@@ -19,6 +19,20 @@ export const COMMIT_RE = /^[0-9a-f]{7,40}$/;
 
 export const engineUrl = commit => `${ENGINE_CDN}${commit}/engine/index.js`;
 
+/* #1114: on localhost / 127.0.0.1 / *.pages.dev previews the commit may not be on jsDelivr yet (403), and the page's own engine is the code
+ * being tried, so the caller imports the same-origin engine instead (rule 11 holds: same commit as the files served). Older commits on the live site still use the CDN. */
+export const localHost = h => typeof h === 'string' && /^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+(\.[a-z0-9-]+)*\.pages\.dev)$/i.test(h);
+
+/* #1114 part 2: `e` names the engine this very page serves when it is a prefix of the deployed commit (.deploy-stamp `<UTC time> <40-hex sha>`) or of the
+ * ENGINE_PIN commit while that pin's version is the served ENGINE_VERSION (the pin is the last commit that touched engine/). Then the same-origin engine
+ * is that commit (rule 11 holds) and jsDelivr, which may not have it yet (403), is not asked. Pure: text and numbers in, boolean out. */
+export const isServedCommit = (e, stampText, pin, version) => {
+  if (typeof e !== 'string' || !COMMIT_RE.test(e)) return false;
+  const sha = String(stampText || '').trim().split(/\s+/).pop();
+  if (COMMIT_RE.test(sha) && sha.length === 40 && sha.startsWith(e)) return true;
+  return !!(pin && version && pin.version === version && COMMIT_RE.test(pin.commit) && pin.commit.startsWith(e));
+};
+
 const isInt = x => Number.isInteger(x) && x >= 0;
 const isLine = l => Array.isArray(l) && l.length === 2 && l.every(r => Array.isArray(r) && r.every(isInt));
 

@@ -3,17 +3,56 @@
  * and no jump; no scorer, no clap; pure in time; game.js builds the rail. static.mjs runs this file. Usage: node tests/rail.check.mjs */
 import { readFileSync } from 'node:fs';
 import { simGame } from '../engine/index.js';
-import { RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, railSlot, scoreTimes, clapAt, handsAt } from '../render/rail.js';
+import { RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt, SIT, BENCH_Z, SEAT_H, LEG_LEN, FLOOR_MAX, FLOOR_LITE, sitPose, sitPoseAt } from '../render/rail.js';
 const bad = [], B = m => { if (bad.length < 30) bad.push(m); };
 const dugout = t => [(t === 0 ? 1 : -1) * 26, -6];
 for (const t of [0, 1]) for (let i = 0; i < RAIL_N; i++) {
   const d = dugout(t), s = railSlot(d, i), th = Math.sign(d[0]) * Math.PI / 4;
   const lx = (s.x - d[0]) * Math.cos(th) - (s.z - d[1]) * Math.sin(th), lz = (s.x - d[0]) * Math.sin(th) + (s.z - d[1]) * Math.cos(th);
-  if (Math.abs(lx - RAIL_X[i]) > 1e-9 || Math.abs(lz - RAIL_Z) > 1e-9) B(`team ${t} slot ${i}: not at the rail (${lx}, ${lz})`);
+  const wantZ = SIT[i] ? BENCH_Z : RAIL_Z;
+  if (Math.abs(lx - RAIL_X[i]) > 1e-9 || Math.abs(lz - wantZ) > 1e-9) B(`team ${t} slot ${i}: not at the ${SIT[i] ? 'bench' : 'rail'} (${lx}, ${lz})`);
+  if (!!s.sit !== !!SIT[i]) B(`team ${t} slot ${i}: sit flag`);
   if (Math.abs(lx) > 6.5 || lz < 0 || lz > 1.7) B(`team ${t} slot ${i}: outside the dugout`);
   if (Math.abs(Math.hypot(s.fx, s.fz) - 1) > 1e-9) B('facing not a unit vector');
 
 }
+/* #1676 part 3: one manager per dugout, at the plate end of the rail: inside the footprint, in front of the room's opening, clear of every bench slot */
+for (const t of [0, 1]) {
+  const d = dugout(t), m = mgrSlot(d), th = Math.sign(d[0]) * Math.PI / 4;
+  const lx = (m.x - d[0]) * Math.cos(th) - (m.z - d[1]) * Math.sin(th), lz = (m.x - d[0]) * Math.sin(th) + (m.z - d[1]) * Math.cos(th);
+  if (Math.abs(lx - MGR_X) > 1e-9 || Math.abs(lz - RAIL_Z) > 1e-9) B(`team ${t} manager: not at the rail (${lx}, ${lz})`);
+  if (!(MGR_X > Math.max(...RAIL_X) + 1) || MGR_X > 14 / 2 - 2 - .2) B('manager slot is not at the plate end of the rail, clear of the bench and the opening');
+  for (let i = 0; i < RAIL_N; i++) { const b = railSlot(d, i); if (Math.hypot(b.x - m.x, b.z - m.z) < 1) B(`team ${t} manager stands on bench slot ${i}`) }
+  if (Math.abs(Math.hypot(m.fx, m.fz) - 1) > 1e-9) B('manager facing not a unit vector');
+}
+{ const st = readFileSync(new URL('../league/staff.js', import.meta.url), 'utf8'), g = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
+  const teams = [...new Set([...st.matchAll(/id: "(\w+)-manager"/g)].map(x => x[1]))];
+  if (teams.length < 2) B('staff.js has fewer than two managers');
+  if (!/dugMgr=\[0,1\]\.map/.test(g) || !/-manager`/.test(g) || !/mgrSlot\(dugout\(t\)\)/.test(g)) B('game.js does not stand one manager per dugout at mgrSlot'); }
+/* #1676 part 5: the bench. Some slots sit, some stand (both kinds on every tier: game.js draws slots 0..1 below max), the seated ones on the
+ * bench line of both dugout builds, a seated hip lands on the bench top for every body scale (game.js crouch maths), no two bench people share a spot */
+{ const { readFileSync: rf } = await import('node:fs'), lite = rf(new URL('../render/dugout_lite.js', import.meta.url), 'utf8'), dug = rf(new URL('../render/props/dugout.js', import.meta.url), 'utf8');
+  const num = (src, k) => Number((src.match(new RegExp(`\\b${k}:([0-9.]+)`)) || [])[1]);
+  if (!SIT.slice(0, 2).includes(true) || !SIT.slice(0, 2).includes(false)) B('lower tiers need one seated and one standing bench player');
+  if (Math.abs(BENCH_Z - (num(lite, 'D') - num(lite, 'BACK_T') - num(lite, 'BENCH_D') / 2)) > 1e-9) B('BENCH_Z is not dugout_lite.js bench line');
+  if (Math.abs(BENCH_Z - (num(dug, 'D') - .12 - num(dug, 'BENCH_D') / 2)) > 1e-9) B('BENCH_Z is not props/dugout.js bench line');
+  if (SEAT_H < num(lite, 'BENCH_H') || SEAT_H > num(lite, 'BENCH_H') + .08) B('SEAT_H is not the bench top');
+  if (FLOOR_MAX !== num(dug, 'F')) B('FLOOR_MAX is not props/dugout.js DUG.F');
+  if (FLOOR_LITE !== .08) B('FLOOR_LITE is not the dugout_lite.js floor top');
+  for (const k of [.88, .94, 1, 1.06, 1.12]) { const q = sitPose(k), len = LEG_LEN * (1 - q.shrink); /* crouch's leg length, before the body scale k */
+    const hip = LEG_LEN * k - (LEG_LEN - len * Math.cos(q.splay) * Math.cos(q.fwd)) * k; /* game.js crouch: hip = standing hip - drop */
+    if (!Number.isFinite(q.fwd) || q.fwd <= 0 || q.fwd > 1.2) B(`k ${k}: sit leg angle ${q.fwd}`);
+    if (Math.abs(hip - SEAT_H) > .005) B(`k ${k}: seated hip at ${hip.toFixed(3)} m, bench top ${SEAT_H}`);
+    const feet = len * Math.sin(q.fwd) * k; if (BENCH_Z - feet < RAIL_Z - .3 || feet < .2) B(`k ${k}: feet ${feet.toFixed(2)} m ahead of the bench, not on the floor in front of it`) }
+  for (const t of [0, 1]) { const d = [(t === 0 ? 1 : -1) * 26, -6], S = [...Array(RAIL_N).keys()].map(i => railSlot(d, i)).concat([mgrSlot(d)]);
+    for (let a = 0; a < S.length; a++) for (let b = a + 1; b < S.length; b++) if (Math.hypot(S[a].x - S[b].x, S[a].z - S[b].z) < .8) B(`team ${t}: bench people ${a} and ${b} on one spot`) }
+  const g = rf(new URL('../render/game.js', import.meta.url), 'utf8');
+  if (!/sl\.sit\)\{const q=R\.sitPoseAt\(f\.k,c\.w\)/.test(g)) B('game.js does not seat the sit slots with sitPoseAt(k, clap weight)');
+  /* #1676 part 6: the seated bench stands up on a run: w 0 is the seated pose, w 1 upright, in between a smooth, monotone fade */
+  for (const k of [.9, 1, 1.1]) { const s0 = sitPose(k), a = sitPoseAt(k, 0), z = sitPoseAt(k, 1); let prev = Infinity;
+    for (const key of ['fwd', 'splay', 'shrink', 'lean']) { if (Math.abs(a[key] - s0[key]) > 1e-12) B(`sitPoseAt(${k}, 0).${key} is not the seated pose`); if (z[key] !== 0) B(`sitPoseAt(${k}, 1).${key} is not upright`) }
+    for (let w = 0; w <= 1.0001; w += .05) { const q = sitPoseAt(k, w); if (q.fwd > prev + 1e-12) B('standing up is not monotone'); prev = q.fwd }
+    if (sitPoseAt(k, -1).fwd !== a.fwd || sitPoseAt(k, 2).fwd !== 0) B('sitPoseAt does not clamp w to 0..1') } }
 let scorers = 0, claps = 0, quiet = 0;
 for (let seed = 1; seed <= 20; seed++) for (const e of simGame(seed, {}, {}).ev) {
   const arr = scoreTimes(e);

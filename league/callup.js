@@ -9,7 +9,7 @@
  *   weakestAt(players, pos)        the lowest overall among the starters at pos (undefined when none).
  *   isReady(p, players)            ready = overall at or above that weakest starter. By ability only.
  *   decide(players, waiting, o)    who is called up now and who waits. `waiting` = [{ id, pos | role, overall, waited }]
- *                                  (waited = days since he was ready). Ordered by overall, then days waited, then id.
+ *                                  (waited = days since he was ready; optional active14, #1094). Ordered by active bucket (active14 >= QUEUE_ACTIVE_DAYS, missing = active), overall, then days waited, then id.
  *                                  Returns { called: [{ id, team, pos }], waiting: [{ id, pos, status: 等位置, queue }],
  *                                  farm: [{ id, pos, status: 二軍 }] } (farm = not ready yet).
  * `players` is the format of league/site/players.json (id -> { team, tier, pos, age, overall }), or an array of it.
@@ -18,6 +18,8 @@ import { DECLINE_CURVE } from './training.js';
 
 export const RETIRE_AGE = DECLINE_CURVE[DECLINE_CURVE.length - 1][0];   /* the last point of the decline curve: a starter this old retires */
 export const FIRST_TIER = 1;                                            /* tier of the 一軍 in the data */
+export const QUEUE_ACTIVE_DAYS = 7;                                     /* #1094: active on this many of the last QUEUE_ACTIVE_WINDOW days = goes first */
+export const QUEUE_ACTIVE_WINDOW = 14;
 export const STATUS = { farm: '二軍', wait: '等位置', up: '一軍' };
 
 const list = players => (Array.isArray(players) ? players : Object.values(players));
@@ -51,8 +53,10 @@ export function isReady(p, players, retireAge = RETIRE_AGE) {
   return w === undefined || p.overall >= w;
 }
 
-/* the order of the queue: higher overall first, then more days waited, then id (so it is the same every run) */
-export const queueOrder = (a, b) => b.overall - a.overall || (b.waited || 0) - (a.waited || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+/* #1094: `active14` = days among the last QUEUE_ACTIVE_WINDOW with a practice credit (#1073); a row without it (NPC) counts as active */
+export const isActive = w => w.active14 === undefined || w.active14 === null || w.active14 >= QUEUE_ACTIVE_DAYS;
+/* the order of the queue: active players (a bucket, not a raw count) first, then higher overall, then more days waited, then id (so it is the same every run) */
+export const queueOrder = (a, b) => (isActive(b) - isActive(a)) || b.overall - a.overall || (b.waited || 0) - (a.waited || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 export function decide(players, waiting, { teams = teamsOf(players), retireAge = RETIRE_AGE } = {}) {
   const slots = openSlots(players, { teams, retireAge }), out = { called: [], waiting: [], farm: [] };
