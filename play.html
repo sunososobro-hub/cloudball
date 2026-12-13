@@ -312,6 +312,7 @@ if(q.get('x')&&q.get('m')&&window.READY){await window.READY;const bin=document.g
     const stored=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(L.LOG_KEY))stored.push(localStorage.getItem(k))}}catch(e){}
     const entry=E.endEntry(location.search,stored),a=entry&&await R.friendlyResultAt(location.search,{load:async()=>window.ENGINE,base:PL.ROSTERS});
     if(a&&a.status==='ok'){box.replaceChildren(L.resultCard(document,E.endCard(entry,a.result,{today:D.dayKey()}),'play.html'+location.search));
+      if(entry.known){try{localStorage.setItem(L.LAST_KEY,JSON.stringify(L.lastFriendly(entry,a.result)))}catch(e){}}
       let hlDone=false;const P=await import('./ui/pick_end.js'),look=()=>{const on=P.resultShown(bin.textContent,hlDone);box.hidden=!on;const pe=document.getElementById('pickEnd');if(on&&pe)pe.hidden=true};
       new MutationObserver(look).observe(bin,{childList:true,characterData:true,subtree:true});addEventListener('cloudball:hlend',()=>{hlDone=true;look()});addEventListener('cloudball:seek',()=>{hlDone=false;look()});look()}}catch(e){console.warn('result card off',e)}}}
 /* #1299 part c: the result card's 「看他的精華」. A 友誼賽 (`x=`) not already in a clip whose link names the visitor's own player (`o=` his own

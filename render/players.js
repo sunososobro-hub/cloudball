@@ -21,6 +21,9 @@ import { ROSTERS } from '../league/players.js';
 /* #1421 part 17: belt loops (render/belt_loops.js, pure layout); ?off=beltloops or setBeltLoops(false) = plain belt as before */
 let LOOPS = null, beltLoopsOn = true; import('./belt_loops.js').then(M => { LOOPS = M }).catch(err => console.warn('belt loops off', err));
 export function setBeltLoops(on) { beltLoopsOn = !!on }
+/* #1678 part 3: six-panel cap crown (render/cap_panels.js); ?off=cappanels or setCapPanels(false) = the smooth dome as before. Set before players are built. */
+let CAPP = null, capPanelsOn = true; import('./cap_panels.js').then(M => { CAPP = M; capGeoCache.clear() }).catch(err => console.warn('cap panels off', err));
+export function setCapPanels(on) { capPanelsOn = !!on; capGeoCache.clear() }
 /* #1516: a skinned body is frustum culled against a sphere that follows its root + pelvis bones (FIG_CULL_R covers a dive or a raised
    bat hand); before, every body drew every pass even off screen (11 material groups = 11 draws each). ?off=figcull or setFigCull(false) = before */
 const FIG_CULL_R = 1.6; let figCullOn = true;
@@ -479,7 +482,7 @@ const CAP_TOP_TAPER = .01;               /* Maximum shrink per layer going up */
 const BRIM_LEN = .07, BRIM_SPAN = 1.02, BRIM_DROP = .26, BRIM_CURVE = .045, BRIM_TH = .006;  /* Visor length, spread angle (rad), downward tilt, side droop, thickness */
 const HELMET_GAP = .02, HELMET_BRIM = .04, HELMET_EAR_DROP = .075;
 const REAL_SH_REACH = .14;               /* Maximum shoulder push toward the target when the hand cannot reach (the far hand on a two-handed bat grip) */
-const CAP_SEG = 40;                      /* Cap shell segments around (segment 0 = straight ahead) */
+const CAP_SEG = 48;                      /* Cap shell segments around (segment 0 = straight ahead; a multiple of 6 so every panel seam is a vertex column) */
 const R_SLOTS = ['jersey', 'pants', 'skin', 'dark', 'sock', 'hair', 'eyeWhite', 'iris', 'trim', 'belt', 'sole'];
 /* #1421 part 10 (B, cleats): the shoe's bottom band (dark triangles whose centre is below CLEAT.soleY, about the outsole and spike plate) is its own
  * slot in a light rubber colour, so from the broadcast shot the shoe reads as a cleat with a pale sole, not a black lump. One shared material;
@@ -1183,7 +1186,7 @@ function fitCapGeometry(A, kind) {
   for (let r = 0; r <= RING; r++) {
     const h = Math.sin(r / RING * Math.PI / 2) * .985;
     for (let j = 0; j < SEG; j++) {
-      const th = j / SEG * 2 * Math.PI, [u, v] = rAt(th, h), k = growAt(th, h), b = band(th);
+      const th = j / SEG * 2 * Math.PI, [u, v] = rAt(th, h), k = growAt(th, h) * (1 + (CAPP && capPanelsOn && !helmet ? CAPP.capPanelPuff(th, h) : 0)), b = band(th);
       pos.push(cx + u * k - N[0], b + (topY - b) * h - N[1], cz + v * k - N[2]);
     }
   }
@@ -1230,7 +1233,7 @@ function capLogoSpot(cg) {
 const capGeoCache = new Map();
 const V3 = a => new THREE.Vector3(...a);
 const _q3 = new THREE.Quaternion(), _q4 = new THREE.Quaternion(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
-const _Y = new THREE.Vector3(0, -1, 0);
+const _Y = new THREE.Vector3(0, -1, 0), _UP = new THREE.Vector3(0, 1, 0);
 /* ---------- #186 mocap clips (assets/mocap/*.json, format cloudball-mocap/1, see assets/mocap/README.md) ----------
  * The pose is a pure function of (clip, clip time): frames are slerped, nothing is integrated. Retarget per joint by world rotation:
  * source world = parent world * local (source rest = identity, T-pose); target world = source world * FIX, where FIX turns the target
@@ -1498,11 +1501,13 @@ function makeRealPlayer(opts, A) {
        The clip holds only while the proxies stay as they were at this call: any later pose (another event, resetPose) drops it. */
     /* lw (optional, #274): [legs[0], legs[1]] clip weights for the leg bones (thigh to toe), in place of w; the rest of the body keeps w */
     /* tilt (optional, #941 part 8): { x, z } rad, a turn of the trunk (spine bone) about the rig's x / z axes on top of the clip, times w */
-    setMocap(clip, t, w, mirror, t0 = 0, dz = 0, lw = null, tilt = null) { f.mo = clip && w > 0 ? { clip, t, w, mirror, t0, dz, lw, tilt, key: proxyKey() } : null },
+    /* yaw (#1673): the whole clip turned about +y around its start spot (rad, render/clip_aim.js clipAimYaw), so a clip that throws off its own forward throws down +z */
+    setMocap(clip, t, w, mirror, t0 = 0, dz = 0, lw = null, tilt = null, yaw = 0) { f.mo = clip && w > 0 ? { clip, t, w, mirror, t0, dz, lw, tilt, yaw, key: proxyKey() } : null },
     /* Metres the clip's hips travel along z (toward the plate) from clip time t0 to t on this figure: same scale as setMocap's root move.
        A caller that hands back from the clip to its own pose stands the figure there, so the hand-off moves nothing (#186, no glide). */
-    moTravel(clip, t, t0 = 0) { const o = { q: clip.names.map(() => new THREE.Quaternion()), p: new THREE.Vector3() };
-      clipSample(clip, t0, false, o); const z0 = o.p.z; clipSample(clip, t, false, o); return (o.p.z - z0) * pelvisAt.y * (f.k || 1) },
+    moTravel(clip, t, t0 = 0, yaw = 0, mirror = false) { const o = { q: clip.names.map(() => new THREE.Quaternion()), p: new THREE.Vector3() };
+      clipSample(clip, t0, mirror, o); const x0 = o.p.x, z0 = o.p.z; clipSample(clip, t, mirror, o);
+      return ((o.p.z - z0) * Math.cos(yaw) - (o.p.x - x0) * Math.sin(yaw)) * pelvisAt.y * (f.k || 1) },   /* #1673: along +z after the clip's turn */
     setName(nm) { const fn = familyName(nm); if (f.nameN === fn) return; f.nameN = fn; if (fn) nameBack.material = nameMat(fn) },
     handWorld(i, out = new THREE.Vector3()) { g.updateMatrixWorld(true); return (i ? sockets.handR : sockets.handL).getWorldPosition(out) },
     /* Change handedness: 'R' mirrors the inner node (old keyframes -> right-handed), 'L' does not. Batters unchanged */
@@ -1566,7 +1571,7 @@ function makeRealPlayer(opts, A) {
     clipSample(c, m.t0, m.mirror, moS); moS.p0.copy(moS.p); clipSample(c, m.t, m.mirror, moS);
     moSet.fill(false);
     for (let j = 0; j < c.nj; j++) {   /* clip joints come parent first */
-      const pj = c.parent[j]; moW[j].copy(pj < 0 ? moS.q[j] : _ml.copy(moW[pj]).multiply(moS.q[j]));
+      const pj = c.parent[j]; moW[j].copy(pj < 0 ? (m.yaw ? _ml.setFromAxisAngle(_UP, m.yaw).multiply(moS.q[j]) : moS.q[j]) : _ml.copy(moW[pj]).multiply(moS.q[j]));   /* #1673: the clip's turn rides the root joint, so every bone gets it */
       const bi = F.tb[j]; if (bi >= 0) { moT[bi].copy(moW[j]).multiply(F.fix[j]); moSet[bi] = true }
     }
     for (const i of MO_ORDER) {   /* bones the clip does not drive (pelvis, forearm twist) keep rest under their parent */
@@ -1580,7 +1585,7 @@ function makeRealPlayer(opts, A) {
     /* Hips travel in hip heights, measured from the clip's start spot; the caller's own stride (dz) comes back off */
     /* The root bone sits on the floor: its turn (the hips') pivots about the pelvis joint instead */
     const hh = pelvisAt.y, k = f.k || 1;
-    _v3.set((moS.p.x - moS.p0.x) * hh, (moS.p.y - moS.p0.y) * hh, (moS.p.z - moS.p0.z) * hh - m.dz / k);
+    _v3.set((moS.p.x - moS.p0.x) * hh, (moS.p.y - moS.p0.y) * hh, (moS.p.z - moS.p0.z) * hh); if (m.yaw) _v3.applyAxisAngle(_UP, m.yaw); _v3.z -= m.dz / k;   /* #1673: the travel turns with the clip, about its start spot */
     bones[0].position.copy(rootRest).addScaledVector(_v3, m.w).add(pelvisAt).sub(_v2.copy(pelvisAt).applyQuaternion(bones[0].quaternion));
     moDirty = true;
   }
