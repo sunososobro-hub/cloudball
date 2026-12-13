@@ -27,3 +27,4 @@
 - Bake quality part 4 done: solids were unwelded, `recalc_face_normals` left ~half the faces wound inward (baked 0; coverage .69 -> .83); `LM_FLOOR` .3 -> .12. More spp changes little. Next: B2 jerseys (needs figures in the preview; only after the owner looks at B1 + crowd); scoreboard back colour lifted 0x1c1f24 -> 0x4a5058 (part 5; no longer a black slab, look at it from behind in a shot).
 ## Traps
 - Look A shows the home park of the frozen game (sky, kits) at the live clock: its time and park differ from B1 (fixed day). Ball kids show in A (not in introScene's hide list).
+- #1668 part 1: foul lines start on the batter's box front line (`turf.js` `BOX_MARK`, `FOUL_START`; `ground_vary.js` and `field_tex.js` `FOUL_FROM` follow; `tests/chalk_meet.check.mjs`). The dark band inside the box (issue item 1) is NOT found yet: tier 0 WebGL in the cloud shows only figure shadows; max on swiftshader WebGPU needs > 3 min a frame.
