@@ -8,6 +8,7 @@ licensed file exists yet. Scripts in `tools/` are code (MIT). Earlier versions p
 
 | File(s) | Source | License |
 | --- | --- | --- |
+| `tex/grass_hi_*_c.webp`, `tex/dirt_hi_*_c.webp` | the owner's own AI-generated grass and clay images (1500 px), made tileable by `tools/make_ground_tex.py` (#1600); the game uses them for the ground colour, the jpgs above stay as the fallback and for normal/orm | owner |
 | `tex/grass_*.jpg` | ambientCG Grass004 (1K JPG), repacked (`_c` colour, `_n` normal, `_orm` R=AO G=roughness) | CC0 |
 | `tex/dirt_*.jpg` | ambientCG Ground103 | CC0 |
 | `tex/concrete_*.jpg` | ambientCG Concrete048 | CC0 |

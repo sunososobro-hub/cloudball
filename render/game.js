@@ -100,7 +100,11 @@ renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFi
 const LC=h=>new THREE.Color(h);
 /* CC0 textures (ambientCG): assets/tex/<name>_c/_n/_orm.jpg; orm = R:AO G:roughness */
 const TXL=new THREE.TextureLoader(),TX={};
-function tex(name,srgb){if(TX[name])return TX[name];const t=TXL.load('assets/tex/'+name+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return TX[name]=t}/* r152+ colour management: hex is treated as sRGB and converted to linear */
+/* #1600: the grass and clay colour maps are the owner's high-res tiles (assets/tex/<name>_hi_<px>_c.webp, made tileable and tone-matched by
+   assets/tools/make_ground_tex.py); 1024 on touch screens, 2048 elsewhere. If the webp fails to load the old CC0 jpg is swapped in. ?off=hitex turns them off. */
+const HITEX=!OFF.has('hitex')&&{grass_c:'grass_hi',dirt_c:'dirt_hi'},HITEX_PX=(()=>{try{return matchMedia('(pointer:coarse)').matches?1024:2048}catch(e){return 1024}})();
+function tex(name,srgb){if(TX[name])return TX[name];const jpg='assets/tex/'+name+'.jpg',hi=HITEX&&HITEX[name],t=TXL.load(hi?`assets/tex/${hi}_${HITEX_PX}_c.webp`:jpg,undefined,undefined,hi?()=>TXL.load(jpg,im=>{t.image=im.image;t.needsUpdate=true}):undefined);
+  t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.wrapS=t.wrapT=THREE.RepeatWrapping;if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(16,renderer.getMaxAnisotropy?renderer.getMaxAnisotropy():renderer.capabilities&&renderer.capabilities.getMaxAnisotropy?renderer.capabilities.getMaxAnisotropy():8);return TX[name]=t}/* r152+ colour management: hex is treated as sRGB and converted to linear */
 $('stage').appendChild(renderer.domElement);
 /* #144: the dip to dark over a covered half-inning cut (compact.js dipAlpha); opacity set per frame from the game time */
 const cutDip=document.createElement('div');cutDip.id='cutDip';cutDip.style.cssText='position:absolute;inset:0;background:#000;opacity:0;pointer-events:none';$('stage').appendChild(cutDip);let cutDipK=0;
@@ -125,7 +129,7 @@ const skyU={horizon:TSL.uniform(new THREE.Vector3(...SKY_HORIZON)),zenith:TSL.un
 
 /* field texture */
 const GROUND_REF_FOV=42;/* #1420 part 9: = turf.js REF_FOV (lodDist) */
-const GROUND_FADE_NEAR=25,GROUND_FADE_FAR=70,GROUND_FADE_MAX=.85,GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
+const GROUND_FADE_NEAR=40,GROUND_FADE_FAR=110,GROUND_FADE_MAX=.85,GROUND_CHECK_M=9,GROUND_CHECK_K=.035;/* #132 item 3 */
 /* #1420 part 12 (a): zoom-aware ground detail. The grass/dirt tiles (1024 px over 2.6 / 3.2 m) were sampled at a fixed scale, so under the
    broadcast lens (2-5 cm of ground per pixel) the GPU averaged 10-20 texels per pixel and the grain went to mush. Now the tile scale follows
    the pixel footprint (the finer of the two screen-axis derivatives of the ground position): level L = log2(footprint x GROUND_ZOOM_TEXEL x 1024 / tile m), clamped to
@@ -2760,7 +2764,7 @@ function tierHudText(){if(tierHud===null)tierHudInit();if(!tierHud)return;
   tierHud.title=`${gfxMax?`max: ${PP?PP.fx||'-':'no post'} (t TRAA, g SSGI, r SSR, d DoF, m motion blur; - = off)`:`${maxFail?`max failed: ${maxFail}・`:''}0 = 最好、${TIER_MAX} = 最省`}・點一下收起來`}
 var pxCap=null,gPxCapped=false;/* #1465 B item 3: render/pxcap.js caps the tier's ratio by pixel count (about 1440p), max excluded; ?off=pxcap = old */
 if(!OFF.has('pxcap'))import(new URL('pxcap.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{pxCap=M.capRatio;tierRatio()}).catch(err=>console.warn('pixel cap off',err));
-function tierRatio(){const want=Math.min(devicePixelRatio,[2,1.25,1,1][gfxTier]),r=pxCap&&!gfxMax?pxCap(want,innerWidth,innerHeight):want;gPxCapped=r<want;
+function tierRatio(){const want=Math.min(devicePixelRatio,[2,IS_MOBILE?2:1.25,1,1][gfxTier]),r=pxCap&&!gfxMax?pxCap(want,innerWidth,innerHeight):want;gPxCapped=r<want;
   renderer.setPixelRatio(gfxMax?devicePixelRatio:r*(gScale||1));renderer.setSize(innerWidth,innerHeight)}
 function setTier(n,auto){const was=gfxTier;gfxTier=clamp(n,0,TIER_MAX);if(gfxTier>0)gfxMax=false;try{localStorage.setItem('zu_tier',`${gfxTier}@${Date.now()}@${tierBuild()}`)}catch(e){}
   if(!auto){tierAutoFloor=gfxTier;gScale=gCounts=1;gNoShadow=false;if(fGuard)fGuard.reset(performance.now())}/* #1465: a tier picked from outside (畫面 button, max, ?q=) is the floor the guard never climbs past */
