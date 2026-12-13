@@ -100,11 +100,7 @@ renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFi
 const LC=h=>new THREE.Color(h);
 /* CC0 textures (ambientCG): assets/tex/<name>_c/_n/_orm.jpg; orm = R:AO G:roughness */
 const TXL=new THREE.TextureLoader(),TX={};
-/* #1600: the grass and clay colour maps are the owner's high-res tiles (assets/tex/<name>_hi_<px>_c.webp, made tileable and tone-matched by
-   assets/tools/make_ground_tex.py); 1024 on touch screens, 2048 elsewhere. If the webp fails to load the old CC0 jpg is swapped in. ?off=hitex turns them off. */
-const HITEX=!OFF.has('hitex')&&{grass_c:'grass_hi',dirt_c:'dirt_hi'},HITEX_PX=(()=>{try{return matchMedia('(pointer:coarse)').matches?1024:2048}catch(e){return 1024}})();
-function tex(name,srgb){if(TX[name])return TX[name];const jpg='assets/tex/'+name+'.jpg',hi=HITEX&&HITEX[name],t=TXL.load(hi?`assets/tex/${hi}_${HITEX_PX}_c.webp`:jpg,undefined,undefined,hi?()=>TXL.load(jpg,im=>{t.image=im.image;t.needsUpdate=true}):undefined);
-  t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.wrapS=t.wrapT=THREE.RepeatWrapping;if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(16,renderer.capabilities.getMaxAnisotropy?renderer.capabilities.getMaxAnisotropy():8);return TX[name]=t}/* r152+ colour management: hex is treated as sRGB and converted to linear */
+function tex(name,srgb){if(TX[name])return TX[name];const t=TXL.load('assets/tex/'+name+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return TX[name]=t}/* r152+ colour management: hex is treated as sRGB and converted to linear */
 $('stage').appendChild(renderer.domElement);
 /* #144: the dip to dark over a covered half-inning cut (compact.js dipAlpha); opacity set per frame from the game time */
 const cutDip=document.createElement('div');cutDip.id='cutDip';cutDip.style.cssText='position:absolute;inset:0;background:#000;opacity:0;pointer-events:none';$('stage').appendChild(cutDip);let cutDipK=0;
