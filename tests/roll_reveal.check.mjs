@@ -1,6 +1,7 @@
 /* #1093 part 4: the 覺醒 reveal on 我的球員 shows each win once, not again after a reload, and never a potential number.
  * Runs ui/site/me.js `view` on a fake player and the same seen-store steps as ui/site-page.js `draw` on a fake localStorage. Usage: node tests/roll_reveal.check.mjs */
-import { view, winText, unseenWins, lastRoll, historyBox, SEEN_KEY } from '../ui/site/me.js';
+import { existsSync } from 'node:fs';
+import { view, winText, unseenWins, lastRoll, historyBox, SEEN_KEY, ODDS_PAGE, ODDS_LINK } from '../ui/site/me.js';
 import { mergeCreated } from '../ui/site/shared.js';
 const bad = m => { console.error('FAIL', m); process.exit(1); };
 const rolls = [{ k: 1, won: 0, jack: false, name: 'pow' }, { k: 2, won: 3, jack: false, name: 'pow' }, { k: 3, won: 19, jack: true, name: 'con' }, { k: 4, won: 2, jack: false, name: null }];
@@ -20,7 +21,10 @@ const draw = d => {
 const first = draw(mk(rolls));
 if (!first.includes('class="reveal"') || !first.includes('長打覺醒 +3') || !first.includes('大覺醒 +19') || !first.includes('覺醒！+2')) bad('first visit must show every win');
 if (first.includes('+0')) bad('a lost roll must not show');
-if (!first.includes(' 9 / 14</dd>')) bad('progress 9 / 14 at 9 effort days');
+if (!first.includes(' 9 / 14 <a class="odds-link"')) bad('progress 9 / 14 at 9 effort days');
+/* #1093 part 6: the 覺醒 row links the public odds page, and that page exists */
+if (!first.includes(`<a class="odds-link" href="${ODDS_PAGE}">${ODDS_LINK}</a></dd>`)) bad('the 覺醒 row must link the odds page');
+if (!existsSync(new URL(`../${ODDS_PAGE}`, import.meta.url))) bad(`${ODDS_PAGE} is missing`);
 const reload = draw(mk(rolls));
 if (reload.includes('class="reveal"')) bad('a reload must not show the reveal again');
 const next = draw(mk([...rolls, { k: 5, won: 1, jack: false, name: 'spd' }]));

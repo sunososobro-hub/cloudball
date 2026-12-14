@@ -11,10 +11,13 @@ let flies = 0, withLaunch = 0, caught = 0, evMin = 99, evMax = 0;
 for (let seed = 1; seed <= GAMES; seed++) {
   const g = K.simGame(seed, {}, { teams: [seed % 4, (seed + 1) % 4] }), g2 = seed % 60 === 0 ? K.simGame(seed, {}, { teams: [seed % 4, (seed + 1) % 4] }) : null;
   if (g2) ok(JSON.stringify(g2.stream) === JSON.stringify(g.stream), `seed ${seed} replays differently`);
-  for (const e of g.stream) {
+  for (let i = 0; i < g.stream.length; i++) {
+    const e = g.stream[i];
     if (e.type !== 'contact' || e.ball !== 'FB' || e.foul) continue;
     flies++;
     if (!e.launch) continue;
+    const end = g.stream.slice(i + 1).find(x => x.type === 'pa_end');
+    if (end && ['single', 'double', 'triple'].includes(end.result)) { withLaunch++; continue; }   /* a fly hit: tests/fly_hit.check.mjs */
     withLaunch++;
     const fl = flightOf({ ev: e.launch.ev, la: e.launch.la, spin: e.launch.spin, spray: e.spray });
     if (e.dist > K.FENCE_R) continue;   /* a home run: hr_launch.check.mjs */

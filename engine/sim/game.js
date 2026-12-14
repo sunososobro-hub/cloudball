@@ -531,11 +531,18 @@ export function simGame(seed, decisions, opts) {
               const fl = flyFlight(la, spin, spray, want);
               d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin };
             }
-            else { const pf = powBall(bat.pow); d = Math.min(K.FENCE_R, span(R, K.FB_HIT_DIST) * pf); hang = span(R, K.FB_HANG) * pf; peak = span(R, K.FB_PEAK) * pf; }
+            else {
+              /* #1625 part 2c: a fly HIT is one launch as well (see FLY_HIT_LA_STEP): the old carry draw (a triple at least TRIPLE_MIN_DIST),
+               * the launch angle and the backspin from the two draws that gave hang and apex. It is fitted below so nobody can catch it */
+              const pf = powBall(bat.pow), c0 = span(R, K.FB_HIT_DIST) * pf, want = res === '3B' && c0 < K.TRIPLE_MIN_DIST ? K.TRIPLE_MIN_DIST : c0;
+              const la = span(R, K.FB_LAUNCH_LA), spin = span(R, K.FB_LAUNCH_SPIN);
+              const fl = flyFlight(la, spin, spray, want);
+              d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin };
+            }
             /* #815: a share of the grounders the defence fields are slow rollers (choppers, swinging bunts): drawn from `rare`
              * so R keeps its sequence; the timing in resolveGround decides whether the batter beats the throw (infield hit) */
             if (type === 'GB' && res === 'out' && rare() < K.GB_SLOW_P) { d = span(rare, K.GB_SLOW_DIST); hang = d / span(rare, K.GB_SLOW_SPEED); }
-            if (res === '3B') { const d0 = d, h0 = hang; d = Math.max(d, K.TRIPLE_MIN_DIST); hang = Math.max(hang, d / K.HIT_HORIZ_SPEED_MAX); if (d !== d0 || hang !== h0) launch = null; }
+            if (res === '3B' && !(launch && type === 'FB')) { const d0 = d, h0 = hang; d = Math.max(d, K.TRIPLE_MIN_DIST); hang = Math.max(hang, d / K.HIT_HORIZ_SPEED_MAX); if (d !== d0 || hang !== h0) launch = null; }
           }
           let land = spotXZ(spray, d);
           /* nearest fielder takes it */
@@ -557,6 +564,30 @@ export function simGame(seed, decisions, opts) {
               land = spotXZ(spray, d); pickNearest();
             }
             if (nearest > reachOf()) launch = null;
+          }
+          /* #1625 part 2c: a fly hit must fall in: while its nearest fielder could be under it within the hang, the ball is flown flatter
+           * (FLY_HIT_LA_STEP down to FLY_HIT_LA_MIN, same carry, so it hangs less); still catchable = it carries no launch (old timing) */
+          if (launch && type === 'FB' && res !== 'HR' && res !== 'out' && res !== 'E') {
+            const reachOf = () => { const v = Math.min(K.FIELD_VAVG, rangeOf(def)(fielder)); return Math.max(0, v * (hang - K.FIELD_REACT)) * K.AIR_REACH_SAFETY; };
+            for (let la = launch.la - K.FLY_HIT_LA_STEP; la >= K.FLY_HIT_LA_MIN && nearest <= reachOf(); la -= K.FLY_HIT_LA_STEP) {
+              const fl = flyFlight(la, launch.spin, spray, d);
+              d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin: launch.spin };
+              land = spotXZ(spray, d); pickNearest();
+            }
+            /* still under someone: it carries over his head (FLY_HIT_GROW per try, up to FLY_MAX_CARRY), at the flattest angle tried;
+             * then, not for a triple (TRIPLE_MIN_DIST), a bloop in front of him (FLY_FIT_SHRINK per try from the carry before that) */
+            const dFlat = d;
+            for (let n = 0; n < K.FLY_FIT_TRIES && nearest <= reachOf() && d < K.FLY_MAX_CARRY; n++) {
+              const fl = flyFlight(launch.la, launch.spin, spray, d * K.FLY_HIT_GROW);
+              d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la: launch.la, spin: launch.spin };
+              land = spotXZ(spray, d); pickNearest();
+            }
+            for (let n = 0, c = dFlat * K.FLY_FIT_SHRINK; res !== '3B' && n < K.FLY_FIT_TRIES && nearest <= reachOf(); n++, c *= K.FLY_FIT_SHRINK) {
+              const fl = flyFlight(launch.la, launch.spin, spray, c);
+              d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la: launch.la, spin: launch.spin };
+              land = spotXZ(spray, d); pickNearest();
+            }
+            if (nearest <= reachOf()) launch = null;
           }
           /* a ball that is caught or fielded has to be reachable at a human pace: pull the landing point toward him.
            * A ball caught in the air gets no slack at all (the fielder is under it when it comes down). */

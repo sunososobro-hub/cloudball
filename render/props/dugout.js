@@ -5,7 +5,7 @@
  * Local frame: x along the foul line, +x toward home plate on either side (the road side is built mirrored, so its bat rack is at the
  * plate end too), z away from the field (front face at z 0, the point where players leave the field), y up.
  * Road dugout (round 1): the same shell plus what a visiting bench carries in: a water cooler on a stand with a cup tube, a stack of
- * equipment bags and a ball bucket at the steps, towels on the rail. Home output is unchanged.
+ * equipment bags and a ball bucket at the steps, towels on the rail. (#1676 part 9: the water cooler moved out of the road gear: both dugouts have one.)
  * Round 0 sizes: everything fits between the line point game.js uses as the dugout (14.1 m off the line) and the stand front (15.9 m).
  * Round 2 (both dugouts, owner's "interior too dark, pores too coarse, hot fascia, gear does not read"): back and side walls painted a pale
  * cream inside (painted block) with the lamp spill baked as a faint emissive that fades down the wall, raw concrete only outside, cast
@@ -78,26 +78,30 @@ export function buildDugout(o){const {L,D,H,F,FRONT_H,OPEN,WALL_T,ROOF_T,BENCH_H
   /* gloves and folded towels on the bench, so the bench reads as used from the field */
   for(let i=0;i<GLOVES;i++){const gx=-L/2+2.4+i*2.6+.3*Math.sin(i);add(new THREE.SphereGeometry(.12,10,6,0,Math.PI*2,0,Math.PI*.5),glove,gx,F+BENCH_H+.02,D-.12-BENCH_D/2,i*.7).scale.set(1,.55,1.25);
     add(box(.32,.04,.24,T(towel)),towel,gx+1.1,F+BENCH_H+.04,D-.12-BENCH_D/2+.03,.2*Math.sin(i*5))}
-  if(o.road)roadGear(add,shell);
+  cooler(add);if(o.road)roadGear(add,shell);
   /* colours from the home park (pad = vinyl, trim = fascia and helmets); called again when the park changes */
   g.userData.recolor=P=>{if(!P)return;pad.color.set(P.pad);const c=new THREE.Color(P.trim);trim.color.copy(c);shell.color.copy(c).multiplyScalar(.9);if(o.road)jacket.color.set(0x2c3038);else jacket.color.copy(c).multiplyScalar(.75)};/* visitors' jackets stay neutral, like their gear */
   g.userData.recolor(o.colors);return g}
 
-/* the visitors' gear (road dugout round 1): shapes first; colours stay neutral so nothing reads as a team the park does not know */
-function roadGear(add,shell){const {L,D,F,OPEN,WALL_T,FRONT_H,BENCH_D}=DUG,{COOL_R,COOL_H,STAND_H,BAGS,TOWELS}=ROAD,T=m=>m.userData.tileM;
-  const steel=mat('paintedSteel'),galv=mat('galvSteel'),cool=mat('gloss',{color:0xd8641e,rough:.3}),lid=mat('gloss',{color:0xe9e6df,rough:.35}),
-    bag=mat('leather',{color:0x22252b,rough:.7}),cloth=mat('vinylPad',{relief:'woven',color:0xe8e4da,rough:.95}),bucket=mat('rubber',{color:0x2a2d33});
-  /* water cooler on a steel stand against the front wall, on the outfield side of the steps: tapered body, white lid, tap */
-  const cx=-(OPEN/2+.75),cz=WALL_T+COOL_R+.08,top=F+STAND_H;
+/* water cooler (#1676 part 9: both dugouts, not only the visitors'): a steel stand against the front wall at the outfield end of the room, clear of the rail
+   spots (rail.js RAIL_X -4.2 .. 1.2), the steps and the bench gear: tapered body, white lid, tap, a cup tube on the wall beside it, a bin of cups under it */
+export const COOLER={X:-(DUG.L/2-1.1)};
+function cooler(add){const {F,WALL_T,FRONT_H}=DUG,{COOL_R,COOL_H,STAND_H}=ROAD,T=m=>m.userData.tileM;
+  const steel=mat('paintedSteel'),galv=mat('galvSteel'),cool=mat('gloss',{color:0xd8641e,rough:.3}),lid=mat('gloss',{color:0xe9e6df,rough:.35}),bucket=mat('rubber',{color:0x2a2d33});
+  const cx=COOLER.X,cz=WALL_T+COOL_R+.08,top=F+STAND_H;
   add(box(.5,.03,.5,T(steel)),steel,cx,top-.015,cz);
   for(const [a,b] of [[-1,-1],[1,-1],[-1,1],[1,1]])add(cyl(.015,.015,STAND_H-.03,6,T(galv)),galv,cx+a*.22,F+(STAND_H-.03)/2,cz+b*.22);
   add(cyl(COOL_R,COOL_R*.92,COOL_H,20,T(cool)),cool,cx,top+COOL_H/2,cz);
   add(cyl(COOL_R*1.03,COOL_R*1.03,.07,20,T(lid)),lid,cx,top+COOL_H+.035,cz);
   add(cyl(COOL_R*.3,COOL_R*.3,.03,10,T(lid)),lid,cx,top+COOL_H+.085,cz);
   const tap=add(cyl(.018,.018,.07,8,T(lid)),lid,cx,top+.07,cz+COOL_R+.03);tap.rotation.x=Math.PI/2;
-  /* cup tube on the wall beside it, a few paper cups in the bin underneath */
   add(cyl(.045,.045,.45,10,T(lid)),lid,cx-.42,F+FRONT_H-.3,WALL_T+.05);
-  add(cyl(.12,.1,.28,12,T(bucket)),bucket,cx-.42,F+.14,WALL_T+.16);
+  add(cyl(.12,.1,.28,12,T(bucket)),bucket,cx-.42,F+.14,WALL_T+.16)}
+
+/* the visitors' gear (road dugout round 1): shapes first; colours stay neutral so nothing reads as a team the park does not know */
+function roadGear(add,shell){const {L,D,F,OPEN,WALL_T,FRONT_H,BENCH_D}=DUG,{BAGS,TOWELS}=ROAD,T=m=>m.userData.tileM;
+  const steel=mat('paintedSteel'),galv=mat('galvSteel'),cool=mat('gloss',{color:0xd8641e,rough:.3}),lid=mat('gloss',{color:0xe9e6df,rough:.35}),
+    bag=mat('leather',{color:0x22252b,rough:.7}),cloth=mat('vinylPad',{relief:'woven',color:0xe8e4da,rough:.95}),bucket=mat('rubber',{color:0x2a2d33});
   /* equipment bags stacked on the floor on the plate side of the steps, a ball bucket in front of them */
   for(let i=0;i<BAGS;i++){const lw=.95-.1*(i%2),x=OPEN/2+.65+(i%2)*.12,y=F+.13+Math.floor(i/2)*.25,z=WALL_T+.32+(i>1?.02:0)+(i%2)*.36;
     add(box(lw,.26,.34,T(bag)),bag,x,y,z,(i%2?.06:-.04));add(cyl(.02,.02,lw*.8,6,T(steel)),steel,x,y+.135,z).rotation.z=Math.PI/2}
