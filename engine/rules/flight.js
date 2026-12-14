@@ -106,3 +106,22 @@ export function flightForCarry({ la, spin = K.FLIGHT_BACKSPIN_RPM, spray = 0, ca
   for (let n = 0; clear && n < K.FLIGHT_NUDGE_MAX && !fl.over; n++) { ev += K.FLIGHT_EV_NUDGE; fl = flightOf({ ev, la, spray, spin }); }
   return fl;
 }
+
+/* #1625 part 2e: the launch of a ball caught on the way (a liner out): the flight that is `h` m from home and `y` m high at time `t`,
+ * at backspin `spin`. Bisection on the launch angle (FLIGHT_THRU_LA, FLIGHT_SOLVE_STEPS halvings: higher = higher at t) around a
+ * bisection on the exit speed (FLIGHT_EV_LO..FLIGHT_EV_HI: faster = farther at t). No draw: same input = same answer. Returns the
+ * flight, or null when no launch in those bounds passes within FLIGHT_THRU_TOL m of that point. */
+export function flightThrough({ spray = 0, spin = K.FLIGHT_BACKSPIN_RPM, h, t, y }) {
+  const evAt = la => {
+    let lo = K.FLIGHT_EV_LO, hi = K.FLIGHT_EV_HI;
+    for (let i = 0; i < K.FLIGHT_SOLVE_STEPS; i++) { const mid = (lo + hi) / 2; if (flightAt(flightOf({ ev: mid, la, spray, spin, landOnly: true }), t).h < h) lo = mid; else hi = mid; }
+    return hi;
+  };
+  let lo = K.FLIGHT_THRU_LA[0], hi = K.FLIGHT_THRU_LA[0] + K.FLIGHT_THRU_LA[1];
+  for (let i = 0; i < K.FLIGHT_SOLVE_STEPS; i++) {
+    const la = (lo + hi) / 2, at = flightAt(flightOf({ ev: evAt(la), la, spray, spin, landOnly: true }), t);
+    if (at.y < y) lo = la; else hi = la;
+  }
+  const la = hi, ev = evAt(la), fl = flightOf({ ev, la, spray, spin }), at = flightAt(fl, t);
+  return abs(at.h - h) <= K.FLIGHT_THRU_TOL && abs(at.y - y) <= K.FLIGHT_THRU_TOL && at.y > K.BALL_R && fl.hang > t ? fl : null;
+}
