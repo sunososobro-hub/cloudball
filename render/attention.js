@@ -57,6 +57,7 @@ export const ATTN_ROLE = {
   coach: { delay: .25, rate: 2.5, head: 1.2, torso: 1.2 },
   dugout: { delay: .4, rate: 2, head: 1.1, torso: .5 },
   ondeck: { delay: .3, rate: 2.5, head: 1.2, torso: .8 },
+  pen: { delay: .45, rate: 2, head: 1.1, torso: .8 },       /* #1620 part 6: relievers and the pen catcher, out past the fence */
 };
 export const ATTN_TORSO_RATE_K = .5;
 export const ATTN_NEAR = [1.5, 4];              /* m from the point: inside [0] he is the play, not a watcher (weight 0); a full watcher from [1] */
