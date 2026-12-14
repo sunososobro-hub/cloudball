@@ -225,6 +225,16 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
   if (!(wps > 0) || !(pbs > 0) || !(k3s > 0) || !(k3t > 0)) b(`part 5 cases missing: wild pitches ${wps}, passed balls ${pbs}, dropped thirds ${k3s}, dropped-third tags ${k3t}`);
   console.log(`attention part 5: ${wps} wild pitches and ${pbs} passed balls watched to the backstop, ${k3s} dropped thirds to the throw at first, ${k3t} tag run`); }
 
+/* #1620 part 6: the dugout manager (rail role, feet kept) turns his head toward a ball in play, inside the dugout head limit, and his feet never turn */
+{ const game6 = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
+  if (!/for\(const f of dugMgr\)gazeOne\(f,'dugout'/.test(game6)) b('game.js gazeTick does not run the dugout manager (part 6)');
+  const x = -24, z = -3, yaw0 = 1.2, p = [10, 1, 40]; let G = null, g = null;
+  for (let i = 0; i < 120; i++) g = G = gazeFigure(G, 'dugout', x, z, yaw0, p, DT, 1, false);
+  if (!(Math.abs(g.head) > .3) || Math.abs(g.head) > ATTN_ROLE.dugout.head + 1e-9) b(`manager head ${g.head}: not turned toward the ball within the dugout limit`);
+  if (g.feet !== 0) b(`manager feet turned ${g.feet} (a rail man keeps his feet)`);
+  if (Math.abs(g.twist) > ATTN_TWIST + 1e-9) b(`manager twist ${g.twist} over ATTN_TWIST`);
+  console.log(`attention part 6: dugout manager head ${g.head.toFixed(2)} rad, twist ${g.twist.toFixed(2)}, feet ${g.feet}`); }
+
 const src = readFileSync(new URL('../render/attention.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 if (/Math\.random|Date\b|document|window|three/.test(src)) b('attention.js is not pure (Math.random / Date / DOM / three)');
 if (bad.length) { console.error('FAIL attention:\n' + bad.join('\n')); process.exit(1); }
