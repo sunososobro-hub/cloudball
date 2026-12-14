@@ -18,7 +18,10 @@ export function grdTl(e, tl, T, runDist, from, to) {
   const L = (to - from) * GRD_BASE_M, at = Math.max(grdDeadAt(e, T), tl.st0);
   const d0 = runDist(at - tl.st0, tl.spd) + (from > 0 ? tl.lead : 0);
   if (d0 >= L) return tl;                       /* he is already on his base when the ball dies: nothing slows him */
-  return { ...tl, slide: false, ts: Infinity, trotAt: at, trotD: d0, trotV: GRD_TROT_V, arriveT: at + (L - d0) / GRD_TROT_V };
+  if (tl.slide && at >= tl.ts) return tl;       /* already sliding in when the ball dies (#1625: longer fly-hit hangs): keep the engine's slide */
+  const arriveT = at + (L - d0) / GRD_TROT_V;
+  if (arriveT <= tl.arriveT) return tl;         /* the trot would beat the engine's own arrival: nothing to slow down */
+  return { ...tl, slide: false, ts: Infinity, trotAt: at, trotD: d0, trotV: GRD_TROT_V, arriveT };
 }
 export function grdProg(tl, u, L) {
   return tl && tl.trotAt != null && u >= tl.trotAt ? Math.min(L, tl.trotD + (u - tl.trotAt) * tl.trotV) : null;
