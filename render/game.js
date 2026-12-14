@@ -279,8 +279,16 @@ const fasciaMat=L=>{if(FASCIA_M[L])return FASCIA_M[L];const m=fasciaMat0.clone()
 const ribGeo=d=>new THREE.BoxGeometry(RIB_W,RIB_H,d),ribMat=new THREE.MeshStandardMaterial({color:LC(0x3a4256),roughness:.8,metalness:.3,map:paintTex(),roughnessMap:paintTex()}),ribO=new THREE.Object3D();
 function stand(px,pz,rotY,len,rows,side,roof,base=0){
   const g=new THREE.Group();g.name='stand';g.userData.stand={px,pz,rotY,len,rows,side,roof,base};g.position.set(px,0,pz);g.rotation.y=rotY;scene.add(g);
-  for(let r=0;r<rows;r++){const h=base+FRONT_H+r*ROW_RISE,d=r*ROW_D+ROW_D/2;const b=new THREE.Mesh(new THREE.BoxGeometry(len,h,ROW_D),standMat);b.name='old:seats';b.position.set(0,h/2,d);g.add(b);
+  /* #1822: the stepped rows are ONE merged mesh per stand (was one mesh, so one draw call, per row: 134 of the ~300 calls in a frame) */
+  const rowGeos=[];
+  for(let r=0;r<rows;r++){const h=base+FRONT_H+r*ROW_RISE,d=r*ROW_D+ROW_D/2;rowGeos.push(new THREE.BoxGeometry(len,h,ROW_D).translate(0,h/2,d));
     for(let x=-len/2+.4;x<len/2-.3;x+=SEAT_W)fans.push({g,x,y:h,z:d,side,empty:Math.random()<CROWD_EMPTY})}
+  {const mg=new THREE.BufferGeometry(),pos=[],nor=[],uv=[],idx=[];let off=0;
+    for(const bg of rowGeos){const P=bg.attributes.position,N=bg.attributes.normal,U=bg.attributes.uv;
+      for(let i=0;i<P.count;i++){pos.push(P.getX(i),P.getY(i),P.getZ(i));nor.push(N.getX(i),N.getY(i),N.getZ(i));uv.push(U.getX(i),U.getY(i))}
+      for(let i=0;i<bg.index.count;i++)idx.push(bg.index.getX(i)+off);off+=P.count;bg.dispose()}
+    mg.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));mg.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));mg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));mg.setIndex(idx);
+    const b=new THREE.Mesh(mg,standMat);b.name='old:seats';g.add(b)}
   const top=base+FRONT_H+rows*ROW_RISE,w=new THREE.Mesh(new THREE.BoxGeometry(len,top+BACK_WALL,1),standMat);w.name='old:seats:back';w.position.set(0,(top+BACK_WALL)/2,rows*ROW_D+.5);g.add(w);
   const rail=new THREE.Mesh(new THREE.BoxGeometry(len,RAIL_H,.25),seatMat);rail.name='old:seats:rail';rail.position.set(0,base+RAIL_H/2,-.1);g.add(rail);
   if(roof){const rf=new THREE.Mesh(new THREE.BoxGeometry(len+2,.5,rows*.9+6),standMat);rf.name='old:roof';rf.position.set(0,top+8,rows*.45-2);rf.rotation.x=-.08;rf.castShadow=true;/* #1565 part 1: the stand roof throws the key shadow on tiers 0-1 too (it was max-only via props/); the shadow pass is already on for tiers < 3 */g.add(rf);
