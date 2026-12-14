@@ -52,8 +52,11 @@ export function gbPath(p0, p1, T, t, dirt, plan) {
 }
 
 /* After T (out plays): from the land point into the glove, reached at catchT, never still. The engine puts the fielder at its stand
- * point (CATCH_STAND_OFF from the land point) at the catch; the glove takes the ball GB_GLOVE_IN m from the land point toward him. */
-export const GB_GLOVE_IN = .25;
+ * point (CATCH_STAND_OFF from the land point) at the catch; the glove takes the ball GB_GLOVE_IN m from the land point toward him.
+ * #1622 part 12: an infielder fields a grounder out in front of his feet, glove ~0.3 m ahead of his body line (coaching cue "field it
+ * out front"), so with the 0.4 m stand offset the glove moves only 0.1 m in: the ball ends 0.3 m from his axis, outside the torso
+ * (tests/realism/measured.mjs BODY_R 0.2 m). Was .25 (ball 0.15 m from his axis, inside him). */
+export const GB_GLOVE_IN = .1;
 export function gbGlove(p1, stand, T, catchT, t) {
   const dx = stand[0] - p1[0], dz = stand[1] - p1[2], L = Math.hypot(dx, dz), w = L > 1e-6 ? Math.min(GB_GLOVE_IN, L) / L : 0;
   const k = catchT > T ? Math.max(0, Math.min(1, (t - T) / (catchT - T))) : 1;
