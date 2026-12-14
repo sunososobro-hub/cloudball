@@ -1110,14 +1110,16 @@ function poseBatter(e,u){
   const K=(k,c)=>{const a=BK[k],o=SD?SD.d[k]||0:0;let v=lerp(a[0]+o+(k==='bx'||k==='bz'?wg:0),a[1]+o,ld);v=lerp(v,c===undefined?a[2]:c,sw);return lerp(v,a[3],ft)};
   const stay=!(e.pa&&e.r!=='ibb'),kOut=batKOut(e),rw=kOut?ease(sat01((u-(ARRIVE+BAT_K_REST_AT[e.r==='sstr'?1:0]))/BAT_K_REST_DUR)):stay?Math.max(ease(sat01((u-(ARRIVE+BAT_REST_AT))/BAT_REST_DUR)),(e.c0[0]+e.c0[1]>0&&e.c0[0]+e.c0[1]!==undefined)?1-ease(sat01(u/BAT_UNREST_DUR)):0):0;
   const lk=kOut?batLookW(e,u):0,oh=kOut&&e.r==='sstr'?ease(sat01((u-(ARRIVE+BAT_ONE_AT))/BAT_ONE_DUR)):0;
-  const yaw=lerp(lerp(K('yaw'),BAT_REST.yaw,rw),BAT_LOOK_YAW,lk),py=.45+e.zy*.75,dyC=Math.max(-.7,Math.min(.2,(py-1.33)/.85));
-  const byaw=lerp(yaw,BUNT.yaw,bn);const hb=e.r==='hbp'?hbpReact(u):0;BR.up.rotation.set(lerp(K('lean'),BUNT.lean,bn)+HBP_LEAN*hb,byaw+HBP_YAW*hb,0);BR.hips.rotation.y=lerp(yaw*.6,BUNT.hips,bn);BR.hg.rotation.y=lerp(lerp(K('head'),BUNT.head,bn),BAT_LOOK_HEAD,lk)-byaw;
-  BR.l0.rotation.z=K('back');BR.l1.rotation.z=lerp(lerp(BK.stride[0],BK.stride[1],ld),BK.stride[2],sw);
+  /* Carry the on-deck shoulder rest into the first stride. Set the feet and lift the bat together. */
+  const walk=walkRest(e,u),rest=Math.max(walk,rw);
+  const yaw=lerp(lerp(K('yaw'),BAT_REST.yaw,rest),BAT_LOOK_YAW,lk),py=.45+e.zy*.75,dyC=Math.max(-.7,Math.min(.2,(py-1.33)/.85));
+  const byaw=lerp(yaw,BUNT.yaw,bn);const hb=e.r==='hbp'?hbpReact(u):0;BR.up.rotation.set(lerp(K('lean')*(1-walk),BUNT.lean,bn)+HBP_LEAN*hb,byaw+HBP_YAW*hb,0);BR.hips.rotation.y=lerp(yaw*.6,BUNT.hips,bn);BR.hg.rotation.y=lerp(lerp(K('head'),BUNT.head,bn),BAT_LOOK_HEAD,lk)-byaw;
+  BR.l0.rotation.z=K('back')*(1-walk);BR.l1.rotation.z=lerp(lerp(BK.stride[0],BK.stride[1],ld),BK.stride[2],sw)*(1-walk);
   /* Knees bend with the square-around, deeper for a low pitch so the bat stays level instead of chopping down */
   const knee=Math.max(clamp(BUNT_KNEE+(BUNT_KNEE_REF-py)*BUNT_KNEE_LOW,BUNT_KNEE_MIN,BUNT_KNEE_MAX)*bn,HBP_KNEE*hb);buntK=bn;buntDrop=LEG_LEN*knee*(batter.k||1);BR.l0.scale.y=BR.l1.scale.y=1-knee;
   const RK=k=>lerp(BAT_REST[k],BAT_ONE[k],oh);
-  let gx=lerp(K('hx'),RK('hx'),rw),gy=lerp(K('hy'),RK('hy'),rw),gz=lerp(K('hz'),RK('hz'),rw);
-  _bv.set(lerp(K('bx'),RK('bx'),rw),lerp(K('by',dyC),RK('by'),rw),lerp(K('bz'),RK('bz'),rw)).normalize();
+  let gx=lerp(K('hx'),RK('hx'),rest),gy=lerp(K('hy'),RK('hy'),rest),gz=lerp(K('hz'),RK('hz'),rest);
+  _bv.set(lerp(K('bx'),RK('bx'),rest),lerp(K('by',dyC),RK('by'),rest),lerp(K('bz'),RK('bz'),rest)).normalize();
   if(bn>0){const give=BUNT_GIVE*ease(sat01((u-ARRIVE)/BUNT_GIVE_DUR)),L=Math.hypot(...BUNT_DIR),sl=e.bat&&batOf(e).hand==='L'?-1:1;
     /* Sweet spot on the pitch line: world x = e.zx, height = pitch height (ground frame is lowered by the knee bend) */
     const sx=BUNT_SWEET_X,sz=-BAT_BOX[0]+sl*e.zx,sy=clamp(py,BUNT_HAND_MIN,BUNT_HAND_MAX)+buntDrop;
@@ -1265,12 +1267,14 @@ function odLead(ev,i){const e=ev[i],j=odNextP(ev,i);if(j<0||!(e.k==='BRK'||e.k==
 function odOff(ev,i){const e=ev[i];if(e.k!=='BRK'&&e.k!=='END')return null;let b=i-1;while(ev[b]&&odGap(ev[b].k))b--;const q=ev[b];if(!q||q.k!=='P'||!q.bat)return null;
   const t=q.bat[0],path=odPath([odSpot(t),dugout(t)]);return{go:e.k==='BRK'?BRK_OFF_AT:0,path,t:path.L/OD_JOG_V,team:t,p:batOf(q,1)}}
 const odEnd=(ev,i)=>{const o=odOff(ev,i),l=odLead(ev,i);return Math.max(o?o.go+o.t:0,l?l.go+Math.max(l.t1,l.t2):0)};/* cpEvents: they move until here */
-function poseOnDeck(e,u,ei){odNext.g.visible=odDeck.g.visible=false;if(!game)return;
+let entryPan=0;
+function poseOnDeck(e,u,ei){entryPan=0;odNext.g.visible=odDeck.g.visible=false;if(!game)return;
   const ev=game.ev,put=(f,p,x,z,fx,fz)=>{resetPose(f);f.noAnim=false;f.g.visible=true;f.g.position.set(x,0,z);setNum(f,p?p.num:undefined);dress(f,p);face(f,fx,fz);odHold(f,0,1,p&&p.hand==='L')};
   /* waiting on the circle: side-on to the plate (batter frame, +z at the plate), practice swings; the bat comes down to rest once it is time to walk */
   const deck=(t,p,uu,go)=>{const D=odSpot(t);put(odDeck,p,D[0],D[1],-D[0],-D[1]);if(uu===undefined)return;odDeck.noAnim=true;
     const [sw,r]=odSwingS(uu);odHold(odDeck,sw,go===undefined?r:Math.max(r,ease(sat01((uu-(go-OD_UP_DUR))/OD_UP_DUR))),p&&p.hand==='L')};
   const walkUp=(pl,u)=>{const k1=sat01((u-pl.go)/pl.t1),k2=sat01((u-pl.go)/pl.t2),[ax,az,adx,adz]=odAt(pl.walk,k1),[bx,bz,bdx,bdz]=odAt(pl.jog,k2);
+    if(pfM)entryPan=pfM.entryWeight(pl.box[0],pl.walk.L*(1-k1));
     if(k1<1)put(odNext,pl.nb,ax,az,adx,adz);else put(odNext,pl.nb,ax,az,pl.box[0]-ax,pl.box[1]-az);
     if(k2<1)put(odDeck,pl.nn,bx,bz,bdx,bdz);else put(odDeck,pl.nn,bx,bz,-bx,-bz)};
   if(e.k==='P'){if(!e.bat)return;const pl=odPlan(ev,ei);if(!pl||u<pl.go){deck(e.bat[0],batOf(e,1),u,pl?pl.go:undefined);return}walkUp(pl,u);return}
@@ -1551,11 +1555,13 @@ function batAwayD(e,tau){if(e.r==='inplay')return[tau*BAT_AWAY_SPEED_HIT,BAT_AWA
   return tau<R?[v0*tau+(v1-v0)*tau*tau/(2*R),v0+(v1-v0)*tau/R]:[(v0+v1)*R/2+v1*(tau-R),v1]}
 function batAwayT(e,L){if(e.r==='inplay')return L/BAT_AWAY_SPEED_HIT;const v0=BAT_K_WALK_V,v1=BAT_AWAY_SPEED,R=BAT_K_RAMP,dR=(v0+v1)*R/2,a=(v1-v0)/(2*R);
   return L<=dR?(-v0+Math.sqrt(v0*v0+4*a*L))/(2*a):R+(L-dR)/v1}
+function walkRest(e,u){return e.k==='P'&&e.c0&&e.c0[0]===0&&e.c0[1]===0&&u<BAT_WALK_DUR?1-ease(sat01((u/BAT_WALK_DUR-.4)/.6)):0}
 function batterWalk(e,u){
   let x=BAT_BOX[0],z=BAT_BOX[1],yaw=Math.PI/2,sw=0;
   if(e.c0[0]===0&&e.c0[1]===0&&u<BAT_WALK_DUR){
     const t=ease(sat01(u/BAT_WALK_DUR)),k=sat01((u-(BAT_WALK_DUR-BAT_TURN))/BAT_TURN),wy=Math.atan2(BAT_BOX[0]-BAT_FROM[0],BAT_BOX[1]-BAT_FROM[1]);
-    x=lerp(BAT_FROM[0],BAT_BOX[0],t);z=lerp(BAT_FROM[1],BAT_BOX[1],t);yaw=lerp(wy,Math.PI/2,k);sw=Math.sin(u*2*Math.PI*BAT_STEP_HZ)*BAT_STEP_AMP*(1-k)}
+    x=lerp(BAT_FROM[0],BAT_BOX[0],t);z=lerp(BAT_FROM[1],BAT_BOX[1],t);yaw=lerp(wy,Math.PI/2,k);/* Three steps over 1.9 m. Phase follows distance, so feet settle as the walk eases out. */
+    sw=Math.sin(t*3*Math.PI)*.36*(1-k)}
   else if(e.pa&&e.bat&&!k3Moves(e).some(m=>m[0]===0)&&u>=(e.r==='inplay'?BAT_AWAY_AT_HIT:BAT_AWAY_AT)){
     const at=e.r==='inplay'?BAT_AWAY_AT_HIT:BAT_AWAY_AT,P=batAway(e),[d,v]=batAwayD(e,u-at),t=d/P.L;
     if(t>=1)batter.g.visible=false;
@@ -1752,7 +1758,9 @@ import(new URL('dugout_lite.js',document.currentScript&&document.currentScript.s
 /* #1670 part 4 (render/mound_lite.js): the cheap regulation mound every tier draws (one Lambert mesh, clay colour of the painted map); props/mound.js hides it while max draws its own (named old:mound). Everyone stands on it (stand.js). */
 import(new URL('mound_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const D=M.liteMound(),g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.BufferAttribute(D.pos,3));g.setIndex(new THREE.BufferAttribute(D.idx,1));g.computeVertexNormals();
-  const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:M.LITE_MOUND.COLOR}));m.name='old:mound';m.receiveShadow=true;m.visible=!gfxMax;scene.add(m);moundLite=m}).catch(err=>console.warn('lite mound off',err));
+  g.setAttribute('uv',new THREE.BufferAttribute(D.uv,2));
+  const map=new THREE.CanvasTexture(M.moundPaint(document));map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=4;
+  const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({map}));m.name='old:mound';m.receiveShadow=true;m.visible=!gfxMax;scene.add(m);moundLite=m}).catch(err=>console.warn('lite mound off',err));
 /* #392: the cheap on-deck circles every tier draws (a mat disc and a trim-colour ring each, 4 meshes, no textures); props/index.js hides them while max shows the polished ones (named old:ondeck). applyPark recolours the rings. */
 var deckRings=[];
 import(new URL('ondeck_lite.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{const trim=(PARKS[parkCur&&parkCur.id]||PARK_DEFAULT).trim;for(const side of [-1,1])for(const p of M.liteOnDeck(side)){
@@ -2584,6 +2592,12 @@ function placeCamera(dt){const s0=SEATS[seat].director?directorShot():SEATS[seat
   const tw=s.auto&&!s.portrait&&!trk&&!zoomed&&batter.g.visible?tightW(curEvent,curU):0;/* #1457: the portrait shot is already close; the 2.4 deg tight lens is for the 112 m seat */
   if(tw>0){const bp=batter.g.position;tx=lerp(tx,bp.x,tw);ty=lerp(ty,TIGHT_AIM_Y*(batter.k||1),tw);tz=lerp(tz,bp.z,tw)}
   const pw=s.auto&&!zoomed&&platecamM?platecamM.plateW(curEvent,curU,ARRIVE):0;
+  if(s.portrait&&!trk&&!zoomed&&!pw){
+    const arriving=batter.g.visible&&curEvent&&curEvent.k==='P'&&curEvent.c0&&curEvent.c0[0]===0&&curEvent.c0[1]===0&&curU<BAT_WALK_DUR;
+    const w=arriving?Math.sign(batter.g.position.x)*(1-ease(sat01(curU/BAT_WALK_DUR))):entryPan;
+    const move=pfM.portraitEntry(camera.aspect,w,arriving?BAT_FROM[1]:odNext.g.position.z);
+    if(move){rig.position.set(move.x,py,move.z);tx=move.tx;ty=move.ty;tz=s.tz}
+  }
   if(pw>0){rig.position.set(lerp(cs.x,0,pw),lerp(py,platecamM.PLATE_CAM_Y,pw),lerp(cs.z,platecamM.PLATE_CAM_Z,pw));const A=platecamM.plateAim?platecamM.plateAim(curEvent,curU,ARRIVE):platecamM.PLATE_AIM;tx=lerp(tx,A[0],pw);ty=lerp(ty,A[1],pw);tz=lerp(tz,A[2],pw)}
   const rp=rig.position,[y,p]=look(rp.x,rp.y,rp.z,tx,ty,tz);camera.rotation.set(clamp(p+pitchOff,-1.3,.9),y+yawOff,0);
   const fov=fitFov(zoomed?bf*.4:pw>0?lerp(tw>0?lerp(bf,TIGHT_FOV,tw):bf,platecamM.PLATE_FOV,pw):tw>0?lerp(bf,TIGHT_FOV,tw):bf);
@@ -3078,11 +3092,16 @@ function sweepTick(dtMs,cb){if(!probeM||probeSwLast||warming||!$('intro').hidden
   const txt=probeM.sweepTable(probeSwLast)+`\ncanvas ${renderer.domElement.width}x${renderer.domElement.height}・tier ${gfxMax?'max':gfxTier}・${IS_GPU?'WebGPU':'WebGL 2'}・${gpuName()||'-'}`;
   probeEl(txt+'\n(tap: run again)');console.log('#1465 sweep\n'+txt)}
 function gpuName(){try{const gl=document.createElement('canvas').getContext('webgl2');if(!gl)return '';const x=gl.getExtension('WEBGL_debug_renderer_info');const r=gl.getParameter(x?x.UNMASKED_RENDERER_WEBGL:gl.RENDERER)||'';const l=gl.getExtension('WEBGL_lose_context');if(l)l.loseContext();return r}catch(e){return ''}}
+/* Automatic performance changes belong beside the replay speed, away from the plate. */
+function qualityNote(text){
+  const n=$('qualityNote');n.textContent=text;clearTimeout(qualityNote.timer);
+  qualityNote.timer=setTimeout(()=>{n.textContent=''},3500)
+}
 function guardAct(a){const now=performance.now();
-  if(a.act==='shadows'){gNoShadow=!a.on;setTier(gfxTier,true);tierT0=now;if(!a.on)note('有點卡，先關掉陰影（畫面大小、草地都留著）');return}/* #1465 part 5: CPU bound (draw calls): shadows before render scale */
+  if(a.act==='shadows'){gNoShadow=!a.on;setTier(gfxTier,true);tierT0=now;if(!a.on)qualityNote('已暫停陰影');return}/* #1465 part 5: CPU bound (draw calls): shadows before render scale */
   if(a.act==='step'){const was=gCounts;if(a.scale!==gScale){gScale=a.scale;tierRatio()}gCounts=a.counts;if(gCounts!==was){setCrowdDensity(CROWD_DENSITY[gfxTier]*gCounts);if(realGrass)realGrass.n=-1}tierHudText();
-    if(a.step&&!(guardAct.said>=(gCounts<1?2:1))){guardAct.said=gCounts<1?2:1;note(gCounts<1?'還是有點卡，草和觀眾先少一點，畫質等級不變':`有點卡，先把解析度降到 ${Math.round(a.scale*100)}%，草地和陰影都留著`)}return}
-  gScale=fGuard.scale;gCounts=fGuard.counts;setTier(gfxTier+a.dir,true);tierT0=now;note(a.dir>0?`還是卡，降一級畫質（${gfxTier}/${TIER_MAX}）`:`順了，畫質回到 ${gfxTier}/${TIER_MAX}`)}
+    if(a.step&&!(guardAct.said>=(gCounts<1?2:1))){guardAct.said=gCounts<1?2:1;qualityNote(gCounts<1?'已減少草叢與觀眾':`解析度 ${Math.round(a.scale*100)}%`)}return}
+  gScale=fGuard.scale;gCounts=fGuard.counts;setTier(gfxTier+a.dir,true);tierT0=now;qualityNote(a.dir>0?'已調低畫質':'已調高畫質')}
 function guardTick(dtMs){if(!fGuard||gfxMax)return;const now=performance.now();
   if(now-tierT0<=FPS_WARMUP_MS||!$('intro').hidden||document.hidden||probeSw){fGuard.hold(now);return}/* #1465 C: a sweep sets the state itself *//* warm-up, a tier change, the entry card, a hidden tab */
   const a=fGuard.push(dtMs,now,gfxTier>tierAutoFloor,OFF.has('cpuguard')?undefined:cbMs);if(a&&!(a.act==='tier'&&a.dir>0&&gfxTier>=TIER_MAX))guardAct(a);
@@ -3090,7 +3109,7 @@ function guardTick(dtMs){if(!fGuard||gfxMax)return;const now=performance.now();
 function fpsTick(dtMs){guardTick(dtMs);const ftR=gfxMax&&ftWin?ftWin.push(dtMs):null;fpsAcc+=dtMs;fpsN++;if(fpsN<FPS_WIN)return;fpsAvg=1000/(fpsAcc/fpsN);const avg=fpsAcc/fpsN;fpsAcc=fpsN=0;
   if(gfxMax){const B=window.BOOT;if(B&&B.t&&!warming){B.t.ftmax=Math.round(avg*10)/10;if(ftR)B.t.ftw=ftR.worst+'/'+ftR.p95}return}/* #211: max never drops; its frame time (ms, last FPS_WIN frames) goes to boot= */
   if(fGuard)return;/* #1465: the guard decides (guardTick); this mean-of-90 drop is the fallback until frameguard.js loads */
-  if(performance.now()-tierT0>FPS_WARMUP_MS&&$('intro').hidden&&!document.hidden&&avg>FPS_BUDGET_MS&&gfxTier<TIER_MAX){setTier(gfxTier+1);tierT0=performance.now();note(`有點卡，自動降畫質（${gfxTier}/${TIER_MAX}）`)}}
+  if(performance.now()-tierT0>FPS_WARMUP_MS&&$('intro').hidden&&!document.hidden&&avg>FPS_BUDGET_MS&&gfxTier<TIER_MAX){setTier(gfxTier+1);tierT0=performance.now();qualityNote('已調低畫質')}}
 setTier(gfxMax?0:gfxTier,true);/* #1465: a stored drop stays the guard's to undo */
 
 /* ---------- loop ---------- */

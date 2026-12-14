@@ -304,6 +304,48 @@ const BAT_GLOVE = { r: .05, sy: .8, sz: 1.05, y: -.02, seg: 10 };   /* batting g
 const ARM_GEAR = { bandR: .043, bandH: .034, bandAt: .84, padR: .058, padLen: .42, padAt: .3, padFwd: .006, seg: 10 };   /* forearm radius is ~.035: the band sits proud of it; fractions of forearm length */
 const LEG_STYLE = { r: .056, rBot: .047, grow: 1.06, longTo: .94, highFrom: .04, highTo: .5, seg: 10 };   /* #151: lower-leg sleeves on the shin bone; fractions of knee-to-ankle, proud of the built leg by `grow` */
 const SHIN_GUARD = { r: .058, rBot: .047, len: .82, fwd: .016, knee: 1.05, seg: 10 };
+/* The pads and shoulder harness share one draw. Work in back-socket space:
+ * -z faces the number, the two side straps leave it readable. Each padded
+ * row is a curved strip with a recessed join at the next rib. */
+function protectorGeometry(half) {
+  const xyz = [], uv = [], idx = [], colors = [];
+  function strip(rows, n, sample) {
+    const start = xyz.length / 3;
+    for (let j = 0; j < rows.length; j++) for (let i = 0; i <= n; i++) {
+      const [x,y,z,tone] = sample(rows[j],i/n);
+      xyz.push(x,y,z); uv.push(i/n,j/(rows.length-1)); colors.push(tone,tone,tone);
+      if (j && i) {
+        const d = start+j*(n+1)+i, b = d-n-1;
+        idx.push(b-1,b,d-1, d-1,b,d);
+      }
+    }
+  }
+  const ribs = [], pad = PROTECTOR, count = 6;
+  for (let k=0; k<count; k++) {
+    for (const [t,bulge] of [[0,0],[.17,1],[.8,1]]) ribs.push([(k+t)/count,bulge]);
+  }
+  ribs.push([1,0]);
+  strip(ribs,pad.seg,([v,bulge],u)=>{
+    const a = (u-.5)*pad.arc, r = (half+pad.out)*(pad.bottom+(1-pad.bottom)*v);
+    const edge = Math.min(u,1-u)*pad.seg;
+    const y = pad.y0+v*(pad.y1-pad.y0)-D.NUM_Y;
+    return [Math.sin(a)*r*pad.sx, y, half+Math.cos(a)*r+.012*bulge*Math.min(1,edge),
+      edge<1 ? .26 : bulge ? .88 : .28];
+  });
+  /* Trace over each shoulder from the front pad, down beside the number
+   * and inward to a lower cross strap. Width follows the torso build. */
+  const width = Math.max(.115, Math.min(.15, half+.018));
+  for (const side of [-1,1]) {
+    const path = [[.82,.12,2*half+.015],[.9,.19,2*half],[.93,.222,half*1.22],
+      [.92,.216,half*.52],[.95,.17,.002],[1,.105,-.018],[.95,-.06,-.02],[.7,-.133,-.013]];
+    strip(path,4,([x,y,z],u)=>[side*x*width+(u-.5)*.045,y,z,u===0||u===1 ? .5 : .135]);
+  }
+  strip([-.15,-.143,-.116,-.109],8,(y,u)=>[(.5-u)*width*1.75,y,-.022+.023*(2*u-1)**2,
+    y===-.15||y===-.109 ? .48 : .14]);
+  const g = new THREE.BufferGeometry();
+  for (const [key,data,size] of [['position',xyz,3],['color',colors,3],['uv',uv,2]]) g.setAttribute(key,new THREE.Float32BufferAttribute(data,size));
+  g.setIndex(idx); g.computeVertexNormals(); return g;
+}
 /* setKit(kit, team, home): team = a TEAMS entry (color, color2); cheap to call every frame (only recolours on a change) */
 export function setKit(kit, team, home) {
   if (kit.team === team && kit.home === home) return; kit.team = team; kit.home = home; kit.logo = team.id ? logoMat(team.id) : null;
@@ -1452,13 +1494,16 @@ function makeRealPlayer(opts, A) {
     nameBack.position.set(0, NAME_BACK.dy, -NUM_GAP);
   };
   /* Catcher's gear: built on setGear('catcher'), re-seated per build like the decals */
-  let gearOn = false; const gearMeshes = [];
+  let gearOn = false, padMat = null; const gearMeshes = [];
   const placeGear = () => {
-    for (const m of gearMeshes.splice(0)) m.parent.remove(m);
+    for (const m of gearMeshes.splice(0)) { m.parent.remove(m); m.geometry.dispose() }
     if (!gearOn || !kit) return; const mat = kit.gear, lk = bd.limb || 1;
-    const half = (A.logoZ - A.backZ) / 2, R = half + PROTECTOR.out, H = PROTECTOR.y1 - PROTECTOR.y0;
-    const pro = new THREE.Mesh(new THREE.CylinderGeometry(R, R * PROTECTOR.bottom, H, PROTECTOR.seg, 1, false, -PROTECTOR.arc / 2, PROTECTOR.arc), mat);
-    pro.scale.x = PROTECTOR.sx; pro.position.set(0, (PROTECTOR.y0 + PROTECTOR.y1) / 2 - D.NUM_Y, half); deco.add(pro); gearMeshes.push(pro);
+    if (!padMat) {
+      padMat = mat.clone(); padMat.vertexColors = true;
+      padMat.color = mat.color;   /* follow the team's kit on each half-inning swap */
+    }
+    const pro = new THREE.Mesh(protectorGeometry((A.logoZ - A.backZ) / 2),padMat);
+    deco.add(pro); gearMeshes.push(pro);
     for (const [kn, ft] of [['knL', 'ftL'], ['knR', 'ftR']]) {
       const off = V3(J[ft]).sub(V3(J[kn])), len = off.length() * SHIN_GUARD.len, dir = off.clone().normalize();
       const shin = new THREE.Mesh(new THREE.CylinderGeometry(SHIN_GUARD.r * lk, SHIN_GUARD.rBot * lk, len, SHIN_GUARD.seg), mat);

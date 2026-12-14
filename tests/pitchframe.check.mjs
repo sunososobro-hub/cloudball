@@ -7,7 +7,7 @@
  *   - the batter-catcher-umpire group spans at least PORTRAIT_GROUP_MIN of the frame height; the pitcher is above the group's heads;
  *     nothing sits under PORTRAIT_FLOOR (the HUD band on the bottom edge)
  *   - deterministic. static.mjs runs this file. Usage: node tests/pitchframe.check.mjs */
-import { pitchSeat, project, isPortrait, PORTRAIT_GROUP_MIN, PORTRAIT_FLOOR, LANDSCAPE_FLOOR, LANDSCAPE_TOP } from '../render/pitchframe.js';
+import { pitchSeat, entryWeight, portraitEntry, project, isPortrait, PORTRAIT_GROUP_MIN, PORTRAIT_FLOOR, LANDSCAPE_FLOOR, LANDSCAPE_TOP } from '../render/pitchframe.js';
 import { FIELD_SPOTS, spotXZ } from '../engine/index.js';
 const problems = [], bad = m => problems.push(m);
 const PHONE = 390 / 844, WIDE = 844 / 390, DESK = 16 / 10;
@@ -52,5 +52,21 @@ for (const a of [WIDE, DESK, 4 / 3, 1]) {
   if (a === WIDE && !problems.length) console.log(`pitchframe: landscape batter ${(h * 100).toFixed(0)} % of height (old lens ${(h0 * 100).toFixed(0)} %), pitcher feet y ${L.pitcherFeet[1].toFixed(2)}, umpire head y ${L.umpHead[1].toFixed(2)}`);
 }
 if (JSON.stringify(project(s, PHONE, [0, 1, 0])) !== JSON.stringify(project(pitchSeat(AUTO, PHONE), PHONE, [0, 1, 0]))) bad('not deterministic');
+/* A hitter crossing behind the umpire is closer than one standing in the box. */
+for (const a of [.44, PHONE, 390/753, .6, .75, .95]) for (const side of [-1,1]) {
+  if (portraitEntry(a,0) || portraitEntry(WIDE,side)) throw Error('entry leaked into pitch/landscape');
+  if (entryWeight(side*.9,0)!==side || entryWeight(side*.9,12)!==0) throw Error('entry hand-off');
+  for (let i=0; i<=100; i++) {
+    const t=i/100;
+    for (const [x,z,w] of [[3*t,4.2,entryWeight(.9,6.23-3*t)], [3-.4*t,4.2-3.2*t,entryWeight(.9,3.23*(1-t))], [2.6-1.7*t,1-.85*t,1-t]]) {
+      const cam={...pitchSeat(AUTO,a),...portraitEntry(a,side*w,z)};
+      if (cam.z>=20) throw Error('crossed backstop');
+      for (const p of [[side*(x+.55),1.9,z+.15],[side*x,0,z],[-side*.7,0,2.6],[0,2.2,-18.4]]) {
+        const [u,v]=project(cam,a,p);
+        if (!Number.isFinite(u+v) || Math.abs(u)>1 || v<PORTRAIT_FLOOR || v>.8) throw Error('walk-up off screen '+[a,side,t,p,u,v]);
+      }
+    }
+  }
+}
 if (problems.length) { console.error('pitchframe.check FAILED:\n' + problems.join('\n')); process.exit(1); }
 console.log('pitchframe.check OK');

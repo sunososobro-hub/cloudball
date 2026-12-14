@@ -39,3 +39,25 @@ export function project(seat, aspect, p) {
   const T = Math.tan(seat.fov * Math.PI / 360);
   return [(d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) / z / (T * aspect), (d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) / z / T];
 }
+
+/* During the walk-up, dolly back behind the plate and slide part way towards the
+ * incoming hitter. Anchor the pitch at the same height over home. The on-deck
+ * model and the live batter share one signed weight at their hand-off. */
+const ramp = x => { const t = Math.min(1, Math.max(0, x)); return t*t*(3-2*t); };
+export function entryWeight(boxX, metresLeft) {
+  return Math.sign(boxX) * (1 - ramp((metresLeft - 4.6) / 4.5));
+}
+export function portraitEntry(aspect, weight, z) {
+  if (!weight || !isPortrait(aspect)) return null;
+  const w = Math.abs(weight);
+  /* The detour behind the umpire (z=4.2) needs the full pullback.
+   * Follow him in to the hand-off (z=1), then use the last stride to
+   * settle. Even at the narrowest aspect the eye stays inside the net. */
+  const detour = ramp((z - 1) / 3.2);
+  const near = Math.max(1, Math.min(5, 6.7/aspect - 11.1));
+  const far = Math.min(8, Math.max(4, 3.05/aspect + 1.2));
+  const back = w * (near + (far-near)*detour);
+  const pan = weight * (1.16 + .27*detour);
+  const slope = (SHOT.y - SHOT.ty) / (SHOT.z - SHOT.tz);
+  return { x: pan, z: SHOT.z + back, tx: pan, ty: SHOT.ty - slope * back * SHOT.tz / (SHOT.z + back) };
+}

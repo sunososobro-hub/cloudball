@@ -93,6 +93,8 @@ body.edit #bug,body.edit #feed,body.edit #who,body.edit #gear,body.edit #tag{cur
 #lbls{position:fixed;inset:0;pointer-events:none;z-index:30}#lbls .bx{position:fixed;border:2px dashed #f2c230;border-radius:6px}#lbls .bx.sel{border-style:solid;background:rgba(242,194,48,.12)}#lbls .lb{position:fixed;background:#f2c230;color:#14110a;font-size:12px;font-weight:700;padding:1px 6px;border-radius:4px;white-space:nowrap}#lbls .lb.sel{background:#fff}#edbar{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:40;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;padding:8px 10px;max-width:calc(100vw - 16px)}#edbar #edTxt{font-size:13px;margin-right:4px}.mas{display:flex;gap:18px;justify-content:center;margin:0 0 10px}.mas svg{width:84px;height:84px}
 #pinfo{position:fixed;left:max(12px,env(safe-area-inset-left));top:calc(max(12px,env(safe-area-inset-top)) + 170px);padding:6px 10px;font-size:13px;line-height:1.5;max-width:min(300px,58vw)}#pinfo b{color:#f2c230}#pinfo .spd{font-size:20px;font-weight:700;color:#fff}#pinfo small{color:var(--muted);font-size:12px}
 #who{position:fixed;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));padding:8px 12px;max-width:min(340px,48vw);text-align:left}#gear{position:fixed;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));z-index:6}
+#who #qualityNote{color:#ffda80;font-size:12px}
+#who #qualityNote:empty,#who:has(#qualityNote:not(:empty)) #sched{display:none}
 #status{font-weight:600;white-space:nowrap}#status.live::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--live);margin-inline-end:6px;vertical-align:1px;animation:blink 1.4s infinite}
 @keyframes blink{50%{opacity:.25}}
 #who small{display:block;color:var(--muted);font-size:13px;line-height:1.45}
@@ -204,6 +206,7 @@ body:has(#intro:not([hidden])) :is(#bug,#who,#tag,#feed,#vote,#note,#big,#pinfo,
 <div id="who" class="panel">
   <div id="status"></div>
   <small id="sched"></small>
+  <small id="qualityNote" role="status"></small>
   <div id="matchup"></div>
 </div>
 <ul id="feed"></ul>

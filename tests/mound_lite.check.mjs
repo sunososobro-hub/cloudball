@@ -14,8 +14,8 @@ const D = liteMound(), P = D.pos, at = (x, z) => {                  /* the mesh 
 };
 const rz = (M.RUBBER[2] + M.RUBBER[3]) / 2;
 if (Math.abs(at(0, rz) - 10 * .0254) > .004) fail(`crown over the rubber ${at(0, rz)} m, want 10 in (.254)`);
-const s0 = at(0, M.SLOPE_Z + .5), s1 = at(0, M.SLOPE_Z + 3.5);
-if (Math.abs((s0 - s1) / 3 - .0254 / .3048) > .004) fail(`front slope ${(s0 - s1) / 3}, want 1 in per ft (${.0254 / .3048})`);
+const s0 = at(0, M.SLOPE_Z + .5), s1 = at(0, M.SLOPE_Z + 2.5);
+if (Math.abs((s0 - s1) / 2 - .0254 / .3048) > .004) fail(`front slope ${(s0 - s1) / 2}, want 1 in per ft (${.0254 / .3048})`);
 for (let k = 0; k < P.length; k += 3) {
   const x = P[k], y = P[k + 1] - LITE_MOUND.LIFT, z = P[k + 2];
   if (Math.abs(y - regMoundY(x, z)) > 1e-6) { fail(`vertex ${k / 3} is not regMoundY`); break; }
@@ -34,5 +34,18 @@ const game = readFileSync(path.join(ROOT, 'render/game.js'), 'utf8'), prop = rea
 if (!/name='old:mound'/.test(game)) fail("game.js does not build the 'old:mound' mesh");
 if (!/old:c=>c\.old\('mound'\)/.test(prop)) fail('props/mound.js does not hide old:mound on max');
 if (!/standReg\(x,z\)/.test(game)) fail('game.js stand surface does not use regMoundY on the lower tiers');
+/* The last 25 cm of the 3.048 m front blend into the grass. Sampling at
+ * +3.5 m was outside the grid, yielding NaN and silently passing. */
+if (!Number.isFinite(s0-s1)) fail('slope samples outside the grid');
+if (D.uv.length !== 2*P.length/3) fail('missing UVs');
+let rim = 0;
+for (const i of new Set(D.idx)) {
+  const x = P[i*3], z = P[i*3+2], r = Math.hypot(x-M.C[0],z-M.C[1]);
+  if (!Number.isFinite(r+D.uv[2*i]+D.uv[2*i+1]) || r>M.R+2e-6) fail('clay outside mound');
+  if (Math.abs(r-M.R)<2e-6) rim++;
+  if (Math.abs(D.uv[2*i]-(x-D.x0)/(2*M.R))>1e-6 ||
+      Math.abs(1-D.uv[2*i+1]-(z-D.z0)/(2*M.R))>1e-6) fail('misaligned mound paint');
+}
+if (rim<64) fail('coarse rim');
 if (bad.length) { console.error('mound_lite.check FAILED\n' + bad.join('\n')); process.exit(1); }
 console.log(`mound_lite.check ok (${D.idx.length / 3} triangles)`);
