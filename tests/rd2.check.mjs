@@ -1,7 +1,7 @@
 /* Rundown off second (#614 part 17): a groundout to 3B, SS or P with the runner on second alone, < 2 outs and the runner
  * held; in RD2_OF_GB_HOLD_P of them (own RNG, RD2_SALT) he broke for third on contact, the fielder throws to third and he is
  * run down between second and third (`resolveRundownThird`). Fails when
- *   - a seed in SEEDS (found at engine 0.4.41) has none, or the rate over GAMES seeds is outside RATE,
+ *   - a seed in SEEDS (found at engine 0.4.41; 50 replaces 66 at 0.4.51, #1625 part 2c) has none, or the rate over GAMES seeds is outside RATE,
  *   - the out is not a tag on the runner from second by the man covering second (SS, 2B when SS is in the play), or not
  *     before he gets back,
  *   - the ball does not go fielder -> third-base cover (3B, SS when 3B fielded) -> second-base cover,
@@ -16,7 +16,7 @@ import path from 'node:path';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const K = await import(pathToFileURL(path.join(ROOT, 'engine/index.js')));
 const KK = await import(pathToFileURL(path.join(ROOT, 'engine/constants.js')));
-const GAMES = 1500, SEEDS = [66, 145], RATE = [0.004, 0.025];
+const GAMES = 1500, SEEDS = [50, 145], RATE = [0.004, 0.025];
 const BASE_PATH = 27.43;
 const errs = [], bad = m => { if (errs.length < 20) errs.push(m); };
 
