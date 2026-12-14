@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.50';
+export const ENGINE_VERSION = '0.4.51';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -733,3 +733,11 @@ export const FLY_EV_LO = 14;
 export const FLY_MAX_CARRY = 106;
 export const FLY_FIT_SHRINK = 0.93;
 export const FLY_FIT_TRIES = 8;
+/* #1625 part 2c: a fly hit (single, double, triple in the air) is one launch, drawn like a fly out (FB_LAUNCH_LA, FB_LAUNCH_SPIN, carry
+ * the old FB_HIT_DIST x pow draw, a triple at least TRIPLE_MIN_DIST, capped FLY_MAX_CARRY). A hit is one nobody can catch: while the
+ * nearest fielder could be under it within the hang, the same carry is flown FLY_HIT_LA_STEP deg flatter (shorter hang), down to
+ * FLY_HIT_LA_MIN (Statcast's line-drive / fly-ball boundary is 25 deg; 15 deg is a high liner), then over his head (FLY_HIT_GROW), then
+ * (not a triple) a bloop in front of him (FLY_FIT_SHRINK); still catchable = no launch, old timing. Estimates, picked so most fly hits carry a launch (tests/fly_hit.check.mjs). */
+export const FLY_HIT_LA_STEP = 2;
+export const FLY_HIT_LA_MIN = 15;
+export const FLY_HIT_GROW = 1.06;   /* then, still catchable at the flattest angle, the carry grows by this per try (FLY_FIT_TRIES, cap FLY_MAX_CARRY): over his head */
