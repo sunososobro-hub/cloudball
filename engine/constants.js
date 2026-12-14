@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.55';
+export const ENGINE_VERSION = '0.4.56';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -773,6 +773,17 @@ export const PU_LA_STEP = 2;   /* deg */
  * that drops in front of the outfield), then over his head (FLY_HIT_GROW), then a bloop in front of him (FLY_FIT_SHRINK); still catchable
  * = no launch, old timing. Estimate (tests/pu_hit.check.mjs). */
 export const PU_HIT_LA_MIN = 25;   /* deg */
+/* #1625 part 9: a fielded grounder (out or error, not a bunt) is one launch. The fielding spot and time keep the old draws (GB_OUT_DIST
+ * at GB_OUT_SPEED x powBall, slow rollers GB_SLOW_*), so the throw-race timing and the rates stay as tuned; flightReach solves the exit
+ * speed (GB_EV_LO..GB_EV_HI m/s) that puts the ball, bounces and roll included, at that spot at that time. Launch angle GB_LAUNCH_LA:
+ * Statcast calls a batted ball under 10 deg a grounder and its grounders centre a few degrees below level (estimate); topspin
+ * GB_LAUNCH_SPIN rpm (negative = the lift pushes down; a ball hit above its centre, estimate). A spot pulled toward its fielder (the
+ * reach pull) is flown at that spot's own direction, `launch.spray` (bearingDeg); no speed fits = no launch, old timing. */
+export const GB_LAUNCH_LA = -4;        /* deg */
+export const GB_LAUNCH_SPIN = -800;    /* rpm */
+export const GB_EV_LO = 2;             /* m/s */
+export const GB_EV_HI = 55;            /* m/s */
+export const GB_BEARING_STEPS = 24;   /* halvings of 180 deg: about 0.00001 deg */
 export const FLIGHT_THRU_LA = [-5, 40];
 export const FLIGHT_THRU_TOL = 0.1;   /* m */
 export const LD_FIT_STEP = 1;         /* m */

@@ -12,7 +12,7 @@
 import * as K from '../constants.js';
 import { mulberry32 } from '../rng.js';
 import { FIELDER_KEYS, OUTFIELD_KEYS, HOME, BASES, spotXZ, dist, clamp, runnerTimeline, fielderStart, runPace } from '../rules/field.js';
-import { flightForCarry, flightThrough } from '../rules/flight.js';
+import { flightForCarry, flightThrough, flightReach, bearingDeg } from '../rules/flight.js';
 /* a fly that stays in the park (#1625 part 2b) */
 const flyFlight = (la, spin, spray, carry) => flightForCarry({ la, spin, spray, carry: carry < K.FLY_MAX_CARRY ? carry : K.FLY_MAX_CARRY, lo: K.FLY_EV_LO, clear: false, landOnly: true });   /* #1818: the engine reads carry, hang, peak and launch.ev only */
 import { strikeout, isForced } from '../rules/outs.js';
@@ -168,7 +168,7 @@ export function simGame(seed, decisions, opts) {
     else {
       add('pitch', e.t + K.RELEASE, { ...who, pitcher: x.pitcher, pitchType: e.pt, kmh: e.kmh, ...(e.pf ? { pf: e.pf } : {}), inZone: e.inZ, count: e.c0, n: e.pc });
       if (e.swing) add('swing', e.t + K.ARRIVE, { ...who });
-      if (e.r === 'inplay') add('contact', e.t + K.ARRIVE, { ...who, ball: e.play.type, bunt: !!e.play.bunt, spray: round3(e.play.spray), dist: round3(e.play.dist), hang: round3(e.play.hang), launch: e.play.launch ? { ev: round3(e.play.launch.ev), la: round3(e.play.launch.la), spin: round3(e.play.launch.spin) } : undefined, land: [round3(e.play.lx), round3(e.play.lz)], fielder: e.play.fielder, foul: e.play.foul ? true : undefined, infieldFly: e.play.infieldFly ? true : undefined, dropped: e.play.iffDrop ? true : undefined });
+      if (e.r === 'inplay') add('contact', e.t + K.ARRIVE, { ...who, ball: e.play.type, bunt: !!e.play.bunt, spray: round3(e.play.spray), dist: round3(e.play.dist), hang: round3(e.play.hang), launch: e.play.launch ? { ev: round3(e.play.launch.ev), la: round3(e.play.launch.la), spin: round3(e.play.launch.spin), spray: e.play.launch.spray === undefined ? undefined : round3(e.play.launch.spray) } : undefined, land: [round3(e.play.lx), round3(e.play.lz)], fielder: e.play.fielder, foul: e.play.foul ? true : undefined, infieldFly: e.play.infieldFly ? true : undefined, dropped: e.play.iffDrop ? true : undefined });
       else {
         /* #614 part 6: the catcher points to the base umpire, whose ruling is the call */
         if (e.chk) add('appeal', e.t + (K.ARRIVE + K.CHECK_APPEAL_AT), { ...who, umpire: e.chk.ump === 3 ? 'third_base' : 'first_base', ruling: e.chk.swing ? 'swing' : 'no_swing', count: e.c1 });
@@ -642,6 +642,14 @@ export function simGame(seed, decisions, opts) {
             const [fx, fz] = fielderStart(fielder, B, st.outs), v = Math.min(K.FIELD_VAVG, rangeOf(def)(fielder));
             const reach = type === 'GB' ? Math.max(0, v * (hang - K.FIELD_REACT)) + K.GB_REACH_BONUS : Math.max(0, v * (hang - K.FIELD_REACT)) * K.AIR_REACH_SAFETY;
             if (nearest > reach) { const k = reach / nearest; lx = fx + (lx - fx) * k; lz = fz + (lz - fz) * k; }
+          }
+          /* #1625 part 9: a fielded grounder is one launch: the flight (bounces and roll) that reaches the fielding spot at the fielding
+           * time; spot and time stay the old draws, so the result is unchanged. A spot pulled toward its fielder is flown in its own
+           * direction (launch.spray); no fit = no launch */
+          if (type === 'GB' && !bunt && !foulKey && (res === 'out' || res === 'E')) {
+            const pulled = lx !== land[0] || lz !== land[1], gs = pulled ? bearingDeg(lx, lz) : spray, gh = pulled ? Math.sqrt(lx * lx + lz * lz) : d;
+            const fl = flightReach({ la: K.GB_LAUNCH_LA, spin: K.GB_LAUNCH_SPIN, spray: gs, h: gh, t: hang, lo: K.GB_EV_LO, hi: K.GB_EV_HI });
+            if (fl) { launch = { ev: fl.launch.ev, la: K.GB_LAUNCH_LA, spin: K.GB_LAUNCH_SPIN, spray: gs }; peak = fl.peak; }
           }
           play = { type, res, lx, lz, hang, peak, fielder, spray, dist: d, bunt };
           if (launch) play.launch = launch;
