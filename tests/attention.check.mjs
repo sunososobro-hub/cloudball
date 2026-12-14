@@ -19,6 +19,7 @@ import { BASES } from '../engine/index.js';
 import { ATTN_FOUL_TO, ATTN_FOUL_DUR, ATTN_WP, wpPlan } from '../render/attention.js';
 import { foulBuntBall, FB_T } from '../render/foul_bunt.js';
 import { GB_GROUND_Y } from '../render/gb_path.js';
+import { penWorld, PEN_BENCH, PEN_CATCHER } from '../render/pen.js';
 import { seatCrowd } from '../render/park_looks/crowd_seats.js';
 import { fanCell, fanVariant, IMP_VIEWS } from '../render/park_looks/crowd_imp.js';
 
@@ -126,10 +127,12 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
   if (gazeWeight(0, 0, far) !== 1 || gazeWeight(0, 0, [0, 1, ATTN_NEAR[0]]) !== 0 || gazeWeight(0, 0, [0, 1.2, 0]) !== 0) b('gazeWeight: far is not 1 or the man with the ball is not 0');
   if (gazeWeight(0, 0, far, ATTN_MOVE[1]) !== 0 || gazeWeight(0, 0, far, ATTN_MOVE[0]) !== 1 || gazeWeight(0, 0, far, 0, ATTN_CLIP_YAW) !== 0 || gazeWeight(0, 0, far, 0, -ATTN_CLIP_YAW) !== 0) b('gazeWeight: a runner or a man his clip turns still watches');
   let last = 0; for (let d = 0; d <= 6; d += .1) { const w = gazeWeight(0, 0, [d, 1, 0]); if (w < last - 1e-12 || w < 0 || w > 1) b('gazeWeight is not a 0..1 ramp over distance'); last = w; }
-  /* the figures game.js gazeTick turns, at their posts: seven fielders (not the battery), three base umpires, two base coaches, one man at each dugout rail (no feet) */
+  /* the figures game.js gazeTick turns, at their posts: seven fielders (not the battery), three base umpires, two base coaches, one man at each dugout rail (no feet);
+     part 6: the two relievers in each pen and the crouched pen catcher (no feet) */
   const men = [...FIELDER_KEYS.filter(k => k !== 'P' && k !== 'C').map(k => fig('fielder', FIELD_HOME[k][0], FIELD_HOME[k][1])), ...others.slice(1),
     ['fielder', FIELD_HOME.P[0], FIELD_HOME.P[1], Math.PI, true], ['fielder', FIELD_HOME.C[0], FIELD_HOME.C[1], 0, true], ['umpire', .3, 2.6, Math.PI, true], ['ondeck', 11.3, 1.2, Math.atan2(-11.3, -1.2), true],
-    ['dugout', 16, 9, Math.atan2(-16, -29), false], ['dugout', -16, 9, Math.atan2(16, -29), false]].map(m => ({ role: m[0], x: m[1], z: m[2], yaw: m[3], feet: m[4] !== false, G: null }));
+    ['dugout', 16, 9, Math.atan2(-16, -29), false], ['dugout', -16, 9, Math.atan2(16, -29), false],
+    ...[1, -1].flatMap(sd => [...PEN_BENCH.map(q => penWorld(sd, q[0], q[1])).map(([x, z]) => fig('pen', x, z)), (([x, z]) => [...fig('pen', x, z), false])(penWorld(sd, PEN_CATCHER[0], PEN_CATCHER[1]))])].map(m => ({ role: m[0], x: m[1], z: m[2], yaw: m[3], feet: m[4] !== false, G: null }));
   let steps = 0;
   for (const e of ev) {
     const span = Math.min(Number.isFinite(e.d) && e.d < 1e6 ? e.d : 5, SPAN), pts = {}, kinds = {};
@@ -146,7 +149,7 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
     }
   }
   if (steps < 1e5) b('the jointed figures were not played through the game: ' + steps + ' steps');
-  for (const r of ['fielder', 'umpire', 'coach']) if (!facing[r] || !(facing[r][0] / facing[r][1] > .5)) b(`${r}: a full watcher faces the live ball only ${facing[r] ? (100 * facing[r][0] / facing[r][1]).toFixed(1) : 0}% of the time`);
+  for (const r of ['fielder', 'umpire', 'coach', 'pen']) if (!facing[r] || !(facing[r][0] / facing[r][1] > .5)) b(`${r}: a full watcher faces the live ball only ${facing[r] ? (100 * facing[r][0] / facing[r][1]).toFixed(1) : 0}% of the time`);
   /* acting (w 0): the turn is given back, ATTN_RELEASE_K times faster than it was taken */
   { let G = null; const p = [40, 1, -90]; for (let i = 0; i < 240; i++) G = gazeFigure(G, 'fielder', 0, -40, 0, p, DT, 1); const full = Math.abs(G.head) + Math.abs(G.torso); let n = 0;
     while (Math.abs(G.head) + Math.abs(G.torso) > 1e-6 && n < 600) { G = gazeFigure(G, 'fielder', 0, -40, 0, p, DT, 0); n++; }
@@ -241,4 +244,4 @@ if (bad.length) { console.error('FAIL attention:\n' + bad.join('\n')); process.e
 const pct = r => share[r] ? (100 * share[r][0] / share[r][1]).toFixed(1) + '%' : 'n/a';
 console.log(`ok attention: seed ${SEED}, ${ev.length} frames, ${live} live samples, max ${vmax.toFixed(1)} m/s (cap ${ATTN_VMAX}), frame-boundary gaps > 1 m: ${gaps} (max ${gapMax.toFixed(1)} m); ` +
   `point within reach: fans ${pct('fan')} (${fans.length} seats), fielders ${pct('fielder')}, umpires ${pct('umpire')}, coaches ${pct('coach')}; ` +
-  `full watchers facing the live ball (within ${FACING} rad): ${['fielder', 'umpire', 'coach'].map(r => (r === 'coach' ? 'coaches' : r + 's') + ' ' + (100 * facing[r][0] / facing[r][1]).toFixed(1) + '%').join(', ')}`);
+  `full watchers facing the live ball (within ${FACING} rad): ${['fielder', 'umpire', 'coach', 'pen'].map(r => (r === 'coach' ? 'coaches' : r === 'pen' ? 'pen men' : r + 's') + ' ' + (100 * facing[r][0] / facing[r][1]).toFixed(1) + '%').join(', ')}`);
