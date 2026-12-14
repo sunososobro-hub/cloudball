@@ -84,8 +84,8 @@ export const ROLL_LOCK = ['🔒', '沒有球團，這段不抽覺醒'];
 const rollLock = p => (p.offTeam === true ? `<span class="roll-lock" role="img" aria-label="${ROLL_LOCK[1]}" title="${ROLL_LOCK[1]}">${ROLL_LOCK[0]}</span> ` : '');
 /* #1093 part 6: link from the 覺醒 row to the public odds page (odds.html, #1209), where the roll odds are published */
 export const ODDS_LINK = ['機率怎麼算', 'odds.html'];
-const oddsLink = () => ` <a class="roll-odds" href="${ODDS_LINK[1]}">${ODDS_LINK[0]}</a>`;
-export const rollRow = p => Number.isFinite(p.effort) && p.effort >= 0 && p.age < ROLL_LAST_AGE ? `<dt>覺醒</dt><dd>${rollLock(p)}${rollBar(Math.floor(p.effort) % ROLL_EVERY)} ${esc(Math.floor(p.effort) % ROLL_EVERY)} / ${ROLL_EVERY}${oddsLink()}</dd>` : '';
+export const rollRow = p => Number.isFinite(p.effort) && p.effort >= 0 && p.age < ROLL_LAST_AGE ? `<dt>覺醒</dt><dd>${rollLock(p)}${rollBar(Math.floor(p.effort) % ROLL_EVERY)} ${esc(Math.floor(p.effort) % ROLL_EVERY)} / ${ROLL_EVERY}</dd>` : '';
+export const oddsRow = p => rollRow(p) ? `<dt>機率</dt><dd><a class="roll-odds" href="${ODDS_LINK[1]}">${ODDS_LINK[0]}</a></dd>` : '';
 /* #1093 part 3: 最多還剩 N 抽 (league/training.js rollsLeft); shown honestly as 0 from ROLL_LAST_AGE, only for a player with effort */
 export const leftRow = p => Number.isFinite(p.effort) && p.effort >= 0 && rollsLeft(p.age) !== null ? `<dt>剩餘</dt><dd>剩 ${esc(rollsLeft(p.age))} 抽</dd>` : '';
 /* #1093 part 4: the 覺醒 reveal, shown once. A win reads 「長打覺醒 +3」 (the ability the split named it after; a label only), the jackpot 「大覺醒 +19」; a win without a name 「覺醒！+N」.
@@ -132,6 +132,6 @@ export function view(d, id, sub) {
   /* #1450 part 3: the ball card is layer one (name, 綜合 drawn on one 40-80 scale, his abilities as bars on 1-100); the numbers table, stats, report and
    * switch live in layer two (<details>, closed). 打友誼賽 stays right under the card, before the first <dl> (#1449 F1).
    * #1633 part 1: three tiles (今晚 / 上一場 / 成長, ui/site/me_summary.js) close layer one, right under the button and above 細節. */
-  const layer2 = `<details class="more"><summary>${MORE_LABEL}</summary><dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd>${lightsRow(p)}<dt aria-label="狀態">🚩</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p, d.rollClips)}${placeBox(p)}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}</details>`;
+  const layer2 = `<details class="more"><summary>${MORE_LABEL}</summary><dl><dt>位置</dt><dd>${pos(p)}</dd><dt>年齡</dt><dd>${esc(p.age)}</dd><dt>綜合</dt><dd class="num">${esc(p.overall)}</dd>${sweatRow(p)}${rollRow(p)}${oddsRow(p)}${leftRow(p)}<dt>目前</dt><dd>${where}</dd>${lightsRow(p)}<dt aria-label="狀態">🚩</dt><dd class="callup">${esc(callupText(d.players, id))}</dd><dt>能力</dt><dd>${abilityText(p) || '—'}</dd></dl>${historyBox(p, d.rollClips)}${placeBox(p)}${statBox(d, id, p)}${logBox(d, id, p)}${careerBox(d, id, p)}${reportBox(d, id, p)}${switchBox()}</details>`;
   return `<section class="me">${ballCard(d, p, where)}${ctaHtml()}${lastBox(d, p, id)}${summaryHtml(d, summaryOf(d, id))}${revealBox(p, d.rollSeen, d.rollClips)}${layer2}${agentEntry('管理球員')}${guildCard(d.myGuild)}</section>`;
 }
