@@ -15,7 +15,7 @@ for (let seed = 1; seed <= GAMES; seed++) {
     const e = g.stream[i];
     if (e.type !== 'contact' || e.ball !== 'PU' || e.foul) continue;
     const end = g.stream.slice(i + 1).find(x => x.type === 'pa_end');
-    if (end && end.result === 'single') { ok(!e.launch, `seed ${seed}: a pop-up hit carries a launch (not in part 2f)`); continue; }
+    if (end && end.result === 'single') continue;   /* pop-up hits: tests/pu_hit.check.mjs (#1625 part 8) */
     pops++;
     if (!e.launch) continue;
     withLaunch++;

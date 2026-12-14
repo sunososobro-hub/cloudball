@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.54';
+export const ENGINE_VERSION = '0.4.55';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -767,6 +767,12 @@ export const PU_LAUNCH_LA = [60, 10];
 export const PU_LAUNCH_SPIN = [2000, 1000];
 export const PU_EV_MAX = 36;   /* m/s */
 export const PU_LA_STEP = 2;   /* deg */
+/* #1625 part 8: a pop-up HIT (a bloop single, PU_HIT_P) is one launch drawn like a caught pop-up (PU_DIST, PU_LAUNCH_LA, PU_LAUNCH_SPIN,
+ * PU_EV_MAX). A hit is one nobody can catch, so it is fitted like a fly hit: the same carry flown FLY_HIT_LA_STEP deg flatter while a
+ * fielder could be under it, down to PU_HIT_LA_MIN (the bottom of Statcast's fly-ball band, 25 to 50 deg: a bloop is a soft, high fly
+ * that drops in front of the outfield), then over his head (FLY_HIT_GROW), then a bloop in front of him (FLY_FIT_SHRINK); still catchable
+ * = no launch, old timing. Estimate (tests/pu_hit.check.mjs). */
+export const PU_HIT_LA_MIN = 25;   /* deg */
 export const FLIGHT_THRU_LA = [-5, 40];
 export const FLIGHT_THRU_TOL = 0.1;   /* m */
 export const LD_FIT_STEP = 1;         /* m */
