@@ -28,16 +28,17 @@ export function surfaceAt(x, z, sprayDeg) {
  * over = it went over the wall at overT, wallY high, and the flight ends where it comes down behind it (on the fly when carry >
  * FENCE_R, else on a bounce: a ground-rule double); wallT = when it last hit the wall (else null); n samples in T (s), H, Y (m), VH, VY (m/s): read them with flightAt. */
 export function flightOf(launch) {
-  const { ev, la, spray = 0, spin = K.FLIGHT_BACKSPIN_RPM, y0 = K.FLIGHT_CONTACT_H, landOnly = false } = launch;   /* landOnly: stop at the first touch (carry, hang, peak, over are final; no roll) */
+  const { ev, la, spray = 0, spin = K.FLIGHT_BACKSPIN_RPM, y0 = K.FLIGHT_CONTACT_H, landOnly = false, samples = !landOnly } = launch;   /* landOnly: stop at the first touch (carry, hang, peak, over are final; no roll) */
+  /* samples: false keeps only the first sample in T..VY (n = 1); every other field is the same number (#1818: the solver's probes need none) */
   const [sinA, cosA] = sinCosDeg(la), [sinS, cosS] = sinCosDeg(spray), dt = K.FLIGHT_DT, yG = K.BALL_R, g = K.FLIGHT_G;
   const DRAG_K = AIR_K * (K.FLIGHT_CD0 + K.FLIGHT_CD_SPIN * abs(spin) / K.FLIGHT_CD_SPIN_RPM);
   const rw = K.BALL_R * abs(spin) * RAD_PER_REV / K.RPM_PER_MIN, liftSign = spin < 0 ? -1 : 1, walled = abs(spray) <= K.FAIR_DEG;
   const T = [], H = [], Y = [], VH = [], VY = [], touches = [];
   let t = 0, h = 0, y = y0 > yG ? y0 : yG, vh = ev * cosA, vy = ev * sinA, air = true, peak = y, peakT = 0;
   let hang = null, carry = null, landV = null, rollT = null, over = false, wallY = null, overT = null, wallT = null, done = false;
-  const put = () => { T.push(t); H.push(h); Y.push(y); VH.push(vh); VY.push(vy); };
+  let put = () => { T.push(t); H.push(h); Y.push(y); VH.push(vh); VY.push(vy); };
   const surf = () => surfaceAt(sinS * h, 0 - cosS * h, spray);
-  put();
+  put(); if (!samples) put = () => {};
   while (!done && t < K.FLIGHT_MAX_T) {
     if (air) {
       const v = Math.sqrt(vh * vh + vy * vy), kd = DRAG_K * v;
@@ -99,12 +100,15 @@ export function flightAt(fl, t) {
 /* #1625 part 2: the launch for a wanted carry. The exit speed that makes the ball first touch the ground `carry` m from home at
  * launch angle `la` and backspin `spin` (bisection on FLIGHT_EV_LO..FLIGHT_EV_HI, FLIGHT_SOLVE_STEPS halvings: no draw, same input =
  * same answer); then, if the ball would not clear the wall (a flat or short one), the speed goes up by FLIGHT_EV_NUDGE until it does,
- * at most FLIGHT_NUDGE_MAX times (`clear: false` skips that: a fly that stays in the park; `lo` / `hi` move the speed bounds). Returns the flight of that launch. */
-export function flightForCarry({ la, spin = K.FLIGHT_BACKSPIN_RPM, spray = 0, carry, lo = K.FLIGHT_EV_LO, hi = K.FLIGHT_EV_HI, clear = true }) {
+ * at most FLIGHT_NUDGE_MAX times (`clear: false` skips that: a fly that stays in the park; `lo` / `hi` move the speed bounds). Returns the flight of that launch
+ * (`landOnly` with `clear: false`: up to the first touch only, as flightOf landOnly). */
+export function flightForCarry({ la, spin = K.FLIGHT_BACKSPIN_RPM, spray = 0, carry, lo = K.FLIGHT_EV_LO, hi = K.FLIGHT_EV_HI, clear = true, landOnly = false }) {
   for (let i = 0; i < K.FLIGHT_SOLVE_STEPS; i++) { const mid = (lo + hi) / 2; if (flightOf({ ev: mid, la, spray, spin, landOnly: true }).carry < carry) lo = mid; else hi = mid; }
-  let ev = hi, fl = flightOf({ ev, la, spray, spin });
-  for (let n = 0; clear && n < K.FLIGHT_NUDGE_MAX && !fl.over; n++) { ev += K.FLIGHT_EV_NUDGE; fl = flightOf({ ev, la, spray, spin }); }
-  return fl;
+  /* #1818: with clear, the nudge probes keep no samples and the answer is flown once with them; landOnly (no clear) = the answer stops at its
+   * first touch: carry, hang, peak and launch are the same numbers, only the bounces, roll and samples are left out (the engine reads no more) */
+  let ev = hi, fl = flightOf({ ev, la, spray, spin, landOnly: landOnly && !clear, samples: !clear && !landOnly });
+  for (let n = 0; clear && n < K.FLIGHT_NUDGE_MAX && !fl.over; n++) { ev += K.FLIGHT_EV_NUDGE; fl = flightOf({ ev, la, spray, spin, samples: false }); }
+  return clear ? flightOf({ ev, la, spray, spin }) : fl;
 }
 
 /* #1625 part 2e: the launch of a ball caught on the way (a liner out): the flight that is `h` m from home and `y` m high at time `t`,

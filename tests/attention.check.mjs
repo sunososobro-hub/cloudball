@@ -240,6 +240,15 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
 
 const src = readFileSync(new URL('../render/attention.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 if (/Math\.random|Date\b|document|window|three/.test(src)) b('attention.js is not pure (Math.random / Date / DOM / three)');
+/* part 8: park.html (look B1) has no play, the ball is dead: every seated fan, face = gazeYaw toward the mound, turns toward it, inside the seat limit */
+{ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), lim = ATTN_ROLE.fan.head + ATTN_ROLE.fan.torso; let n = 0, closer = 0, over = 0;
+  for (let i = 0; i < seats.length; i += 6) { const x = seats[i], z = seats[i + 2], y0 = seats[i + 3], y1 = gazeYaw('fan', x, z, y0, ATTN_MOUND), to = Math.atan2(ATTN_MOUND[0] - x, ATTN_MOUND[2] - z);
+    n++; if (Math.abs(wrap(y1 - y0)) > lim + 1e-9) over++; if (Math.abs(wrap(to - y1)) <= Math.abs(wrap(to - y0)) + 1e-9) closer++; }
+  if (over) b(`${over} of ${n} park fans turn past the seat limit ${lim.toFixed(2)} rad toward the mound`);
+  if (closer < n) b(`${n - closer} of ${n} park fans face farther from the mound after the gaze than in their seat`);
+  const lb = readFileSync(new URL('../render/park_looks/look_b1.js', import.meta.url), 'utf8');
+  if (!/gazeYaw\('fan'[^)]*ATTN_MOUND\)/.test(lb) || !/imp\.update\(.*park_gaze\)/.test(lb) || !/get\('gaze'\) === '0'/.test(lb)) b('look_b1.js does not feed the crowd cards the mound gaze (or lost &gaze=0)');
+  console.log(`part 8 park fans: ${n} seats toward the mound, all inside ${lim.toFixed(2)} rad`); }
 if (bad.length) { console.error('FAIL attention:\n' + bad.join('\n')); process.exit(1); }
 const pct = r => share[r] ? (100 * share[r][0] / share[r][1]).toFixed(1) + '%' : 'n/a';
 console.log(`ok attention: seed ${SEED}, ${ev.length} frames, ${live} live samples, max ${vmax.toFixed(1)} m/s (cap ${ATTN_VMAX}), frame-boundary gaps > 1 m: ${gaps} (max ${gapMax.toFixed(1)} m); ` +

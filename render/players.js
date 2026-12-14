@@ -24,6 +24,9 @@ export function setBeltLoops(on) { beltLoopsOn = !!on }
 /* #1678 part 3: six-panel cap crown (render/cap_panels.js); ?off=cappanels or setCapPanels(false) = the smooth dome as before. Set before players are built. */
 let CAPP = null, capPanelsOn = true; import('./cap_panels.js').then(M => { CAPP = M; capGeoCache.clear() }).catch(err => console.warn('cap panels off', err));
 export function setCapPanels(on) { capPanelsOn = !!on; capGeoCache.clear() }
+/* #1678 part 7: batting helmet shell (render/helmet_shape.js: vent recesses, back flare, no cap button); ?off=helmetshape or setHelmetShape(false) = the old smooth dome with the button (before shots) */
+let HSH = null, helmetShapeOn = true; import('./helmet_shape.js').then(M => { HSH = M; capGeoCache.clear() }).catch(err => console.warn('helmet shape off', err));
+export function setHelmetShape(on) { helmetShapeOn = !!on; capGeoCache.clear() }
 /* #1516: a skinned body is frustum culled against a sphere that follows its root + pelvis bones (FIG_CULL_R covers a dive or a raised
    bat hand); before, every body drew every pass even off screen (11 material groups = 11 draws each). ?off=figcull or setFigCull(false) = before */
 const FIG_CULL_R = 1.6; let figCullOn = true;
@@ -1194,7 +1197,7 @@ function fitCapGeometry(A, kind) {
   for (let r = 0; r <= RING; r++) {
     const h = Math.sin(r / RING * Math.PI / 2) * .985;
     for (let j = 0; j < SEG; j++) {
-      const th = j / SEG * 2 * Math.PI, [u, v] = rAt(th, h), k = growAt(th, h) * (1 + (CAPP && capPanelsOn && !helmet ? CAPP.capPanelPuff(th, h) : 0)), b = band(th);
+      const th = j / SEG * 2 * Math.PI, [u, v] = rAt(th, h), k = growAt(th, h) * (1 + (CAPP && capPanelsOn && !helmet ? CAPP.capPanelPuff(th, h) : 0) + (HSH && helmetShapeOn && helmet ? HSH.helmetPuff(th, h) : 0)), b = band(th);
       pos.push(cx + u * k - N[0], b + (topY - b) * h - N[1], cz + v * k - N[2]);
     }
   }
@@ -1203,11 +1206,11 @@ function fitCapGeometry(A, kind) {
   }
   const pole = pos.length / 3; pos.push(cx - N[0], topY - N[1], cz - N[2]);
   for (let j = 0; j < SEG; j++) idx.push(RING * SEG + j, RING * SEG + (j + 1) % SEG, pole);
-  /* Button on top */
-  const top = pos.length / 3, BTN = .011;
+  /* Button on top (caps only: a batting helmet has none, #1678 part 7) */
+  const noBtn = helmet && HSH && helmetShapeOn, top = pos.length / 3, BTN = .011;
   const capTop = [cx - N[0], topY - N[1] + .002, cz - N[2]];
-  for (let r = 0; r <= 3; r++) for (let j = 0; j < 8; j++) { const a = r / 3 * Math.PI / 2, t = j / 8 * 2 * Math.PI; pos.push(capTop[0] + Math.cos(a) * Math.sin(t) * BTN, capTop[1] + Math.sin(a) * BTN * .6, capTop[2] + Math.cos(a) * Math.cos(t) * BTN) }
-  for (let r = 0; r < 3; r++) for (let j = 0; j < 8; j++) { const a = top + r * 8 + j, b = top + r * 8 + (j + 1) % 8; idx.push(a, a + 8, b, b, a + 8, b + 8) }
+  if (!noBtn) for (let r = 0; r <= 3; r++) for (let j = 0; j < 8; j++) { const a = r / 3 * Math.PI / 2, t = j / 8 * 2 * Math.PI; pos.push(capTop[0] + Math.cos(a) * Math.sin(t) * BTN, capTop[1] + Math.sin(a) * BTN * .6, capTop[2] + Math.cos(a) * Math.cos(t) * BTN) }
+  if (!noBtn) for (let r = 0; r < 3; r++) for (let j = 0; j < 8; j++) { const a = top + r * 8 + j, b = top + r * 8 + (j + 1) % 8; idx.push(a, a + 8, b, b, a + 8, b + 8) }
   /* Visor: front half of the brim extends forward, droops at the sides, has thickness */
   const len = helmet ? HELMET_BRIM : BRIM_LEN, NU = 24, NV = 5, b0 = pos.length / 3;
   const brimPt = (u, v, dn) => {
