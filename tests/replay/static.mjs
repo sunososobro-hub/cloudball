@@ -11,6 +11,20 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+/* #1818 part 2: CHECK_SHARD=k/n (1 <= k <= n) runs only every n-th child check, so ci.yml can spread them over n jobs; the page-file part below
+ * still runs in every shard (a few seconds). The split is by position in one fixed order: the slowest checks first, then the checks in ALONE,
+ * then the rest sorted, dealt round-robin, so each shard gets the same share of the slow ones. Every check lands in exactly one shard
+ * (tests/static_shard.check.mjs). CHECK_LIST=1 prints this run's child checks and stops (no check runs). Without CHECK_SHARD all checks run, as before. */
+const skipFile = path.join(ROOT, 'tests/_skip.txt');
+const skip = new Set(existsSync(skipFile) ? readFileSync(skipFile, 'utf8').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')) : []);
+const allChecks = readdirSync(path.join(ROOT, 'tests')).filter(f => f.endsWith('.check.mjs') && !skip.has(f)).sort().map(f => 'tests/' + f);
+const ALONE = new Set(['tests/baseball9.check.mjs', 'tests/bootwait.check.mjs', 'tests/odds.check.mjs', 'tests/warmhold.check.mjs']);
+const SLOW_FIRST = ['pinchhit', 'pinchrun', 'eject_batter', 'defsub', 'eject', 'benchclear', 'agent_engine', 'agent_pitch'].map(n => `tests/${n}.check.mjs`);
+const shardSpec = process.env.CHECK_SHARD ? /^(\d+)\/(\d+)$/.exec(process.env.CHECK_SHARD) : null;
+if (process.env.CHECK_SHARD && !(shardSpec && +shardSpec[1] >= 1 && +shardSpec[1] <= +shardSpec[2])) { console.error(`bad CHECK_SHARD "${process.env.CHECK_SHARD}": want k/n with 1 <= k <= n`); process.exit(2); }
+const dealt = [...SLOW_FIRST.filter(c => allChecks.includes(c)), ...allChecks.filter(c => ALONE.has(c) && !SLOW_FIRST.includes(c)), ...allChecks.filter(c => !SLOW_FIRST.includes(c) && !ALONE.has(c))];
+const checks = (shardSpec ? dealt.filter((c, i) => i % +shardSpec[2] === +shardSpec[1] - 1) : allChecks).sort();
+if (process.env.CHECK_LIST) { console.log(checks.join('\n')); process.exit(0); }
 const problems = [], seen = new Set(), queue = ['index.html', 'play.html', 'render/players_test.html', 'guide.html', 'agent.html', 'friendly.html', 'baseball9.html', 'park.html', 'odds.html'];
 const isLocal = ref => ref && !/^(https?:|data:|blob:|#|three($|\/))/.test(ref);
 const refsOf = (file, src) => {
@@ -59,20 +73,15 @@ if (existsSync(wf)) for (const f of readdirSync(wf)) if (!['ci.yml', 'merge-gate
 const rules = readFileSync(path.join(ROOT, '.agent/rules.md'), 'utf8').split('\n').length - 1;
 if (rules > 50) problems.push(`.agent/rules.md has ${rules} lines (cap is 50)`);
 if (readFileSync(path.join(ROOT, 'CLAUDE.md'), 'utf8').trimEnd().split('\n').length !== 3) problems.push('CLAUDE.md must be exactly 3 lines');
-const skipFile = path.join(ROOT, 'tests/_skip.txt');
-const skip = new Set(existsSync(skipFile) ? readFileSync(skipFile, 'utf8').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')) : []);
-const checks = readdirSync(path.join(ROOT, 'tests')).filter(f => f.endsWith('.check.mjs') && !skip.has(f)).sort().map(f => 'tests/' + f);
 /* #1705: the child checks run CHECK_JOBS at a time (default: one per core), each still its own process with the same cwd; every check runs and a
  * non-zero exit still fails the run. Output is printed in the sorted order, a check's stdout then its stderr, as before. The checks in ALONE
  * measure wall time against a budget, so they run one at a time after the others (a busy core must not make them slow). */
 const JOBS = Math.max(1, Math.floor(Number(process.env.CHECK_JOBS)) || availableParallelism());
-const ALONE = new Set(['tests/baseball9.check.mjs', 'tests/bootwait.check.mjs', 'tests/odds.check.mjs', 'tests/warmhold.check.mjs']);
 const SLOWEST_SHOWN = 16;
 /* #1705 part 3: the longest checks start first (longest-first scheduling), so the pool does not end with one core still
  * running a 250 s check while the others idle. Order = slowest first, from ci run 49132182221 (4 cores, sorted queue:
  * 876 s in this step, pinchhit 253 s, pinchrun 181 s, eject_batter 172 s, defsub 167 s, eject 146 s, benchclear 124 s,
  * agent_engine 121 s, agent_pitch 115 s). Only the start order changes; every check still runs and output stays sorted. */
-const SLOW_FIRST = ['pinchhit', 'pinchrun', 'eject_batter', 'defsub', 'eject', 'benchclear', 'agent_engine', 'agent_pitch'].map(n => `tests/${n}.check.mjs`);
 const runCheck = check => new Promise(done => {
   const t0 = Date.now(), out = [], err = [], end = (status, signal) => done({ check, status, signal, ms: Date.now() - t0, out: Buffer.concat(out), err: Buffer.concat(err) });
   const child = spawn(process.execPath, [path.join(ROOT, check)], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -89,7 +98,7 @@ const startOrder = [...SLOW_FIRST.filter(c => pooled.includes(c)), ...pooled.fil
   await Promise.all(Array.from({ length: Math.min(JOBS, pooled.length) }, worker)); }
 for (const check of alone) { const r = await runCheck(check); results.set(r.check, r); show(order); }
 for (const check of checks) { const r = results.get(check); if (!r) problems.push(`${check} did not run`); else if (r.status !== 0) problems.push(`${check} failed (exit ${r.status === null ? 'killed by ' + r.signal : r.status})`); }
-console.log(`${checks.length} child checks, ${JOBS} at a time (${alone.length} alone), ${((Date.now() - tAll) / 1000).toFixed(0)} s; slowest: ${[...results.values()].sort((a, b) => b.ms - a.ms).slice(0, SLOWEST_SHOWN).map(r => `${path.basename(r.check, '.check.mjs')} ${(r.ms / 1000).toFixed(0)} s`).join(', ')}; alone: ${alone.map(c => `${path.basename(c, '.check.mjs')} ${((results.get(c)?.ms ?? 0) / 1000).toFixed(0)} s`).join(', ')}`);
+console.log(`${checks.length} child checks${shardSpec ? ` (shard ${process.env.CHECK_SHARD} of ${allChecks.length})` : ''}, ${JOBS} at a time (${alone.length} alone), ${((Date.now() - tAll) / 1000).toFixed(0)} s; slowest: ${[...results.values()].sort((a, b) => b.ms - a.ms).slice(0, SLOWEST_SHOWN).map(r => `${path.basename(r.check, '.check.mjs')} ${(r.ms / 1000).toFixed(0)} s`).join(', ')}; alone: ${alone.map(c => `${path.basename(c, '.check.mjs')} ${((results.get(c)?.ms ?? 0) / 1000).toFixed(0)} s`).join(', ')}`);
 
 console.log(`${seen.size} files reachable from the page checked`);
 if (problems.length) { console.error(`FAILED: ${problems.length} problem(s)`); for (const p of problems) console.error('  ' + p); process.exit(1); }
