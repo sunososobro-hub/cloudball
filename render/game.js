@@ -411,12 +411,13 @@ function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads
 function updateCrowd(now,ex,batTeam,live,e,u){
   if(impCrowd){/* #1620 part 1: every card faces the park's one attention point (render/attention.js) inside the seat limit, after the fan's reaction delay; ?off=attn = the row front */
     const pt=attnM&&e&&!OFF.has('attn')?attnM.attentionAt(e,u-attnM.ATTN_ROLE.fan.delay).p:null;impCrowd.c.update(camera.position.x,camera.position.z,now/1000,reactM?exciteSide:ex,pt?(x,z,y)=>attnM.gazeYaw('fan',x,z,y,pt):null);return}
-  const beat=(now/1000)*BPM/60*2,ts=now/1000;
-  for(let i=0;i<crowdN;i++){const f=people[i];let up=Math.max(0,Math.sin(now*.008+f.ph))*ex*.5;
+  /* #1620 part 7: the capsule crowd (`?off=imp`) watches the same point: body turns the torso share, head the whole turn, inside the seat limit; ?off=attn = the row front */
+  const beat=(now/1000)*BPM/60*2,ts=now/1000,pt=attnM&&e&&!OFF.has('attn')?attnM.attentionAt(e,u-attnM.ATTN_ROLE.fan.delay).p:null;
+  for(let i=0;i<crowdN;i++){const f=people[i],gz=pt?attnM.gazeWant('fan',f.wx,f.wz,f.ry,pt):null,gt=gz?gz.torso:0,gh=gz?gz.head+gz.torso:0;let up=Math.max(0,Math.sin(now*.008+f.ph))*ex*.5;
     if(live&&f.team===batTeam)up+=Math.max(0,Math.sin(beat*Math.PI))*.1*(i%2?1:.6);
-    dummy.position.set(f.wx,f.wy+up,f.wz);dummy.rotation.set(f.rx,f.ry,0,'YXZ');dummy.scale.setScalar(f.k);dummy.updateMatrix();
+    dummy.position.set(f.wx,f.wy+up,f.wz);dummy.rotation.set(f.rx,f.ry+gt,0,'YXZ');dummy.scale.setScalar(f.k);dummy.updateMatrix();
     const cheer=f.ui!==undefined&&up>CROWD_CHEER_ON;crowd.setMatrixAt(i,cheer?HIDE:dummy.matrix);if(f.ui!==undefined)crowdUp.setMatrixAt(f.ui,cheer?dummy.matrix:HIDE);
-    dummy.rotation.set(f.rx,f.ry+f.hy+Math.sin(ts*.3+f.ph)*CROWD_SWAY,0,'YXZ');dummy.updateMatrix();heads.setMatrixAt(i,dummy.matrix);accMesh.setMatrixAt(i,dummy.matrix)}
+    dummy.rotation.set(f.rx,f.ry+f.hy+gh+Math.sin(ts*.3+f.ph)*CROWD_SWAY,0,'YXZ');dummy.updateMatrix();heads.setMatrixAt(i,dummy.matrix);accMesh.setMatrixAt(i,dummy.matrix)}
   crowd.instanceMatrix.needsUpdate=true;crowdUp.instanceMatrix.needsUpdate=true;heads.instanceMatrix.needsUpdate=true;accMesh.instanceMatrix.needsUpdate=true;
 }
 /* light towers + sky */
