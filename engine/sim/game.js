@@ -528,6 +528,15 @@ export function simGame(seed, decisions, opts) {
               const pf = powBall(bat.pow); d = (R() < K.LD_SHALLOW_P ? span(R, K.LD_SHALLOW_DIST) : span(R, K.LD_DEEP_DIST)) * pf; hang = d / K.LD_SPEED;
               const u = R(); peak = (K.LD_PEAK[0] + u * K.LD_PEAK[1]) * pf; ldCatchY = K.LD_CATCH_Y[0] + u * K.LD_CATCH_Y[1];
             }
+            else if (type === 'PU' && (res === 'out' || res === 'E')) {
+              /* #1625 part 2f: a caught pop-up is one launch (see PU_LAUNCH_LA): the old carry draw, the two draws that gave hang and apex
+               * give the launch angle and the backspin; hang and apex are the flight's. Fitted to its fielder below like a fly out */
+              const want = span(R, K.PU_DIST), la0 = span(R, K.PU_LAUNCH_LA), spin = span(R, K.PU_LAUNCH_SPIN);
+              let la = la0, fl = flyFlight(la, spin, spray, want);
+              /* too steep for that carry (it would need more than PU_EV_MAX, or cannot reach it) = PU_LA_STEP deg flatter, down to the band's floor */
+              while ((fl.launch.ev > K.PU_EV_MAX || fl.carry < want - K.LD_CARRY_TOL) && la - K.PU_LA_STEP >= K.PU_LAUNCH_LA[0]) { la -= K.PU_LA_STEP; fl = flyFlight(la, spin, spray, want); }
+              d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin };
+            }
             else if (type === 'PU') { d = span(R, K.PU_DIST); hang = span(R, K.PU_HANG); peak = span(R, K.PU_PEAK); }
             else if (res === 'HR') {
               /* #1625 part 2: one launch. The carry is the old pow-weighted draw; the two draws that gave hang and apex now give the launch
@@ -570,7 +579,7 @@ export function simGame(seed, decisions, opts) {
           } else pickNearest();
           /* #1625 part 2b: a fly out is fitted to its fielder: the carry shrinks and the flight is solved again until he is under it in the
            * hang (the same reach as the pull below); out of tries = the pull applies and the ball carries no launch */
-          if (launch && type === 'FB' && (res === 'out' || res === 'E')) {
+          if (launch && (type === 'FB' || type === 'PU') && (res === 'out' || res === 'E')) {   /* #1625 part 2f: pop-ups too */
             const reachOf = () => { const v = Math.min(K.FIELD_VAVG, rangeOf(def)(fielder)); return Math.max(0, v * (hang - K.FIELD_REACT)) * K.AIR_REACH_SAFETY; };
             for (let n = 0; n < K.FLY_FIT_TRIES && nearest > reachOf(); n++) {
               const fl = flyFlight(launch.la, launch.spin, spray, d * K.FLY_FIT_SHRINK);
