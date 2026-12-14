@@ -28,7 +28,9 @@ export function surfaceAt(x, z, sprayDeg) {
  * over = it went over the wall at overT, wallY high, and the flight ends where it comes down behind it (on the fly when carry >
  * FENCE_R, else on a bounce: a ground-rule double); wallT = when it last hit the wall (else null); n samples in T (s), H, Y (m), VH, VY (m/s): read them with flightAt. */
 export function flightOf(launch) {
-  const { ev, la, spray = 0, spin = K.FLIGHT_BACKSPIN_RPM, y0 = K.FLIGHT_CONTACT_H, landOnly = false, samples = !landOnly } = launch;   /* landOnly: stop at the first touch (carry, hang, peak, over are final; no roll) */
+  const { ev, la, spray = 0, spin = K.FLIGHT_BACKSPIN_RPM, y0 = K.FLIGHT_CONTACT_H, landOnly = false, samples = !landOnly, until = K.FLIGHT_MAX_T } = launch;   /* landOnly: stop at the first touch (carry, hang, peak, over are final; no roll) */
+  /* until: stop at the first sample at or after that time (#1818: a solver that reads the ball at one time needs no more; samples up to it
+   * are the same numbers, so flightAt at that time gives the same answer; if the flight ends first, nothing changes) */
   /* samples: false keeps only the first sample in T..VY (n = 1); every other field is the same number (#1818: the solver's probes need none) */
   const [sinA, cosA] = sinCosDeg(la), [sinS, cosS] = sinCosDeg(spray), dt = K.FLIGHT_DT, yG = K.BALL_R, g = K.FLIGHT_G;
   const DRAG_K = AIR_K * (K.FLIGHT_CD0 + K.FLIGHT_CD_SPIN * abs(spin) / K.FLIGHT_CD_SPIN_RPM);
@@ -39,7 +41,7 @@ export function flightOf(launch) {
   let put = () => { T.push(t); H.push(h); Y.push(y); VH.push(vh); VY.push(vy); };
   const surf = () => surfaceAt(sinS * h, 0 - cosS * h, spray);
   put(); if (!samples) put = () => {};
-  while (!done && t < K.FLIGHT_MAX_T) {
+  while (!done && t < K.FLIGHT_MAX_T && t < until) {
     if (air) {
       const v = Math.sqrt(vh * vh + vy * vy), kd = DRAG_K * v;
       const kl = rw > 0 && v > 0 ? liftSign * AIR_K * v * rw / (K.FLIGHT_CL_A * rw + K.FLIGHT_CL_B * v) : 0;   /* AIR_K x CL x v, CL = 1 / (A + B / S) */
@@ -109,4 +111,23 @@ export function flightForCarry({ la, spin = K.FLIGHT_BACKSPIN_RPM, spray = 0, ca
   let ev = hi, fl = flightOf({ ev, la, spray, spin, landOnly: landOnly && !clear, samples: !clear && !landOnly });
   for (let n = 0; clear && n < K.FLIGHT_NUDGE_MAX && !fl.over; n++) { ev += K.FLIGHT_EV_NUDGE; fl = flightOf({ ev, la, spray, spin, samples: false }); }
   return clear ? flightOf({ ev, la, spray, spin }) : fl;
+}
+
+/* #1625 part 2e: the launch of a ball caught on the way (a liner out): the flight that is `h` m from home and `y` m high at time `t`,
+ * at backspin `spin`. Bisection on the launch angle (FLIGHT_THRU_LA, FLIGHT_SOLVE_STEPS halvings: higher = higher at t) around a
+ * bisection on the exit speed (FLIGHT_EV_LO..FLIGHT_EV_HI: faster = farther at t). No draw: same input = same answer. Returns the
+ * flight up to its first touch, or null when no launch in those bounds passes within FLIGHT_THRU_TOL m of that point. */
+export function flightThrough({ spray = 0, spin = K.FLIGHT_BACKSPIN_RPM, h, t, y }) {
+  const evAt = la => {
+    let lo = K.FLIGHT_EV_LO, hi = K.FLIGHT_EV_HI;
+    for (let i = 0; i < K.FLIGHT_SOLVE_STEPS; i++) { const mid = (lo + hi) / 2; if (flightAt(flightOf({ ev: mid, la, spray, spin, landOnly: true, samples: true, until: t }), t).h < h) lo = mid; else hi = mid; }
+    return hi;
+  };
+  let lo = K.FLIGHT_THRU_LA[0], hi = K.FLIGHT_THRU_LA[0] + K.FLIGHT_THRU_LA[1];
+  for (let i = 0; i < K.FLIGHT_SOLVE_STEPS; i++) {
+    const la = (lo + hi) / 2, at = flightAt(flightOf({ ev: evAt(la), la, spray, spin, landOnly: true, samples: true, until: t }), t);
+    if (at.y < y) lo = la; else hi = la;
+  }
+  const la = hi, ev = evAt(la), fl = flightOf({ ev, la, spray, spin, landOnly: true, samples: true }), at = flightAt(fl, t);   /* #1818: up to the first touch (the engine reads no more); landOnly keeps no samples unless asked, and flightAt reads them */
+  return abs(at.h - h) <= K.FLIGHT_THRU_TOL && abs(at.y - y) <= K.FLIGHT_THRU_TOL && at.y > K.BALL_R && fl.hang > t ? fl : null;
 }

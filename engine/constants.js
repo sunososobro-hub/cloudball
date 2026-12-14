@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.52';
+export const ENGINE_VERSION = '0.4.53';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -750,3 +750,15 @@ export const LD_LAUNCH_LA = [10, 15];
 export const LD_LAUNCH_SPIN = 1200;
 export const LD_LA_STEP = 1;
 export const LD_CARRY_TOL = 0.5;   /* m */
+/* #1625 part 2e: a liner OUT is one launch caught on the way. The catch keeps the old draw (LD_SHALLOW_DIST / LD_DEEP_DIST x pow from
+ * home, at d / LD_SPEED s, so the doubled-off and tag-up timing stays as tuned); the draw that gave the apex gives the height of the
+ * catch, LD_CATCH_Y m (knee to just over the head of a fielder about 1.85 m tall: estimate). flightThrough solves the launch (angle in
+ * FLIGHT_THRU_LA deg, exit speed in FLIGHT_EV_LO..FLIGHT_EV_HI) that passes that point within FLIGHT_THRU_TOL m, backspin LD_LAUNCH_SPIN.
+ * The fielder cannot get there in time = the catch moves along the ball's line toward him in LD_FIT_STEP m steps (at most LD_FIT_TRIES),
+ * the time staying d / LD_SPEED, then the line turns toward him LD_FIT_SPRAY_STEP deg a try (LD_FIT_TRIES); still out of reach, or no launch passes = no launch and the old pull toward him applies. */
+export const LD_CATCH_Y = [0.5, 1.8];
+export const FLIGHT_THRU_LA = [-5, 40];
+export const FLIGHT_THRU_TOL = 0.1;   /* m */
+export const LD_FIT_STEP = 1;         /* m */
+export const LD_FIT_TRIES = 20;
+export const LD_FIT_SPRAY_STEP = 1;   /* deg */
