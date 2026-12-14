@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.53';
+export const ENGINE_VERSION = '0.4.54';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -757,6 +757,16 @@ export const LD_CARRY_TOL = 0.5;   /* m */
  * The fielder cannot get there in time = the catch moves along the ball's line toward him in LD_FIT_STEP m steps (at most LD_FIT_TRIES),
  * the time staying d / LD_SPEED, then the line turns toward him LD_FIT_SPRAY_STEP deg a try (LD_FIT_TRIES); still out of reach, or no launch passes = no launch and the old pull toward him applies. */
 export const LD_CATCH_Y = [0.5, 1.8];
+/* #1625 part 2f: a caught fair pop-up (out or error) is one launch: carry the old PU_DIST draw (15 to 45 m), launch angle from the draw
+ * that gave the hang, PU_LAUNCH_LA 60 to 70 deg (Statcast calls everything over 50 deg a pop-up; an infield pop-up is steep), backspin
+ * from the draw that gave the apex, PU_LAUNCH_SPIN 2000 to 3000 rpm (hit under the ball, more spin than a fly; estimate). A steep launch
+ * that needs more than PU_EV_MAX m/s for its carry (about 80 mph; pop-ups are mishit, Statcast pop-ups are mostly under 90 mph), or cannot
+ * reach it at all (above about 70 deg the lift makes the carry fall again as exit speed rises), is flown PU_LA_STEP deg flatter, down to
+ * 60. That gives hang about 2.6 to 6.5 s and apex 8 to 45 m (old draws 4 to 5.2 s, 30 to 38 m). Fitted to its fielder like a fly out (FLY_FIT_SHRINK). */
+export const PU_LAUNCH_LA = [60, 10];
+export const PU_LAUNCH_SPIN = [2000, 1000];
+export const PU_EV_MAX = 36;   /* m/s */
+export const PU_LA_STEP = 2;   /* deg */
 export const FLIGHT_THRU_LA = [-5, 40];
 export const FLIGHT_THRU_TOL = 0.1;   /* m */
 export const LD_FIT_STEP = 1;         /* m */
