@@ -14,7 +14,7 @@ import { mulberry32 } from '../rng.js';
 import { FIELDER_KEYS, OUTFIELD_KEYS, HOME, BASES, spotXZ, dist, clamp, runnerTimeline, fielderStart, runPace } from '../rules/field.js';
 import { flightForCarry } from '../rules/flight.js';
 /* a fly that stays in the park (#1625 part 2b) */
-const flyFlight = (la, spin, spray, carry) => flightForCarry({ la, spin, spray, carry: carry < K.FLY_MAX_CARRY ? carry : K.FLY_MAX_CARRY, lo: K.FLY_EV_LO, clear: false });
+const flyFlight = (la, spin, spray, carry) => flightForCarry({ la, spin, spray, carry: carry < K.FLY_MAX_CARRY ? carry : K.FLY_MAX_CARRY, lo: K.FLY_EV_LO, clear: false, landOnly: true });   /* #1818: the engine reads carry, hang, peak and launch.ev only */
 import { strikeout, isForced } from '../rules/outs.js';
 import { resolveGround, resolveFly, resolveHit, resolveSteal, resolvePickoff, resolveRundown, resolveDroppedThird, resolveTriple, resolveDoubledOff, resolveRundownHome, resolveRundownThird } from '../rules/fielding.js';
 import { TEAMS } from '../../league/teams.js';

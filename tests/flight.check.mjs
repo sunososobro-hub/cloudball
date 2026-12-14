@@ -4,7 +4,7 @@
  * Usage: node tests/flight.check.mjs */
 import * as K from '../engine/constants.js';
 import { mulberry32, spotXZ } from '../engine/index.js';
-import { flightOf, flightAt, surfaceAt } from '../engine/rules/flight.js';
+import { flightOf, flightAt, surfaceAt, flightForCarry } from '../engine/rules/flight.js';
 import { onDirt, TRACK_R0, TRACK_R1 } from '../render/dust.js';
 import { ROLL_E, ROLL_DECEL_GRASS, ROLL_DECEL_DIRT } from '../render/roll.js';
 
@@ -91,6 +91,21 @@ ok(cells > 10000, 'surface grid too small');
 ok(K.FENCE_R - K.FIELD_TRACK_W === TRACK_R0 && K.FENCE_R === TRACK_R1, 'warning track ring differs from render/dust.js');
 for (const s of ['grass', 'dirt', 'track']) ok(K.FLIGHT_BOUNCE_E[s] === ROLL_E[s], `restitution on ${s} differs from render/roll.js`);
 ok(K.FLIGHT_ROLL_DECEL.grass === ROLL_DECEL_GRASS && K.FLIGHT_ROLL_DECEL.dirt === ROLL_DECEL_DIRT, 'roll friction differs from render/roll.js');
+
+/* #1818: the short forms are the same numbers. flightOf with samples: false = the full flight without T..VY past the first sample;
+ * flightForCarry landOnly (clear: false, as the engine's fly solves) = the full solve's launch, carry, hang, peak, land, landV (not over: a
+ * ball can bounce over the wall after its first touch, and the engine reads no over from a fly solve) */
+{ const R2 = mulberry32(1818); let same = 0;
+  const pick = f => JSON.stringify([f.launch, f.carry, f.hang, f.land, f.peak, f.peakT, f.landV]);
+  for (let k = 0; k < 300; k++) {
+    const L = { ev: 15 + R2() * 40, la: -20 + R2() * 90, spray: -60 + R2() * 120, spin: -1500 + R2() * 4500 }, f = flightOf(L), q = flightOf({ ...L, samples: false });
+    ok(q.n === 1 && JSON.stringify({ ...f, n: 1, T: f.T.slice(0, 1), H: f.H.slice(0, 1), Y: f.Y.slice(0, 1), VH: f.VH.slice(0, 1), VY: f.VY.slice(0, 1) }) === JSON.stringify(q), `#${k}: samples: false changes the flight`);
+    const S = { la: 5 + R2() * 50, spin: R2() * 3000, spray: -45 + R2() * 90, carry: 20 + R2() * 110, clear: false };
+    ok(pick(flightForCarry(S)) === pick(flightForCarry({ ...S, landOnly: true })), `#${k} ${JSON.stringify(S)}: landOnly solve differs`);
+    const H = { ...S, clear: true }; ok(JSON.stringify(flightForCarry(H)) === JSON.stringify(flightForCarry({ ...H, landOnly: true })), `#${k}: clear solve changed by landOnly`);
+    same++;
+  }
+  ok(same === 300, 'short-form cases did not all run'); }
 
 if (bad.length) { console.error('flight FAIL\n' + bad.join('\n')); process.exit(1); }
 console.log(`flight ok: 1000 launches (${overs} over the wall, ${hopped} of them on a bounce, ${walls} off it, ${rolls} rolled to rest), 100 mph at 28 deg = ${std.carry.toFixed(1)} m, hang ${std.hang.toFixed(2)} s, peak ${std.peak.toFixed(1)} m`);
