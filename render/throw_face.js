@@ -34,3 +34,10 @@ export const C_XFER_BLEND = 0.18;
 export const blendYaw = (y0, y1, t) => y0 + wrap(y1 - y0) * ease(Math.min(1, Math.max(0, t / C_XFER_BLEND)));
 
 export const angleOff = (a, b) => Math.abs(wrap(a - b));
+
+/* #1673 part 8: the pitcher's pickoff turn. game.js poField turns him from facing the plate onto the base over PO_TURN s, done PO_XFER s before
+ * the release (S.t0), and back over PO_TURN s after the throw-over that does not get him. Pure weight of that turn (0 = facing the plate,
+ * 1 = facing the base); tests/pickoff_face.check.mjs measures it over the engine's pickoffs. ts = S.t0 - PO_XFER, back = S.back.arrive or null. */
+export const PO_TURN = 0.3, PO_XFER = 0.35;
+const sat = x => Math.min(1, Math.max(0, x));
+export const poTurnW = (u, ts, back) => ease(sat((u - (ts - PO_TURN)) / PO_TURN)) * (back == null ? 1 : 1 - ease(sat((u - back) / PO_TURN)));
