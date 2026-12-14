@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.51';
+export const ENGINE_VERSION = '0.4.52';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -741,3 +741,12 @@ export const FLY_FIT_TRIES = 8;
 export const FLY_HIT_LA_STEP = 2;
 export const FLY_HIT_LA_MIN = 15;
 export const FLY_HIT_GROW = 1.06;   /* then, still catchable at the flattest angle, the carry grows by this per try (FLY_FIT_TRIES, cap FLY_MAX_CARRY): over his head */
+/* #1625 part 2d: a liner hit (single, double, triple) is one launch: carry the old LD_HIT_DIST x pow draw (a triple at least TRIPLE_MIN_DIST,
+ * capped FLY_MAX_CARRY), launch angle from the draw that gave the apex, inside Statcast's line-drive band 10 to 25 deg (Baseball Savant
+ * launch angle buckets); backspin one value, an estimate (liners carry less backspin than flies, cf. Nathan's trajectory calculator range
+ * 1000 to 2500 rpm). Too short at the drawn angle = flown LD_LA_STEP deg higher (up to 25) until within LD_CARRY_TOL of the carry. Then it is
+ * fitted like a fly hit (FLY_HIT_LA_STEP flatter down to 10 deg, FLY_HIT_GROW, FLY_FIT_SHRINK); still catchable = no launch, old timing. */
+export const LD_LAUNCH_LA = [10, 15];
+export const LD_LAUNCH_SPIN = 1200;
+export const LD_LA_STEP = 1;
+export const LD_CARRY_TOL = 0.5;   /* m */
