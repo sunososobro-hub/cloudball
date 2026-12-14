@@ -15,6 +15,7 @@ import { seatCrowd, SHIRTS } from './crowd_seats.js';
 import { realTurf } from './turf_mesh.js';
 import { groundVary } from './ground_vary.js';
 import { bakeAtlas, cardCrowd } from './crowd_cards.js';
+import { ATTN_MOUND, gazeYaw } from '../attention.js';
 import { lodDist, placePebbles, PEBBLE, PEBBLE_FLOATS } from './turf.js';
 
 /* field map colours (sRGB): one grass colour, the stripes come from the shader */
@@ -185,6 +186,8 @@ export async function start(hud) {
   const [bMin, bMax] = real ? [G.min, G.max] : [TUFTS[0], TUFTS[2]]; let budget = real ? G.start : TUFTS[1], cam = null; G.set(budget);
   /* #1421 D part 7: impostor cards (crowd_cards.js) baked after the renderer exists; &imp=0 = the capsule crowd */
   const qs = new URLSearchParams(location.search), imp = qs.get('crowd') !== '0' && qs.get('imp') !== '0' ? cardCrowd(seatCrowd(PHONE ? 2 : 1, SEED), PHONE) : null;
+  /* #1620 part 8: no game here, so the stands watch the mound (the park's resting attention point, render/attention.js), inside the seat limit; &attn=0 = the row front */
+  const FACE = qs.get('attn') === '0' ? null : (x, z, y) => gazeYaw('fan', x, z, y, ATTN_MOUND);
   if (imp) scene.add(imp.mesh); else if (qs.get('crowd') !== '0') scene.add(crowd());
   if (real) scene.add(pebbles());
   scene.add(real ? G.group : G.mesh, trees(), ridge(320, 25, 60, SEED + 2, 0x4c6a50, 0x6f8aa0), ridge(480, 60, 130, SEED + 3, 0x7e93ab, 0x9fb1c6));
@@ -197,7 +200,7 @@ export async function start(hud) {
   const sc = sun.shadow.camera; sc.left = sc.bottom = -170; sc.right = sc.top = 170; sc.near = 20; sc.far = 600;
   sun.shadow.mapSize.setScalar(baked ? 1024 : PHONE ? 1024 : 2048);   /* baked: the map only shades blades and trees */ sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 3; scene.add(sun, sun.target);
   const page = await startPage(scene, { exposure: EXPOSURE, shadowType: THREE.PCFSoftShadowMap,
-    tick: t => { if (real && cam) G.uLod.value = uGroundLod.value = lodDist(1, cam.fov); if (imp && cam) imp.update(cam.position.x, cam.position.z, t, IMP_EX(t)); },
+    tick: t => { if (real && cam) G.uLod.value = uGroundLod.value = lodDist(1, cam.fov); if (imp && cam) imp.update(cam.position.x, cam.position.z, t, IMP_EX(t), FACE); },
     adapt: ms => { budget = nextBudget(budget, ms, bMin, bMax); G.set(budget); },
     hud: m => hud(real ? `每格 ${m.ms.toFixed(1)} ms・草叢 近 ${(budget / 1000).toFixed(0)}k 遠 ${(G.far() / 1000).toFixed(0)}k` : `每格 ${m.ms.toFixed(1)} ms・草 ${(budget * BLADES / 1000).toFixed(0)}k 片`) });
   cam = page.cam; if (imp) try { imp.setAtlas(bakeAtlas(page.R, PHONE, qs.get('impbody') === '0'));   /* #1421 part 9: &impbody=0 = box figures */ } catch (e) { console.warn('crowd atlas failed, empty stands:', e); }

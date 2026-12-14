@@ -238,6 +238,19 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
   if (Math.abs(g.twist) > ATTN_TWIST + 1e-9) b(`manager twist ${g.twist} over ATTN_TWIST`);
   console.log(`attention part 6: dugout manager head ${g.head.toFixed(2)} rad, twist ${g.twist.toFixed(2)}, feet ${g.feet}`); }
 
+/* #1620 part 8: the look_b1 page (no game) points its crowd cards at the mound: every seat turns toward it inside the fan limit, and the page passes that rule to the cards */
+{ const { seatCrowd } = await import('../render/park_looks/crowd_seats.js'), A = seatCrowd(1, 1056), n = A.length / 6, L = ATTN_ROLE.fan; let turned = 0, over = 0, toward = 0;
+  for (let i = 0; i < n; i++) { const x = A[i * 6], z = A[i * 6 + 2], y0 = A[i * 6 + 3], y = gazeYaw('fan', x, z, y0, ATTN_MOUND), d = Math.atan2(Math.sin(y - y0), Math.cos(y - y0));
+    if (Math.abs(d) > 1e-9) turned++; if (Math.abs(d) > L.head + L.torso + 1e-9) over++;
+    const want = Math.atan2(ATTN_MOUND[0] - x, ATTN_MOUND[2] - z), e0 = Math.abs(Math.atan2(Math.sin(want - y0), Math.cos(want - y0))), e1 = Math.abs(Math.atan2(Math.sin(want - y), Math.cos(want - y))); if (e1 <= e0 + 1e-9) toward++; }
+  if (!(n > 1000)) b(`look_b1 seats ${n}`);
+  if (over) b(`look_b1: ${over} seats turn past the fan limit`);
+  if (toward < n) b(`look_b1: ${n - toward} seats face further from the mound than their row front`);
+  if (turned < n / 2) b(`look_b1: only ${turned} of ${n} seats turn toward the mound`);
+  const lb = readFileSync(new URL('../render/park_looks/look_b1.js', import.meta.url), 'utf8');
+  if (!/IMP_EX\(t\), FACE\)/.test(lb) || !/ATTN_MOUND/.test(lb)) b('look_b1.js does not pass the attention face rule to the cards (part 8)');
+  console.log(`attention part 8: look_b1 ${turned} of ${n} seats turn toward the mound, none past the fan limit (${(L.head + L.torso).toFixed(2)} rad)`); }
+
 const src = readFileSync(new URL('../render/attention.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 if (/Math\.random|Date\b|document|window|three/.test(src)) b('attention.js is not pure (Math.random / Date / DOM / three)');
 if (bad.length) { console.error('FAIL attention:\n' + bad.join('\n')); process.exit(1); }
