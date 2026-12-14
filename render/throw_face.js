@@ -28,4 +28,9 @@ export function turnYaw(T, t) {
   return T.y0 + T.d * ease(s);
 }
 
+/* #1673 part 6: the catcher's steal throw. He turns from the pitcher onto the base target in C_XFER_BLEND s of the transfer (game.js
+ * catcherThrow, same smoothstep); t = s since his catch. Pure so tests/steal_face.check.mjs measures the shipped formula. */
+export const C_XFER_BLEND = 0.18;
+export const blendYaw = (y0, y1, t) => y0 + wrap(y1 - y0) * ease(Math.min(1, Math.max(0, t / C_XFER_BLEND)));
+
 export const angleOff = (a, b) => Math.abs(wrap(a - b));

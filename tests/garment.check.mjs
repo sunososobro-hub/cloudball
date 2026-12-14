@@ -10,7 +10,7 @@ const H=JSON.parse(raw.toString('utf8',8,8+hl)),n=H.n;let o=8+hl;
 const take=(T,len)=>{const a=new T(raw.buffer.slice(raw.byteOffset+o,raw.byteOffset+o+len*T.BYTES_PER_ELEMENT));o+=len*T.BYTES_PER_ELEMENT;return a};
 const Pq=take(Uint16Array,n*3),Dl={};for(const k of H.kinds.slice(1))Dl[k]=take(Int16Array,n*3);
 const JI=take(Uint8Array,n*4),WQ=take(Uint8Array,n*4),IX=take(Uint16Array,H.ni);
-if(!H.garment||H.garment.v<3)bad.push('pack header has no `garment` v3: players.b64.txt was rebuilt without assets/tools/garment_pass.py (run it, then kit_ao.py)');
+if(!H.garment||H.garment.v<4)bad.push('pack header has no `garment` v4: players.b64.txt was rebuilt without assets/tools/garment_pass.py (run it, then kit_ao.py)');
 /* Torso piece as the tool cuts it: jersey vertices whose strongest old-16 bone group is spine or pelvis */
 const grp=(H.groups.find(g=>g[2]==='jersey')||[0,0]),jer=new Uint8Array(n),other=new Uint8Array(n);
 for(const [st,c,nm] of H.groups)for(let k=st;k<st+c;k++)(nm==='jersey'?jer:other)[IX[k]]=1;
@@ -81,5 +81,22 @@ for(const kind of H.kinds)for(const sd of ['L','R']){
   sleR[kind+sd]=upper;stats.push(`${kind}${sd} sleeve taper ${(1000*(upper-mid)).toFixed(0)} mm, cuff pouch ${(1000*(pouch-seam)).toFixed(0)} mm`);
 }
 for(const kind of H.kinds)if(sleR[kind+'L']!==undefined&&Math.abs(sleR[kind+'L']-sleR[kind+'R'])>.012)bad.push(`${kind}: left / right sleeve radius under the cap differ by ${(1000*Math.abs(sleR[kind+'L']-sleR[kind+'R'])).toFixed(1)} mm`);
+/* Part 5: cloth thickness at the collar and the cuffs. Seam vertices (jersey vertices a skin triangle also uses) stay on the skin; the cloth
+ * vertices next to them stand off it (G_HEM_LIP in garment_pass.py), so the radius steps up from the seam into the cloth: around the neck
+ * joint's vertical line for the collar, around the shoulder -> elbow line for a cuff. Before part 5 the collar step was 4-5 mm on the
+ * normal / slim builds (cloth running onto the neck), after it 7-11 mm on every build. */
+{const jf=new Uint8Array(H.ni/3);for(const [st,c,nm] of H.groups)if(nm==='jersey')for(let k=st/3;k<(st+c)/3;k++)jf[k]=1;
+ const sk=new Uint8Array(n);for(let t=0;t<H.ni/3;t++)if(!jf[t])for(let a=0;a<3;a++)sk[IX[t*3+a]]=1;
+ const nb=Array.from({length:n},()=>[]);for(let t=0;t<H.ni/3;t++)if(jf[t])for(let a=0;a<3;a++)for(let b=0;b<3;b++)if(a!==b)nb[IX[t*3+a]].push(IX[t*3+b]);
+ for(const kind of H.kinds){
+  const P=i=>[0,1,2].map(k=>H.lo[k]+Pq[i*3+k]*H.ps[k]+(Dl[kind]?Dl[kind][i*3+k]*H.ds:0)),st={collar:[],cuffL:[],cuffR:[]};
+  const rad=(key,q)=>{if(key==='collar')return Math.hypot(q[0]-J.neck[0],q[2]-J.neck[2]);const sd=key.slice(-1),sh=J['sh'+sd],el=J['el'+sd],L=Math.hypot(...el.map((v,k)=>v-sh[k])),u=el.map((v,k)=>(v-sh[k])/L),d=q.map((v,k)=>v-sh[k]),t=d[0]*u[0]+d[1]*u[1]+d[2]*u[2];return Math.hypot(d[0]-t*u[0],d[1]-t*u[1],d[2]-t*u[2])};
+  for(let i=0;i<n;i++){if(!jer[i]||!sk[i])continue;const p=P(i),key=p[1]>yTop&&Math.abs(p[0])<.12?'collar':p[1]>yTop-.3&&Math.abs(p[0])>.15?((p[0]>0)===(J.shL[0]>0)?'cuffL':'cuffR'):null;if(!key)continue;
+    const r0=rad(key,p);for(const j of nb[i])if(!sk[j])st[key].push(rad(key,P(j))-r0)}
+  const m=a=>a.reduce((s,v)=>s+v,0)/Math.max(a.length,1),lim={collar:.006,cuffL:.002,cuffR:.002};
+  for(const [k,a] of Object.entries(st)){if(a.length<20){bad.push(`${kind} ${k}: ${a.length} cloth edges off the seam (expected 40+)`);continue}
+    if(!(m(a)>lim[k]))bad.push(`${kind} ${k}: the cloth steps ${(1000*m(a)).toFixed(1)} mm off the seam (needs > ${1000*lim[k]}): no hem edge`)}
+  stats.push(`${kind} collar / cuff step ${(1000*m(st.collar)).toFixed(1)} / ${(1000*m(st.cuffL)).toFixed(1)} mm`);
+ }}
 if(bad.length){console.error('FAIL garment:\n- '+bad.join('\n- '));process.exit(1)}
 console.log('ok garment: '+stats.join('; '));
