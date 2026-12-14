@@ -2816,6 +2816,8 @@ const STUDIO_ACTS=[
   ['換人','chg','換投・後援投手從牛棚跑上投手丘、原投手走回休息區',e=>e.k==='CHG'],
   ['換人','prun','代跑・代跑者從休息區跑到壘上、原跑者跑回',e=>e.k==='SUB'&&e.base>=1&&e.base<=3],
   ['換人','dsub','守備替補・替補野手跑到守位、原野手跑回休息區',e=>e.k==='SUB'&&e.role==='defensive'],
+  /* #1676 part 10: the dugout reaction (rail.js clapAt): a pitch with a run scoring, the batting bench stands and claps */
+  ['休息室','dugclap','休息室・得分、打擊方全隊站起鼓掌',e=>e.k==='P'&&(e.moves||[]).some(m=>m[1]===4&&m[3]&&Number.isFinite(m[3].arriveT))],
 ];
 let studio=null;const stCache={};
 function studioClips(key){if(stCache[key])return stCache[key];const A=STUDIO_ACTS.find(a=>a[1]===key),f=A[3],nS=A[4]||STUDIO_SEEDS,out=[];
