@@ -327,14 +327,22 @@ function makeHelmet(mat) {
   const flap = new THREE.Mesh(new THREE.SphereGeometry(.05, 10, 8), mat); flap.scale.set(.5, 1, 1); flap.position.set(.11, .07, -.005);   /* A right-handed batter's ear flap faces the pitcher (local +x) */
   g.add(shell, brim, flap); return g;
 }
-let GLOVE_LEATHER = null;
+let GLOVE_LEATHER = null, GLOVE_WEB = null, gloveShapeOn = true;
+/* #1678 part 6: the glove as real shapes (render/glove_shape.js: dished pocket, four finger stalls, thumb, web); ?off=gloveshape or
+ * setGloveShape(false) = the old pad + thumb blob (before shots). Set before players are built. */
+export function setGloveShape(on) { gloveShapeOn = !!on; GLOVE_LEATHER = GLOVE_WEB = null }
+let GS = null; import('./glove_shape.js').then(M => { GS = M; GLOVE_LEATHER = GLOVE_WEB = null }).catch(err => console.warn('glove shape off', err));
+const gloveGeo = ({ pos, idx }) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(idx); g.computeVertexNormals(); return g };
 function makeGlove(leather) {
   const g = new THREE.Group();
-  /* #1465 D1(b): pad and thumb share the leather, so they are one baked geometry (one draw per pass); the web keeps its own colour */
+  /* #1465 D1(b): pad, stalls and thumb share the leather, so they are one merged geometry (one draw per pass); the web keeps its own colour */
+  if (!GLOVE_LEATHER && gloveShapeOn && GS) { const P = GS.gloveParts(); GLOVE_LEATHER = mergeIndexed(P.leather.map(gloveGeo)); GLOVE_WEB = gloveGeo(P.web) }
   GLOVE_LEATHER = GLOVE_LEATHER || (() => { const o = new THREE.Object3D(), bake = (geo, s, p, rx = 0) => { o.scale.set(...s); o.position.set(...p); o.rotation.set(rx, 0, 0); o.updateMatrix(); return geo.applyMatrix4(o.matrix) };
     return mergeIndexed([bake(new THREE.SphereGeometry(1, 14, 10), [.038, .115, .085], [0, -.07, .02]), bake(new THREE.SphereGeometry(1, 10, 8), [.03, .06, .03], [.012, -.03, .09], -.5)]) })();
   const pad = new THREE.Mesh(GLOVE_LEATHER, leather);
-  const web = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), stdMat(0x5a3a1c, .7)); web.scale.set(.02, .05, .045); web.position.set(.025, -.14, .07);
+  let web;
+  if (GLOVE_WEB) web = new THREE.Mesh(GLOVE_WEB, stdMat(0x5a3a1c, .7));
+  else { web = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), stdMat(0x5a3a1c, .7)); web.scale.set(.02, .05, .045); web.position.set(.025, -.14, .07) }
   g.add(pad, web); return g;
 }
 export function makeBat(color = 0xc9a06a) {

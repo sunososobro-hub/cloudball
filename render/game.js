@@ -411,12 +411,13 @@ function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads
 function updateCrowd(now,ex,batTeam,live,e,u){
   if(impCrowd){/* #1620 part 1: every card faces the park's one attention point (render/attention.js) inside the seat limit, after the fan's reaction delay; ?off=attn = the row front */
     const pt=attnM&&e&&!OFF.has('attn')?attnM.attentionAt(e,u-attnM.ATTN_ROLE.fan.delay).p:null;impCrowd.c.update(camera.position.x,camera.position.z,now/1000,reactM?exciteSide:ex,pt?(x,z,y)=>attnM.gazeYaw('fan',x,z,y,pt):null);return}
-  const beat=(now/1000)*BPM/60*2,ts=now/1000;
-  for(let i=0;i<crowdN;i++){const f=people[i];let up=Math.max(0,Math.sin(now*.008+f.ph))*ex*.5;
+  /* #1620 part 7: the capsule crowd (`?off=imp`) watches the same point: body turns the torso share, head the whole turn, inside the seat limit; ?off=attn = the row front */
+  const beat=(now/1000)*BPM/60*2,ts=now/1000,pt=attnM&&e&&!OFF.has('attn')?attnM.attentionAt(e,u-attnM.ATTN_ROLE.fan.delay).p:null;
+  for(let i=0;i<crowdN;i++){const f=people[i],gz=pt?attnM.gazeWant('fan',f.wx,f.wz,f.ry,pt):null,gt=gz?gz.torso:0,gh=gz?gz.head+gz.torso:0;let up=Math.max(0,Math.sin(now*.008+f.ph))*ex*.5;
     if(live&&f.team===batTeam)up+=Math.max(0,Math.sin(beat*Math.PI))*.1*(i%2?1:.6);
-    dummy.position.set(f.wx,f.wy+up,f.wz);dummy.rotation.set(f.rx,f.ry,0,'YXZ');dummy.scale.setScalar(f.k);dummy.updateMatrix();
+    dummy.position.set(f.wx,f.wy+up,f.wz);dummy.rotation.set(f.rx,f.ry+gt,0,'YXZ');dummy.scale.setScalar(f.k);dummy.updateMatrix();
     const cheer=f.ui!==undefined&&up>CROWD_CHEER_ON;crowd.setMatrixAt(i,cheer?HIDE:dummy.matrix);if(f.ui!==undefined)crowdUp.setMatrixAt(f.ui,cheer?dummy.matrix:HIDE);
-    dummy.rotation.set(f.rx,f.ry+f.hy+Math.sin(ts*.3+f.ph)*CROWD_SWAY,0,'YXZ');dummy.updateMatrix();heads.setMatrixAt(i,dummy.matrix);accMesh.setMatrixAt(i,dummy.matrix)}
+    dummy.rotation.set(f.rx,f.ry+f.hy+gh+Math.sin(ts*.3+f.ph)*CROWD_SWAY,0,'YXZ');dummy.updateMatrix();heads.setMatrixAt(i,dummy.matrix);accMesh.setMatrixAt(i,dummy.matrix)}
   crowd.instanceMatrix.needsUpdate=true;crowdUp.instanceMatrix.needsUpdate=true;heads.instanceMatrix.needsUpdate=true;accMesh.instanceMatrix.needsUpdate=true;
 }
 /* light towers + sky */
@@ -575,6 +576,7 @@ let maxWish=false;try{if(IS_DEV){const q=new URLSearchParams(location.search).ge
 let gfxMax=maxWish&&IS_GPU&&HQ&&!gfxLow&&postOn&&!OFF.has('post');
 if(window.PL&&PL.setCleats&&OFF.has('cleat'))PL.setCleats(false);/* #1421 part 10: ?off=cleat = shoes all dark (before) */
 if(window.PL&&PL.setCapPanels&&OFF.has('cappanels'))PL.setCapPanels(false);/* #1678 part 3: ?off=cappanels = smooth cap dome (before) */
+if(window.PL&&PL.setGloveShape&&OFF.has('gloveshape'))PL.setGloveShape(false);/* #1678 part 6: ?off=gloveshape = old glove blob (before) */
 if(window.PL&&PL.setBeltLoops&&OFF.has('beltloops'))PL.setBeltLoops(false);if(window.PL&&PL.setFigCull&&OFF.has('figcull'))PL.setFigCull(false);if(window.PL&&PL.setTrimSock&&OFF.has('trimsock'))PL.setTrimSock(false);if(window.PL&&PL.setSlotPairs&&OFF.has('slotpair'))PL.setSlotPairs(false);if(window.PL&&PL.setJerseyPants&&OFF.has('jerseypants'))PL.setJerseyPants(false);if(window.PL&&PL.setSoleJoin&&OFF.has('solejoin'))PL.setSoleJoin(false);if(window.PL&&PL.setSkinHair&&OFF.has('skinhair'))PL.setSkinHair(false);/* #1465 D1(b) step 5: ?off=skinhair = hair as its own draw (before) *//* #1465 D1(b) step 4: ?off=solejoin = shoe sole as its own draw (before) *//* #1465 D1(b) step 3: ?off=jerseypants = jersey and pants as two draws (before) *//* #1465 D1(b) step 2: ?off=slotpair = shoe/belt and eye white/iris as separate draws (before) *//* #1465 D1(b): ?off=trimsock = trim and socks as two draws (before) *//* #1516: ?off=figcull = bodies drawn even off screen (before) *//* #1421 part 17: ?off=beltloops = belt without loops (before) */
 if(window.PL&&PL.SKIN)PL.SKIN.on=()=>gfxMax;/* #207: the real skin maps follow max (players.js polls it; nothing extra loads while max is off) */
 const maxSave=v=>{maxWish=v};/* #236: no longer remembered (see maxWish) */
@@ -1293,6 +1295,8 @@ function coachBackPose(f,e,u){if(!csigM||OFF.has('coachsig')||!e||e.k!=='P'||!e.
 const railFigs=[0,1].map(t=>[0,1,2,3].map(()=>figure(matBn[t],pants,false)));
 /* #1676 part 4 (re-land of part 3, which broke the 300 draw-call smoke budget): one manager per dugout, max tier only like the pen people at the plate end of the rail (rail.js mgrSlot), his STAFF number and name, in his team's kit; he is hidden only while the walking `mgr` below is out on a visit for his team (it starts from the same dugout) */
 const dugMgr=[0,1].map(t=>{const f=figure(matDm[t],pants,false);f.restKey='dugmgr-'+t;return f});
+const hfMemo=new WeakMap();/* #1676 part 11: when each scorer of P event e reaches his dugout (arriveT + peelLen), once per event */
+function hfTimes(e){let r=hfMemo.get(e);if(!r){r=(e.moves||[]).filter(m=>m[1]===4&&m[3]&&Number.isFinite(m[3].arriveT)).map(m=>m[3].arriveT+peelLen(e.s0.half,m[3]));hfMemo.set(e,r)}return r}
 function poseRail(e,u){const R=railM;for(const t of [0,1]){const n=!R||OFF.has('rail')?0:gfxMax?R.RAIL_N:2,P=ROSTERS[t].bench||[],c=R&&e&&e.s0&&e.s0.half===t?R.clapAt(R.scoreTimes(e),u):{w:0,phase:0};
   if(R)paintKit(matBn[t],t);
   railFigs[t].forEach((f,i)=>{f.g.visible=i<n;if(i>=n)return;const sl=R.railSlot(dugout(t),i),h=R.handsAt(sl,c.w,c.phase),b=P[i];
@@ -1306,7 +1310,8 @@ function poseRail(e,u){const R=railM;for(const t of [0,1]){const n=!R||OFF.has('
     f.g.position.y+=gfxMax?R.FLOOR_MAX:R.FLOOR_LITE});/* on the dugout floor slab, not under it */
   const m=dugMgr[t],S=staffM&&staffM.STAFF||[],q=S.find(x=>x.id===`${teamIdOf(t)}-manager`);m.g.visible=!!(R&&e&&gfxMax&&!OFF.has('rail'));if(!m.g.visible)continue;
   const sl=R.mgrSlot(dugout(t)),h=R.handsAt(sl,c.w,c.phase);resetPose(m);m.noAnim=true;m.g.position.set(sl.x,R.FLOOR_MAX,sl.z);face(m,sl.fx,sl.fz);setNum(m,q?q.num:undefined);if(m.setName)m.setName(q&&q.name);paintKit(matDm[t],t);
-  if(h){m.auto=false;m.armsHeld=true;aimArm(m.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(m.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else m.armsHeld=false;
+  const hw=e&&e.k==='P'&&e.s0&&e.s0.half===t&&!OFF.has('hifive')?R.hiFiveAt(hfTimes(e),u):0,h1=hw>0?R.hiFiveHand(h,hw):h;/* #1676 part 11: right hand up for the scorer jogging in */
+  if(h||h1){m.auto=false;m.armsHeld=true;if(h1)aimArm(m.rig.a1,BAT_SHOULDER_X,h1[0],h1[1],h1[2]);if(h)aimArm(m.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else m.armsHeld=false;
   if(REST&&!OFF.has('rest'))m.g.position.y=R.FLOOR_MAX-REST.blendStand(m.rig,1,{key:'dugmgr-'+t,keepArms:m.armsHeld})*(m.k||1)}}/* #1421 part 5: weight on one leg at the rail */
 /* #612 part 4 (render/pen.js): two relievers and a bullpen catcher in each pen (max tier only, like the pen props). From a pitching vote (VOTE kind P) one reliever walks to the
    rubber, throws to the crouched catcher until the change or a "stay", then walks back / on to the gate where the reliever of #611 takes over. Off with ?off=pen. */
@@ -1699,7 +1704,7 @@ function throwPose(f,t,xfer,tgt){f.auto=false;const R=f.rig,x0=xfer*.45;
 const THROW_FT_DUR=1.2;
 /* Release point: temporarily pose the player at the catch spot, facing the target, at the moment of release, measure the throwing hand, then restore. Cached once per event */
 const relCache=new Map();
-function throwRelease(e,f,at,xfer,tgt){const key=e.t+':'+xfer;let r=relCache.get(key);if(r)return r;
+function throwRelease(e,f,at,xfer,tgt,tag=''){const key=e.t+':'+xfer+tag;let r=relCache.get(key);if(r)return r;
   const R=f.rig,o=[f.g.position.clone(),f.g.quaternion.clone(),...[R.up,R.hips,R.hg,R.l0,R.l1,R.a0,R.a1].flatMap(x=>[x.quaternion.clone(),x.scale.clone()])];
   resetPose(f);f.g.position.set(at[0],0,at[1]);face(f,tgt[0]-at[0],tgt[2]-at[1]);throwPose(f,xfer,xfer,tgt);const q=f.handWorld(1);r=[q.x,q.y,q.z];
   f.g.position.copy(o[0]);f.g.quaternion.copy(o[1]);[R.up,R.hips,R.hg,R.l0,R.l1,R.a0,R.a1].forEach((x,i)=>{x.quaternion.copy(o[2+2*i]);x.scale.copy(o[3+2*i])});
@@ -1973,6 +1978,9 @@ const PO_LEAD_FROM=.2,PO_LEAD_GROW=.8,PO_TURN=.3,PO_XFER=.35,PO_REACT=.3,PO_SLID
 /* #726: rundown on a pickoff (e.rd, plan.rundown): runner, 1B, SS and ball from render/rundown.js (pure, plan times); module not in yet -> plain pickoff. Dev switch ?off=rundown */
 let rdM=null;import(new URL('rundown.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('rundown'))rdM=M}).catch(err=>console.warn('rundown off',err));
 const RD_XFER=.3,RD_REL_Y=1.6,RD_TGT_Y=1.2,RD_PEAK=.3,RD_REACH=.45;
+/* #1673 part 7: a rundown throw leaves from the thrower's hand at the release (throwRelease: throwPose at the release, facing the target),
+ * not from a fixed point RD_REL_Y up his body axis, which put the ball ~.3 m off the throwing hand. ?off=rdhand: the old fixed point */
+const rdRel=(e,f,at,tgt,tag)=>OFF.has('rdhand')?[at[0],RD_REL_Y,at[1]]:throwRelease(e,f,at,RD_XFER,tgt,tag);
 const rdOn=e=>!!(rdM&&e.plan&&e.plan.rundown&&e.plan.rd);
 /* #890: rundown off second (play.rd2, plan.rd2): runner, the two covers and the ball from render/rd2.js (pure, plan times, seconds after contact); module not in yet -> the plain groundout. Dev switch ?off=rd2 */
 let rd2M=null;import(new URL('rd2.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('rd2'))rd2M=M}).catch(err=>console.warn('rd2 off',err));
@@ -1980,7 +1988,7 @@ const rd2On=e=>!!(rd2M&&e.r==='inplay'&&e.plan&&e.plan.rd2);
 function rd2Run(e,u,nm,show){const S=e.plan,u2=u-ARRIVE,R=S.rd2;if(!rd2M.rd2Go(S,u2))return false;if(rd2M.rd2Gone(S,u2))return true;const [x,z]=BASES[2],[ux,uz]=rd2M.LINE_DIR,d=rd2M.rd2Runner(S,u2),back=u2>=(S.arrive+R.backAt)/2&&u2<R.tagAt;
   const r=show(x+ux*d,z+uz*d,-x,-z,nm);if(r)face(r,back?-ux:ux,back?-uz:uz);return true}
 function rd2Field(e,u2,bp){const S=e.plan,R=S.rd2,k3=fielders[R.key3],k2=fielders[R.key2],[ux,uz]=rd2M.LINE_DIR,p3=rd2M.rd2Cover3(S,u2,k3.ret),p2=rd2M.rd2Cover2(S,u2,k2.pos,k2.ret);
-  const rel=rd2M.rd2Cover3(S,R.s0,k3.ret),tgt2=rd2M.rd2Cover2(S,R.r3,k2.pos,k2.ret),a=[rel[0],RD_REL_Y,rel[1]],b=[tgt2[0],RD_TGT_Y,tgt2[1]];
+  const rel=rd2M.rd2Cover3(S,R.s0,k3.ret),tgt2=rd2M.rd2Cover2(S,R.r3,k2.pos,k2.ret),b=[tgt2[0],RD_TGT_Y,tgt2[1]],a=rdRel(e,k3,rel,b,'rd2');
   const home=u2>R.tagAt+rd2M.RD2_HOME_AT;
   if(u2>=S.arrive){k3.g.position.set(p3[0],0,p3[1]);
     if(home){resetPose(k3);k3.noAnim=false;face(k3,k3.ret[0]-p3[0],k3.ret[1]-p3[1])}
@@ -1999,7 +2007,7 @@ const rd3On=e=>!!(rd3M&&e.r==='inplay'&&e.plan&&e.plan.rd3);
 function rd3Run(e,u,nm,show){const S=e.plan,u2=u-ARRIVE,R=S.rd3;if(!rd3M.rd3Go(S,u2))return false;if(rd3M.rd3Gone(S,u2))return true;const [x,z]=BASES[3],[ux,uz]=rd3M.LINE_DIR,d=rd3M.rd3Runner(S,u2),back=u2>=(S.arrive+R.backAt)/2&&u2<R.tagAt;
   const r=show(x+ux*d,z+uz*d,-x,-z,nm);if(r)face(r,back?-ux:ux,back?-uz:uz);return true}
 function rd3Field(e,u2,bp){const S=e.plan,R=S.rd3,C=fielders.C,k=fielders[R.key],[ux,uz]=rd3M.LINE_DIR,pc=rd3M.rd3Catcher(S,u2,C.pos,C.ret),pk=rd3M.rd3Cover(S,u2,k.pos,k.ret);
-  const rel=rd3M.rd3Catcher(S,R.s0,C.pos,C.ret),tgtK=rd3M.rd3Cover(S,R.r3,k.pos,k.ret),a=[rel[0],RD_REL_Y,rel[1]],b=[tgtK[0],RD_TGT_Y,tgtK[1]];
+  const rel=rd3M.rd3Catcher(S,R.s0,C.pos,C.ret),tgtK=rd3M.rd3Cover(S,R.r3,k.pos,k.ret),b=[tgtK[0],RD_TGT_Y,tgtK[1]],a=rdRel(e,C,rel,b,'rd3');
   const home=u2>R.tagAt+rd3M.RD3_HOME_AT;
   C.g.position.set(pc[0],0,pc[1]);
   if(u2>=S.arrive-.45){
@@ -2017,13 +2025,13 @@ function rd3Field(e,u2,bp){const S=e.plan,R=S.rd3,C=fielders.C,k=fielders[R.key]
 function rdRunnerDraw(e,u,nm,show){const S=e.plan,R=S.rd;if(u>R.tagAt+rdM.RD_OFF)return;const [x,z]=BASES[1],[ux,uz]=rdM.LINE_DIR;
   const d=u<R.goAt?lerp(LEAD_PRIMARY,S.lead,ease(sat01((u-PO_LEAD_FROM)/PO_LEAD_GROW))):rdM.rdRunner(S,u);
   const r=show(x+ux*d,z+uz*d,-x,-z,nm);if(!r||u<R.goAt)return;const back=u>=(R.r2+R.backAt)/2;face(r,back?-ux:ux,back?-uz:uz)}
-/* the 1B > SS and SS > 1B throws: release at the thrower's spot at release time, target the receiver's spot at the catch (fixed points, pure) */
-const rdThrowEnds=(S,from)=>{const R=S.rd,ss=fielders.SS.pos,t1=from==='1B'?R.r1:R.s0,t2=from==='1B'?R.r2:R.r3,
-  p=from==='1B'?rdM.rdFirst(S,t1):rdM.rdShort(S,t1,ss),q=from==='1B'?rdM.rdShort(S,t2,ss):rdM.rdFirst(S,t2);return[[p[0],RD_REL_Y,p[1]],[q[0],RD_TGT_Y,q[1]]]};
+/* the 1B > SS and SS > 1B throws: release from the thrower's hand at his spot at release time, target the receiver's spot at the catch */
+const rdThrowEnds=(e,S,from)=>{const R=S.rd,ss=fielders.SS.pos,t1=from==='1B'?R.r1:R.s0,t2=from==='1B'?R.r2:R.r3,
+  p=from==='1B'?rdM.rdFirst(S,t1):rdM.rdShort(S,t1,ss),q=from==='1B'?rdM.rdShort(S,t2,ss):rdM.rdFirst(S,t2);const b=[q[0],RD_TGT_Y,q[1]];return[rdRel(e,fielders[from],p,b,'rd'+from),b]};
 function rdField(e,u,bp){const S=e.plan,R=S.rd,c=fielders['1B'],s=fielders.SS,f1=rdM.rdFirst(S,u),fs=rdM.rdShort(S,u,s.pos);
   c.g.position.set(f1[0],0,f1[1]);s.g.position.set(fs[0],0,fs[1]);
   const [ux,uz]=rdM.LINE_DIR,toSS=[fs[0]-f1[0],fs[1]-f1[1]];if(u>=S.arrive)face(c,toSS[0],toSS[1]);if(u>=R.r2-RD_REACH)face(s,-ux,-uz);
-  const [a1,b1]=rdThrowEnds(S,'1B'),[a2,b2]=rdThrowEnds(S,'SS'),tagA=S.actions.find(a=>a.a==='tag');
+  const [a1,b1]=rdThrowEnds(e,S,'1B'),[a2,b2]=rdThrowEnds(e,S,'SS'),tagA=S.actions.find(a=>a.a==='tag');
   if(u>=R.r1-RD_XFER&&u<R.r1+RD_XFER){c.noAnim=true;throwPose(c,u-(R.r1-RD_XFER),RD_XFER,b1)}
   else if(u>=R.r3-RD_REACH){c.noAnim=u>=R.r3;if(u<R.r3)gloveTo(c,ease(sat01((u-(R.r3-RD_REACH))/RD_REACH)),null);else tagPose(c,u,R.r3,tagA?tagA.t:R.tagAt,1,true,2)}
   if(u>=R.r2-RD_REACH&&u<R.r2+.1){s.noAnim=true;gloveTo(s,ease(sat01((u-(R.r2-RD_REACH))/RD_REACH)),null)}
@@ -2042,7 +2050,7 @@ function poField(e,u){const S=e.plan,P=fielders.P,c=fielders[S.CV.key],sp=S.CV.s
   const B=S.safe?S.back:null,bs=B?B.t0-POF_BACK_XFER:Infinity,ptgt=[px,POF_CATCH_Y,pz];
   const tagA=S.actions.find(a=>a.a==='tag');if(u>=S.t0-.2){if(u<S.arrive)gloveTo(c,lerp(.45,1,ease(sat01((u-(S.arrive-.45))/.3))),null);
     else if(!B&&!rdOn(e))tagPose(c,u,S.arrive,tagA.t,1,true,2);else if(!B)gloveTo(c,1,null);else if(u<bs)tagPose(c,u,S.arrive,S.arrive+POF_TAG_LATE,1,false,2);else throwPose(c,u-bs,POF_BACK_XFER,ptgt)}
-  const ts=S.t0-PO_XFER,y0=P.g.rotation.y,y1=Math.atan2(sp[0]-px,sp[1]-pz),w=ease(sat01((u-(ts-PO_TURN))/PO_TURN))*(B?1-ease(sat01((u-B.arrive)/PO_TURN)):1);
+  const ts=S.t0-PO_XFER,y0=P.g.rotation.y,y1=Math.atan2(sp[0]-px,sp[1]-pz),w=TFC&&!OFF.has('pofturn')?TFC.poTurnW(u,ts,B?B.arrive:null):ease(sat01((u-(ts-PO_TURN))/PO_TURN))*(B?1-ease(sat01((u-B.arrive)/PO_TURN)):1);/* #1673 part 8: throw_face.js poTurnW is the same formula, measured by tests/pickoff_face.check.mjs; ?off=pofturn = inline copy */
   P.g.rotation.y=y0+Math.atan2(Math.sin(y1-y0),Math.cos(y1-y0))*w;
   if(B&&u>=B.arrive-POF_GLOVE_UP){P.noAnim=true;gloveTo(P,1-ease(sat01((u-B.arrive-.3)/.4)),null)}
   else if(u>=ts){P.noAnim=true;throwPose(P,u-ts,PO_XFER,tgt)}
@@ -2180,10 +2188,14 @@ const CW_REL_FWD=.9,CW_REL_Y=1.75,CW_MITT_FWD=.35,CW_MITT_Y=.7;/* #611 part 5: w
 /* the reliever's warm-up wind-up on a CHG frame (pen.js throwHands, release at chgwalk.js CW_WARM_REL); after the arm resets of poseScene */
 function chgWarmArms(e,u){if(!cwM||!cwM.warmAt||!penM||OFF.has('chgwarm'))return;const w=cwM.warmAt(u,e.d);if(!w)return;const f=fielders.P,h=penM.throwHands(Math.min(w.tt,penM.PEN_THROW_PERIOD*.999));
   f.auto=false;f.armsHeld=true;aimArm(f.rig.a1,BAT_SHOULDER_X,h.r[0],h.r[1],h.r[2]);aimArm(f.rig.a0,-BAT_SHOULDER_X,-h.l[0],h.l[1],h.l[2])}
+/* #1673 part 8: a warm-up pitch leaves from the pitcher's measured throwing hand with the arm at the release pose (pen.js throwHands at CW_WARM_REL = THROW_OUT),
+ * not from a fixed point CW_REL_Y up and CW_REL_FWD in front of him (~.3-.5 m off the hand, so the ball jumped at the release). Only the right arm is re-aimed, measured, restored. ?off=cwhand: the old fixed point */
+function warmRel(P,fix){if(OFF.has('cwhand')||!P.rig||!penM)return fix;const a=P.rig.a1,q0=a.quaternion.clone(),s0=a.scale.clone(),h=penM.throwHands(cwM.CW_WARM_REL).r;
+  aimArm(a,BAT_SHOULDER_X,h[0],h[1],h[2]);const q=P.handWorld(1),r=[q.x,q.y,q.z];a.quaternion.copy(q0);a.scale.copy(s0);return r}
 function chgBall(e,u){if(!cwM||!cwM.holdAt||!visitM||OFF.has('chgball'))return;const vp=visitOf(e),h=cwM.holdAt(!!vp,u);if(!h)return;
   const q=fielders.P.handWorld(0);let b=[q.x,q.y,q.z];
   if(h.who==='P'&&!OFF.has('chgwarm')){const w=cwM.warmAt&&cwM.warmAt(u,e.d);if(w){const P=fielders.P,C=fielders.C.g.position,px=P.pos[0],pz=P.pos[1],dx=px-C.x,dz=pz-C.z,L=Math.hypot(dx,dz)||1;
-    const rel=[px-dx/L*CW_REL_FWD,CW_REL_Y,pz-dz/L*CW_REL_FWD],mitt=[C.x+dx/L*CW_MITT_FWD,CW_MITT_Y,C.z+dz/L*CW_MITT_FWD],wb=cwM.warmBall(w,rel,mitt,b);
+    const rel=warmRel(P,[px-dx/L*CW_REL_FWD,CW_REL_Y,pz-dz/L*CW_REL_FWD]),mitt=[C.x+dx/L*CW_MITT_FWD,CW_MITT_Y,C.z+dz/L*CW_MITT_FWD],wb=cwM.warmBall(w,rel,mitt,b);
     if(wb)b=wb;else if(w.tt<cwM.CW_WARM_REL){const r=P.handWorld(1);b=[r.x,r.y,r.z]}}}/* #611 part 5: warm-up pitches (chgwalk.js warmAt); ?off=chgwarm */
   if(h.who!=='P'){const va=visitM.visitAt(vp,u),L=Math.hypot(va.fx,va.fz)||1,m=[va.x+va.fx/L*.3,1.05,va.z+va.fz/L*.3];b=h.who==='mgr'?m:[m[0]+(q.x-m[0])*h.k,m[1]+(q.y-m[1])*h.k,m[2]+(q.z-m[2])*h.k]}
   ball.visible=true;ball.position.set(b[0],b[1],b[2]);ballSh.position.set(b[0],.03,b[2]);ballSh.visible=true}
@@ -2286,7 +2298,7 @@ function poseScene(e,u,dt,ei){
     const p=e.play,PL=e.plan,f=fielders[p.fielder],T=p.hang,u2=u-ARRIVE,hr=p.res==='HR',hit=PL.hit;
     const nt=hr||!!(p.groundRule&&GRDP);/* #718 part 2: a home run or a ground-rule double is dead at the wall: the fielder pulls up short, no catch, pickup or throw is drawn */
     const land=[p.lx,hr?6+(p.dist-114)*.15:bunt&&BCL?BUNT_GROUND_Y:(hit||p.type==='GB'?.15:1.5),p.lz];
-    const rollEnd=[PL.target[0],bunt&&BCL?BUNT_GROUND_Y:.15,PL.target[1]];
+    const rollEnd=RL&&hit&&!bunt&&!OFF.has('pickout')?RL.rollEndFor(land,PL.target,.15):[PL.target[0],bunt&&BCL?BUNT_GROUND_Y:.15,PL.target[1]];/* #1622 part 13: a hit rests ROLL_PICK_OUT m out front of the fielder, not on his axis; ?off=pickout = old */
     /* #43 item 5: a bunt goes down off the bat, hops low and rolls slowing to the engine's stop point at T (render/bunt_clip.js buntRoll) */
     const RP=hit&&!hr&&RL?RL.rollPlan(land,rollEnd,PL.catchT-T,!!(DUST&&DUST.onDirt(p.lx,p.lz)),p.type==='GB'?0:Math.min(30,9.81*T/2)):null;if(RP&&bunt){RP.hop=RP.th=0;RP.hops=[]}/* impact speed of the fly arc ~ g*T/2 */
     const rollDur=RP?RP.dur:.8,rollBall=t=>RP?RL.rollAt(RP,land,rollEnd,t):arc(land,rollEnd,rollPk,t/.8);/* #646: the roll lasts rollDur, then he waits at rollEnd for the pickup */

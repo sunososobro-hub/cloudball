@@ -19,7 +19,7 @@ import { simGame, BASE_PATH, BASES, leadAt, fielderStart, ARRIVE, FIELD_HOME, FI
 import { attentionAt, gazeYaw, gazeWant, ATTN_ROLE } from '../../render/attention.js';
 import { parseRecording } from '../../league/recording.js';
 import { gbPlan, gbPath, gbGlove, GB_GROUND_Y } from '../../render/gb_path.js';
-import { rollPlan, rollAt, ROLL_Y, ROLL_G, ROLL_VIN_MAX } from '../../render/roll.js';
+import { rollPlan, rollAt, rollEndFor, ROLL_Y, ROLL_G, ROLL_VIN_MAX } from '../../render/roll.js';
 import { grdPlan, grdAt } from '../../render/grd_path.js';
 import { dropPlan, dropAt } from '../../render/iffdrop.js';
 import { onDirt } from '../../render/dust.js';
@@ -64,7 +64,7 @@ export const MEASURED = [
   { name: 'runner_speed', unit: 'legs', min: 1, blocking: true },          /* a runner's top and average speed <= RUNNER_SPEED_MAX */
   { name: 'fans_face_ball', unit: 'fan-moments', min: FAN_SHARE_MIN, blocking: true },   /* locked game: fans facing the live ball */
   { name: 'walk_on_off', unit: 'walks', min: 1, blocking: true },           /* every man coming on / going off walks door <-> spot, no pop-in */
-  { name: 'ball_in_body', unit: 'catches', min: 1, blocking: false },      /* at a catch / pickup the ball is outside the fielder's torso cylinder (BODY_R, BODY_H) */
+  { name: 'ball_in_body', unit: 'catches', min: 1, blocking: true },      /* at a catch / pickup the ball is outside the fielder's torso cylinder (BODY_R, BODY_H) */
   { name: 'foot_slide', unit: 'runs', min: 1, blocking: true },            /* planted foot skates <= FOOT_SLIDE_M per step at the run's speed */
   { name: 'watchers_in_reach', unit: 'figure-moments', min: WATCH_SHARE_MIN, blocking: true },   /* non-acting fielders + umpires: the live ball is inside their gaze reach */
 ];
@@ -81,7 +81,7 @@ export function drawnBall(e) {
   const D = dropPlan(e);
   if (D) return { t0: D.at, t1: D.pick - 1e-6, at: t => dropAt(D, t) };
   if ((!gb && !hit) || !Number.isFinite(PL.catchT) || !Array.isArray(PL.target)) return null;
-  const end = [PL.target[0], ROLL_Y, PL.target[1]], P = gb ? gbPlan(HIT0, land, T, dirt) : null;
+  const end = rollEndFor(land, PL.target, ROLL_Y), P = gb ? gbPlan(HIT0, land, T, dirt) : null;
   const R = hit ? rollPlan(land, end, PL.catchT - T, dirt, gb ? 0 : Math.min(ROLL_VIN_MAX, ROLL_G * T / 2)) : null;
   return { t0: gb ? 0 : T, t1: Math.max(PL.catchT, T), at: t => t < T ? gbPath(HIT0, land, T, t, false, P) : hit ? rollAt(R, land, end, t - T) : gbGlove(land, PL.stand, T, PL.catchT, t) };
 }

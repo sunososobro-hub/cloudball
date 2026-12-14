@@ -54,6 +54,20 @@ export function sitPoseAt(k = 1, w = 0) {
 /* #1676 part 3: the manager (總教練) stands at the home-plate end of the rail, next to the steps, leaning on the rail; he claps with the bench */
 export const MGR_X = 3.2;              /* m along the dugout: past the last bench slot (RAIL_X 1.2), clear of the opening (starts at 5) */
 export function mgrSlot(dug) { return slotAt(dug, MGR_X, true); }
+/* #1676 part 11: the high-five. The manager (rail end nearest the steps) puts his right hand up and out toward the field while a scorer jogs in to the
+ * dugout (game.js peelAt: the scorer reaches the dugout point at arriveT + peelLen). hiFiveAt gives the weight 0..1 of that raised hand for the
+ * arrival times `times` (s since the event start): up in HIFIVE_RAMP s, held HIFIVE_HOLD s, down in HIFIVE_RAMP s; pure, from past events only. */
+export const HIFIVE_HAND = [.3, .88, .5];   /* right-hand target in the aimArm rig space: shoulder height, forward (x mirrored for the left) */
+export const HIFIVE_HOLD = .5, HIFIVE_RAMP = .25; /* s the hand stays up around the arrival; s to raise / lower it */
+export function hiFiveAt(times, u) {
+  let w = 0;
+  for (const t of times || []) { if (!Number.isFinite(t)) continue;
+    const up = Math.max(0, Math.min(1, (u - (t - HIFIVE_HOLD / 2 - HIFIVE_RAMP)) / HIFIVE_RAMP)), down = Math.max(0, Math.min(1, (t + HIFIVE_HOLD / 2 + HIFIVE_RAMP - u) / HIFIVE_RAMP));
+    w = Math.max(w, Math.min(up, down)); }
+  return w;
+}
+/* right-hand target for the clap / rest hand `h` (or null) blended with the raised hand by weight w */
+export function hiFiveHand(h, w) { const from = h || [.3, -.03, 0]; return from.map((v, j) => v + (HIFIVE_HAND[j] - v) * Math.max(0, Math.min(1, w || 0))); }
 /* arrival times (s since the event start) of the runners who score in event e (a P event with moves to base 4) */
 export function scoreTimes(e) {
   if (!e || e.k !== 'P') return [];
