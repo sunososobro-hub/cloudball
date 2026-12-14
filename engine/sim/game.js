@@ -513,6 +513,15 @@ export function simGame(seed, decisions, opts) {
             if (res === 'out' && R() < K.ERROR_P * defFactor(def, type, K.DEF_ERR_WEIGHT)) res = 'E';
             const fielded = res === 'out' || res === 'E';
             if (type === 'GB') { d = span(R, fielded ? K.GB_OUT_DIST : K.GB_HIT_DIST); hang = d / ((res === 'out' ? K.GB_OUT_SPEED : K.GB_HIT_SPEED) * powBall(bat.pow)); peak = K.GB_PEAK; }
+            else if (type === 'LD' && res !== 'out' && res !== 'E') {
+              /* #1625 part 2d: a liner HIT is one launch (see LD_LAUNCH_LA): carry the old LD_HIT_DIST x pow draw (a triple at least
+               * TRIPLE_MIN_DIST), the draw that gave the apex gives the launch angle, backspin LD_LAUNCH_SPIN; too short at that angle =
+               * it is flown LD_LA_STEP deg higher, up to the band's top. Fitted below like a fly hit so nobody can catch it */
+              const pf = powBall(bat.pow), c0 = span(R, K.LD_HIT_DIST) * pf, want = res === '3B' && c0 < K.TRIPLE_MIN_DIST ? K.TRIPLE_MIN_DIST : c0;
+              let la = span(R, K.LD_LAUNCH_LA), fl = flyFlight(la, K.LD_LAUNCH_SPIN, spray, want);
+              while (fl.carry < Math.min(want, K.FLY_MAX_CARRY) - K.LD_CARRY_TOL && la + K.LD_LA_STEP <= K.LD_LAUNCH_LA[0] + K.LD_LAUNCH_LA[1]) { la += K.LD_LA_STEP; fl = flyFlight(la, K.LD_LAUNCH_SPIN, spray, want); }
+              d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin: K.LD_LAUNCH_SPIN };
+            }
             else if (type === 'LD') { const pf = powBall(bat.pow); d = (res === 'out' ? (R() < K.LD_SHALLOW_P ? span(R, K.LD_SHALLOW_DIST) : span(R, K.LD_DEEP_DIST)) : span(R, K.LD_HIT_DIST)) * pf; hang = d / K.LD_SPEED; peak = span(R, K.LD_PEAK) * pf; }
             else if (type === 'PU') { d = span(R, K.PU_DIST); hang = span(R, K.PU_HANG); peak = span(R, K.PU_PEAK); }
             else if (res === 'HR') {
@@ -542,7 +551,7 @@ export function simGame(seed, decisions, opts) {
             /* #815: a share of the grounders the defence fields are slow rollers (choppers, swinging bunts): drawn from `rare`
              * so R keeps its sequence; the timing in resolveGround decides whether the batter beats the throw (infield hit) */
             if (type === 'GB' && res === 'out' && rare() < K.GB_SLOW_P) { d = span(rare, K.GB_SLOW_DIST); hang = d / span(rare, K.GB_SLOW_SPEED); }
-            if (res === '3B' && !(launch && type === 'FB')) { const d0 = d, h0 = hang; d = Math.max(d, K.TRIPLE_MIN_DIST); hang = Math.max(hang, d / K.HIT_HORIZ_SPEED_MAX); if (d !== d0 || hang !== h0) launch = null; }
+            if (res === '3B' && !(launch && (type === 'FB' || type === 'LD'))) { const d0 = d, h0 = hang; d = Math.max(d, K.TRIPLE_MIN_DIST); hang = Math.max(hang, d / K.HIT_HORIZ_SPEED_MAX); if (d !== d0 || hang !== h0) launch = null; }
           }
           let land = spotXZ(spray, d);
           /* nearest fielder takes it */
@@ -567,9 +576,10 @@ export function simGame(seed, decisions, opts) {
           }
           /* #1625 part 2c: a fly hit must fall in: while its nearest fielder could be under it within the hang, the ball is flown flatter
            * (FLY_HIT_LA_STEP down to FLY_HIT_LA_MIN, same carry, so it hangs less); still catchable = it carries no launch (old timing) */
-          if (launch && type === 'FB' && res !== 'HR' && res !== 'out' && res !== 'E') {
+          if (launch && (type === 'FB' || type === 'LD') && res !== 'HR' && res !== 'out' && res !== 'E') {
             const reachOf = () => { const v = Math.min(K.FIELD_VAVG, rangeOf(def)(fielder)); return Math.max(0, v * (hang - K.FIELD_REACT)) * K.AIR_REACH_SAFETY; };
-            for (let la = launch.la - K.FLY_HIT_LA_STEP; la >= K.FLY_HIT_LA_MIN && nearest <= reachOf(); la -= K.FLY_HIT_LA_STEP) {
+            const laMin = type === 'LD' ? K.LD_LAUNCH_LA[0] : K.FLY_HIT_LA_MIN;   /* #1625 part 2d: a liner hit is flattened inside the liner band */
+            for (let la = launch.la - K.FLY_HIT_LA_STEP; la >= laMin && nearest <= reachOf(); la -= K.FLY_HIT_LA_STEP) {
               const fl = flyFlight(la, launch.spin, spray, d);
               d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin: launch.spin };
               land = spotXZ(spray, d); pickNearest();
