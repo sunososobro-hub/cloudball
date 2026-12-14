@@ -17,7 +17,6 @@
  */
 import * as THREE from 'three/webgpu';
 import { ROSTERS } from '../league/players.js';
-import * as GS from './glove_shape.js';
 /* #1421 part 16: cloth fold bump on the kit jersey and pants (?off=folds); loaded beside this module, a figure made before it lands has no folds */
 /* #1421 part 17: belt loops (render/belt_loops.js, pure layout); ?off=beltloops or setBeltLoops(false) = plain belt as before */
 let LOOPS = null, beltLoopsOn = true; import('./belt_loops.js').then(M => { LOOPS = M }).catch(err => console.warn('belt loops off', err));
@@ -332,11 +331,12 @@ let GLOVE_LEATHER = null, GLOVE_WEB = null, gloveShapeOn = true;
 /* #1678 part 6: the glove as real shapes (render/glove_shape.js: dished pocket, four finger stalls, thumb, web); ?off=gloveshape or
  * setGloveShape(false) = the old pad + thumb blob (before shots). Set before players are built. */
 export function setGloveShape(on) { gloveShapeOn = !!on; GLOVE_LEATHER = GLOVE_WEB = null }
+let GS = null; import('./glove_shape.js').then(M => { GS = M; GLOVE_LEATHER = GLOVE_WEB = null }).catch(err => console.warn('glove shape off', err));
 const gloveGeo = ({ pos, idx }) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(idx); g.computeVertexNormals(); return g };
 function makeGlove(leather) {
   const g = new THREE.Group();
   /* #1465 D1(b): pad, stalls and thumb share the leather, so they are one merged geometry (one draw per pass); the web keeps its own colour */
-  if (!GLOVE_LEATHER && gloveShapeOn) { const P = GS.gloveParts(); GLOVE_LEATHER = mergeIndexed(P.leather.map(gloveGeo)); GLOVE_WEB = gloveGeo(P.web) }
+  if (!GLOVE_LEATHER && gloveShapeOn && GS) { const P = GS.gloveParts(); GLOVE_LEATHER = mergeIndexed(P.leather.map(gloveGeo)); GLOVE_WEB = gloveGeo(P.web) }
   GLOVE_LEATHER = GLOVE_LEATHER || (() => { const o = new THREE.Object3D(), bake = (geo, s, p, rx = 0) => { o.scale.set(...s); o.position.set(...p); o.rotation.set(rx, 0, 0); o.updateMatrix(); return geo.applyMatrix4(o.matrix) };
     return mergeIndexed([bake(new THREE.SphereGeometry(1, 14, 10), [.038, .115, .085], [0, -.07, .02]), bake(new THREE.SphereGeometry(1, 10, 8), [.03, .06, .03], [.012, -.03, .09], -.5)]) })();
   const pad = new THREE.Mesh(GLOVE_LEATHER, leather);
