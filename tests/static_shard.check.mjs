@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 const STATIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'replay/static.mjs');
 const list = shard => {
-  const r = spawnSync(process.execPath, [STATIC], { env: { ...process.env, CHECK_LIST: '1', ...(shard ? { CHECK_SHARD: shard } : {}) }, encoding: 'utf8' });
+  const env = { ...process.env, CHECK_LIST: '1' }; delete env.CHECK_SHARD; /* a shard job sets CHECK_SHARD for static.mjs: this run must not inherit it */
+  if (shard) env.CHECK_SHARD = shard;
+  const r = spawnSync(process.execPath, [STATIC], { env, encoding: 'utf8' });
   return { status: r.status, items: r.stdout.split('\n').filter(Boolean), err: r.stderr };
 };
 let bad = 0;
