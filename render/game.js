@@ -1414,7 +1414,10 @@ function gazeTick(e,u,dt,jump){if(!attnM||!attnM.gazeFigure||!e||OFF.has('attn')
   if(odDeck.g.visible)gazeOne(odDeck,'ondeck',e,u,dt,jump,held(odDeck),true,pts);/* the man on the circle: his walk to the plate is the speed term */
   for(const f of umpB)gazeOne(f,'umpire',e,u,dt,jump,held(f),true,pts);
   for(const f of coaches)gazeOne(f,'coach',e,u,dt,jump,held(f),true,pts);
-  for(const t of railFigs)for(const f of t)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts)}
+  for(const t of railFigs)for(const f of t)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts);
+  /* #1620 part 6: the two dugout managers (his hands on the rail = the rail rule: head, a twist only with the hands off) and the two bullpen relievers (not the pen catcher, not a man throwing: armsHeld / !auto = acting) */
+  for(const f of dugMgr)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts);
+  for(const t of penFigs)for(let i=0;i<2;i++)gazeOne(t[i],'dugout',e,u,dt,jump,held(t[i]),false,pts)}
 let uoM=null;import(new URL('umpout.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{uoM=M}).catch(err=>console.warn('ump out off',err));
 const uoCache=new WeakMap();
 /* part 9: U2 goes out on a deep fly to centre too, from his current spot, only in an event where he does not jog (ev, ei given) */

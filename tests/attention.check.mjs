@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { simGame, RELEASE, ARRIVE, FIELD_HOME, FIELDER_KEYS } from '../engine/index.js';
 import { attentionAt, attentionOf, attentionTrack, frameAt, gazeWant, gazeStep, gazeYaw, gazeWeight, gazeFigure, ATTN_NEAR, ATTN_MOVE, ATTN_CLIP_YAW, ATTN_TWIST, ATTN_RELEASE_K, ATTN_ROLE, ATTN_MOUND, ATTN_PARK_R, ATTN_Y_MAX, ATTN_VMAX, ATTN_TORSO_RATE_K } from '../render/attention.js';
 import { ballPlan, ballAt } from '../render/ball_path.js';
+import { PEN_BENCH, penWorld, penDir } from '../render/pen.js';
 import { BASES } from '../engine/index.js';
 import { ATTN_FOUL_TO, ATTN_FOUL_DUR, ATTN_WP, wpPlan } from '../render/attention.js';
 import { foulBuntBall, FB_T } from '../render/foul_bunt.js';
@@ -129,7 +130,10 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
   /* the figures game.js gazeTick turns, at their posts: seven fielders (not the battery), three base umpires, two base coaches, one man at each dugout rail (no feet) */
   const men = [...FIELDER_KEYS.filter(k => k !== 'P' && k !== 'C').map(k => fig('fielder', FIELD_HOME[k][0], FIELD_HOME[k][1])), ...others.slice(1),
     ['fielder', FIELD_HOME.P[0], FIELD_HOME.P[1], Math.PI, true], ['fielder', FIELD_HOME.C[0], FIELD_HOME.C[1], 0, true], ['umpire', .3, 2.6, Math.PI, true], ['ondeck', 11.3, 1.2, Math.atan2(-11.3, -1.2), true],
-    ['dugout', 16, 9, Math.atan2(-16, -29), false], ['dugout', -16, 9, Math.atan2(16, -29), false]].map(m => ({ role: m[0], x: m[1], z: m[2], yaw: m[3], feet: m[4] !== false, G: null }));
+    ['dugout', 16, 9, Math.atan2(-16, -29), false], ['dugout', -16, 9, Math.atan2(16, -29), false],
+    /* part 6: a manager at each dugout rail (hands on it) and each pen's idle reliever A / B in front of the bench, facing the field (no feet) */
+    ['dugout', 17.5, 10.5, Math.atan2(-17.5, -30), false], ['dugout', -17.5, 10.5, Math.atan2(17.5, -30), false],
+    ...[1, -1].flatMap(side => PEN_BENCH.map(([s, d]) => { const [x, z] = penWorld(side, s, d), [fx, fz] = penDir(side, -1, 0); return ['dugout', x, z, Math.atan2(fx, fz), false]; }))].map(m => ({ role: m[0], x: m[1], z: m[2], yaw: m[3], feet: m[4] !== false, G: null }));
   let steps = 0;
   for (const e of ev) {
     const span = Math.min(Number.isFinite(e.d) && e.d < 1e6 ? e.d : 5, SPAN), pts = {}, kinds = {};
@@ -162,7 +166,9 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
     if (!(min > 2) || !(err < 1e-6)) b(`behind: swings round the front (least turn ${min.toFixed(2)} rad) or ends off the ball (${err.toFixed(3)} rad)`); }
   /* game.js wears it: after the poses of the frame, mirrored rigs the other way, ?off=gaze */
   const game = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
-  if (!/gazeTick\(e,u,dt,gzJump\)/.test(game) || !/OFF\.has\('gaze'\)/.test(game) || !/f\.mirrored\?-1:1/.test(game)) b('game.js does not run gazeTick after the poses (or lost ?off=gaze / the mirror sign)'); }
+  if (!/gazeTick\(e,u,dt,gzJump\)/.test(game) || !/OFF\.has\('gaze'\)/.test(game) || !/f\.mirrored\?-1:1/.test(game)) b('game.js does not run gazeTick after the poses (or lost ?off=gaze / the mirror sign)');
+  /* part 6: game.js gazeTick also turns the two dugout managers and each pen's two relievers (never the pen catcher) */
+  if (!/for\(const f of dugMgr\)gazeOne\(f,'dugout'/.test(game) || !/for\(const t of penFigs\)for\(let i=0;i<2;i\+\+\)gazeOne\(t\[i\],'dugout'/.test(game)) b('game.js gazeTick lost the managers / pen relievers (part 6)'); }
 
 /* #1621 part 4: the roll of a base hit is the ball path's own ballAt (hops + friction), not a straight line from the land point to the pickup */
 { let n = 0, off = 0, worst = 0;
