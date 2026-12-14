@@ -12,6 +12,7 @@ import { farmGameOn, farmUrl } from '../../league/farm.js';
 import { trialUrl } from '../../league/trial_games.js';
 import { heroGame, heroHref } from '../../league/hero_game.js';
 import { TEAMS } from '../../league/teams.js';
+import { DEMO_DATE, DEMO_LABEL } from '../entry_wait.js';
 
 const finished = g => g && Array.isArray(g.score) && g.score.length === 2;
 const newestFirst = games => games.filter(finished).map((g, i) => [g, i]).sort((a, b) => String(b[0].date).localeCompare(String(a[0].date)) || b[1] - a[1]).map(x => x[0]);
@@ -30,9 +31,11 @@ export function standings(d) {
 const goHref = (d, g) => heroHref(d.trial, d.today) || (g && replayLink(g.replay)) || GAME_PAGE;
 /* scoreboard of the newest game (#1025): two rows like a broadcast score bug, away on top; the winner's row is marked. Below the first screen since #1450 part 2 */
 function hero(d, g) {
+  /* #1799: the locked 11/21 pre-season game is the demo, never an unlabeled "latest game": it carries 示範賽 as play.html does (ui/entry_wait.js) */
+  const demo = String(g.date || '').slice(5) === DEMO_DATE;
   const [h, a] = g.score, win = Number(h) > Number(a) ? g.home : Number(a) > Number(h) ? g.away : '';
   const row = (id, score) => `<div class="sb-row${id === win ? ' win' : ''}">${logoImg(id, 128, 'lg', teamName(d, id))}<span class="sd"><b class="tn">${esc(teamName(d, id))}</b><span class="rc">${recText(teamOf(d, id), d) || '&nbsp;'}</span></span><b class="sc num">${esc(score)}</b></div>`;
-  return `<section class="hero" aria-label="最新一場"><p class="eyebrow">${g.date ? esc(g.date) : ''}<span class="fin">終</span></p><div class="sb">${row(g.away, a)}${row(g.home, h)}</div></section>`;
+  return `<section class="hero" aria-label="最新一場"><p class="eyebrow">${demo ? `${esc(DEMO_LABEL)} ${esc(DEMO_DATE.replace('-', '/'))}` : g.date ? esc(g.date) : ''}<span class="fin">終</span></p><div class="sb">${row(g.away, a)}${row(g.home, h)}</div></section>`;
 }
 
 /* #1450 part 2, first screen (A1 票根與球卡): one picture (ticket + ball card), one headline, one primary button.
