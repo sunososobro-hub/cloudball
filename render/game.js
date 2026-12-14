@@ -1293,6 +1293,8 @@ function coachBackPose(f,e,u){if(!csigM||OFF.has('coachsig')||!e||e.k!=='P'||!e.
 const railFigs=[0,1].map(t=>[0,1,2,3].map(()=>figure(matBn[t],pants,false)));
 /* #1676 part 4 (re-land of part 3, which broke the 300 draw-call smoke budget): one manager per dugout, max tier only like the pen people at the plate end of the rail (rail.js mgrSlot), his STAFF number and name, in his team's kit; he is hidden only while the walking `mgr` below is out on a visit for his team (it starts from the same dugout) */
 const dugMgr=[0,1].map(t=>{const f=figure(matDm[t],pants,false);f.restKey='dugmgr-'+t;return f});
+const hfMemo=new WeakMap();/* #1676 part 11: when each scorer of P event e reaches his dugout (arriveT + peelLen), once per event */
+function hfTimes(e){let r=hfMemo.get(e);if(!r){r=(e.moves||[]).filter(m=>m[1]===4&&m[3]&&Number.isFinite(m[3].arriveT)).map(m=>m[3].arriveT+peelLen(e.s0.half,m[3]));hfMemo.set(e,r)}return r}
 function poseRail(e,u){const R=railM;for(const t of [0,1]){const n=!R||OFF.has('rail')?0:gfxMax?R.RAIL_N:2,P=ROSTERS[t].bench||[],c=R&&e&&e.s0&&e.s0.half===t?R.clapAt(R.scoreTimes(e),u):{w:0,phase:0};
   if(R)paintKit(matBn[t],t);
   railFigs[t].forEach((f,i)=>{f.g.visible=i<n;if(i>=n)return;const sl=R.railSlot(dugout(t),i),h=R.handsAt(sl,c.w,c.phase),b=P[i];
@@ -1306,7 +1308,8 @@ function poseRail(e,u){const R=railM;for(const t of [0,1]){const n=!R||OFF.has('
     f.g.position.y+=gfxMax?R.FLOOR_MAX:R.FLOOR_LITE});/* on the dugout floor slab, not under it */
   const m=dugMgr[t],S=staffM&&staffM.STAFF||[],q=S.find(x=>x.id===`${teamIdOf(t)}-manager`);m.g.visible=!!(R&&e&&gfxMax&&!OFF.has('rail'));if(!m.g.visible)continue;
   const sl=R.mgrSlot(dugout(t)),h=R.handsAt(sl,c.w,c.phase);resetPose(m);m.noAnim=true;m.g.position.set(sl.x,R.FLOOR_MAX,sl.z);face(m,sl.fx,sl.fz);setNum(m,q?q.num:undefined);if(m.setName)m.setName(q&&q.name);paintKit(matDm[t],t);
-  if(h){m.auto=false;m.armsHeld=true;aimArm(m.rig.a1,BAT_SHOULDER_X,h[0],h[1],h[2]);aimArm(m.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else m.armsHeld=false;
+  const hw=e&&e.k==='P'&&e.s0&&e.s0.half===t&&!OFF.has('hifive')?R.hiFiveAt(hfTimes(e),u):0,h1=hw>0?R.hiFiveHand(h,hw):h;/* #1676 part 11: right hand up for the scorer jogging in */
+  if(h||h1){m.auto=false;m.armsHeld=true;if(h1)aimArm(m.rig.a1,BAT_SHOULDER_X,h1[0],h1[1],h1[2]);if(h)aimArm(m.rig.a0,-BAT_SHOULDER_X,-h[0],h[1],h[2])}else m.armsHeld=false;
   if(REST&&!OFF.has('rest'))m.g.position.y=R.FLOOR_MAX-REST.blendStand(m.rig,1,{key:'dugmgr-'+t,keepArms:m.armsHeld})*(m.k||1)}}/* #1421 part 5: weight on one leg at the rail */
 /* #612 part 4 (render/pen.js): two relievers and a bullpen catcher in each pen (max tier only, like the pen props). From a pitching vote (VOTE kind P) one reliever walks to the
    rubber, throws to the crouched catcher until the change or a "stay", then walks back / on to the gate where the reliever of #611 takes over. Off with ?off=pen. */
