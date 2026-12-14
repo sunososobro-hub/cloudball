@@ -5,7 +5,7 @@
  *   summaryOf(d, id) -> null (no such player) | { tonight, last, growth }
  *     tonight  { kind: 'guild', state, time, guild, opp?, home?, mine?, theirs? }   a player with a 球團 seat: the 球團賽 kicks off at KICKOFF_TEXT (Taipei).
  *                state 'wait' = the night's lock is not public yet (it goes out LEAD_SEC before kickoff, so the opponent is unknown, never guessed);
- *                'set' = today's lock pairs his 球團 (`opp`, `home` = at his own park); 'rest' = the lock has pairings but none for his 球團;
+ *                'set' = today's lock pairs his 球團 (`opp`, `home` = at his own park; `in` = his name is among that 球團's members in the lock, absent when the lock has no member list); 'rest' = the lock has pairings but none for his 球團;
  *                'done' = today's night file has the game (`mine` : `theirs`).
  *              { kind: 'team', home, away, date }   a league-roster 一軍 player whose team is paired tonight (league/site/season.json)
  *              { kind: 'none', why: 'free' | 'off' }   nothing tonight: no 球團 seat / his team has no game
@@ -39,7 +39,7 @@ import { memberKey, shardUrl, nightLineText } from '../../league/guild_lines.js'
 export const OVR_LO = 40, OVR_HI = 80;   /* the page scale of 綜合 (the ball card and the 二軍 rows draw the same one, #1450 / #1455) */
 const HOUR_SEC = 3600, DAY_HOURS = 24;
 export const KICKOFF_TEXT = `${String((KICKOFF_UTC_HOUR + TAIPEI_OFFSET_SEC / HOUR_SEC) % DAY_HOURS).padStart(2, '0')}:00`;
-export const SUM_LABEL = { tonight: '今晚', last: '上一場', growth: '成長', none: '沒有比賽', rest: '休兵', noGame: '尚無出賽', wait: '對手開賽前公布', guildGame: '球團賽', friendly: '友誼賽', sweat: '汗水', line: '一軍線', up: '一軍', fin: '終', win: '勝', loss: '敗', tie: '和', free: '沒有球團', moveUp: '升上', moveDown: '降到' };
+export const SUM_LABEL = { tonight: '今晚', last: '上一場', growth: '成長', none: '沒有比賽', rest: '休兵', noGame: '尚無出賽', inLock: '在今晚名單', outLock: '不在今晚名單', wait: '對手開賽前公布', guildGame: '球團賽', friendly: '友誼賽', sweat: '汗水', line: '一軍線', up: '一軍', fin: '終', win: '勝', loss: '敗', tie: '和', free: '沒有球團', moveUp: '升上', moveDown: '降到' };
 
 export { GUILD_COPY_KEY, packGuild, readGuild } from '../guild_copy.js';   /* #1633 part 4: moved so guild.html can keep the copy too */
 
@@ -68,6 +68,14 @@ const scoreFor = (g, gid) => { const a = g && Array.isArray(g.score) ? num(g.sco
 /* a created player has a 球團 seat unless his last game says he had none (`offTeam`, ui/site/shared.js mergeCreated); the visitor's own 球團 settles it */
 const hasSeat = (d, p) => !!(d.myGuild && d.myGuild.id) || (p.team == null && p.system !== true && 'place' in p && p.offTeam !== true);
 
+/* #1633 part 6: does today's lock list his player among his 球團's members? The lock is public data and carries names only (no ids), so the name settles it;
+ * null = the lock has no member list for that 球團 (old file): nothing is said. A listed member can still sit out when the roster has no free seat (league/guild_roster.js). */
+function inLock(lock, gid, p) {
+  const g = Array.isArray(lock.guilds) ? lock.guilds.find(x => x && x.id === gid) : null;
+  if (!g || !Array.isArray(g.members)) return null;
+  return g.members.some(m => m && m.player && m.player.name === p.name);
+}
+
 function tonightOf(d, p) {
   if (p.team != null && p.system !== true && !('place' in p)) {
     const s = d.trial && d.today ? seasonAt(d.trial, d.today) : null, g = p.tier === FIRST_TIER && s && s.state !== 'over' ? gameOf(s.tonight, p.team) : null;
@@ -81,7 +89,8 @@ function tonightOf(d, p) {
   if (!pair) return { ...out, state: 'rest' };
   const opp = sideName(names, pair.home === gid ? pair.away : pair.home), home = pair.home === gid;
   const night = (Array.isArray(d.nights) ? d.nights : []).find(n => n && n.date === d.today), sc = night ? scoreFor(gameOf(night.games, gid), gid) : null;
-  return sc ? { ...out, state: 'done', opp, home, ...sc } : { ...out, state: 'set', opp, home };
+  const inn = inLock(lock, gid, p), seat = inn === null ? {} : { in: inn };
+  return sc ? { ...out, state: 'done', opp, home, ...sc, ...seat } : { ...out, state: 'set', opp, home, ...seat };
 }
 
 /* the last 友誼賽: the read-back record first (any game, with its day, opponent and his line), else the finished pick; day '' = unknown */
@@ -147,7 +156,7 @@ function tonightTile(d, t) {
   if (t.state === 'rest') return tile('ms-off', L.tonight, `<b class="ms-big">—</b><span>${esc(t.guild)}　${L.rest}</span>`);
   const pair = t.opp ? (t.home ? `${esc(t.opp)} <i>@</i> ${esc(t.guild)}` : `${esc(t.guild)} <i>@</i> ${esc(t.opp)}`) : `🏟 ${esc(t.guild || L.guildGame)}`;
   const big = t.state === 'done' ? `<b class="ms-big num">${esc(t.mine)} : ${esc(t.theirs)}</b><em class="ms-fin">${L.fin}</em>` : `<b class="ms-big num">${esc(t.time)}</b>`;
-  return tile('ms-on', L.tonight, `${big}<span>${pair}</span>${t.state === 'wait' ? `<small>${L.wait}</small>` : ''}`);
+  return tile('ms-on', L.tonight, `${big}<span>${pair}</span>${t.state === 'wait' ? `<small>${L.wait}</small>` : t.in === true ? `<small>${L.inLock}</small>` : t.in === false && t.state === 'set' ? `<small>${L.outLock}</small>` : ''}`);
 }
 function lastTile(l) {
   const L = SUM_LABEL;
