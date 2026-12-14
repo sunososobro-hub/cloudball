@@ -1415,7 +1415,10 @@ function gazeTick(e,u,dt,jump){if(!attnM||!attnM.gazeFigure||!e||OFF.has('attn')
   for(const f of umpB)gazeOne(f,'umpire',e,u,dt,jump,held(f),true,pts);
   for(const f of coaches)gazeOne(f,'coach',e,u,dt,jump,held(f),true,pts);
   for(const t of railFigs)for(const f of t)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts);
-  for(const f of dugMgr)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts)/* #1620 part 6: the manager at his rail watches like the rail men (head, a little twist; the visit walker `mgr` is on the move) */}
+  /* #1620 part 6: the manager at each rail watches like the rail men (head, a twist while his hands are off the rail); in each pen the two relievers watch unless
+     they throw (armsHeld) or walk (the speed term), and the crouched pen catcher turns head and twist only, never while a reliever of his pen throws to him */
+  for(const f of dugMgr)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts);
+  for(const t of penFigs){const thr=t.some(f=>f.g.visible&&f.armsHeld);t.forEach((f,i)=>gazeOne(f,'pen',e,u,dt,jump,i===2?thr:held(f),i!==2,pts))}}
 let uoM=null;import(new URL('umpout.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{uoM=M}).catch(err=>console.warn('ump out off',err));
 const uoCache=new WeakMap();
 /* part 9: U2 goes out on a deep fly to centre too, from his current spot, only in an event where he does not jog (ev, ei given) */
@@ -2816,6 +2819,8 @@ const STUDIO_ACTS=[
   ['換人','chg','換投・後援投手從牛棚跑上投手丘、原投手走回休息區',e=>e.k==='CHG'],
   ['換人','prun','代跑・代跑者從休息區跑到壘上、原跑者跑回',e=>e.k==='SUB'&&e.base>=1&&e.base<=3],
   ['換人','dsub','守備替補・替補野手跑到守位、原野手跑回休息區',e=>e.k==='SUB'&&e.role==='defensive'],
+  /* #1676 part 10: the dugout reaction (rail.js clapAt): a pitch with a run scoring, the batting bench stands and claps */
+  ['休息室','dugclap','休息室・得分、打擊方全隊站起鼓掌',e=>e.k==='P'&&(e.moves||[]).some(m=>m[1]===4&&m[3]&&Number.isFinite(m[3].arriveT))],
 ];
 let studio=null;const stCache={};
 function studioClips(key){if(stCache[key])return stCache[key];const A=STUDIO_ACTS.find(a=>a[1]===key),f=A[3],nS=A[4]||STUDIO_SEEDS,out=[];

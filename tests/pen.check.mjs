@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { simGame, VOTE_WINDOW } from '../engine/index.js';
 import * as P from '../render/pen.js';
-import { CW_SIGNAL } from '../render/chgwalk.js';
+import { CW_SIGNAL, CW_JOG } from '../render/chgwalk.js';
 const bad = [], B = m => { if (bad.length < 30) bad.push(m); };
 const bp = readFileSync(new URL('../render/props/bullpens.js', import.meta.url), 'utf8');
 const num = re => Number(bp.match(re)[1]);
@@ -48,6 +48,28 @@ let last = null; for (let tt = 0; tt < 2 * P.PEN_THROW_PERIOD; tt += .02) {
   if (last && Math.hypot(...v.map((x, i) => x - last[i])) > .15) B('throw arms jump at ' + tt.toFixed(2)); last = v;
 }
 if (JSON.stringify(P.throwHands(1.1)) !== JSON.stringify(P.throwHands(1.1 + P.PEN_THROW_PERIOD))) B('throw loop is not periodic');
+
+/* #1787: a CHG frame shorter than CW_SIGNAL + CW_JOG (the locked game's 14 s frames): the pen stroll ends where the field reliever leaves the gate (newWindow start), no overlap, no jump; full frames unchanged */
+{
+  const game = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8'), gnum = k => Number(game.match(new RegExp('\\b' + k + '=(-?[0-9.]+)'))[1]);
+  if (gnum('INTRO_X') !== 26 || gnum('INTRO_Z') !== -6) B('pen.js INTRO_X / INTRO_Z drifted from game.js');
+  if (P.gateLeave(0, CW_SIGNAL + CW_JOG) !== CW_SIGNAL || P.gateLeave(1, 60) !== CW_SIGNAL) B('a full CHG frame no longer leaves the gate at CW_SIGNAL');
+  for (const def of [0, 1]) {
+    const g = P.gateLeave(def, 14); if (!(g > 0 && g < CW_SIGNAL)) B(`short frame: gate leave ${g} not before CW_SIGNAL`);
+    const mk = d => [{ k: 'VOTE', kind: 'P', team: def, id: 'p1', pick: 'change', t: 100, d: 5 }, { k: 'CHG', def, t: 120, d }];
+    for (const d of [14, 20, 30, CW_SIGNAL + CW_JOG, 60]) {
+      const ev = mk(d), [w] = P.windows(ev), go = P.gateLeave(def, d), exp = CW_SIGNAL;
+      if (Math.abs(w.end - 120 - go) > 1e-9) B(`d ${d}: stroll ends ${w.end - 120} s into the frame, field reliever leaves at ${go}`);
+      if (d >= CW_SIGNAL + CW_JOG && go !== exp) B(`d ${d}: full frame changed`);
+      let prev = null;
+      for (let T = w.start; T <= w.end; T += .02) {
+        const r = P.relieverAt(w.who, P.warmAt(ev, def, w.who, T)).p; if (prev && Math.hypot(r[0] - prev[0], r[1] - prev[1]) > .5) { B(`d ${d}: pen reliever jumps at ${T.toFixed(2)}`); break; } prev = r;
+      }
+      const st = P.warmAt(ev, def, w.who, 120 + go - .01), at = P.warmAt(ev, def, w.who, w.end);
+      if (!st || st.over || !at || !at.over) B(`d ${d}: pen figure not gone exactly when the field reliever leaves the gate`);
+    }
+  }
+}
 if (!/pen\.js/.test(readFileSync(new URL('../render/game.js', import.meta.url), 'utf8'))) B('game.js does not load pen.js');
 if (bad.length) { console.error('pen.check FAILED\n' + bad.join('\n')); process.exit(1) }
 console.log(`pen.check ok (${votes} pitching votes: ${changes} change, ${stays} stay)`);
