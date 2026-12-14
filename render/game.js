@@ -1415,9 +1415,8 @@ function gazeTick(e,u,dt,jump){if(!attnM||!attnM.gazeFigure||!e||OFF.has('attn')
   for(const f of umpB)gazeOne(f,'umpire',e,u,dt,jump,held(f),true,pts);
   for(const f of coaches)gazeOne(f,'coach',e,u,dt,jump,held(f),true,pts);
   for(const t of railFigs)for(const f of t)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts);
-  /* #1620 part 6: the two dugout managers (his hands on the rail = the rail rule: head, a twist only with the hands off) and the two bullpen relievers (not the pen catcher, not a man throwing: armsHeld / !auto = acting) */
-  for(const f of dugMgr)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts);
-  for(const t of penFigs)for(let i=0;i<2;i++)gazeOne(t[i],'dugout',e,u,dt,jump,held(t[i]),false,pts)}
+  for(const f of dugMgr)gazeOne(f,'dugout',e,u,dt,jump,false,false,pts);/* #1620 part 6: the manager at his rail watches like the rail men (head, a little twist; the visit walker `mgr` is on the move) */
+  for(const t of penFigs)for(let i=0;i<2;i++)gazeOne(t[i],'dugout',e,u,dt,jump,held(t[i]),false,pts)}/* the two bullpen relievers (not the pen catcher; a man throwing is armsHeld / !auto = acting) */
 let uoM=null;import(new URL('umpout.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{uoM=M}).catch(err=>console.warn('ump out off',err));
 const uoCache=new WeakMap();
 /* part 9: U2 goes out on a deep fly to centre too, from his current spot, only in an event where he does not jog (ev, ei given) */
@@ -1947,7 +1946,7 @@ function catcherThrow(e,u,S,sp){const C=fielders.C,catchAt=ARRIVE+CATCH_SNAP,xfe
   const x0=xfer*XFER_HAND_SWAP,t=u-catchAt,tt=t<x0?t:t<x0+hold?x0:t-hold,r={rel,tgt,xfer,xferT:tt};
   if(t<0)return r;
   const step=ease(sat01(tt/xfer)),back=e.d?ease(sat01((u-(e.d-C_RECROUCH))/C_RECROUCH)):0,c=Math.max((1-catchRise(e))*(1-ease(sat01(t/(xfer*C_RISE)))),back);
-  resetPose(C);C.noAnim=true;C.g.position.set(lerp(lerp(hx,at[0],step),h0,back),0,lerp(hz,at[1],step*(1-back)));{const a0=Math.atan2(-h0,-hz),d=((Math.atan2(dx,dz)-a0)%(2*Math.PI)+3*Math.PI)%(2*Math.PI)-Math.PI;C.g.rotation.y=a0+d*ease(sat01(t/C_XFER_BLEND))}/* #128: the throw starts from the shifted catch, turning from the pitcher; he re-crouches on his own spot */
+  resetPose(C);C.noAnim=true;C.g.position.set(lerp(lerp(hx,at[0],step),h0,back),0,lerp(hz,at[1],step*(1-back)));{const a0=Math.atan2(-h0,-hz),d=((Math.atan2(dx,dz)-a0)%(2*Math.PI)+3*Math.PI)%(2*Math.PI)-Math.PI;C.g.rotation.y=TFC?TFC.blendYaw(a0,Math.atan2(dx,dz),t):a0+d*ease(sat01(t/C_XFER_BLEND))}/* #128: the throw starts from the shifted catch, turning from the pitcher; he re-crouches on his own spot */
   if(c>0)crouch(C,CR,c,CROUCH_FWD,CROUCH_SPLAY,CROUCH_LEAN,CROUCH_SHRINK);
   if(back>0){aimWorld(CR,CR.a0,-BAT_SHOULDER_X,0,MITT_REST_Y,MITT_Z);aimWorld(CR,CR.a1,BAT_SHOULDER_X,0,MITT_REST_Y-.15,MITT_Z+.2)}
   else if(u-S.t0<THROW_FT_DUR){throwPose(C,tt,xfer,tgt);
