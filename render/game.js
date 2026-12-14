@@ -1696,7 +1696,7 @@ function throwPose(f,t,xfer,tgt){f.auto=false;const R=f.rig,x0=xfer*.45;
 const THROW_FT_DUR=1.2;
 /* Release point: temporarily pose the player at the catch spot, facing the target, at the moment of release, measure the throwing hand, then restore. Cached once per event */
 const relCache=new Map();
-function throwRelease(e,f,at,xfer,tgt){const key=e.t+':'+xfer;let r=relCache.get(key);if(r)return r;
+function throwRelease(e,f,at,xfer,tgt,tag=''){const key=e.t+':'+xfer+tag;let r=relCache.get(key);if(r)return r;
   const R=f.rig,o=[f.g.position.clone(),f.g.quaternion.clone(),...[R.up,R.hips,R.hg,R.l0,R.l1,R.a0,R.a1].flatMap(x=>[x.quaternion.clone(),x.scale.clone()])];
   resetPose(f);f.g.position.set(at[0],0,at[1]);face(f,tgt[0]-at[0],tgt[2]-at[1]);throwPose(f,xfer,xfer,tgt);const q=f.handWorld(1);r=[q.x,q.y,q.z];
   f.g.position.copy(o[0]);f.g.quaternion.copy(o[1]);[R.up,R.hips,R.hg,R.l0,R.l1,R.a0,R.a1].forEach((x,i)=>{x.quaternion.copy(o[2+2*i]);x.scale.copy(o[3+2*i])});
@@ -1970,6 +1970,9 @@ const PO_LEAD_FROM=.2,PO_LEAD_GROW=.8,PO_TURN=.3,PO_XFER=.35,PO_REACT=.3,PO_SLID
 /* #726: rundown on a pickoff (e.rd, plan.rundown): runner, 1B, SS and ball from render/rundown.js (pure, plan times); module not in yet -> plain pickoff. Dev switch ?off=rundown */
 let rdM=null;import(new URL('rundown.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('rundown'))rdM=M}).catch(err=>console.warn('rundown off',err));
 const RD_XFER=.3,RD_REL_Y=1.6,RD_TGT_Y=1.2,RD_PEAK=.3,RD_REACH=.45;
+/* #1673 part 7: a rundown throw leaves from the thrower's hand at the release (throwRelease: throwPose at the release, facing the target),
+ * not from a fixed point RD_REL_Y up his body axis, which put the ball ~.3 m off the throwing hand. ?off=rdhand: the old fixed point */
+const rdRel=(e,f,at,tgt,tag)=>OFF.has('rdhand')?[at[0],RD_REL_Y,at[1]]:throwRelease(e,f,at,RD_XFER,tgt,tag);
 const rdOn=e=>!!(rdM&&e.plan&&e.plan.rundown&&e.plan.rd);
 /* #890: rundown off second (play.rd2, plan.rd2): runner, the two covers and the ball from render/rd2.js (pure, plan times, seconds after contact); module not in yet -> the plain groundout. Dev switch ?off=rd2 */
 let rd2M=null;import(new URL('rd2.js',stHere||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{if(!OFF.has('rd2'))rd2M=M}).catch(err=>console.warn('rd2 off',err));
@@ -1977,7 +1980,7 @@ const rd2On=e=>!!(rd2M&&e.r==='inplay'&&e.plan&&e.plan.rd2);
 function rd2Run(e,u,nm,show){const S=e.plan,u2=u-ARRIVE,R=S.rd2;if(!rd2M.rd2Go(S,u2))return false;if(rd2M.rd2Gone(S,u2))return true;const [x,z]=BASES[2],[ux,uz]=rd2M.LINE_DIR,d=rd2M.rd2Runner(S,u2),back=u2>=(S.arrive+R.backAt)/2&&u2<R.tagAt;
   const r=show(x+ux*d,z+uz*d,-x,-z,nm);if(r)face(r,back?-ux:ux,back?-uz:uz);return true}
 function rd2Field(e,u2,bp){const S=e.plan,R=S.rd2,k3=fielders[R.key3],k2=fielders[R.key2],[ux,uz]=rd2M.LINE_DIR,p3=rd2M.rd2Cover3(S,u2,k3.ret),p2=rd2M.rd2Cover2(S,u2,k2.pos,k2.ret);
-  const rel=rd2M.rd2Cover3(S,R.s0,k3.ret),tgt2=rd2M.rd2Cover2(S,R.r3,k2.pos,k2.ret),a=[rel[0],RD_REL_Y,rel[1]],b=[tgt2[0],RD_TGT_Y,tgt2[1]];
+  const rel=rd2M.rd2Cover3(S,R.s0,k3.ret),tgt2=rd2M.rd2Cover2(S,R.r3,k2.pos,k2.ret),b=[tgt2[0],RD_TGT_Y,tgt2[1]],a=rdRel(e,k3,rel,b,'rd2');
   const home=u2>R.tagAt+rd2M.RD2_HOME_AT;
   if(u2>=S.arrive){k3.g.position.set(p3[0],0,p3[1]);
     if(home){resetPose(k3);k3.noAnim=false;face(k3,k3.ret[0]-p3[0],k3.ret[1]-p3[1])}
@@ -1996,7 +1999,7 @@ const rd3On=e=>!!(rd3M&&e.r==='inplay'&&e.plan&&e.plan.rd3);
 function rd3Run(e,u,nm,show){const S=e.plan,u2=u-ARRIVE,R=S.rd3;if(!rd3M.rd3Go(S,u2))return false;if(rd3M.rd3Gone(S,u2))return true;const [x,z]=BASES[3],[ux,uz]=rd3M.LINE_DIR,d=rd3M.rd3Runner(S,u2),back=u2>=(S.arrive+R.backAt)/2&&u2<R.tagAt;
   const r=show(x+ux*d,z+uz*d,-x,-z,nm);if(r)face(r,back?-ux:ux,back?-uz:uz);return true}
 function rd3Field(e,u2,bp){const S=e.plan,R=S.rd3,C=fielders.C,k=fielders[R.key],[ux,uz]=rd3M.LINE_DIR,pc=rd3M.rd3Catcher(S,u2,C.pos,C.ret),pk=rd3M.rd3Cover(S,u2,k.pos,k.ret);
-  const rel=rd3M.rd3Catcher(S,R.s0,C.pos,C.ret),tgtK=rd3M.rd3Cover(S,R.r3,k.pos,k.ret),a=[rel[0],RD_REL_Y,rel[1]],b=[tgtK[0],RD_TGT_Y,tgtK[1]];
+  const rel=rd3M.rd3Catcher(S,R.s0,C.pos,C.ret),tgtK=rd3M.rd3Cover(S,R.r3,k.pos,k.ret),b=[tgtK[0],RD_TGT_Y,tgtK[1]],a=rdRel(e,C,rel,b,'rd3');
   const home=u2>R.tagAt+rd3M.RD3_HOME_AT;
   C.g.position.set(pc[0],0,pc[1]);
   if(u2>=S.arrive-.45){
@@ -2014,13 +2017,13 @@ function rd3Field(e,u2,bp){const S=e.plan,R=S.rd3,C=fielders.C,k=fielders[R.key]
 function rdRunnerDraw(e,u,nm,show){const S=e.plan,R=S.rd;if(u>R.tagAt+rdM.RD_OFF)return;const [x,z]=BASES[1],[ux,uz]=rdM.LINE_DIR;
   const d=u<R.goAt?lerp(LEAD_PRIMARY,S.lead,ease(sat01((u-PO_LEAD_FROM)/PO_LEAD_GROW))):rdM.rdRunner(S,u);
   const r=show(x+ux*d,z+uz*d,-x,-z,nm);if(!r||u<R.goAt)return;const back=u>=(R.r2+R.backAt)/2;face(r,back?-ux:ux,back?-uz:uz)}
-/* the 1B > SS and SS > 1B throws: release at the thrower's spot at release time, target the receiver's spot at the catch (fixed points, pure) */
-const rdThrowEnds=(S,from)=>{const R=S.rd,ss=fielders.SS.pos,t1=from==='1B'?R.r1:R.s0,t2=from==='1B'?R.r2:R.r3,
-  p=from==='1B'?rdM.rdFirst(S,t1):rdM.rdShort(S,t1,ss),q=from==='1B'?rdM.rdShort(S,t2,ss):rdM.rdFirst(S,t2);return[[p[0],RD_REL_Y,p[1]],[q[0],RD_TGT_Y,q[1]]]};
+/* the 1B > SS and SS > 1B throws: release from the thrower's hand at his spot at release time, target the receiver's spot at the catch */
+const rdThrowEnds=(e,S,from)=>{const R=S.rd,ss=fielders.SS.pos,t1=from==='1B'?R.r1:R.s0,t2=from==='1B'?R.r2:R.r3,
+  p=from==='1B'?rdM.rdFirst(S,t1):rdM.rdShort(S,t1,ss),q=from==='1B'?rdM.rdShort(S,t2,ss):rdM.rdFirst(S,t2);const b=[q[0],RD_TGT_Y,q[1]];return[rdRel(e,fielders[from],p,b,'rd'+from),b]};
 function rdField(e,u,bp){const S=e.plan,R=S.rd,c=fielders['1B'],s=fielders.SS,f1=rdM.rdFirst(S,u),fs=rdM.rdShort(S,u,s.pos);
   c.g.position.set(f1[0],0,f1[1]);s.g.position.set(fs[0],0,fs[1]);
   const [ux,uz]=rdM.LINE_DIR,toSS=[fs[0]-f1[0],fs[1]-f1[1]];if(u>=S.arrive)face(c,toSS[0],toSS[1]);if(u>=R.r2-RD_REACH)face(s,-ux,-uz);
-  const [a1,b1]=rdThrowEnds(S,'1B'),[a2,b2]=rdThrowEnds(S,'SS'),tagA=S.actions.find(a=>a.a==='tag');
+  const [a1,b1]=rdThrowEnds(e,S,'1B'),[a2,b2]=rdThrowEnds(e,S,'SS'),tagA=S.actions.find(a=>a.a==='tag');
   if(u>=R.r1-RD_XFER&&u<R.r1+RD_XFER){c.noAnim=true;throwPose(c,u-(R.r1-RD_XFER),RD_XFER,b1)}
   else if(u>=R.r3-RD_REACH){c.noAnim=u>=R.r3;if(u<R.r3)gloveTo(c,ease(sat01((u-(R.r3-RD_REACH))/RD_REACH)),null);else tagPose(c,u,R.r3,tagA?tagA.t:R.tagAt,1,true,2)}
   if(u>=R.r2-RD_REACH&&u<R.r2+.1){s.noAnim=true;gloveTo(s,ease(sat01((u-(R.r2-RD_REACH))/RD_REACH)),null)}
