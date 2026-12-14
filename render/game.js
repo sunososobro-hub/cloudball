@@ -2283,7 +2283,7 @@ function poseScene(e,u,dt,ei){
     const p=e.play,PL=e.plan,f=fielders[p.fielder],T=p.hang,u2=u-ARRIVE,hr=p.res==='HR',hit=PL.hit;
     const nt=hr||!!(p.groundRule&&GRDP);/* #718 part 2: a home run or a ground-rule double is dead at the wall: the fielder pulls up short, no catch, pickup or throw is drawn */
     const land=[p.lx,hr?6+(p.dist-114)*.15:bunt&&BCL?BUNT_GROUND_Y:(hit||p.type==='GB'?.15:1.5),p.lz];
-    const rollEnd=[PL.target[0],bunt&&BCL?BUNT_GROUND_Y:.15,PL.target[1]];
+    const rollEnd=RL&&hit&&!bunt&&!OFF.has('pickout')?RL.rollEndFor(land,PL.target,.15):[PL.target[0],bunt&&BCL?BUNT_GROUND_Y:.15,PL.target[1]];/* #1622 part 13: a hit rests ROLL_PICK_OUT m out front of the fielder, not on his axis; ?off=pickout = old */
     /* #43 item 5: a bunt goes down off the bat, hops low and rolls slowing to the engine's stop point at T (render/bunt_clip.js buntRoll) */
     const RP=hit&&!hr&&RL?RL.rollPlan(land,rollEnd,PL.catchT-T,!!(DUST&&DUST.onDirt(p.lx,p.lz)),p.type==='GB'?0:Math.min(30,9.81*T/2)):null;if(RP&&bunt){RP.hop=RP.th=0;RP.hops=[]}/* impact speed of the fly arc ~ g*T/2 */
     const rollDur=RP?RP.dur:.8,rollBall=t=>RP?RL.rollAt(RP,land,rollEnd,t):arc(land,rollEnd,rollPk,t/.8);/* #646: the roll lasts rollDur, then he waits at rollEnd for the pickup */

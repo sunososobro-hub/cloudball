@@ -12,6 +12,18 @@ export const ROLL_E = { grass: .45, dirt: .52, track: .3 };
 export const ROLL_HOP_MIN = .05, ROLL_TRACK_W = 6, ROLL_FENCE_R = 110, ROLL_VIN_MAX = 30;
 export const ROLL_Y = .15; /* ball centre height on the ground (game.js land / rollEnd y) */
 
+/* #1622 part 13: the roll ends ROLL_PICK_OUT m in front of the fielder's stand point (toward the landing spot), not on his axis: a hit
+ * is picked up out front of the body like a grounder (gb_path.js GB_GLOVE_IN), so the ball is outside his torso (tests/realism/measured.mjs
+ * BODY_R .2 m). The engine's spot and time stay as they are (rules 10, 12); only the drawn rest point moves, never past the landing spot. */
+export const ROLL_PICK_OUT = .3;
+export function rollEndFor(land, target, y) {
+  const dx = land[0] - target[0], dz = land[2] - target[1], L = Math.hypot(dx, dz);
+  if (L >= ROLL_PICK_OUT) return [target[0] + dx / L * ROLL_PICK_OUT, y, target[1] + dz / L * ROLL_PICK_OUT];
+  /* the ball lands on him (a grounder hit at the fielder): it rolls on a glove's width to his glove side, perpendicular to the home line */
+  const h = Math.hypot(target[0], target[1]), px = h > 1e-6 ? -target[1] / h : 1, pz = h > 1e-6 ? target[0] / h : 0;
+  return [target[0] + px * ROLL_PICK_OUT, y, target[1] + pz * ROLL_PICK_OUT];
+}
+
 /* land / end: [x, y, z]; avail: seconds from the landing to catchT; dirt: the landing spot is on the infield skin (dust.js onDirt). */
 export function rollPlan(land, end, avail, dirt, vin) {
   const d = Math.hypot(end[0] - land[0], end[2] - land[2]);
