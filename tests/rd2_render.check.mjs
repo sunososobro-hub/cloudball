@@ -1,5 +1,5 @@
 /* #890: the rundown off second picture (render/rd2.js), plain Node over real engine games. The module is run, not read. For every
- * play.rd2 frame of GAMES simulated games (and the pinned seeds 66, 145) it fails when:
+ * play.rd2 frame of GAMES simulated games (and the pinned seeds 50, 145; 50 replaces 66 at engine 0.4.51, #1625 part 2c) it fails when:
  *   - the runner is not plan.rd2.turn m from second at plan.rd2.backAt, or not plan.rd2.tagPos m at plan.rd2.tagAt (within EPS),
  *   - the ball does not follow plan.actions: held by the cover at third until s0, flies third cover > second cover over s0..r3,
  *     held by the second cover at the tag, none before the cover at third has it,
@@ -14,7 +14,7 @@ import { rd2Go, rd2Gone, rd2Runner, rd2Cover3, rd2Cover2, rd2Ball, linePt, RD2_O
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const E = await import(pathToFileURL(path.join(ROOT, 'engine/index.js')));
 const K = await import(pathToFileURL(path.join(ROOT, 'engine/constants.js')));
-const SEEDS = [66, 145], GAMES = 700, MIN_RD = 4, EPS = 1e-6, POS_EPS = 0.35, GAP_EPS = 0.05, DT = 0.02, MAX_V = 9.5;
+const SEEDS = [50, 145], GAMES = 700, MIN_RD = 4, EPS = 1e-6, POS_EPS = 0.35, GAP_EPS = 0.05, DT = 0.02, MAX_V = 9.5;
 const errs = [], bad = m => { if (errs.length < 20) errs.push(m); };
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
