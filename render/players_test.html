@@ -55,7 +55,7 @@ footer input{flex:1;accent-color:var(--a);height:40px}
 <script type="module">
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { makePlayer, makeBat, makeKit, setKit, setCleats, setCleatLaces, setBeltLoops, setCapPanels, setGloveShape, setSlotPairs, setJerseyPants, setSoleJoin, setSkinHair, BUILDS, loadPlayerAssets, loadClip, footDrift, rigFootDrift, headOf, headOfPlayer, HEAD_SHAPES, gearOf, HAIR_TONES, STUBBLE_BY_HAIR, EYE } from './players.js';
+import { makePlayer, makeBat, makeKit, setKit, setCleats, setBeltBuckle, setCleatLaces, setBeltLoops, setCapPanels, setGloveShape, setSlotPairs, setJerseyPants, setSoleJoin, setSkinHair, BUILDS, loadPlayerAssets, loadClip, footDrift, rigFootDrift, headOf, headOfPlayer, HEAD_SHAPES, gearOf, HAIR_TONES, STUBBLE_BY_HAIR, EYE } from './players.js';
 import { restPose } from './rest.js';   /* #1421 part 2: standing with weight; ?plain = the old straight rest pose, for before/after */
 {
 
@@ -128,6 +128,7 @@ if (OFF.has('cleat')) setCleats(false);
 if (OFF.has('cappanels')) setCapPanels(false);
 if (OFF.has('gloveshape')) setGloveShape(false);
 if (OFF.has('beltloops')) setBeltLoops(false);
+if (OFF.has('buckle')) setBeltBuckle(false);   /* #1678 part 9: plain belt, no buckle (before) */
 if (OFF.has('laces')) setCleatLaces(false);   /* #1678 part 8: plain shoe upper (before) */
 if (OFF.has('skinhair')) setSkinHair(false);   /* #1465 D1(b) step 5: hair as its own draw (before) */
 if (OFF.has('solejoin')) setSoleJoin(false);   /* #1465 D1(b) step 4: shoe sole as its own draw (before) */

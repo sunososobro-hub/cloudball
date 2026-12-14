@@ -21,6 +21,10 @@ import { ROSTERS } from '../league/players.js';
 /* #1421 part 17: belt loops (render/belt_loops.js, pure layout); ?off=beltloops or setBeltLoops(false) = plain belt as before */
 let LOOPS = null, beltLoopsOn = true; import('./belt_loops.js').then(M => { LOOPS = M }).catch(err => console.warn('belt loops off', err));
 export function setBeltLoops(on) { beltLoopsOn = !!on }
+/* #1678 part 9: belt buckle (render/belt_buckle.js, pure layout): a pale metal plate + centre bar on the belt front, one merged geometry per build on the
+ * pelvis bone, one draw a figure. ?off=buckle or setBeltBuckle(false) = the plain belt as before. Set before players are built. */
+let BUCKLE = null, beltBuckleOn = true; import('./belt_buckle.js').then(M => { BUCKLE = M }).catch(err => console.warn('belt buckle off', err));
+export function setBeltBuckle(on) { beltBuckleOn = !!on }
 /* #1678 part 3: six-panel cap crown (render/cap_panels.js); ?off=cappanels or setCapPanels(false) = the smooth dome as before. Set before players are built. */
 let CAPP = null, capPanelsOn = true; import('./cap_panels.js').then(M => { CAPP = M; capGeoCache.clear() }).catch(err => console.warn('cap panels off', err));
 export function setCapPanels(on) { capPanelsOn = !!on; capGeoCache.clear() }
@@ -504,6 +508,7 @@ const R_SLOTS = ['jersey', 'pants', 'skin', 'dark', 'sock', 'hair', 'eyeWhite', 
  * setCleats(false) paints it like the shoe upper again (dev switch ?off=cleat in play.html and players_test.html). */
 export const CLEAT = { soleY: .022, color: 0xe6e4de, rough: .55, offColor: 0x1a1a1e, offRough: .5 };
 let soleMat = null;
+let buckleMat = null; const buckleMaterial = () => buckleMat || (buckleMat = stdMat(0xb8bcc2, .32));
 const soleMaterial = () => soleMat || (soleMat = stdMat(CLEAT.color, CLEAT.rough));
 export function setCleats(on) { const m = soleMaterial(); m.color.setHex(on ? CLEAT.color : CLEAT.offColor); m.roughness = on ? CLEAT.rough : CLEAT.offRough; return m }
 /* Trim and belt are cut out of the pack's jersey and dark groups at load (no new asset): jersey triangles touching skin
@@ -1154,6 +1159,13 @@ export function beltLoopGeometry(A, pv) {
   });
   const geo = parts.length ? mergeIndexed(parts) : null; parts.forEach(q => q.dispose()); loopGeoCache.set(key, geo); return geo;
 }
+/* #1678 part 9: the buckle boxes of one build baked into one geometry in pelvis-bone space (cached per build) */
+const buckleGeoCache = new Map();
+export function beltBuckleGeometry(A, pv) {
+  if (!BUCKLE || !A.belt) return null; const key = A.key; if (buckleGeoCache.has(key)) return buckleGeoCache.get(key);
+  const parts = BUCKLE.beltBuckle(A.belt).map(L => new THREE.BoxGeometry(L.w, L.h, L.d).translate(L.x - pv[0], L.y - pv[1], L.z - pv[2]));
+  const geo = parts.length ? mergeIndexed(parts) : null; parts.forEach(q => q.dispose()); buckleGeoCache.set(key, geo); return geo;
+}
 /* #1678 part 8: one foot's lace bars baked into one geometry in that foot bone's space (cached per build and foot) */
 const laceGeoCache = new Map();
 export function cleatLaceGeometry(A, side) {
@@ -1493,6 +1505,14 @@ function makeRealPlayer(opts, A) {
     const geo = beltLoopGeometry(A, J.pelvis); if (!geo) return;
     const m = new THREE.Mesh(geo, kit ? kit.pants : pants); m.castShadow = false; bones[B.pelvis].add(m); loopMeshes.push(m);
   };
+  /* #1678 part 9: belt buckle on the pelvis bone (pale metal, no shadow: 5 mm plate on the belt) */
+  const buckleMeshes = [];
+  const placeBeltBuckle = () => {
+    for (const m of buckleMeshes.splice(0)) m.parent.remove(m);
+    if (!BUCKLE || !beltBuckleOn || !A.belt) return;
+    const geo = beltBuckleGeometry(A, J.pelvis); if (!geo) return;
+    const m = new THREE.Mesh(geo, buckleMaterial()); m.castShadow = false; bones[B.pelvis].add(m); buckleMeshes.push(m);
+  };
   /* #1678 part 8: lace bars on each foot bone (one draw per foot, no shadow: 3 mm thin, they lie on the shoe) */
   const laceMeshes = [];
   const placeCleatLaces = () => {
@@ -1501,7 +1521,7 @@ function makeRealPlayer(opts, A) {
     for (const side of ['L', 'R']) { const geo = cleatLaceGeometry(A, side); if (!geo) continue;
       const m = new THREE.Mesh(geo, soleMaterial()); m.castShadow = false; bones[B['ft' + side]].add(m); laceMeshes.push(m) }
   };
-  placeDeco(); placeBeltLoops(); placeCleatLaces();
+  placeDeco(); placeBeltLoops(); placeBeltBuckle(); placeCleatLaces();
   const dressSync = s => {   /* Every sync: follow the kit's team logo and the back number (game.js sets numMesh directly) */
     deco.scale.x = capLogo.scale.x = s;
     const lg = kit && kit.logo; chestLogo.visible = !!lg && !gearOn; capLogo.visible = !!lg; if (lg) chestLogo.material = capLogo.material = lg;
