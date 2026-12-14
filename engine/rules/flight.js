@@ -131,3 +131,22 @@ export function flightThrough({ spray = 0, spin = K.FLIGHT_BACKSPIN_RPM, h, t, y
   const la = hi, ev = evAt(la), fl = flightOf({ ev, la, spray, spin, landOnly: true, samples: true }), at = flightAt(fl, t);   /* #1818: up to the first touch (the engine reads no more); landOnly keeps no samples unless asked, and flightAt reads them */
   return abs(at.h - h) <= K.FLIGHT_THRU_TOL && abs(at.y - y) <= K.FLIGHT_THRU_TOL && at.y > K.BALL_R && fl.hang > t ? fl : null;
 }
+
+/* #1625 part 9: the launch of a grounder fielded on the ground: the flight (bounces and roll included) that is `h` m from home at time
+ * `t`, at launch angle `la` and spin `spin` (negative = topspin). Bisection on the exit speed (`lo`..`hi`, FLIGHT_SOLVE_STEPS halvings:
+ * faster = farther at t). No draw: same input = same answer. Returns the flight up to t, or null when no speed in those bounds puts
+ * the ball within FLIGHT_THRU_TOL m of h at t (it stops short or is still in the air at the first touch). */
+export function flightReach({ la, spray = 0, spin, h, t, lo, hi }) {
+  const at = ev => flightOf({ ev, la, spray, spin, samples: true, until: t });
+  for (let i = 0; i < K.FLIGHT_SOLVE_STEPS; i++) { const mid = (lo + hi) / 2; if (flightAt(at(mid), t).h < h) lo = mid; else hi = mid; }
+  const fl = at(hi), p = flightAt(fl, t);
+  return abs(p.h - h) <= K.FLIGHT_THRU_TOL && fl.touches.length > 0 && fl.touches[0].t <= t ? fl : null;
+}
+
+/* #1625 part 9: the spray angle (deg, as spotXZ) of the point x, z in front of home: bisection on -90..90 (x / -z rises with the angle),
+ * GB_BEARING_STEPS halvings with sinCosDeg (+ - * / only, rule 11: no Math.atan2). */
+export function bearingDeg(x, z) {
+  let lo = -90, hi = 90;
+  for (let i = 0; i < K.GB_BEARING_STEPS; i++) { const mid = (lo + hi) / 2, [sn, cs] = sinCosDeg(mid); if (x * cs < (0 - z) * sn) hi = mid; else lo = mid; }
+  return (lo + hi) / 2;
+}
