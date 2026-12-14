@@ -107,5 +107,16 @@ ok(K.FLIGHT_ROLL_DECEL.grass === ROLL_DECEL_GRASS && K.FLIGHT_ROLL_DECEL.dirt ==
   }
   ok(same === 300, 'short-form cases did not all run'); }
 
+/* #1818: until = the flight stops at its first sample at or after that time; flightAt at any time up to it is the full flight's */
+{ const R3 = mulberry32(18181); let cut = 0;
+  for (let k = 0; k < 300; k++) {
+    const L = { ev: 15 + R3() * 40, la: -20 + R3() * 90, spray: -60 + R3() * 120, spin: -1500 + R3() * 4500, landOnly: R3() < 0.5 }, f = flightOf(L);
+    const u = R3() * f.dur * 1.2, q = flightOf({ ...L, until: u });
+    if (q.n < f.n) cut++;
+    for (const tt of [0, u * 0.3, u * 0.77, u]) ok(JSON.stringify(flightAt(q, tt)) === JSON.stringify(flightAt(f, tt)), `#${k} ${JSON.stringify(L)}: until ${u} moves the ball at ${tt}`);
+    ok(q.T[q.n - 1] >= u || q.n === f.n, `#${k}: until ${u} stops before its time`);
+  }
+  ok(cut > 100, `until cut only ${cut} of 300 flights`); }
+
 if (bad.length) { console.error('flight FAIL\n' + bad.join('\n')); process.exit(1); }
 console.log(`flight ok: 1000 launches (${overs} over the wall, ${hopped} of them on a bounce, ${walls} off it, ${rolls} rolled to rest), 100 mph at 28 deg = ${std.carry.toFixed(1)} m, hang ${std.hang.toFixed(2)} s, peak ${std.peak.toFixed(1)} m`);
