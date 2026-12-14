@@ -162,6 +162,18 @@ if (KICKOFF_TEXT !== '20:00') bad(`kickoff reads 20:00 Taipei, got ${KICKOFF_TEX
   if (!summaryHtml(d, s).includes('<small>4 打數 2 安打')) bad('part 5: the tile draws his line');
   same(summaryOf({ ...d, guildShard: {} }, 'me').last.line, undefined, 'part 5: the shard has no row of his: no line, the score still shows');
   same(summaryOf({ ...d, guildShard: { [memberKey(G.id, '別人')]: [bat] } }, 'me').last.line, undefined, 'part 5: another member\'s row is never his'); }
+/* part 6: tonight says whether the lock lists his player (name match on the lock guild's members) */
+{ const mk = members => ({ ...lock, guilds: lock.guilds.map(g => g.id === G.id ? { ...g, members } : g) });
+  const base = { players: players(), myGuild: G, today: TODAY, nights: [] };
+  const mem = n => ({ leader: false, coach: false, player: { name: n, kind: 'B', ovr: 65, pos: 'SS' } });
+  const inD = { ...base, lock: mk([mem('別人'), mem('測試員')]) }, outD = { ...base, lock: mk([mem('別人')]) };
+  same(summaryOf(inD, 'me').tonight.in, true, 'part 6: his name is in the lock');
+  same(summaryOf(outD, 'me').tonight.in, false, 'part 6: his name is not in the lock');
+  same(summaryOf({ ...base, lock }, 'me').tonight.in, undefined, 'part 6: a lock without a member list says nothing');
+  if (!summaryHtml(inD, summaryOf(inD, 'me')).includes(SUM_LABEL.inLock)) bad('part 6: the tile says he is on the list');
+  if (!summaryHtml(outD, summaryOf(outD, 'me')).includes(SUM_LABEL.outLock)) bad('part 6: the tile says he is off the list');
+  const h = summaryHtml({ ...base, lock }, summaryOf({ ...base, lock }, 'me'));
+  if (h.includes(SUM_LABEL.inLock) || h.includes(SUM_LABEL.outLock)) bad('part 6: no member list, no claim'); }
 /* names are escaped */
 { const d = { players: players(), myGuild: { id: 'g1', name: '<b>x</b>' }, today: TODAY };
   if (summaryHtml(d, summaryOf(d, 'me')).includes('<b>x</b>')) bad('a guild name is escaped'); }
