@@ -1,7 +1,7 @@
 """Convert a MakeHuman (CC0 assets) body into a cloudball glb: 24 bones (the old 16 plus chest, clavicles, forearm twist, toes, head), separate materials for jersey/pants/socks/shoes/skin/hair/eyes.
 Usage: python3 build_players.py <makehuman repo path> <output folder> [--no-cloth] (the cloth pass needs bpy), then run python3 glb2gltf.py in.glb out.gltf.json on each glb (artifacts cannot hold .glb)
 Asset licence: the MakeHuman base mesh, targets and default rig/weights are all CC0 (see LICENSE.ASSETS.md in that repo).
-A sparse clone must include makehuman/data/3dobjs, rigs, targets/macrodetails, targets/stomach, targets/torso."""
+A sparse clone must include makehuman/data/3dobjs, rigs, targets/macrodetails, targets/stomach, targets/torso, targets/armslegs, targets/neck."""
 import sys, json, struct, re, numpy as np
 
 CLOTH = '--no-cloth' not in sys.argv; sys.argv = [x for x in sys.argv if x != '--no-cloth']
@@ -145,6 +145,22 @@ BUILDS = {   # Builds: MakeHuman macro target weights
                'stomach/stomach-pregnant-incr': HEAVY_BELLY, 'torso/torso-scale-depth-incr': HEAVY_DEPTH},
 }
 RACE = {'asian-male-young': .7, 'caucasian-male-young': .3}
+# #1678 item 2: athlete proportions on top of the macro build. MakeHuman region targets (CC0):
+# forearms, thighs, calves, neck girth. Shoulder caps and lats are left out: they fill the sleeve and jersey and flatten the cloth
+# sim's folds and the sleeve pouch (tests/garment.check.mjs, tests/cloth_folds.check.mjs). 'l-' / 'r-' targets are applied to both sides with one weight.
+# Kept well inside 0..1 so no build turns into a bodybuilder; slim keeps the macro body (a lean ballplayer).
+ATH_NORMAL = {'lowerarm-muscle': .4, 'upperleg-muscle': .35, 'lowerleg-muscle': .3, 'neck': .3}
+ATH_POWER = {'lowerarm-muscle': .6, 'upperleg-muscle': .45, 'lowerleg-muscle': .3, 'neck': .55}
+ATH_HEAVY = {'lowerarm-muscle': .45, 'upperleg-muscle': .5, 'lowerleg-muscle': .35, 'neck': .6}
+ATH_TARGET = {'lowerarm-muscle': 'armslegs/{s}-lowerarm-muscle-incr',
+              'upperleg-muscle': 'armslegs/{s}-upperleg-muscle-incr', 'lowerleg-muscle': 'armslegs/{s}-lowerleg-muscle-incr',
+              'neck': 'neck/neck-scale-horiz-incr'}
+ATHLETE = {'slim': {}, 'normal': ATH_NORMAL, 'power': ATH_POWER, 'heavy': ATH_HEAVY}
+def athlete_targets(kind):
+    out = {}
+    for part, w in ATHLETE[kind].items():
+        for s in (('l', 'r') if '{s}' in ATH_TARGET[part] else ('',)): out[ATH_TARGET[part].format(s=s)] = w
+    return out
 
 def jpos(V, key): return V[SK['joints'][key]].mean(0)
 
@@ -278,7 +294,7 @@ def bridge(Ps, idx, c, y_lo, y_hi):
 
 def build(kind):
     V = V0.copy()
-    for name, w in list(RACE.items()) + list(BUILDS[kind].items()):
+    for name, w in list(RACE.items()) + list(BUILDS[kind].items()) + list(athlete_targets(kind).items()):
         for i, d in load_target(name).items(): V[i] += d * w
     V, grips = curl_fingers(V)
     body = [k for k, g in enumerate(G) if g == 'body']
