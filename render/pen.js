@@ -6,7 +6,8 @@
  * CW_SIGNAL (chgwalk.js), where the reliever who jogs in (part 3) takes over. Renderer only (rules 12, 10): events are read, nothing is written.
  * Frame of one pen as props/bullpens.js: s = m from home along its foul line, d = m off the line (away from fair ground); side +1 = road pen
  * (first base, team 0), -1 = home pen (third base, team 1). world(side, s, d) gives the world x, z. Arm targets as rail.js (right hand; left mirrors x). */
-import { CW_SIGNAL, CW_GATE_S, CW_GATE_D } from './chgwalk.js';
+import { CW_SIGNAL, CW_GATE_S, CW_GATE_D, bullpenGate, bullpenExit, newWindow } from './chgwalk.js';
+import { FIELD_SPOTS, spotXZ } from '../engine/rules/field.js';
 export const PEN_WARM_LEAD = 15;          /* s before the vote frame when the warm-up starts (engine VOTE_WINDOW) */
 export const PEN_WALK = 3;                /* s from the bench to the rubber and back */
 export const PEN_STAY_HOLD = 4;           /* s he keeps throwing after a `stay` vote frame ends */
@@ -17,6 +18,15 @@ export const PEN_CATCHER = [PEN_RUBBER_S + PEN_PLATE_D + .9, PEN_LANE_D];
 export const PEN_MOUND = [PEN_RUBBER_S - .35, PEN_LANE_D];
 export const PEN_COUNT = 3;               /* figures per pen: reliever A, reliever B, catcher */
 const R2 = Math.SQRT1_2;
+export const PEN_STROLL_MIN = 1;          /* s, the shortest stroll to the gate (a CHG frame so short that the field reliever leaves the gate at u = 0) */
+const INTRO_X = 26, INTRO_Z = -6;         /* = game.js dugout(): the dugout of team t is at x = +-INTRO_X, z = INTRO_Z (tests/pen.check.mjs checks it) */
+const MOUND = spotXZ(...FIELD_SPOTS.P);
+/* #1787: s into the CHG frame (frame length d, fielding team def) when the field reliever leaves the gate = chgwalk.js newWindow: CW_SIGNAL on a full frame, earlier on a short one */
+export function gateLeave(def, d) {
+  const dug = [(def === 0 ? 1 : -1) * INTRO_X, INTRO_Z], gate = bullpenGate(dug), ex = bullpenExit(dug);
+  const L = Math.hypot(ex[0] - gate[0], ex[1] - gate[1]) + Math.hypot(MOUND[0] - ex[0], MOUND[1] - ex[1]);
+  return newWindow(L, d)[0];
+}
 
 /* world x, z of pen point (s, d) and the world direction of a local (ds, dd) */
 export function penWorld(side, s, d) { return side > 0 ? [(s + d) * R2, (d - s) * R2] : [-(s + d) * R2, (d - s) * R2]; }
@@ -33,10 +43,10 @@ export function windows(ev) {
   for (let i = 0; i < ev.length; i++) {
     const v = ev[i]; if (!v || v.k !== 'VOTE' || v.kind !== 'P') continue;
     const change = v.pick === 'change', voteEnd = v.t + v.d, who = (parseInt(String(v.id).replace(/\D+/g, ''), 10) || 0) % 2;
-    let chgT = null;
-    if (change) for (let j = i + 1; j < ev.length && j < i + 4; j++) if (ev[j].k === 'CHG' && ev[j].def === v.team) { chgT = ev[j].t; break; }
-    const throwEnd = change && chgT !== null ? chgT : voteEnd + PEN_STAY_HOLD;
-    out.push({ team: v.team, who, start: v.t - PEN_WARM_LEAD, throwEnd, end: change && chgT !== null ? chgT + CW_SIGNAL : throwEnd + PEN_WALK, change: change && chgT !== null, chgT });
+    let chgT = null, chgGo = CW_SIGNAL;
+    if (change) for (let j = i + 1; j < ev.length && j < i + 4; j++) if (ev[j].k === 'CHG' && ev[j].def === v.team) { chgT = ev[j].t; chgGo = Number.isFinite(ev[j].d) ? gateLeave(v.team, ev[j].d) : CW_SIGNAL; break; }
+    const stroll = Math.max(chgGo, PEN_STROLL_MIN), throwEnd = change && chgT !== null ? chgT + chgGo - stroll : voteEnd + PEN_STAY_HOLD;
+    out.push({ team: v.team, who, start: v.t - PEN_WARM_LEAD, throwEnd, end: change && chgT !== null ? chgT + chgGo : throwEnd + PEN_WALK, stroll, change: change && chgT !== null, chgT });
   }
   cache.set(ev, out); return out;
 }
@@ -46,7 +56,7 @@ export function warmAt(ev, team, who, T) {
     if (w.team !== team || w.who !== who || T < w.start || T > w.end) continue;
     if (T < w.start + PEN_WALK) return { k: 'out', f: sm((T - w.start) / PEN_WALK), tt: 0 };
     if (T <= w.throwEnd) return { k: 'throw', f: 1, tt: T - w.start - PEN_WALK };
-    if (w.change) return { k: 'gate', f: sat((T - w.throwEnd) / CW_SIGNAL), tt: 0, over: T >= w.end };
+    if (w.change) return { k: 'gate', f: sat((T - w.throwEnd) / w.stroll), tt: 0, over: T >= w.end };
     return { k: 'back', f: sm((T - w.throwEnd) / PEN_WALK), tt: 0 };
   }
   return null;
