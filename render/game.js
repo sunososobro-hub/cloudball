@@ -1649,7 +1649,7 @@ function pitchPose(u){const P=fielders.P,y=kf(u,PK.yaw),L=kf(u,PK.lean),th=kf(u,
 /* #643: the release time of this pitch from its shown km/h (render/pitchtime.js); the hand is measured at the clip's release frame, which is
    the same point whatever the warp, so one call at RELEASE gives it. Cached per event; balk / pickoff / module not loaded: RELEASE. */
 // Load once for Yang's rotation. Never replace a delivery halfway through a pitch.
-const owlsURL = new URL('owls56.js', document.currentScript?.src || new URL('render/',location.href));
+const owlsURL = typeof document==='undefined' ? null : new URL('owls56.js', document.currentScript?.src || new URL('render/',location.href));/* null only where a check evals this file without a page */
 let owlsDelivery=null, owlsPending=false, owlsEvent=null, owlsOn=false, owlsHidden=null;
 /* Who the P figure is right now (on a CHG frame it is already the reliever,
  * matching applyNums; the outgoing pitcher walks off as dsOut, standard model). */
@@ -1661,7 +1661,7 @@ function owlsPlayer(e,def){
 function owlsPitch(e,def,u) {
   if(OFF.has('owls56') || OFF.has('mocap'))return null;
   const player=owlsPlayer(e,def);
-  if(!owlsPending && (player?.id==='owls-p1' || game.staff?.some(s=>s[0]?.id==='owls-p1'))){
+  if(!owlsPending && owlsURL && (player?.id==='owls-p1' || game.staff?.some(s=>s[0]?.id==='owls-p1'))){
     owlsPending=true;
     import(owlsURL.href).then(async m=>{
       const d=await m.loadDelivery(THREE);
