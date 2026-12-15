@@ -2855,6 +2855,7 @@ const STUDIO_ACTS=[
   ['投打','Lhit','左打・擊出球',e=>e.k==='P'&&e.r==='inplay'&&isL(e)],
   ['投打','bunt','短打',e=>pl(e,p=>p.bunt)],
   ['投打','LP','左投・投球',e=>e.k==='P'&&e.r!=='ibb'&&ROSTERS[e.pit[0]].pit[e.pit[1]].throws==='L'],
+  ['投打','owls56','楊柏宇（貓頭鷹 56）・投球（動捕）',e=>e.k==='P'&&e.r!=='ibb'&&!e.bk&&!e.po&&ROSTERS[e.pit[0]].pit[e.pit[1]].id==='owls-p1',STUDIO_SEEDS_RARE],
   ['傳球','catch','接傳球・一壘手接球換手',e=>pl(e,p=>p.type==='GB'&&p.res==='out'&&p.fielder!=='1B'&&!p.dp)],
   ['接球','fb','準備接殺・外野高飛',e=>pl(e,p=>p.type==='FB'&&p.res==='out')],
   ['接球','ld','接殺・平飛球',e=>pl(e,p=>p.type==='LD'&&p.res==='out')],
