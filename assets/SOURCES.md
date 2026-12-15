@@ -1,13 +1,13 @@
 # Asset sources
 
 Everything in this folder is third-party CC0 (source listed per row) or derived from CC0 sources, except the team
-logos in `logos/` and the owner's music in `music/` (see below). Rule for additions: third-party CC0 stays CC0 with its source listed here; the
+logos in `logos/`, the player model below and the owner's music in `music/` (see below). Rule for additions: third-party CC0 stays CC0 with its source listed here; the
 owner's own original models, textures and art are CC BY 4.0 (attribution "cloudball
-(https://github.com/sunososobro-hub/cloudball)") and marked "owner-original" here. No owner-original
-licensed file exists yet. Scripts in `tools/` are code (MIT). Earlier versions published under CC0 stay CC0.
+(https://github.com/sunososobro-hub/cloudball)") and marked "owner-original" here. Scripts in `tools/` are code (MIT). Earlier versions published under CC0 stay CC0.
 
 | File(s) | Source | License |
 | --- | --- | --- |
+| `Owls56-Pitch.glb` | Owner-original Yang model from Owls56.blend. Delivery adapted from CMU 124_01, cgspeed BVH by Bruce Hahne (NSF EIA-0196217). See tools/owls56. | Owner art CC BY 4.0 as above. Logos and identities reserved. CMU exception as below. |
 | `tex/grass_*.jpg` | ambientCG Grass004 (1K JPG), repacked (`_c` colour, `_n` normal, `_orm` R=AO G=roughness) | CC0 |
 | `tex/dirt_*.jpg` | ambientCG Ground103 | CC0 |
 | `tex/concrete_*.jpg` | ambientCG Concrete048 | CC0 |
