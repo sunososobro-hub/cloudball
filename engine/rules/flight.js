@@ -83,7 +83,7 @@ export function flightOf(launch) {
   if (hang === null) { hang = t; carry = h; landV = [vh, vy]; }
   const xz = d => [sinS * d + 0, 0 - cosS * d];
   return { launch: { ev, la, spray, spin, y0 }, carry, hang, land: xz(carry), peak, peakT, landV, touches, rollT, over, wallY, overT, wallT,
-    rest: { t, h, x: xz(h)[0], z: xz(h)[1] }, dur: t, sinS, cosS, n: T.length, T, H, Y, VH, VY };
+    rest: { t, h, x: xz(h)[0], z: xz(h)[1], vh }, dur: t, sinS, cosS, n: T.length, T, H, Y, VH, VY };
 }
 
 /* The ball at time t (seconds from contact): { x, y, z, h, vh, vy }, between the samples in a straight line; before 0 it is at the
@@ -133,14 +133,31 @@ export function flightThrough({ spray = 0, spin = K.FLIGHT_BACKSPIN_RPM, h, t, y
 }
 
 /* #1625 part 9: the launch of a grounder fielded on the ground: the flight (bounces and roll included) that is `h` m from home at time
- * `t`, at launch angle `la` and spin `spin` (negative = topspin). Bisection on the exit speed (`lo`..`hi`, FLIGHT_SOLVE_STEPS halvings:
- * faster = farther at t). No draw: same input = same answer. Returns the flight up to t, or null when no speed in those bounds puts
- * the ball within FLIGHT_THRU_TOL m of h at t (it stops short or is still in the air at the first touch). */
+ * `t`, at launch angle `la` and spin `spin` (negative = topspin), exit speed in `lo`..`hi` (faster = farther at t). No draw: same input =
+ * same answer. Returns the flight up to t, or null when no speed in those bounds puts the ball within FLIGHT_REACH_TOL m of h at t (it
+ * stops short, is still in the air at the first touch, or the spot jumps over h where a hop turns into a roll).
+ * #1625 part 10 (the solver was a quarter of simGame's time): a probe keeps no samples (it flies to the first step at or after t and is
+ * read back to t along its speed there, under one step), and the speed is found by false position with the Illinois step instead of
+ * FLIGHT_SOLVE_STEPS halvings of lo..hi: the bracket starts at h / t (no ball covers h in t slower than its own average speed) and
+ * FLIGHT_REACH_BRACKET times that, and stops within FLIGHT_REACH_EPS m (at most FLIGHT_REACH_STEPS probes). */
 export function flightReach({ la, spray = 0, spin, h, t, lo, hi }) {
-  const at = ev => flightOf({ ev, la, spray, spin, samples: true, until: t });
-  for (let i = 0; i < K.FLIGHT_SOLVE_STEPS; i++) { const mid = (lo + hi) / 2; if (flightAt(at(mid), t).h < h) lo = mid; else hi = mid; }
-  const fl = at(hi), p = flightAt(fl, t);
-  return abs(p.h - h) <= K.FLIGHT_THRU_TOL && fl.touches.length > 0 && fl.touches[0].t <= t ? fl : null;
+  const miss = ev => { const r = flightOf({ ev, la, spray, spin, samples: false, until: t }).rest; return r.h - r.vh * (r.t > t ? r.t - t : 0) - h; };
+  let a = h / t; a = a < lo ? lo : a > hi ? hi : a;
+  let b = a * K.FLIGHT_REACH_BRACKET; b = b > hi ? hi : b;
+  let fa = miss(a), fb = b > a ? miss(b) : fa, ev = b;
+  if (fb < 0 && b < hi) { a = b; fa = fb; b = hi; fb = miss(b); ev = b; }
+  if (fa >= 0) ev = a;
+  else if (fb > 0) for (let i = 0, side = 0; i < K.FLIGHT_REACH_STEPS; i++) {
+    ev = (a * fb - b * fa) / (fb - fa);
+    const f = miss(ev);
+    if (abs(f) <= K.FLIGHT_REACH_EPS) break;
+    if (f < 0) { a = ev; fa = f; if (side < 0) fb = fb / 2; side = -1; } else { b = ev; fb = f; if (side > 0) fa = fa / 2; side = 1; }
+  }
+  /* the event carries the speed to FLIGHT_REACH_GRID (a hop that turns into a roll makes the spot jump with the speed, so the answer is
+   * the flight of the speed as it is written down, and it is that flight the tolerance judges) */
+  ev = Math.round(ev / K.FLIGHT_REACH_GRID) * K.FLIGHT_REACH_GRID;
+  const fl = flightOf({ ev, la, spray, spin, samples: true, until: t }), p = flightAt(fl, t);
+  return abs(p.h - h) <= K.FLIGHT_REACH_TOL && fl.touches.length > 0 && fl.touches[0].t <= t ? fl : null;
 }
 
 /* #1625 part 9: the spray angle (deg, as spotXZ) of the point x, z in front of home: bisection on -90..90 (x / -z rises with the angle),
