@@ -12,9 +12,9 @@
 import * as K from '../constants.js';
 import { mulberry32 } from '../rng.js';
 import { FIELDER_KEYS, OUTFIELD_KEYS, HOME, BASES, spotXZ, dist, clamp, runnerTimeline, fielderStart, runPace } from '../rules/field.js';
-import { flightForCarry } from '../rules/flight.js';
+import { flightForCarry, flightThrough, flightReach, bearingDeg } from '../rules/flight.js';
 /* a fly that stays in the park (#1625 part 2b) */
-const flyFlight = (la, spin, spray, carry) => flightForCarry({ la, spin, spray, carry: carry < K.FLY_MAX_CARRY ? carry : K.FLY_MAX_CARRY, lo: K.FLY_EV_LO, clear: false });
+const flyFlight = (la, spin, spray, carry) => flightForCarry({ la, spin, spray, carry: carry < K.FLY_MAX_CARRY ? carry : K.FLY_MAX_CARRY, lo: K.FLY_EV_LO, clear: false, landOnly: true });   /* #1818: the engine reads carry, hang, peak and launch.ev only */
 import { strikeout, isForced } from '../rules/outs.js';
 import { resolveGround, resolveFly, resolveHit, resolveSteal, resolvePickoff, resolveRundown, resolveDroppedThird, resolveTriple, resolveDoubledOff, resolveRundownHome, resolveRundownThird } from '../rules/fielding.js';
 import { TEAMS } from '../../league/teams.js';
@@ -168,7 +168,7 @@ export function simGame(seed, decisions, opts) {
     else {
       add('pitch', e.t + K.RELEASE, { ...who, pitcher: x.pitcher, pitchType: e.pt, kmh: e.kmh, ...(e.pf ? { pf: e.pf } : {}), inZone: e.inZ, count: e.c0, n: e.pc });
       if (e.swing) add('swing', e.t + K.ARRIVE, { ...who });
-      if (e.r === 'inplay') add('contact', e.t + K.ARRIVE, { ...who, ball: e.play.type, bunt: !!e.play.bunt, spray: round3(e.play.spray), dist: round3(e.play.dist), hang: round3(e.play.hang), launch: e.play.launch ? { ev: round3(e.play.launch.ev), la: round3(e.play.launch.la), spin: round3(e.play.launch.spin) } : undefined, land: [round3(e.play.lx), round3(e.play.lz)], fielder: e.play.fielder, foul: e.play.foul ? true : undefined, infieldFly: e.play.infieldFly ? true : undefined, dropped: e.play.iffDrop ? true : undefined });
+      if (e.r === 'inplay') add('contact', e.t + K.ARRIVE, { ...who, ball: e.play.type, bunt: !!e.play.bunt, spray: round3(e.play.spray), dist: round3(e.play.dist), hang: round3(e.play.hang), launch: e.play.launch ? { ev: round3(e.play.launch.ev), la: round3(e.play.launch.la), spin: round3(e.play.launch.spin), spray: e.play.launch.spray === undefined ? undefined : round3(e.play.launch.spray) } : undefined, land: [round3(e.play.lx), round3(e.play.lz)], fielder: e.play.fielder, foul: e.play.foul ? true : undefined, infieldFly: e.play.infieldFly ? true : undefined, dropped: e.play.iffDrop ? true : undefined });
       else {
         /* #614 part 6: the catcher points to the base umpire, whose ruling is the call */
         if (e.chk) add('appeal', e.t + (K.ARRIVE + K.CHECK_APPEAL_AT), { ...who, umpire: e.chk.ump === 3 ? 'third_base' : 'first_base', ruling: e.chk.swing ? 'swing' : 'no_swing', count: e.c1 });
@@ -488,7 +488,7 @@ export function simGame(seed, decisions, opts) {
         } else if (e.r === 'inplay') {
           paDone = true; bs.ab++;
           /* ---- the batted ball ---- */
-          let type, res = 'out', spray, d, hang, peak, tryLead = null, fumble = 0, foulKey = null, launch = null;
+          let type, res = 'out', spray, d, hang, peak, tryLead = null, fumble = 0, foulKey = null, launch = null, ldCatchY = null;
           if (bunt) {
             const q = R(); type = 'GB';
             spray = K.BUNT_SPRAY_DEG[0] + R() * (K.BUNT_SPRAY_DEG[1] - K.BUNT_SPRAY_DEG[0]); d = span(R, K.BUNT_DIST); hang = d / K.BUNT_ROLL_SPEED; peak = K.GB_PEAK;
@@ -522,8 +522,21 @@ export function simGame(seed, decisions, opts) {
               while (fl.carry < Math.min(want, K.FLY_MAX_CARRY) - K.LD_CARRY_TOL && la + K.LD_LA_STEP <= K.LD_LAUNCH_LA[0] + K.LD_LAUNCH_LA[1]) { la += K.LD_LA_STEP; fl = flyFlight(la, K.LD_LAUNCH_SPIN, spray, want); }
               d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin: K.LD_LAUNCH_SPIN };
             }
-            else if (type === 'LD') { const pf = powBall(bat.pow); d = (res === 'out' ? (R() < K.LD_SHALLOW_P ? span(R, K.LD_SHALLOW_DIST) : span(R, K.LD_DEEP_DIST)) : span(R, K.LD_HIT_DIST)) * pf; hang = d / K.LD_SPEED; peak = span(R, K.LD_PEAK) * pf; }
-            else if (type === 'PU') { d = span(R, K.PU_DIST); hang = span(R, K.PU_HANG); peak = span(R, K.PU_PEAK); }
+            else if (type === 'LD') {
+              /* #1625 part 2e: a liner out is caught on the way (see LD_CATCH_Y): the catch spot and time are the old draws; the draw that
+               * gave the apex gives the catch height. The launch is solved below, once the fielder is known; no launch = the old apex */
+              const pf = powBall(bat.pow); d = (R() < K.LD_SHALLOW_P ? span(R, K.LD_SHALLOW_DIST) : span(R, K.LD_DEEP_DIST)) * pf; hang = d / K.LD_SPEED;
+              const u = R(); peak = (K.LD_PEAK[0] + u * K.LD_PEAK[1]) * pf; ldCatchY = K.LD_CATCH_Y[0] + u * K.LD_CATCH_Y[1];
+            }
+            else if (type === 'PU') {   /* #1625 part 8: pop-up hits too (bloops), fitted below so nobody can catch them */
+              /* #1625 part 2f: a caught pop-up is one launch (see PU_LAUNCH_LA): the old carry draw, the two draws that gave hang and apex
+               * give the launch angle and the backspin; hang and apex are the flight's. Fitted to its fielder below like a fly out */
+              const want = span(R, K.PU_DIST), la0 = span(R, K.PU_LAUNCH_LA), spin = span(R, K.PU_LAUNCH_SPIN);
+              let la = la0, fl = flyFlight(la, spin, spray, want);
+              /* too steep for that carry (it would need more than PU_EV_MAX, or cannot reach it) = PU_LA_STEP deg flatter, down to the band's floor */
+              while ((fl.launch.ev > K.PU_EV_MAX || fl.carry < want - K.LD_CARRY_TOL) && la - K.PU_LA_STEP >= K.PU_LAUNCH_LA[0]) { la -= K.PU_LA_STEP; fl = flyFlight(la, spin, spray, want); }
+              d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin };
+            }
             else if (res === 'HR') {
               /* #1625 part 2: one launch. The carry is the old pow-weighted draw; the two draws that gave hang and apex now give the launch
                * angle and the backspin (same number of draws: R keeps its sequence); the exit speed solves the carry; d, hang and peak are the flight's */
@@ -565,7 +578,7 @@ export function simGame(seed, decisions, opts) {
           } else pickNearest();
           /* #1625 part 2b: a fly out is fitted to its fielder: the carry shrinks and the flight is solved again until he is under it in the
            * hang (the same reach as the pull below); out of tries = the pull applies and the ball carries no launch */
-          if (launch && type === 'FB' && (res === 'out' || res === 'E')) {
+          if (launch && (type === 'FB' || type === 'PU') && (res === 'out' || res === 'E')) {   /* #1625 part 2f: pop-ups too */
             const reachOf = () => { const v = Math.min(K.FIELD_VAVG, rangeOf(def)(fielder)); return Math.max(0, v * (hang - K.FIELD_REACT)) * K.AIR_REACH_SAFETY; };
             for (let n = 0; n < K.FLY_FIT_TRIES && nearest > reachOf(); n++) {
               const fl = flyFlight(launch.la, launch.spin, spray, d * K.FLY_FIT_SHRINK);
@@ -574,11 +587,34 @@ export function simGame(seed, decisions, opts) {
             }
             if (nearest > reachOf()) launch = null;
           }
+          /* #1625 part 2e: a liner out is one launch through the catch: out of the fielder's reach at d / LD_SPEED = the catch moves along
+           * the ball's line toward him (LD_FIT_STEP, LD_FIT_TRIES); then the launch that passes the catch spot at that height and time.
+           * Still out of reach or no such launch = the old spot and timing, no launch (the pull below applies) */
+          if (ldCatchY !== null && !foulKey) {
+            const reachOf = () => { const v = Math.min(K.FIELD_VAVG, rangeOf(def)(fielder)); return Math.max(0, v * (hang - K.FIELD_REACT)) * K.AIR_REACH_SAFETY; };
+            const d0 = d, h0 = hang, f0 = fielder, n0 = nearest, s0 = spray;
+            for (let n = 0; n < K.LD_FIT_TRIES && nearest > reachOf(); n++) {
+              const [ux, uz] = spotXZ(spray, 1), [fx, fz] = fielderStart(fielder, B, st.outs), p = fx * ux + fz * uz;
+              if ((p > d ? p - d : d - p) < K.LD_FIT_STEP) break;
+              d += p > d ? K.LD_FIT_STEP : 0 - K.LD_FIT_STEP; hang = d / K.LD_SPEED; land = spotXZ(spray, d); pickNearest();
+            }
+            /* then the line turns toward him, LD_FIT_SPRAY_STEP deg a try (the catch stays d m from home) */
+            for (let n = 0; n < K.LD_FIT_TRIES && nearest > reachOf(); n++) {
+              const [ux, uz] = spotXZ(spray, 1), [fx, fz] = fielderStart(fielder, B, st.outs);
+              spray += fz * ux - fx * uz > 0 ? K.LD_FIT_SPRAY_STEP : 0 - K.LD_FIT_SPRAY_STEP; land = spotXZ(spray, d); pickNearest();
+            }
+            const fl = nearest <= reachOf() ? flightThrough({ spray, spin: K.LD_LAUNCH_SPIN, h: d, t: hang, y: ldCatchY }) : null;
+            if (fl) {
+              launch = { ev: fl.launch.ev, la: fl.launch.la, spin: K.LD_LAUNCH_SPIN }; peak = ldCatchY;
+              for (let i = 0; i < fl.n && fl.T[i] <= hang; i++) if (fl.Y[i] > peak) peak = fl.Y[i];
+            } else { d = d0; hang = h0; spray = s0; land = spotXZ(spray, d); fielder = f0; nearest = n0; }
+          }
           /* #1625 part 2c: a fly hit must fall in: while its nearest fielder could be under it within the hang, the ball is flown flatter
            * (FLY_HIT_LA_STEP down to FLY_HIT_LA_MIN, same carry, so it hangs less); still catchable = it carries no launch (old timing) */
-          if (launch && (type === 'FB' || type === 'LD') && res !== 'HR' && res !== 'out' && res !== 'E') {
+          if (launch && (type === 'FB' || type === 'LD' || type === 'PU') && res !== 'HR' && res !== 'out' && res !== 'E') {   /* #1625 part 8: pop-up hits too */
             const reachOf = () => { const v = Math.min(K.FIELD_VAVG, rangeOf(def)(fielder)); return Math.max(0, v * (hang - K.FIELD_REACT)) * K.AIR_REACH_SAFETY; };
-            const laMin = type === 'LD' ? K.LD_LAUNCH_LA[0] : K.FLY_HIT_LA_MIN;   /* #1625 part 2d: a liner hit is flattened inside the liner band */
+            /* #1625 part 2d: a liner hit is flattened inside the liner band; part 8: a pop-up hit down to PU_HIT_LA_MIN (a bloop) */
+            const laMin = type === 'LD' ? K.LD_LAUNCH_LA[0] : type === 'PU' ? K.PU_HIT_LA_MIN : K.FLY_HIT_LA_MIN;
             for (let la = launch.la - K.FLY_HIT_LA_STEP; la >= laMin && nearest <= reachOf(); la -= K.FLY_HIT_LA_STEP) {
               const fl = flyFlight(la, launch.spin, spray, d);
               d = fl.carry; hang = fl.hang; peak = fl.peak; launch = { ev: fl.launch.ev, la, spin: launch.spin };
@@ -606,6 +642,14 @@ export function simGame(seed, decisions, opts) {
             const [fx, fz] = fielderStart(fielder, B, st.outs), v = Math.min(K.FIELD_VAVG, rangeOf(def)(fielder));
             const reach = type === 'GB' ? Math.max(0, v * (hang - K.FIELD_REACT)) + K.GB_REACH_BONUS : Math.max(0, v * (hang - K.FIELD_REACT)) * K.AIR_REACH_SAFETY;
             if (nearest > reach) { const k = reach / nearest; lx = fx + (lx - fx) * k; lz = fz + (lz - fz) * k; }
+          }
+          /* #1625 part 9: a fielded grounder is one launch: the flight (bounces and roll) that reaches the fielding spot at the fielding
+           * time; spot and time stay the old draws, so the result is unchanged. A spot pulled toward its fielder is flown in its own
+           * direction (launch.spray); no fit = no launch */
+          if (type === 'GB' && !bunt && !foulKey && (res === 'out' || res === 'E')) {
+            const pulled = lx !== land[0] || lz !== land[1], gs = pulled ? bearingDeg(lx, lz) : spray, gh = pulled ? Math.sqrt(lx * lx + lz * lz) : d;
+            const fl = flightReach({ la: K.GB_LAUNCH_LA, spin: K.GB_LAUNCH_SPIN, spray: gs, h: gh, t: hang, lo: K.GB_EV_LO, hi: K.GB_EV_HI });
+            if (fl) { launch = { ev: fl.launch.ev, la: K.GB_LAUNCH_LA, spin: K.GB_LAUNCH_SPIN, spray: gs }; peak = fl.peak; }
           }
           play = { type, res, lx, lz, hang, peak, fielder, spray, dist: d, bunt };
           if (launch) play.launch = launch;

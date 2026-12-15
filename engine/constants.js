@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.52';
+export const ENGINE_VERSION = '0.4.56';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -750,3 +750,42 @@ export const LD_LAUNCH_LA = [10, 15];
 export const LD_LAUNCH_SPIN = 1200;
 export const LD_LA_STEP = 1;
 export const LD_CARRY_TOL = 0.5;   /* m */
+/* #1625 part 2e: a liner OUT is one launch caught on the way. The catch keeps the old draw (LD_SHALLOW_DIST / LD_DEEP_DIST x pow from
+ * home, at d / LD_SPEED s, so the doubled-off and tag-up timing stays as tuned); the draw that gave the apex gives the height of the
+ * catch, LD_CATCH_Y m (knee to just over the head of a fielder about 1.85 m tall: estimate). flightThrough solves the launch (angle in
+ * FLIGHT_THRU_LA deg, exit speed in FLIGHT_EV_LO..FLIGHT_EV_HI) that passes that point within FLIGHT_THRU_TOL m, backspin LD_LAUNCH_SPIN.
+ * The fielder cannot get there in time = the catch moves along the ball's line toward him in LD_FIT_STEP m steps (at most LD_FIT_TRIES),
+ * the time staying d / LD_SPEED, then the line turns toward him LD_FIT_SPRAY_STEP deg a try (LD_FIT_TRIES); still out of reach, or no launch passes = no launch and the old pull toward him applies. */
+export const LD_CATCH_Y = [0.5, 1.8];
+/* #1625 part 2f: a caught fair pop-up (out or error) is one launch: carry the old PU_DIST draw (15 to 45 m), launch angle from the draw
+ * that gave the hang, PU_LAUNCH_LA 60 to 70 deg (Statcast calls everything over 50 deg a pop-up; an infield pop-up is steep), backspin
+ * from the draw that gave the apex, PU_LAUNCH_SPIN 2000 to 3000 rpm (hit under the ball, more spin than a fly; estimate). A steep launch
+ * that needs more than PU_EV_MAX m/s for its carry (about 80 mph; pop-ups are mishit, Statcast pop-ups are mostly under 90 mph), or cannot
+ * reach it at all (above about 70 deg the lift makes the carry fall again as exit speed rises), is flown PU_LA_STEP deg flatter, down to
+ * 60. That gives hang about 2.6 to 6.5 s and apex 8 to 45 m (old draws 4 to 5.2 s, 30 to 38 m). Fitted to its fielder like a fly out (FLY_FIT_SHRINK). */
+export const PU_LAUNCH_LA = [60, 10];
+export const PU_LAUNCH_SPIN = [2000, 1000];
+export const PU_EV_MAX = 36;   /* m/s */
+export const PU_LA_STEP = 2;   /* deg */
+/* #1625 part 8: a pop-up HIT (a bloop single, PU_HIT_P) is one launch drawn like a caught pop-up (PU_DIST, PU_LAUNCH_LA, PU_LAUNCH_SPIN,
+ * PU_EV_MAX). A hit is one nobody can catch, so it is fitted like a fly hit: the same carry flown FLY_HIT_LA_STEP deg flatter while a
+ * fielder could be under it, down to PU_HIT_LA_MIN (the bottom of Statcast's fly-ball band, 25 to 50 deg: a bloop is a soft, high fly
+ * that drops in front of the outfield), then over his head (FLY_HIT_GROW), then a bloop in front of him (FLY_FIT_SHRINK); still catchable
+ * = no launch, old timing. Estimate (tests/pu_hit.check.mjs). */
+export const PU_HIT_LA_MIN = 25;   /* deg */
+/* #1625 part 9: a fielded grounder (out or error, not a bunt) is one launch. The fielding spot and time keep the old draws (GB_OUT_DIST
+ * at GB_OUT_SPEED x powBall, slow rollers GB_SLOW_*), so the throw-race timing and the rates stay as tuned; flightReach solves the exit
+ * speed (GB_EV_LO..GB_EV_HI m/s) that puts the ball, bounces and roll included, at that spot at that time. Launch angle GB_LAUNCH_LA:
+ * Statcast calls a batted ball under 10 deg a grounder and its grounders centre a few degrees below level (estimate); topspin
+ * GB_LAUNCH_SPIN rpm (negative = the lift pushes down; a ball hit above its centre, estimate). A spot pulled toward its fielder (the
+ * reach pull) is flown at that spot's own direction, `launch.spray` (bearingDeg); no speed fits = no launch, old timing. */
+export const GB_LAUNCH_LA = -4;        /* deg */
+export const GB_LAUNCH_SPIN = -800;    /* rpm */
+export const GB_EV_LO = 2;             /* m/s */
+export const GB_EV_HI = 55;            /* m/s */
+export const GB_BEARING_STEPS = 24;   /* halvings of 180 deg: about 0.00001 deg */
+export const FLIGHT_THRU_LA = [-5, 40];
+export const FLIGHT_THRU_TOL = 0.1;   /* m */
+export const LD_FIT_STEP = 1;         /* m */
+export const LD_FIT_TRIES = 20;
+export const LD_FIT_SPRAY_STEP = 1;   /* deg */

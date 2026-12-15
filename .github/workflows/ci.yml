@@ -16,20 +16,43 @@ concurrency:
   group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # The required PR check: 200 games + static + commentary. Rates and the browser are left to `full`.
-  # The whole job took 15-19 min on 2026-12-13 (static.mjs 850-1061 s, 370+ checks; ci runs 49135875920, 49137179364, 49137597801; #1705),
-  # so the limit is 30 min (>= 50% headroom; at 20 min runs were cancelled inside static.mjs).
-  test:
+  # #1818 part 2: the child checks of static.mjs (the long part of `test`: 850-1800 s on one runner) are split over 4 jobs, `static (k/4)`:
+  # CHECK_SHARD=k/4 runs every 4th check (slowest dealt first; no check is left out, tests/static_shard.check.mjs). Not required checks themselves:
+  # the required `test` below needs all four and fails when any is not `success` (a skipped or cancelled shard must never read as green).
+  static:
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: static (${{ matrix.shard }}/4)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Static site check (no missing files, scripts parse)
+      - name: Static site check, shard ${{ matrix.shard }} of 4 (no missing files, scripts parse, child checks)
         run: node tests/replay/static.mjs
+        env:
+          CHECK_SHARD: ${{ matrix.shard }}/4
+  # The required PR check: the 4 static shards + 200 games + commentary. Rates and the browser are left to `full`.
+  # Before the split the whole job took 15-30 min (static.mjs 850-1800 s, 395 checks; ci runs 49135875920, 49137179364, 49137597801, 49202773286; #1705, #1818),
+  # so the limit stayed 30 min for the job that holds the games and commentary; each shard has its own 30 min.
+  test:
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: All four static shards passed
+        run: |
+          if [ "${{ needs.static.result }}" != "success" ]; then echo "::error::static shards: ${{ needs.static.result }}"; exit 1; fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Headless game suite (200 games, every rule check, rates not checked)
         run: node tests/replay/run.mjs
         env:

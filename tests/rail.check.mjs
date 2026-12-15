@@ -3,7 +3,7 @@
  * and no jump; no scorer, no clap; pure in time; game.js builds the rail. static.mjs runs this file. Usage: node tests/rail.check.mjs */
 import { readFileSync } from 'node:fs';
 import { simGame } from '../engine/index.js';
-import { stepGear, STEP_SLOT, STEP_X, stepSlot, RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt, SIT, BENCH_Z, SEAT_H, LEG_LEN, FLOOR_MAX, FLOOR_LITE, sitPose, sitPoseAt } from '../render/rail.js';
+import { stepGear, STEP_SLOT, STEP_X, stepSlot, RAIL_N, RAIL_X, RAIL_Z, RAIL_CLAP_HOLD, RAIL_RAMP, MGR_X, mgrSlot, railSlot, scoreTimes, clapAt, handsAt, SIT, BENCH_Z, SEAT_H, LEG_LEN, FLOOR_MAX, FLOOR_LITE, sitPose, sitPoseAt, hiFiveAt, hiFiveHand, HIFIVE_HAND, HIFIVE_HOLD, HIFIVE_RAMP } from '../render/rail.js';
 const bad = [], B = m => { if (bad.length < 30) bad.push(m); };
 const dugout = t => [(t === 0 ? 1 : -1) * 26, -6];
 for (const t of [0, 1]) for (let i = 0; i < RAIL_N; i++) {
@@ -64,6 +64,16 @@ for (const t of [0, 1]) {
   const none = stepGear(null, true); if (none.helmet || none.bat) B('stepGear(null) dresses nobody');
   const g = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
   if (!/R\.stepGear\(sl,/.test(g) || !/odHold\(f,0,1,false\)/.test(g)) B('game.js does not dress the step man with stepGear / odHold') }
+/* #1676 part 11: the manager's high-five weight: 0 away from every arrival, 1 at it, no jump, pure, and the hand lands on the target at weight 1 */
+{ const T = [3, 7.5];
+  if (hiFiveAt([], 1) !== 0 || hiFiveAt(null, 1) !== 0 || hiFiveAt([NaN], 1) !== 0) B('high-five without a scorer');
+  for (const t of T) { if (hiFiveAt(T, t) !== 1) B('no full high-five at the arrival'); if (hiFiveAt(T, t - HIFIVE_HOLD / 2 - HIFIVE_RAMP - .01) !== 0 && t === T[0]) B('high-five long before the arrival') }
+  if (hiFiveAt(T, 5) !== 0 || hiFiveAt(T, 0) !== 0 || hiFiveAt(T, 12) !== 0) B('high-five outside both windows');
+  let prev = 0; for (let u = 0; u <= 12; u += .02) { const w = hiFiveAt(T, u); if (w < 0 || w > 1) B('high-five weight outside 0..1'); if (Math.abs(w - prev) > .02 / HIFIVE_RAMP + 1e-9) B('high-five weight jumps'); prev = w }
+  const full = hiFiveHand([.4, .62, .3], 1), idle = hiFiveHand([.4, .62, .3], 0);
+  if (full.some((v, j) => Math.abs(v - HIFIVE_HAND[j]) > 1e-9)) B('hand does not reach the high-five target'); if (idle.some((v, j) => v !== [.4, .62, .3][j])) B('weight 0 moves the hand');
+  const g = readFileSync(new URL('../render/game.js', import.meta.url), 'utf8');
+  if (!/R\.hiFiveAt\(hfTimes\(e\),u\)/.test(g) || !/peelLen\(e\.s0\.half,m\[3\]\)/.test(g)) B('game.js does not raise the manager hand with hiFiveAt at the scorer dugout arrival') }
 let scorers = 0, claps = 0, quiet = 0;
 for (let seed = 1; seed <= 20; seed++) for (const e of simGame(seed, {}, {}).ev) {
   const arr = scoreTimes(e);
