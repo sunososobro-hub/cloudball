@@ -1,0 +1,38 @@
+name: Blender asset pipeline
+on:
+  push:
+    branches: [feat/owls56-blender-pipeline]
+    paths:
+      - '.github/workflows/blender-pipeline.yml'
+      - 'render/blender/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  blender:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender 4.3.2
+        run: |
+          curl --fail --location --retry 3 https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz -o /tmp/blender.tar.xz
+          tar -xf /tmp/blender.tar.xz -C /tmp
+          echo /tmp/blender-4.3.2-linux-x64 >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libxi6 libxrender1 libxxf86vm1 libgl1
+      - name: Smoke test and inventory
+        run: |
+          mkdir -p output
+          blender --version | tee output/version.txt
+          blender -b --factory-startup --python-expr "import bpy; print(bpy.app.version_string)" | tee output/smoke.txt
+          if test -f render/blender/Owls56.blend; then
+            blender -b render/blender/Owls56.blend --python-exit-code 1 --python render/blender/inspect_asset.py | tee output/inventory.txt
+          else
+            echo 'Source Owls56.blend not uploaded; asset processing blocked.' | tee output/asset-status.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-diagnostics
+          path: output/
+          retention-days: 7
