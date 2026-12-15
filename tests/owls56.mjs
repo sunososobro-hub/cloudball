@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { canPitch, delivery } from '../render/owls56.js';
+import { canPitch, isActive, delivery } from '../render/owls56.js';
 import { pitchU, pitchRelease } from '../render/pitchtime.js';
 import { simGame, ROSTERS, RELEASE, ARRIVE } from '../engine/index.js';
 
@@ -36,4 +36,36 @@ assert.equal(d.pose(ARRIVE,RELEASE,true),null);
 assert.equal(d.root.visible,false);
 assert.equal(d.pose(3,RELEASE,false),null);
 assert.deepEqual(d.pose(.51,RELEASE,false),before);
+
+/* Full-time retarget: Yang is active outside the delivery too, but not in
+ * the finale mob or the inning break; other pitchers never get his model. */
+assert(isActive(event,player));
+assert(isActive({...event,k:'CHG'},player));
+assert(isActive({...event,po:true},player)); /* pickoff: retarget, not clip */
+assert(!isActive({...event,k:'END'},player));
+assert(!isActive({...event,k:'BRK'},player));
+assert(!isActive(event,ROSTERS[1].pit[1]));
+
+/* A standing standard-figure skeleton (players.js bone names, metres). */
+const g=new THREE.Group(); g.position.set(0,0,-18.4);
+const at={pelvis:[0,.95,0],spine:[0,1.1,0],chest:[0,1.35,0],neck:[0,1.5,0],head:[0,1.65,0],
+  shL:[-.2,1.45,0],elL:[-.45,1.2,0],handL:[-.55,.95,0],shR:[.2,1.45,0],elR:[.45,1.2,0],handR:[.55,.95,0],
+  thL:[-.1,.9,0],knL:[-.12,.5,0],ftL:[-.12,.08,0],toeL:[-.12,.03,.15],
+  thR:[.1,.9,0],knR:[.12,.5,0],ftR:[.12,.08,0],toeR:[.12,.03,.15]};
+const fig={g,bones:Object.entries(at).map(([name,pos])=>{
+  const b=new THREE.Object3D(); b.name=name; b.position.set(...pos); g.add(b); return b; })};
+d.place(0,-18.4);
+const gripIdle=d.blend(fig,null,0);
+assert.equal(d.root.visible,true); /* no swap: model stays on between pitches */
+const handR=d.root.getObjectByName('HandR').getWorldPosition(new THREE.Vector3());
+assert(Math.hypot(handR.x-.55,handR.y-.95,handR.z+18.4)<.4,`retarget hand ${handR.toArray()}`);
+const hips=d.root.getObjectByName('Hips').getWorldPosition(new THREE.Vector3());
+assert(Math.abs(hips.y-.95)<.15 && Math.abs(hips.z+18.4)<.3,`retarget hips ${hips.toArray()}`);
+/* Blend weight 1 at release is the pure clip: grip does not drift. */
+const gripClip=d.blend(fig,d.clipTime(RELEASE,RELEASE),1);
+assert(Math.hypot(...gripClip.map((v,j)=>v-origin[j]))<1e-5);
+/* Mid-blend stays visible and finite (clip tail fading into retarget). */
+const gripMid=d.blend(fig,d.clipDuration-.25,.5);
+assert.equal(d.root.visible,true);
+assert(gripMid.every(Number.isFinite));
 console.log('Owls 56 delivery OK',origin);
