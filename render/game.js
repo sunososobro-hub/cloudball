@@ -1650,18 +1650,23 @@ function pitchPose(u){const P=fielders.P,y=kf(u,PK.yaw),L=kf(u,PK.lean),th=kf(u,
    the same point whatever the warp, so one call at RELEASE gives it. Cached per event; balk / pickoff / module not loaded: RELEASE. */
 // Load once for Yang's rotation. Never replace a delivery halfway through a pitch.
 const owlsURL = new URL('owls56.js', document.currentScript?.src || new URL('render/',location.href));
-let owlsDelivery=null, owlsPending=false, owlsEvent=null, owlsOn=false;
+let owlsDelivery=null, owlsPending=false, owlsEvent=null, owlsOn=false, owlsHidden=null;
+/* Who the P figure is right now (on a CHG frame it is already the reliever,
+ * matching applyNums; the outgoing pitcher walks off as dsOut, standard model). */
+function owlsPlayer(e,def){
+  const team=game.teams?.[def] ?? def, R=ROSTERS[team];
+  const idx=e.k==='CHG' ? curPit[def]+(R?.pit[curPit[def]+1]?1:0) : (e.pit?.[1] ?? curPit[def]);
+  return R?.pit[idx];
+}
 function owlsPitch(e,def,u) {
-  if(owlsDelivery)owlsDelivery.root.visible=false;
   if(OFF.has('owls56') || OFF.has('mocap'))return null;
-  const team=game.teams?.[def] ?? def;
-  const player=ROSTERS[team]?.pit[e.pit?.[1] ?? curPit[def]];
+  const player=owlsPlayer(e,def);
   if(!owlsPending && (player?.id==='owls-p1' || game.staff?.some(s=>s[0]?.id==='owls-p1'))){
     owlsPending=true;
     import(owlsURL.href).then(async m=>{
       const d=await m.loadDelivery(THREE);
       scene.add(d.root);
-      owlsDelivery={...d,canPitch:m.canPitch};
+      owlsDelivery={...d,canPitch:m.canPitch,isActive:m.isActive};
     }).catch(err=>console.warn('Owls 56 unavailable, using standard pitcher',err));
   }
   if(e!==owlsEvent || u===0){
@@ -1669,6 +1674,35 @@ function owlsPitch(e,def,u) {
     owlsOn=!!owlsDelivery && owlsDelivery.canPitch(e,player);
   }
   return owlsOn ? owlsDelivery : null;
+}
+/* Full-time Yang: after animate() has posed the standard pitcher (proxies,
+ * IK, run cycle), hide only his meshes and retarget the detailed model onto
+ * that pose; during a delivery the mocap clip takes over (w=1, so the
+ * calibrated release grip is untouched) and fades back to retarget over the
+ * clip tail / when he fields the ball. Identity is re-checked every frame:
+ * fielders.P is a position, not a person. */
+function owlsTick(e,u){
+  const P=fielders.P;
+  const def=e.k==='BRK' ? e.s0.half : 1-e.s0.half;
+  const active=!!owlsDelivery && !OFF.has('owls56') && !OFF.has('mocap') &&
+    owlsDelivery.isActive(e,owlsPlayer(e,def)) && P.g.visible;
+  if(!active){
+    if(owlsDelivery)owlsDelivery.root.visible=false;
+    if(owlsHidden){for(const m of owlsHidden)m.visible=true;owlsHidden=null}
+    return;
+  }
+  if(!owlsHidden){owlsHidden=[];P.g.traverse(o=>{if(o.isMesh && o.visible){o.visible=false;owlsHidden.push(o)}})}
+  else P.g.traverse(o=>{if(o.isMesh && o.visible){o.visible=false;if(!owlsHidden.includes(o))owlsHidden.push(o)}});
+  let t=null,w=0;
+  if(owlsOn && e.k==='P'){
+    const pr=pitchRel(e), pitchTime=PTM&&pr!==RELEASE?PTM.pitchU(u,pr,RELEASE):u;
+    t=owlsDelivery.clipTime(pitchTime,RELEASE);
+    const dur=owlsDelivery.clipDuration;
+    w=t<=dur ? Math.min(1,Math.max(0,(dur-t)/.5)) : 0; /* fade over the clip tail */
+    if(e.r==='inplay' && (e.play.fielder==='P'||e.plan.CV.key==='P') && u>=ARRIVE)
+      w=Math.min(w,Math.max(0,1-(u-ARRIVE)/.6)); /* grow into the fielding run */
+  }
+  owlsDelivery.blend(P,t,w);
 }
 const prCache=new WeakMap();
 function pitchRel(e,origin){if(!PTM||e.bk||e.po||!e.kmh||e.r==='ibb')return RELEASE;let r=origin?undefined:prCache.get(e);if(r!==undefined)return r;
@@ -2268,7 +2302,8 @@ function poseScene(e,u,dt,ei){
   const pp=pitchPose(pitchTime),tip=pp.tip;
   const fields=e.r==='inplay' && (e.play.fielder==='P'||e.plan.CV.key==='P') && u>=ARRIVE;
   const grip=yang?.pose(pitchTime,RELEASE,fields);
-  if(grip)P.g.visible=false;
+  /* P.g stays visible: owlsTick hides only his meshes so the proxy IK that
+   * drives the retarget adapter keeps running under the detailed model. */
   /* A pitcher who fields the ball or covers first starts from where his delivery stride left him at contact (not from the rubber, which
      was a ~1 m jump), and his limbs and trunk grow out of the follow-through into the run over P_RUN_BLEND s (P.mix, read by animate) */
   if(e.r==='inplay'&&(e.play.fielder==='P'||e.plan.CV.key==='P'||pBackHome(e))&&u>=ARRIVE){pmFieldSet(e,u);const k=1-ease(sat01((u-ARRIVE-FIELD_REACT)/P_RUN_BLEND));
@@ -3174,7 +3209,7 @@ renderer.setAnimationLoop(()=>{
   const gzJump=plFresh||scrubbing;/* #1620 part 2: after a jump the watchers are already turned */
   if(plFresh||scrubbing){plFresh=false;for(const f of [...Object.values(fielders),...runners,ump,...umpB,...coaches,mgr]){f.px=f.g.position.x;f.pz=f.g.position.z;f.restW=undefined}}/* a jump is not a stride */
   for(const k of FIELDER_KEYS)if(!fielders[k].noAnim)animate(fielders[k],dt);runners.forEach(r=>{if(!r.noAnim)animate(r,dt)});[odNext,odDeck,...umpB,...coaches,mgr].forEach(f=>{if(f.g.visible){const sp=animate(f,dt);if(f.restKey)staffStand(f,sp,dt)}});welF.forEach(f=>{if(f.g.visible&&!f.noAnim)animate(f,dt)});if(!ump.noAnim)animate(ump,dt);pmFieldApply();/* #274: after animate, so its key holds */
-  gazeTick(e,u,dt,gzJump);
+  gazeTick(e,u,dt,gzJump); owlsTick(e,u);
   hud(e,u,s);if(mode!=='studio'&&!scrubbing)commentary(T);renderVote(voteEv,T);plUpdate();
   {const iv=!$('intro').hidden;if(iv!==introVis){introVis=iv;$('bug').style.visibility=iv?'hidden':''}}/* Hide the scorebug on the intro screen */
   const st=statusText(),sk=st.txt+st.sub;if(sk!==stKey){stKey=sk;$('status').textContent=st.txt;$('status').className=st.cls;$('sched').textContent=st.sub;
