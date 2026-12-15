@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.56';
+export const ENGINE_VERSION = '0.4.57';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -779,6 +779,9 @@ export const PU_HIT_LA_MIN = 25;   /* deg */
  * Statcast calls a batted ball under 10 deg a grounder and its grounders centre a few degrees below level (estimate); topspin
  * GB_LAUNCH_SPIN rpm (negative = the lift pushes down; a ball hit above its centre, estimate). A spot pulled toward its fielder (the
  * reach pull) is flown at that spot's own direction, `launch.spray` (bearingDeg); no speed fits = no launch, old timing. */
+/* #1625 part 10: a grounder HIT (single or double, not a bunt) is one launch with the same numbers: flightReach solves the exit speed that
+ * puts the ball at its pickup spot when its fielder picks it up (`launch.t`, seconds from contact: the later of the old d / GB_HIT_SPEED +
+ * HIT_ROLL_TIME and his run there), so the ball is fielded on its path and no result or time moves. No new constant. */
 export const GB_LAUNCH_LA = -4;        /* deg */
 export const GB_LAUNCH_SPIN = -800;    /* rpm */
 export const GB_EV_LO = 2;             /* m/s */

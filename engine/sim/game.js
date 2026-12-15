@@ -168,7 +168,7 @@ export function simGame(seed, decisions, opts) {
     else {
       add('pitch', e.t + K.RELEASE, { ...who, pitcher: x.pitcher, pitchType: e.pt, kmh: e.kmh, ...(e.pf ? { pf: e.pf } : {}), inZone: e.inZ, count: e.c0, n: e.pc });
       if (e.swing) add('swing', e.t + K.ARRIVE, { ...who });
-      if (e.r === 'inplay') add('contact', e.t + K.ARRIVE, { ...who, ball: e.play.type, bunt: !!e.play.bunt, spray: round3(e.play.spray), dist: round3(e.play.dist), hang: round3(e.play.hang), launch: e.play.launch ? { ev: round3(e.play.launch.ev), la: round3(e.play.launch.la), spin: round3(e.play.launch.spin), spray: e.play.launch.spray === undefined ? undefined : round3(e.play.launch.spray) } : undefined, land: [round3(e.play.lx), round3(e.play.lz)], fielder: e.play.fielder, foul: e.play.foul ? true : undefined, infieldFly: e.play.infieldFly ? true : undefined, dropped: e.play.iffDrop ? true : undefined });
+      if (e.r === 'inplay') add('contact', e.t + K.ARRIVE, { ...who, ball: e.play.type, bunt: !!e.play.bunt, spray: round3(e.play.spray), dist: round3(e.play.dist), hang: round3(e.play.hang), launch: e.play.launch ? { ev: round3(e.play.launch.ev), la: round3(e.play.launch.la), spin: round3(e.play.launch.spin), spray: e.play.launch.spray === undefined ? undefined : round3(e.play.launch.spray), t: e.play.launch.t === undefined ? undefined : round3(e.play.launch.t) } : undefined, land: [round3(e.play.lx), round3(e.play.lz)], fielder: e.play.fielder, foul: e.play.foul ? true : undefined, infieldFly: e.play.infieldFly ? true : undefined, dropped: e.play.iffDrop ? true : undefined });
       else {
         /* #614 part 6: the catcher points to the base umpire, whose ruling is the call */
         if (e.chk) add('appeal', e.t + (K.ARRIVE + K.CHECK_APPEAL_AT), { ...who, umpire: e.chk.ump === 3 ? 'third_base' : 'first_base', ruling: e.chk.swing ? 'swing' : 'no_swing', count: e.c1 });
@@ -711,6 +711,15 @@ export function simGame(seed, decisions, opts) {
             if (groundRule) play.groundRule = true;
             if (obstruct) play.obstruction = true;
             const h = resolveHit(ctx, { throwHome, sendHome, stretch, bobble, wildThrow, obstruct }); plan = h.plan;
+            /* #1625 part 10: a grounder HIT is one launch as well: the flight (bounces and roll) that is at the pickup spot when its fielder
+             * picks it up (plan.catchT less the seconds lost to a bobble). Spot and times stay the old draws, so no result moves; the
+             * flight is the fielded grounder's (GB_LAUNCH_LA, GB_LAUNCH_SPIN, GB_EV_LO..GB_EV_HI) and `launch.t` is that pickup time
+             * (the old `hang` = d / GB_HIT_SPEED stays for its readers); no speed fits = no launch */
+            if (type === 'GB' && !bunt && (res === '1B' || res === '2B')) {
+              const tPick = plan.catchT - (ctx.fumble || 0);
+              const fl = flightReach({ la: K.GB_LAUNCH_LA, spin: K.GB_LAUNCH_SPIN, spray, h: d, t: tPick, lo: K.GB_EV_LO, hi: K.GB_EV_HI });
+              if (fl) { play.launch = { ev: fl.launch.ev, la: K.GB_LAUNCH_LA, spin: K.GB_LAUNCH_SPIN, t: tPick }; play.peak = fl.peak; }
+            }
             if (sendHome) { if (h.safe) runs++; else { outs = h.outs; play.outHome = true; } }
             if (throwHome) { play.onThrow = true; }
             let hitRes = res;   /* the scorer's hit: a stretch that is safe is a double, one thrown out stays a single */
