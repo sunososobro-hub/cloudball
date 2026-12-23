@@ -1,0 +1,4 @@
+# Static fallback for share links (#1226). /g/<season>-<id> is normally served by functions/g/[id].js (Functions take
+# precedence over this file). When the daily Functions limit is spent and the project fails open, the request falls
+# through to static files and this rule sends it to the same replay page, without the per-game preview tags.
+/g/:id /play.html?g=:id 302
