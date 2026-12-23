@@ -44,7 +44,7 @@ function cullBody(mesh, bones) {
   Object.defineProperty(mesh, 'boundingSphere', { configurable: true, get() { bs.center.copy(bones[0].position).add(bones[1].position); return bs }, set() {} });
   mesh.frustumCulled = true;
 }
-let FOLDS = null; import('./folds_tsl.js').then(M => { FOLDS = M }).catch(err => console.warn('cloth folds off', err));   /* #207: ages pick who gets the old skin map */
+let FOLDS = null; const foldsP = import('./folds_tsl.js').then(M => { FOLDS = M }).catch(err => console.warn('cloth folds off', err));   /* #207: ages pick who gets the old skin map */
 
 /* ---------- Dimensions (unscaled body coordinates, aligned with the old block figure) ---------- */
 export const REF_H = 1.86;               /* Top-of-head height when unscaled; a player of height h is scaled by h/REF_H */
@@ -684,7 +684,7 @@ class SkinLighting extends THREE.PhysicalLightingModel {
 class SkinMaterial extends THREE.MeshStandardNodeMaterial { setupLightingModel() { return new SkinLighting() } }
 /* Skin material for a tone (hex, sRGB) on map `key`, or null when the full skin is off or its UVs / maps did not load */
 function skinMat(hex, key = 'light', step = TONE_MID) {
-  if (!SKIN.full || !PACK || !PACK.uv || !skinTexs[key]) return null;
+  if (!SKIN.full || !PACK || !PACK.full || !skinTexs[key]) return null;
   const mk = key + ':' + hex + (step === TONE_MID ? '' : ':t' + step); let m = skinMats.get(mk); if (m) return m;
   const T = THREE.TSL, skinTex = skinTexs[key], ref = new THREE.Color().setHex(SKIN.maps[key].ref, THREE.SRGBColorSpace), c = new THREE.Color().setHex(hex, THREE.SRGBColorSpace);
   for (const ch of ['r', 'g', 'b']) c[ch] = Math.min(1 + SKIN.shiftMax, Math.max(1 - SKIN.shiftMax, 1 + SKIN.shift * (c[ch] / Math.max(ref[ch], .01) - 1)));   /* a small shift toward the tone, never a re-colour */
@@ -734,26 +734,27 @@ function eyeMat(kind, phase = 0) {
   }
   return eyeMats[ph][kind];
 }
-/* Join skin_uv.b64.txt to the pack (format in assets/tools/skin_uv.py): seam vertices get copies (same position, weights, offsets)
- * carrying their other UV, and the listed corners point at the copies. Returns the grown arrays, or null if the files do not match. */
-function joinSkinUV(txt, H, A) {
+/* Join a UV file to the pack (format in assets/tools/skin_uv.py; skin_uv.b64.txt, and #1678 part 11 kit_uv.b64.txt): seam vertices get copies (same
+ * position, weights, offsets) carrying their other UV, and the listed corners point at the copies. The two files name disjoint corners by the file's own
+ * vertex ids (H.nPack), so one joins on top of the other: uv and seam are carried on. Returns the grown arrays, or null if the files do not match. */
+export function joinUV(txt, H, A) {
   const bin = atob(txt.trim()), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   const buf = u8.buffer; if (new TextDecoder().decode(u8.subarray(0, 4)) !== 'YDUV') return null;
   const hl = new DataView(buf).getUint32(4, true), U = JSON.parse(new TextDecoder().decode(u8.subarray(8, 8 + hl)));
-  if (U.n !== H.n || U.ni !== H.ni) { console.warn('skin_uv.b64.txt does not match players.b64.txt: rerun assets/tools/skin_uv.py'); return null }
+  const np = H.nPack || H.n; if (U.n !== np || U.ni !== H.ni) { console.warn('a UV file does not match players.b64.txt: rerun assets/tools/skin_uv.py / kit_bake.py'); return null }
   const n = H.n, ne = U.nExtra; let o = 8 + hl;
-  const UV = new Uint16Array(buf, o, n * 2); o += n * 4; const EX = new Uint16Array(buf.slice(o, o + ne * 6)); o += ne * 6; o += (4 - o % 4) % 4;
+  const UV = new Uint16Array(buf, o, np * 2); o += np * 4; const EX = new Uint16Array(buf.slice(o, o + ne * 6)); o += ne * 6; o += (4 - o % 4) % 4;
   const FX = new Uint32Array(buf, o, U.nFix * 2), N = n + ne, grow = (a, k) => { const b = new a.constructor(N * k); b.set(a); return b };
-  const P0 = grow(A.P0, 3), SI = grow(A.SI, 4), SW = grow(A.SW, 4), WQ = grow(A.WQ, 4), D = {}, uv = new Float32Array(N * 2), seam = new Uint32Array(ne);
+  const P0 = grow(A.P0, 3), SI = grow(A.SI, 4), SW = grow(A.SW, 4), WQ = grow(A.WQ, 4), D = {}, uv = A.uv ? grow(A.uv, 2) : new Float32Array(N * 2), seam = new Uint32Array(n - np + ne); if (A.seam) seam.set(A.seam);
   for (const k in A.D) D[k] = grow(A.D[k], 3);
-  for (let i = 0; i < n * 2; i++) uv[i] = UV[i] / U.q;
+  for (let i = 0; i < np * 2; i++) if (UV[i] && !uv[i]) uv[i] = UV[i] / U.q;   /* the first file keeps its vertices */
   for (let e = 0; e < ne; e++) {
-    const v = EX[e * 3], j = n + e; seam[e] = v; uv[j * 2] = EX[e * 3 + 1] / U.q; uv[j * 2 + 1] = EX[e * 3 + 2] / U.q;
+    const v = EX[e * 3], j = n + e; seam[n - np + e] = v; uv[j * 2] = EX[e * 3 + 1] / U.q; uv[j * 2 + 1] = EX[e * 3 + 2] / U.q;
     for (let k = 0; k < 3; k++) { P0[j * 3 + k] = P0[v * 3 + k]; for (const d in D) D[d][j * 3 + k] = D[d][v * 3 + k] }
     for (let k = 0; k < 4; k++) { SI[j * 4 + k] = SI[v * 4 + k]; SW[j * 4 + k] = SW[v * 4 + k]; WQ[j * 4 + k] = WQ[v * 4 + k] }
   }
   for (let f = 0; f < U.nFix; f++) A.IX[FX[f * 2]] = n + FX[f * 2 + 1];
-  H.n = N; return { P0, SI, SW, WQ, D, uv, seam, n0: n };
+  H.nPack = np; H.n = N; return { P0, SI, SW, WQ, D, uv, seam, n0: np };
 }
 /* Per-vertex skin values (rest pose, normal build): x = thinness (light passes through), y = roughness */
 function skinAttrs(P0, n, DG, J) {
@@ -776,9 +777,17 @@ function skinAttrs(P0, n, DG, J) {
 }
 /* players.b64.txt (base64 of players.bin): shared topology/skeleton/weights + normal positions + slim/power/heavy offsets (made by tools/pack_players.py, replaces 4 gltf files).
  * Builds can be blended: pass a string like 'slim', or weights like {slim:.3,power:.5} (relative to normal). */
-let PACK = null, CLOTH_H = null, CLOTH_M = null, KAO_H = null, KAO_M = null;
+let PACK = null, CLOTH_H = null, CLOTH_M = null, KAO_H = null, KAO_M = null, KIT_T = null;
+/* #1678 part 11: the baked uniform (assets/tools/kit_bake.py): kit UVs + one texture (R, G = tangent-space fold normal, B = occlusion). With it the
+ * per-vertex fold heights and occlusion are neither fetched nor drawn; ?off=kitbake or a missing / stale file = the old folds. */
+const KITBAKE_OFF = (() => { try { return (new URLSearchParams(location.search).get('off') || '').split(',').includes('kitbake') } catch (e) { return false } })();
+function loadKitBake(base) {
+  if (KITBAKE_OFF) return Promise.resolve(null);
+  return Promise.all([fetch(base + 'kit_uv.b64.txt').then(r => r.ok ? r.text() : ''), new THREE.TextureLoader().loadAsync(base + 'tex/kit_folds.webp')])
+    .then(([uv, tex]) => { if (!uv) return null; tex.anisotropy = 4; return { uv, tex } }).catch(e => { console.warn('baked uniform off', e); return null });
+}
 export async function loadPlayerAssets(base = './assets/') {
-  LOGO_BASE = base;
+  LOGO_BASE = base; const kitP = loadKitBake(base);
   /* Hosting only accepts common extensions, so the binary is stored as base64 text (.b64.txt, about 800 KB) */
   const b64 = await (await fetch(base + 'players.b64.txt')).text(), bin = atob(b64.trim()), u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
@@ -793,44 +802,49 @@ export async function loadPlayerAssets(base = './assets/') {
   let SI = new Uint16Array(JI), SW = new Float32Array(n * 4), Wq = WQ, Dk = Dl, UVJ = null; for (let i = 0; i < n * 4; i++) SW[i] = WQ[i] / 255;
   const names = Object.keys(B);
   if (H.v !== PACK_VERSION || H.bones.join() !== names.join() || H.parent.join() !== B_PARENT.join()) throw new Error('players.bin: rig does not match players.js');
-  /* #1421 part 25: the cloth sim's fold heights (optional file; missing or stale = zeros, the analytic folds stay) */
-  CLOTH_M = await import('./cloth_folds.js').catch(() => null);
-  CLOTH_H = CLOTH_M && CLOTH_M.decodeClothFolds(await fetch(base + 'cloth_folds.b64.txt').then(r => r.ok ? r.text() : '').catch(() => ''), n);
-  /* #1678 part 1: the uniform's baked occlusion (optional file; missing or stale = zeros = today's light) */
-  KAO_M = await import('./kit_ao.js').catch(() => null);
-  KAO_H = KAO_M && !KAO_M.KITAO_OFF ? KAO_M.decodeKitAO(await fetch(base + 'kit_ao.b64.txt').then(r => r.ok ? r.text() : '').catch(() => ''), n) : null;
-  RAW = { H, P0, SI, SW, WQ, D: Dl, IX, base };
+  const [kb] = await Promise.all([kitP, foldsP]);   /* foldsP: the first body built must already get the baked material, or its programs compile twice */
+  UVJ = kb && joinUV(kb.uv, H, { P0, SI, SW, WQ, D: Dl, IX }); KIT_T = UVJ ? kb.tex : null;
+  if (UVJ) ({ P0, SI, SW, WQ: Wq, D: Dk } = UVJ);
+  else {
+    /* #1421 part 25: the cloth sim's fold heights (optional file; missing or stale = zeros, the analytic folds stay) */
+    CLOTH_M = await import('./cloth_folds.js').catch(() => null);
+    CLOTH_H = CLOTH_M && CLOTH_M.decodeClothFolds(await fetch(base + 'cloth_folds.b64.txt').then(r => r.ok ? r.text() : '').catch(() => ''), n);
+    /* #1678 part 1: the uniform's baked occlusion (optional file; missing or stale = zeros = today's light) */
+    KAO_M = await import('./kit_ao.js').catch(() => null);
+    KAO_H = KAO_M && !KAO_M.KITAO_OFF ? KAO_M.decodeKitAO(await fetch(base + 'kit_ao.b64.txt').then(r => r.ok ? r.text() : '').catch(() => ''), n) : null;
+  }
+  RAW = { H, P0, SI, SW, WQ: Wq, D: Dk, IX, base, uv: UVJ && UVJ.uv, seam: UVJ && UVJ.seam };
   makePack(H, P0, Dk, SI, SW, Wq, IX, UVJ);
   if (!skinWatch) skinWatch = setInterval(skinTick, SKIN_POLL_MS);
   return ASSETS;
 }
-/* The pack the bodies are built from: without UVs (UVJ null), or grown by joinSkinUV */
-function makePack(H, P0, Dk, SI, SW, Wq, IX, UVJ) {
+/* The pack the bodies are built from: plain (UVJ null), grown by the kit UVs, or with full = true also by the skin UVs (max) */
+function makePack(H, P0, Dk, SI, SW, Wq, IX, UVJ, full = false) {
   IX = IX.slice();   /* #1465: cut + joinSlots reorder across slot ranges; the caller's IX (RAW, re-cut by skinUpgrade) keeps the pack order */
-  let groups = joinSlots(SLOT_PAIRS.reduce((g, [a, b]) => joinSlots(g, IX, a, b), cutKitGroups(H, P0, IX)), IX, ...SOLE_JOIN), hs = null;
-  if (!UVJ) {   /* #1465 D1(b) step 5: the plain pack splits the hairline so hair can join the skin draw */
+  let groups = joinSlots(SLOT_PAIRS.reduce((g, [a, b]) => joinSlots(g, IX, a, b), cutKitGroups(H, P0, IX)), IX, ...SOLE_JOIN), hs = null, uv = UVJ && UVJ.uv;
+  if (!full) {   /* #1465 D1(b) step 5: the plain pack splits the hairline so hair can join the skin draw */
     groups = joinSlots(groups, IX, ...SKIN_HAIR); const n0 = H.n, sp = splitShared(groups, IX, n0);
     if (sp.orig.length) { const o = sp.orig, D2 = {}; hs = { orig: o, n0, tris: splitTris(IX, o, n0) };
       P0 = growCopies(P0, 3, o, n0); for (const k in Dk) D2[k] = growCopies(Dk[k], 3, o, n0); Dk = D2;
-      SI = growCopies(SI, 4, o, n0); SW = growCopies(SW, 4, o, n0); Wq = growCopies(Wq, 4, o, n0); H = { ...H, n: sp.n } }
+      SI = growCopies(SI, 4, o, n0); SW = growCopies(SW, 4, o, n0); Wq = growCopies(Wq, 4, o, n0); uv = uv && growCopies(uv, 2, o, n0); H = { ...H, n: sp.n } }
   }
   /* Face and head code reads the old 16-bone split: DG = old bone (group) of the dominant slot, DW = that group's total weight */
   const N = H.n, DG = new Uint8Array(N), DW = new Float32Array(N);
   for (let i = 0; i < N; i++) { const g = H.group[SI[i * 4]]; let w = 0; for (let k = 0; k < 4; k++) if (H.group[SI[i * 4 + k]] === g) w += Wq[i * 4 + k]; DG[i] = g; DW[i] = w / 255 }
   PACK = { H, P0, D: Dk, SI, SW, DG, DW, IX, geos: new Map(), groups, hs,
-    uv: UVJ && UVJ.uv, seam: UVJ && UVJ.seam, n0: UVJ ? UVJ.n0 : N, sk: UVJ && skinAttrs(P0, N, DG, H.joints) };
+    full, uv, seam: UVJ && UVJ.seam, n0: UVJ ? UVJ.n0 : N, sk: full && skinAttrs(P0, N, DG, H.joints) };
   for (const k of H.kinds) ASSETS.set(k, realAsset(k));
 }
 /* #207 max switch: once on, fetch the UVs and the three maps (once), rebuild every live body with UVs, give each its map; off = plain skin */
 let RAW = null, skinWatch = 0, skinUp = null, skinWas = false;
 function skinUpgrade() {
   if (skinUp) return skinUp;
-  const { H, P0, SI, SW, WQ, D, IX, base } = RAW, tl = new THREE.TextureLoader();
+  const { H, P0, SI, SW, WQ, D, IX, base, uv, seam } = RAW, tl = new THREE.TextureLoader();
   return skinUp = Promise.all([fetch(base + 'skin_uv.b64.txt').then(r => r.ok ? r.text() : null),
     ...SKIN_KEYS.map(k => tl.loadAsync(base + SKIN.maps[k].file).then(t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; skinTexs[k] = t }))])
-    .then(([txt]) => { const H2 = { ...H }, IX2 = IX.slice();   /* joinSkinUV grows H.n and rewrites indices: copies, the live bodies keep theirs until rebuilt */
-      const UVJ = txt && joinSkinUV(txt, H2, { P0, SI, SW, WQ, D, IX: IX2 }); if (!UVJ) throw new Error('skin UVs did not load');
-      makePack(H2, UVJ.P0, UVJ.D, UVJ.SI, UVJ.SW, UVJ.WQ, IX2, UVJ); return true })
+    .then(([txt]) => { const H2 = { ...H }, IX2 = IX.slice();   /* joinUV grows H.n and rewrites indices: copies, the live bodies keep theirs until rebuilt */
+      const UVJ = txt && joinUV(txt, H2, { P0, SI, SW, WQ, D, IX: IX2, uv, seam }); if (!UVJ) throw new Error('skin UVs did not load');
+      makePack(H2, UVJ.P0, UVJ.D, UVJ.SI, UVJ.SW, UVJ.WQ, IX2, UVJ, true); return true })
     .catch(e => { console.warn('full skin off (UVs or maps missing)', e); return false });
 }
 function skinTick() {
@@ -874,8 +888,8 @@ export function faceParamsOf(roll) {   /* roll -> {wid, len, jaw, brow, nose, ey
 const buildKey = b => typeof b === 'string' ? b : JSON.stringify(b || {});
 /* Get (cached) the geometry for a build, plus head shape (for the cap) and back depth (for the number) */
 function realAsset(build, head = 0) {
-  const look = PACK.uv ? faceLookOf(head) : 0, G = gearOf(head), eye = G.eye, hair = look ? G.hair : 0;   /* #207 step 2: facial hair and brows per player, only on the UV (max) pack */
-  const roll = PACK.uv ? faceRollOf(head) : 0;   /* #585: per-id face roll, only on the UV (max) pack like the other face detail */
+  const look = PACK.full ? faceLookOf(head) : 0, G = gearOf(head), eye = G.eye, hair = look ? G.hair : 0;   /* #207 step 2: facial hair and brows per player, only on the UV (max) pack */
+  const roll = PACK.full ? faceRollOf(head) : 0;   /* #585: per-id face roll, only on the UV (max) pack like the other face detail */
   head = (head | 0) % HEAD_SHAPES.length;
   const key = buildKey(build) + (trimSockOn ? '' : '|ts') + (slotPairOn ? '' : '|sp') + (jerseyPantsOn ? '' : '|jp') + (soleJoinOn ? '' : '|sj') + (skinHairOn ? '' : '|sh') + (head ? '|h' + head : '') + (roll ? '|r' + roll : '') + (look ? '|f' + look + (hair ? 'c' + hair : '') : '') + (eye ? '|e' : ''); if (PACK.geos.has(key)) return PACK.geos.get(key);
   const { H, P0, D: Dl, SI, SW, DG, DW, IX } = PACK, J = H.joints, n = H.n;
@@ -890,8 +904,8 @@ function realAsset(build, head = 0) {
     uv: PACK.uv && new THREE.BufferAttribute(PACK.uv, 2), sk: PACK.sk && new THREE.BufferAttribute(PACK.sk, 2),
     cf: new THREE.BufferAttribute((CLOTH_H && PACK.hs ? growCopies(CLOTH_H, 1, PACK.hs.orig, PACK.hs.n0) : CLOTH_H && CLOTH_M.growClothFolds(CLOTH_H, PACK.seam, PACK.n0)) || new Float32Array(H.n), 1),
     ko: new THREE.BufferAttribute((KAO_H && PACK.hs ? growCopies(KAO_H, 1, PACK.hs.orig, PACK.hs.n0) : KAO_H && CLOTH_M && CLOTH_M.growClothFolds(KAO_H, PACK.seam, PACK.n0)) || new Float32Array(H.n), 1) };   /* render/kit_ao.js KIT_AO_ATTR: copies take their source's value, like cf */
-  geo.setAttribute('skinIndex', PACK.att.si); geo.setAttribute('skinWeight', PACK.att.sw); geo.setAttribute('clothFold', PACK.att.cf); geo.setAttribute('kitOcc', PACK.att.ko);   /* render/cloth_folds.js CLOTH_FOLD_ATTR */
-  if (PACK.att.uv) { geo.setAttribute('uv', PACK.att.uv); geo.setAttribute('skinAttr', PACK.att.sk) }
+  geo.setAttribute('skinIndex', PACK.att.si); geo.setAttribute('skinWeight', PACK.att.sw); if (!KIT_T) { geo.setAttribute('clothFold', PACK.att.cf); geo.setAttribute('kitOcc', PACK.att.ko) }   /* render/cloth_folds.js CLOTH_FOLD_ATTR */
+  if (PACK.att.uv) geo.setAttribute('uv', PACK.att.uv); if (PACK.att.sk) geo.setAttribute('skinAttr', PACK.att.sk);
   geo.setIndex(PACK.att.ix);
   const FC = faceColors(P, look, eye, hair, faceParamsOf(roll).eye); if (PACK.hs) { const { orig, n0 } = PACK.hs; for (let e = 0; e < orig.length; e++) FC.copyWithin((n0 + e) * 4, orig[e] * 4, orig[e] * 4 + 4) }   /* hair copies keep the paint their vertex had */
   geo.setAttribute('color', new THREE.BufferAttribute(FC, 4, true));
@@ -1090,8 +1104,8 @@ function faceColors(P, look = 0, eye = 0, hair = 0, eyeSp = 0) {
     const by = FACE.browY + .006 * g1(ax, .036, .018), brow = g1(y, by, .0055) * ramp(ax, .01, .018) * (1 - ramp(ax, .055, .066));
     if (look) { const bw = BROWS[Math.floor(look / FACE_HAIR.length) % BROWS.length], b2 = g1(y, by, bw.w) * ramp(ax, .01, .018) * (1 - ramp(ax, .055, .066));
       const bd = bw.k * b2 * fr; mul(1, 1 - bd * HT[0], 1 - bd * HT[1], 1 - bd * HT[2]) }   /* #207 step 2: brow weight per player */
-    else if (!(PACK.uv && SKIN.brows)) mul(1 - F.brow * brow * fr);                                                                                   /* Brows (skin darkened toward the hair) */
-    const lip = PACK.uv && SKIN.lips ? 0 : g1(y, FACE.lipY, .0075) * g1(x, 0, .02) * fr; mul(1, 1 - (1 - LIP_RGB[0]) * lip, 1 - (1 - LIP_RGB[1]) * lip, 1 - (1 - LIP_RGB[2]) * lip);
+    else if (!(PACK.full && SKIN.brows)) mul(1 - F.brow * brow * fr);                                                                                   /* Brows (skin darkened toward the hair) */
+    const lip = PACK.full && SKIN.lips ? 0 : g1(y, FACE.lipY, .0075) * g1(x, 0, .02) * fr; mul(1, 1 - (1 - LIP_RGB[0]) * lip, 1 - (1 - LIP_RGB[1]) * lip, 1 - (1 - LIP_RGB[2]) * lip);
     mul(1 - F.mouth * g1(y, FACE.mouthY, .0028) * g1(x, 0, .019) * fr);                                          /* Mouth line */
     mul(1 - F.nostril * g1(y, FACE.nostrilY, .004) * g1(ax, .011, .006) * fr);                                     /* Nostrils / under the nose */
     const ck = g1(y, FACE.cheekY - .006, .016) * g1(ax, .052, .016) * fr; mul(1, 1 - (1 - CHEEK_RGB[0]) * ck, 1 - (1 - CHEEK_RGB[1]) * ck, 1 - (1 - CHEEK_RGB[2]) * ck);
@@ -1413,8 +1427,9 @@ function makeRealPlayer(opts, A) {
   const skinHair = m => pairMat(m, hair, skinHairOn, HAIR_CH);   /* #1465 D1(b) step 5: plain skin + hair in one draw (skin vertices are 0 in HAIR_CH, so an unsplit pack draws skin as before) */
   const mesh = new THREE.SkinnedMesh(A.geo, kit ? [pairMat(kit.jersey, kit.pants, jerseyPantsOn, 3), kit.pants, sk ? skin : skinHair(skin), soleJoin(pairMat(dark, kit.belt, slotPairOn, 1)), kit.sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(kit.trim, kit.sock), kit.belt, soleMaterial()]
     : [pairMat(jersey, pants, jerseyPantsOn, 3), pants, sk ? skin : skinHair(skin), soleJoin(dark), sock, hair, pairMat(stdMat(0xf2f0ea, .4), stdMat(0x2a1d14, .3), slotPairOn, 2), stdMat(0x2a1d14, .3), pairMat(jersey, sock), dark, soleMaterial()]);
+  if (FOLDS && kit && KIT_T) for (const [m, kind] of [[kit.jersey, 'kit'], [kit.pants, 'kit'], [mesh.material[0], 'jersey+pants'], [mesh.material[8], 'trim+sock']]) FOLDS.applyKitBake(m, KIT_T, kind);   /* #1678 part 11: instead of the two lines below */
   if (FOLDS && FOLDS.applyKitAO && kit && KAO_H) for (const m of new Set([kit.jersey, kit.pants, mesh.material[0]])) FOLDS.applyKitAO(m);   /* #1678 part 1 */
-  if (FOLDS && kit && J && J.knL && J.shL && J.elL) { FOLDS.applyFolds(kit.jersey, 'jersey', J); FOLDS.applyFolds(kit.pants, 'pants', J); const jp = mesh.material[0]; if (jp !== kit.jersey) FOLDS.applyFolds(jp, 'jersey+pants', J, slotSel(3)) }   /* #1421 part 16 */
+  if (FOLDS && !KIT_T && kit && J && J.knL && J.shL && J.elL) { FOLDS.applyFolds(kit.jersey, 'jersey', J); FOLDS.applyFolds(kit.pants, 'pants', J); const jp = mesh.material[0]; if (jp !== kit.jersey) FOLDS.applyFolds(jp, 'jersey+pants', J, slotSel(3)) }   /* #1421 part 16 */
   bodyVertexColors(mesh.material);
   mesh.castShadow = true; mesh.frustumCulled = false; mir.add(mesh); cullBody(mesh, bones);
   g.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));

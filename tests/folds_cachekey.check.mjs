@@ -42,6 +42,12 @@ if(M){
   if(ao.customProgramCacheKey()===plain.customProgramCacheKey()||!ao.customProgramCacheKey().startsWith('base-1'))bad.push(`occluded material key ${ao.customProgramCacheKey()} must extend the plain key`);
   const k1=ao.customProgramCacheKey();if(M.applyKitAO(ao)||ao.customProgramCacheKey()!==k1)bad.push('a second applyKitAO changed the material');
   if(M.applyKitAO(own)||own.aoNode.mine!==1||own.customProgramCacheKey()!==plain.customProgramCacheKey())bad.push('applyKitAO must leave a material with its own aoNode alone');
+  /* #1678 part 11: the baked map takes the place of the bands and the vertex occlusion, once, with its own key; nothing stacks on it afterwards */
+  const bk=new Mat(),map={};if(!M.applyKitBake(bk,map)||!bk.normalNode||!bk.aoNode||!bk.needsUpdate)bad.push('applyKitBake did not set normalNode / aoNode / needsUpdate');
+  const kb=bk.customProgramCacheKey(),nb=bk.normalNode;if(kb===plain.customProgramCacheKey()||!kb.startsWith('base-1'))bad.push(`baked material key ${kb} must extend the plain key`);
+  const b2=new Mat();M.applyKitBake(b2,map,'trim+sock');if(b2.customProgramCacheKey()===kb)bad.push('the baked jersey+pants and trim+sock draws share one program key: one of them picks its colour by the wrong slot channel');
+  if(M.applyKitBake(bk,map)||M.applyFolds(bk,'jersey',J)||M.applyKitAO(bk)||bk.normalNode!==nb||bk.customProgramCacheKey()!==kb)bad.push('something stacked on the baked map');
+  if(M.applyKitBake(jersey,map)||M.applyKitBake(new Mat(),null))bad.push('applyKitBake must leave a folded material and a missing map alone');
   const kj2=jersey.customProgramCacheKey();if(!M.applyKitAO(jersey)||jersey.customProgramCacheKey()===kj2||!jersey.customProgramCacheKey().includes('|folds:jersey'))bad.push('folds + occlusion on one material must keep both key parts');
 }
 if(bad.length){console.error('FAIL folds_cachekey:\n - '+bad.join('\n - '));process.exit(1)}
