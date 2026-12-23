@@ -3,7 +3,7 @@
  * writes them.
  *   attentionAt(e, u, opt)  the world point [x, y, z] everybody would be watching u seconds into frame e, and what it is (`kind`):
  *     'set'    the pitcher before the pitch          'pitch'  the pitch, hand to plate          'mitt'  the catcher holding it
- *     'ball'   a batted ball (render/gb_path.js for a grounder, the engine's hang / peak arc for a fly, the roll of a hit to its pickup)
+ *     'ball'   a batted ball (the engine's flight when it has a launch, render/launch_path.js; else gb_path.js for a grounder, the hang / peak arc for a fly; the roll of a hit to its pickup)
  *     'hold'   the fielder with the ball             'throw'  a throw on its way to the engine's receiver
  *     'back'   the ball going back to the mound      'dead'   no live ball: the mound
  *   Part 4: a foul (the game.js arc into the stands, foul_bunt.js for a bunt) is 'ball'; a pickoff (e.po) and a steal (e.sbGo) follow the
@@ -24,6 +24,7 @@
 import { RELEASE, ARRIVE, FENCE_R, BASES, FIELD_HOME, runTime, runDist, runnerTimeline } from '../engine/index.js';
 import { gbPlan, gbPath, gbGlove, GB_GROUND_Y } from './gb_path.js';
 import { ballPlan, ballAt } from './ball_path.js';
+import { rollEndFor } from './roll.js';
 import { foulBuntBall, FB_T, FB_ROLL_T } from './foul_bunt.js';
 
 export const ATTN_MOUND = [FIELD_HOME.P[0], 1.4, FIELD_HOME.P[1]];   /* the pitcher's chest on the rubber */
@@ -132,14 +133,18 @@ export function attentionTrack(e) {
   if (e.r === 'inplay' && p && PL && Number.isFinite(p.hang) && p.hang > 0) {
     const T = p.hang, dead = p.res === 'HR' || !!p.groundRule, gb = p.type === 'GB', catchT = Number.isFinite(PL.catchT) ? Math.max(PL.catchT, T) : T;
     const land = [p.lx, PL.hit || gb ? GB_GROUND_Y : ATTN_FLY_GLOVE_Y, p.lz];
-    if (gb) { const plan = gbPlan(spot, land, T, false); path(ARRIVE + T, u => gbPath(spot, land, T, u - ARRIVE, false, plan), 'ball'); }
+    /* #1625 part 11: a ball with a launch: the same flight, roll and glove the ball mesh draws (ball_path.js), up to the pickup */
+    const F = p.launch ? ballPlan({ play: p, p0: spot, land, rollEnd: PL.hit && PL.target ? rollEndFor(land, PL.target, GB_GROUND_Y) : land, stand: PL.stand || PL.target, T, catchT, type: p.type, hit: !!PL.hit, hr: p.res === 'HR', restY: GB_GROUND_Y }) : null, fl = F && F.launch;
+    if (fl) path(ARRIVE + F.T, u => fl.at(u - ARRIVE), 'ball');
+    else if (gb) { const plan = gbPlan(spot, land, T, false); path(ARRIVE + T, u => gbPath(spot, land, T, u - ARRIVE, false, plan), 'ball'); }
     const fly = t => { const k = sat01(t / T), q = mix(spot, land, k); q[1] += (Number.isFinite(p.peak) ? p.peak : 0) * 4 * k * (1 - k); return q; };
-    if (!gb) path(ARRIVE + T, u => fly(u - ARRIVE), 'ball');
+    if (!gb && !fl) path(ARRIVE + T, u => fly(u - ARRIVE), 'ball');
     if (!dead) {
       /* after it comes down: into the glove (a fielded grounder), or the hit rolls to where the engine has him pick it up */
       const stand = PL.stand || PL.target, pick = PL.hit && PL.target ? xz(PL.target, GB_GROUND_Y) : null;
       /* the roll of a base hit is render/ball_path.js ballAt (hops, friction), the same function the ball mesh reads; not a straight line to the pickup */
-      if (pick && catchT > T) { const B = ballPlan({ p0: spot, land, rollEnd: pick, stand, T, catchT, type: p.type, hit: true, hr: false, pre: gb ? null : fly, restY: GB_GROUND_Y }); path(ARRIVE + catchT, u => ballAt(B, u - ARRIVE) || pick, 'ball'); }
+      if (fl) { if (catchT > F.T && (pick || gb)) path(ARRIVE + catchT, u => ballAt(F, Math.min(u - ARRIVE, catchT - 1e-9)) || cur, 'ball'); }
+      else if (pick && catchT > T) { const B = ballPlan({ p0: spot, land, rollEnd: pick, stand, T, catchT, type: p.type, hit: true, hr: false, pre: gb ? null : fly, restY: GB_GROUND_Y }); path(ARRIVE + catchT, u => ballAt(B, u - ARRIVE) || pick, 'ball'); }
       else if (pick) line(ARRIVE + catchT, pick, 'ball');
       else if (gb && stand && catchT > T) path(ARRIVE + catchT, u => gbGlove(land, stand, T, catchT, u - ARRIVE), 'ball');
       throws(ARRIVE);   /* then the engine's throws */

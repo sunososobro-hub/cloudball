@@ -15,17 +15,22 @@
 import { gbPlan, gbPath, gbGlove } from './gb_path.js';
 import { rollPlan, rollAt } from './roll.js';
 import { grdPlan, grdAt } from './grd_path.js';
+import { launchPath } from './launch_path.js';
 
 export const BP_G = 9.81, BP_VIN_MAX = 30;   /* m/s^2; cap on the fly's impact speed fed to the first hop (roll.js ROLL_VIN_MAX) */
 
 /* spec: { p0, land, rollEnd: [x, y, z]; stand: [x, z]; T (hang), catchT; type ('GB' ...), hit, hr, grd (ground-rule double), dirt,
  *   flat (bunt: no hop in the roll), restY (height of a ball lying at the land point),
- *   pre(t): position before T when it is not a plain grounder (fly arc, bunt roll); drop(t): dropped-fly position or null } */
+ *   pre(t): position before T when it is not a plain grounder (fly arc, bunt roll); drop(t): dropped-fly position or null;
+ *   play: the engine's e.play (#1625 part 11): a ball with a launch flies the engine's own flight up to T instead of `pre` / the grounder hops,
+ *     and T becomes the pickup time of a grounder hit (launch.t); left out, or no launch = the path above, unchanged } */
 export function ballPlan(s) {
+  const L = s.play ? launchPath(s) : null;
+  if (L) s = { ...s, T: L.T, land: s.hit && s.type === 'GB' ? [L.end[0], s.land[1], L.end[2]] : s.land, pre: L.at, launch: L };
   const gb = !s.pre && s.type === 'GB' ? gbPlan(s.p0, s.land, s.T, !!s.dirt) : null;
   let roll = null;
   if (s.hit && !s.hr) {
-    roll = rollPlan(s.land, s.rollEnd, s.catchT - s.T, !!s.dirt, s.type === 'GB' ? 0 : Math.min(BP_VIN_MAX, BP_G * s.T / 2));
+    roll = rollPlan(s.land, s.rollEnd, s.catchT - s.T, !!s.dirt, s.type === 'GB' ? 0 : Math.min(BP_VIN_MAX, L ? L.vin : BP_G * s.T / 2));
     if (s.flat) { roll.hop = roll.th = 0; roll.hops = [] }
   }
   const grd = s.grd && !s.hr ? grdPlan(s.land) : null;
@@ -61,7 +66,7 @@ export function holdPut(B, pri, t0, t1, at, t) {
 }
 export function ballAt(B, t) {
   if (!(t > 0)) return null;
-  if (t < B.T) return B.pre ? B.pre(t) : gbPath(B.p0, B.land, B.T, t, false, B.gb);
+  if (t < B.T || (B.launch && t === B.T)) return B.pre ? B.pre(t) : gbPath(B.p0, B.land, B.T, t, false, B.gb);
   if (B.hr) return null;
   const th = t >= B.catchT ? legAt(B.legs, t) : null;
   if (th) return th;
@@ -69,9 +74,13 @@ export function ballAt(B, t) {
   if (hd) return hd;
   if (B.drop) { const q = B.drop(t); if (q) return q }
   if (B.grd) return grdAt(B.grd, t - B.T);
-  if (B.hit) return t < B.T + B.roll.dur ? rollAt(B.roll, B.land, B.rollEnd, t - B.T) : [B.rollEnd[0], B.rollEnd[1], B.rollEnd[2]];
+  if (B.hit) {
+    const q = t < B.T + B.roll.dur ? rollAt(B.roll, B.land, B.rollEnd, t - B.T) : [B.rollEnd[0], B.rollEnd[1], B.rollEnd[2]];
+    if (B.launch && B.launch.low) q[1] += Math.max(0, B.launch.end[1] - B.land[1] - BP_G * (t - B.T) * (t - B.T) / 2);   /* a liner off his glove (an error) falls to the grass */
+    return q;
+  }
   if (t > B.catchT) return null;
-  if (B.gb) return gbGlove(B.land, B.stand, B.T, B.catchT, t);
+  if (B.gb || (B.launch && B.type === 'GB')) return gbGlove(B.land, B.stand, B.T, B.catchT, t);
   return [B.land[0], B.restY == null ? B.land[1] : B.restY, B.land[2]];
 }
 
