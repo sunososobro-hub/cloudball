@@ -67,9 +67,9 @@ function capGeo(){const {ARM_X:X,ARM_Y:Y}=SEATS;const g=box(.045,.03,.3,.4);/* m
   const m=mergeGeometries([g.toNonIndexed(),e.toNonIndexed()]);m.translate(X,Y,-.06);return m}
 
 /* instanced copy of the old seats: same count, same matrices, same per-seat colours (the shells are re-filled by fold() below) */
-function instanced(geo,m,old,colors){const n=old.count,I=new THREE.InstancedMesh(geo,m,n);I.instanceMatrix.array.set(old.instanceMatrix.array.subarray(0,n*16));
+function instanced(geo,m,old,colors){const n=old.instanceMatrix.count,I=new THREE.InstancedMesh(geo,m,n);I.instanceMatrix.array.set(old.instanceMatrix.array.subarray(0,n*16));
   I.instanceMatrix.needsUpdate=true;if(colors&&old.instanceColor){I.instanceColor=old.instanceColor.clone();I.instanceColor.needsUpdate=true}
-  old.updateWorldMatrix(true,false);I.matrixAutoUpdate=false;I.matrix.copy(old.matrixWorld);I.castShadow=old.castShadow;I.receiveShadow=true;I.frustumCulled=false;return I}
+  old.updateWorldMatrix(true,false);I.matrixAutoUpdate=false;I.matrix.copy(old.matrixWorld);I.castShadow=old.castShadow;I.receiveShadow=true;I.frustumCulled=false;I.count=old.count;return I}
 
 /* front rail + row nosings + end walls of one stand, in the old rail box's local frame (row boxes found beside it in the stand group) */
 function standParts(rail,M){const {PANEL_H,TUBE_R,POST_R,POST_M,HAND_R,KICK_H,NOSE_H,NOSE_D,END_T,END_UP}=SEATS,P=rail.geometry.parameters,L=P.width,H=P.height,y0=-H/2,
@@ -109,25 +109,26 @@ export function foldSplit(seatM,n,headM,hn){/* -> occupied flags per seat, or nu
   const S=new Map();for(let i=0;i<n;i++)S.set(key(seatM[i*16+12],seatM[i*16+14]),i);
   const occ=new Uint8Array(n);let hit=0;for(let j=0;j<hn;j++){const i=S.get(key(headM[j*16+12],headM[j*16+14]));if(i!==undefined&&!occ[i]){occ[i]=1;hit++}}
   return hn>0&&hit>=hn*SEATS.MATCH_MIN?occ:null}
-function folder(old,dn,up,scene){const n=old.count,src=old.instanceMatrix.array,cs=old.instanceColor&&old.instanceColor.array;let heads=null,last=-1,tried=-Infinity;
+/* rest: the other per-seat meshes. follow(): a park without outfield stands draws a prefix of the old seats (#479, game.js applyOutfield), so do these */
+function folder(old,dn,up,scene,rest){let n=old.count;const src=old.instanceMatrix.array,cs=old.instanceColor&&old.instanceColor.array;let heads=null,last=-1,tried=-Infinity;
   const fill=occ=>{let a=0,b=0;for(let i=0;i<n;i++){const T=!occ||occ[i]?dn:up,k=T===dn?a++:b++;
       T.instanceMatrix.array.set(src.subarray(i*16,i*16+16),k*16);if(cs&&T.instanceColor)T.instanceColor.array.set(cs.subarray(i*3,i*3+3),k*3)}
     dn.count=a;up.count=b;for(const T of [dn,up]){T.instanceMatrix.needsUpdate=true;if(T.instanceColor)T.instanceColor.needsUpdate=true}};
   dn.onBeforeRender=()=>{const now=performance.now();if(!heads&&now-tried<SEATS.RECHECK_MS)return;
     if(!heads){tried=now;const h=findHeads(scene);if(!h)return;const occ=foldSplit(src,n,h.instanceMatrix.array,h.count);if(!occ)return;heads=h;last=h.count;fill(occ);return}
     if(heads.count!==last){last=heads.count;fill(foldSplit(src,n,heads.instanceMatrix.array,heads.count))}};
-  fill(null)}
+  fill(null);return()=>{if(old.count===n)return;n=old.count;for(const I of rest)I.count=n;fill(heads?foldSplit(src,n,heads.instanceMatrix.array,heads.count):null)}}
 
-export function buildSeats({old=[],colors={},scene=null}={}){const g=new THREE.Group();g.name='seats';
+export function buildSeats({old=[],colors={},scene=null}={}){const g=new THREE.Group(),rails=[];let follow=null;g.name='seats';
   const M={shell:mat('gloss',{color:SEATS.SHELL_C,rough:SEATS.SHELL_ROUGH}),frame:mat('paintedSteel',{color:SEATS.FRAME_C}),cap:mat('rubber',{color:SEATS.CAP_C}),
     steel:mat('paintedSteel'),galv:mat('galvSteel'),conc:mat('concrete',{color:0x5a5f6a}),nose:mat('paintedSteel',{color:0x6a6e74,rough:.9,metal:0}),tag:mat('paintedSteel',{color:0xd8d4c8,rough:.6,metal:.2}),
     pad:mat('vinylPad',colors.pad!==undefined?{color:colors.pad}:{})};
   for(const o of old){
     if(o.name==='old:seats:chair'&&o.isInstancedMesh){const dn=instanced(shellGeo(false),M.shell,o,true),up=instanced(shellGeo(true),M.shell,o,true);up.count=0;
-      g.add(dn,up,instanced(frameGeo(),M.frame,o,false),instanced(capGeo(),M.cap,o,false),instanced(tagGeo(),M.tag,o,false));folder(o,dn,up,scene)}
-    else if(o.name==='old:seats:rail'&&o.isMesh)g.add(standParts(o,M))}
+      const rest=[instanced(frameGeo(),M.frame,o,false),instanced(capGeo(),M.cap,o,false),instanced(tagGeo(),M.tag,o,false)];g.add(dn,up,...rest);follow=folder(o,dn,up,scene,rest)}
+    else if(o.name==='old:seats:rail'&&o.isMesh){const s=standParts(o,M);g.add(s);rails.push([s,o.parent])}}
   if(!g.children.length)throw new Error('seats: no old seats or rails found');
-  g.userData.recolor=p=>{if(!p||p.pad===undefined)return;const m=mat('vinylPad',{color:p.pad});g.traverse(o=>{if(o.userData.pad)o.material=m})};
+  g.userData.recolor=p=>{for(const [s,st] of rails)s.visible=!st||st.visible;if(follow)follow();/* #479: hidden stands */if(!p||p.pad===undefined)return;const m=mat('vinylPad',{color:p.pad});g.traverse(o=>{if(o.userData.pad)o.material=m})};
   return g}
 
 export const PROPS=[{name:'seats',build:c=>buildSeats({old:oldSeats(c.scene),colors:c.park(),scene:c.scene}),old:c=>oldSeats(c.scene)}];

@@ -22,6 +22,7 @@ export const BP_G = 9.81, BP_VIN_MAX = 30;   /* m/s^2; cap on the fly's impact s
 /* spec: { p0, land, rollEnd: [x, y, z]; stand: [x, z]; T (hang), catchT; type ('GB' ...), hit, hr, grd (ground-rule double), dirt,
  *   flat (bunt: no hop in the roll), restY (height of a ball lying at the land point),
  *   pre(t): position before T when it is not a plain grounder (fly arc, bunt roll); drop(t): dropped-fly position or null;
+ *   bank (#479): a home run comes down on the grass bank of a park without outfield stands;
  *   play: the engine's e.play (#1625 part 11): a ball with a launch flies the engine's own flight up to T instead of `pre` / the grounder hops,
  *     and T becomes the pickup time of a grounder hit (launch.t); left out, or no launch = the path above, unchanged } */
 export function ballPlan(s) {
