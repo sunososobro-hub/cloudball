@@ -5,7 +5,7 @@
  * camera a few times a second (view held, pose from eased excitement only: crowd_imp.js part 14); the shader sways each card. One draw call. look_b1.js: &imp=0 = the capsule crowd. */
 import * as THREE from 'three/webgpu';
 import { texture, attribute, cameraPosition, vec2, vec3, float, normalize, mix, max, sin, time } from 'three/tsl';
-import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, IMP_FOOT, IMP_SWAY, cardSpan, atlasSize, atlasSlot, CARD_CUT, figureParts, fanVariant, fanCell, bodyPose, easeExcite, swayPeriod } from './crowd_imp.js';
+import { IMP_VIEWS, IMP_FIGS, IMP_POSES, IMP_CELL, IMP_CELL_PHONE, IMP_CARD, IMP_FOOT, IMP_SWAY, cardSpan, atlasSize, atlasSlot, CARD_CUT, figureParts, fanVariant, fanCell, bodyPose, easeExcite, swayPeriod, hideCards } from './crowd_imp.js';
 import { makePlayer, pairParts } from '../players.js';
 import { SHIRTS } from './crowd_seats.js';
 
@@ -93,8 +93,8 @@ export function cardCrowd(A, phone, opts = {}) {
     [[-.5, 0], [.5, 0], [.5, 1], [-.5, 1]].forEach(([u, w], k) => { ctr.set([x, y, z], i * 12 + k * 3); crn.set([u * cw * sc, (w * ch - IMP_FOOT) * sc], i * 8 + k * 2); tint.set([c.r, c.g, c.b], i * 12 + k * 3); sway.set([Math.PI * 2 / swayPeriod(V[i]), V[i].phase], i * 8 + k * 2); });
     idx.set([0, 1, 2, 0, 2, 3].map(k => i * 4 + k), i * 6);
   }
-  const geo = new THREE.BufferGeometry(), cellAttr = new THREE.BufferAttribute(cell, 2);
-  geo.setAttribute('position', new THREE.BufferAttribute(ctr, 3)); geo.setAttribute('crn', new THREE.BufferAttribute(crn, 2));
+  const geo = new THREE.BufferGeometry(), cellAttr = new THREE.BufferAttribute(cell, 2), crnAttr = new THREE.BufferAttribute(Float32Array.from(crn), 2);
+  geo.setAttribute('position', new THREE.BufferAttribute(ctr, 3)); geo.setAttribute('crn', crnAttr);
   geo.setAttribute('tint', new THREE.BufferAttribute(tint, 3)); geo.setAttribute('cell', cellAttr); geo.setAttribute('sway', new THREE.BufferAttribute(sway, 2)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
   const uk = new Float32Array(n * 8); for (let i = 0; i < n; i++) uk.set([0, 0, 1, 0, 1, 1, 0, 1], i * 8); geo.setAttribute('uvk', new THREE.BufferAttribute(uk, 2));   /* corner in the cell */
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
@@ -118,6 +118,8 @@ export function cardCrowd(A, phone, opts = {}) {
     },
     /* draw only the first k fans (play.html quality tiers draw a prefix of its shuffled fan list) */
     setCount(k) { count = Math.max(0, Math.min(n, k)); geo.setDrawRange(0, count * 6); last = -1e9; },
+    /* setHidden (#479): hidden[i] truthy = fan i is not drawn (a closed stand), null = all; same order as A */
+    setHidden(h) { crnAttr.array.set(hideCards(crn, h)); crnAttr.needsUpdate = true; },
     /* face (#1620): optional (x, z, yaw) -> the yaw the fan shows now (render/attention.js gazeYaw: turned toward the play inside the seat limit); none = the seat's own yaw */
     /* setSide: the team slot per fan, same order as A (the seats' teams change when the park recolours) */
     setSide(s) { side = Uint8Array.from(s); },

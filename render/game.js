@@ -282,7 +282,7 @@ function stand(px,pz,rotY,len,rows,side,roof,base=0){
   /* #1822: the stepped rows are ONE merged mesh per stand (was one mesh, so one draw call, per row: 134 of the ~300 calls in a frame) */
   const rowGeos=[];
   for(let r=0;r<rows;r++){const h=base+FRONT_H+r*ROW_RISE,d=r*ROW_D+ROW_D/2;rowGeos.push(new THREE.BoxGeometry(len,h,ROW_D).translate(0,h/2,d));
-    for(let x=-len/2+.4;x<len/2-.3;x+=SEAT_W)fans.push({g,x,y:h,z:d,side,empty:Math.random()<CROWD_EMPTY})}
+    for(let x=-len/2+.4;x<len/2-.3;x+=SEAT_W)fans.push({g,x,y:h,z:d,side,of:base>0/* outfield seat (#479) */,empty:Math.random()<CROWD_EMPTY})}
   {const mg=new THREE.BufferGeometry(),pos=[],nor=[],uv=[],idx=[];let off=0;
     for(const bg of rowGeos){const P=bg.attributes.position,N=bg.attributes.normal,U=bg.attributes.uv;
       for(let i=0;i<P.count;i++){pos.push(P.getX(i),P.getY(i),P.getZ(i));nor.push(N.getX(i),N.getY(i),N.getZ(i));uv.push(U.getX(i),U.getY(i))}
@@ -411,9 +411,9 @@ const CROWD_DENSITY=[1,.6,.45,.35];let crowdN=people.length;
 /* #1421 D part 8: the look B1 impostor cards (render/park_looks/crowd_cards.js) replace the capsule bodies + sphere heads: the same people list
    (crowd_imp.js gameFans) baked once at load, one camera-facing card per fan, one draw call; the cards stand, sit and wave from `excite`
    instead of the per-fan matrix loop. Unlit cards follow the sky (crowd_imp.js cardGain in applySky). Seats stay. `?off=imp` (dev) = capsules. */
-let impCrowd=null,reactM=null,impFans=null;const impGain=TSL.uniform(1);
+let impCrowd=null,reactM=null,impFans=null,ofShut=false;/* #479: this park has no outfield stands (applyOutfield) */const impGain=TSL.uniform(1);
 const impReady=OFF.has('imp')?Promise.resolve():Promise.all(['park_looks/crowd_cards.js','park_looks/crowd_imp.js','crowd_look.js','crowd_react.js'].map(f=>import(new URL(f,document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href))).then(([C,I,L,RM])=>{seatShirts(L);reactM=RM;
-  const fp=OFF.has('crowdfar')?people:I.crowdOrder(Float32Array.from(people.flatMap(f=>[f.wx,f.wz]))).map(i=>people[i]),{A,hex,side}=I.gameFans(fp),c=C.cardCrowd(/* #1465 B item 4: the tier / guard prefix thins the far stands first (crowd_imp.js crowdOrder); ?off=crowdfar = uniform */A,IS_MOBILE_TURF,{hex,side,gain:impGain});impFans=fp;c.setAtlas(WARMHOLD.bare(renderer,()=>C.bakeAtlas(renderer,IS_MOBILE_TURF,OFF.has('impbody'))));/* side render into an RT: no scene-pass MRT on it (a warm-up hold left it on: empty WGSL OutputType, a+b / dark+sole / MeshStandardMaterial pipelines failed) *//* #1421 part 9: ?off=impbody = box figures */c.setCount(crowdN);
+  const fp=OFF.has('crowdfar')?people:I.crowdOrder(Float32Array.from(people.flatMap(f=>[f.wx,f.wz]))).map(i=>people[i]),{A,hex,side}=I.gameFans(fp),c=C.cardCrowd(/* #1465 B item 4: the tier / guard prefix thins the far stands first (crowd_imp.js crowdOrder); ?off=crowdfar = uniform */A,IS_MOBILE_TURF,{hex,side,gain:impGain});impFans=fp;c.setAtlas(WARMHOLD.bare(renderer,()=>C.bakeAtlas(renderer,IS_MOBILE_TURF,OFF.has('impbody'))));/* side render into an RT: no scene-pass MRT on it (a warm-up hold left it on: empty WGSL OutputType, a+b / dark+sole / MeshStandardMaterial pipelines failed) *//* #1421 part 9: ?off=impbody = box figures */c.setCount(crowdN);if(ofShut)c.setHidden(fp.map(f=>f.of));
   c.mesh.name='old:crowd:cards';scene.add(c.mesh);crowd.visible=crowdUp.visible=heads.visible=accMesh.visible=false;impCrowd={c,gain:I.cardGain,shadow:I.crowdCastsShadow};c.mesh.castShadow=I.crowdCastsShadow(gfxTier,renderer.shadowMap.enabled);if(skyCur)impGain.value=I.cardGain(skyCur)}).catch(err=>console.warn('crowd cards off, capsules',err));
 function setCrowdDensity(k){crowdN=Math.round(people.length*k);crowd.count=heads.count=accMesh.count=crowdN;let c=0;while(c<cheerers.length&&cheerers[c].pi<crowdN)c++;crowdUp.count=c;if(impCrowd)impCrowd.c.setCount(crowdN)}
 function updateCrowd(now,ex,batTeam,live,e,u){
@@ -421,7 +421,8 @@ function updateCrowd(now,ex,batTeam,live,e,u){
     const pt=attnM&&e&&!OFF.has('attn')?attnM.attentionAt(e,u-attnM.ATTN_ROLE.fan.delay).p:null;impCrowd.c.update(camera.position.x,camera.position.z,now/1000,reactM?exciteSide:ex,pt?(x,z,y)=>attnM.gazeYaw('fan',x,z,y,pt):null);return}
   /* #1620 part 7: the capsule crowd (`?off=imp`) watches the same point: body turns the torso share, head the whole turn, inside the seat limit; ?off=attn = the row front */
   const beat=(now/1000)*BPM/60*2,ts=now/1000,pt=attnM&&e&&!OFF.has('attn')?attnM.attentionAt(e,u-attnM.ATTN_ROLE.fan.delay).p:null;
-  for(let i=0;i<crowdN;i++){const f=people[i],gz=pt?attnM.gazeWant('fan',f.wx,f.wz,f.ry,pt):null,gt=gz?gz.torso:0,gh=gz?gz.head+gz.torso:0;let up=Math.max(0,Math.sin(now*.008+f.ph))*ex*.5;
+  for(let i=0;i<crowdN;i++){const f=people[i];if(ofShut&&f.of){for(const m of[crowd,heads,accMesh])m.setMatrixAt(i,HIDE);if(f.ui!==undefined)crowdUp.setMatrixAt(f.ui,HIDE);continue}
+    const gz=pt?attnM.gazeWant('fan',f.wx,f.wz,f.ry,pt):null,gt=gz?gz.torso:0,gh=gz?gz.head+gz.torso:0;let up=Math.max(0,Math.sin(now*.008+f.ph))*ex*.5;
     if(live&&f.team===batTeam)up+=Math.max(0,Math.sin(beat*Math.PI))*.1*(i%2?1:.6);
     dummy.position.set(f.wx,f.wy+up,f.wz);dummy.rotation.set(f.rx,f.ry+gt,0,'YXZ');dummy.scale.setScalar(f.k);dummy.updateMatrix();
     const cheer=f.ui!==undefined&&up>CROWD_CHEER_ON;crowd.setMatrixAt(i,cheer?HIDE:dummy.matrix);if(f.ui!==undefined)crowdUp.setMatrixAt(f.ui,cheer?dummy.matrix:HIDE);
@@ -659,7 +660,7 @@ PARKS.pheasants.shape={backdrop:'hills',upper:'low',turf:'artificial'};/* 台北
 PARKS.owls.shape={backdrop:'city',upper:'block',links:'bridges',turf:'natural'};/* 新竹: dense town of row houses and mid-rise blocks, low hills far east; roofed four-level infield block,
    glazed bridges from the infield building to the outfield stands, a tight row of houses packed against the outfield stands */
 PARKS.macaques.shape={backdrop:'lake',upper:'tall',turf:'sunbaked'};/* 高雄: a lake beyond the outfield, trees on its shore, low hills across; the tallest stands */
-PARKS.muntjacs.shape={backdrop:'mountains',upper:'arcade',roof:false,turf:'redclay'};/* 台東: open sky, two mountain ridges; small park, arcade gallery on the home stand */
+PARKS.muntjacs.shape={backdrop:'mountains',upper:'arcade',roof:false,turf:'redclay',outfield:'bank'};/* 台東: open sky, two mountain ridges; small park, arcade gallery on the home stand; no outfield stands (#479): a grass bank and a walkway */
 const PARK_DEFAULT={pad:'#1d4d2a',trim:0xf2c230,sky:'night',shape:{backdrop:null,upper:null,links:null,turf:'natural'}};
 /* slice 4: turf looks (gains on the field map; 1 = as painted). artificial: 台北's synthetic carpet, cooler green, even; natural: as before;
    sunbaked: 高雄's natural grass in a hot afternoon, a touch yellow and patchier; redclay: 台東's 紅土 infield, much redder dirt. ?off=turf = natural. */
@@ -683,7 +684,7 @@ const BACKDROPS={
     water:{r:[146,395],a:[-68,68],c:0x355a66},trees:{n:260,r:[126,148],a:[[-80,80]],s:[4,8],c:[0x2f5a2a,0x3c6a30,0x27502a,0x4a7034]},
     trees2:{n:140,r:[395,412],a:[[-72,72]],s:[6,11],c:[0x2f5a2a,0x3c6a30,0x27502a]}},
   mountains:{ridges:[{r:330,a:[-180,180],h:[34,78],c:0x2c4a30,seed:7},{r:470,a:[-180,180],h:[100,170],c:0x3e5668,seed:8}],
-    trees:{n:90,r:[126,150],a:[[-85,85]],s:[4,7],c:[0x2f5a2a,0x3c6a30,0x4a7034]}}};
+    trees:{n:90,r:[133,157]/* #479: clear of the bank's walkway, the scoreboard and the batter's eye, now that no stand hides their feet */,a:[[-85,85]],s:[4,7],c:[0x2f5a2a,0x3c6a30,0x4a7034]}}};
 /* #1565 part 3: day-sky backdrop haze. The scene fog thins with height (HAZE_FLOOR), so a far ridge got only 10-30% haze by day and never met the sky.
    The four backdrop materials add one more exp2 mix toward the same haze colour from view distance alone (BD_HAZE_D, no height term); it is 0 at dusk
    and night (lamp > BD_DAY_LAMP), where the scene fog already hides the kit. Uniform only: no extra pass, no recompile on a park change. */
@@ -817,6 +818,21 @@ function lkBuild(id){if(id!=='bridges')return null;const E=lkEnds(),g=new THREE.
   g.add(bdBlocks(LK_HOUSES,15));
   g.traverse(o=>{o.castShadow=o.receiveShadow=false});g.updateMatrixWorld(true);scene.add(g);return g}
 function applyLinks(P){const want=OFF.has('links')?null:(P.shape||{}).links;if(want&&!(want in lkKits))lkKits[want]=lkBuild(want);for(const k in lkKits)if(lkKits[k])lkKits[k].visible=k===want}
+/* ---------- #479 (owner 2026-12-23): a park whose shape.outfield is 'bank' (台東) has no outfield stands and no fans in them. The nine stand groups are
+   hidden, the seat mesh draws its infield prefix (the infield stands are built first) and the fans of the outfield seats are hidden where they are in the
+   list, so the infield fans, their order and the density per tier are the same as in the other parks. render/outfield.js has the bank that stands there
+   instead (3 draw calls, built once on first use). ?off=outfield (dev) = the stands stay. ---------- */
+const OF_STANDS=scene.children.filter(o=>o.name==='stand'&&o.userData.stand.base>0),SEATS_IN=fans.filter(f=>!f.of).length,OF_SEAT_CAM={y:SEATS[2].y,z:SEATS[2].z};
+let OUTF=null,ofBank=null;
+function bankBuild(M){const D=M.bankParts(),B=M.BANK,g=new THREE.Group();g.name='outfield:bank';
+  const mesh=(d,m)=>{const q=new THREE.BufferGeometry();q.setAttribute('position',new THREE.Float32BufferAttribute(d.pos,3));q.setAttribute('uv',new THREE.Float32BufferAttribute(d.uv,2));q.setIndex(d.idx);q.computeVertexNormals();g.add(new THREE.Mesh(q,m))};
+  mesh(D.grass,new THREE.MeshStandardMaterial({map:tex('grass_c',1),color:new THREE.Color(...B.GRASS),roughness:1}));mesh(D.path,new THREE.MeshStandardMaterial({color:LC(B.PATH),roughness:.95}));
+  const o=new THREE.Object3D(),r=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshStandardMaterial({color:LC(B.RAIL_C),roughness:.6,metalness:.3}),D.rail.length);
+  D.rail.forEach((b,i)=>{o.position.set(...b.p);o.rotation.set(0,b.yaw,0);o.scale.set(...b.s);o.updateMatrix();r.setMatrixAt(i,o.matrix)});r.instanceMatrix.needsUpdate=true;r.computeBoundingSphere();g.add(r);scene.add(g);return g}
+function applyOutfield(P){ofShut=(P.shape||{}).outfield==='bank'&&!OFF.has('outfield');for(const s of OF_STANDS)s.visible=!ofShut;seats.count=ofShut?SEATS_IN:fans.length;
+  if(impCrowd)impCrowd.c.setHidden(ofShut?impFans.map(f=>f.of):null);if(ofShut&&OUTF&&!ofBank)ofBank=bankBuild(OUTF);if(ofBank)ofBank.visible=ofShut;
+  const B=ofShut&&OUTF&&OUTF.BANK;SEATS[2].y=B?B.Y[2]+B.EYE_Y:OF_SEAT_CAM.y;SEATS[2].z=B?-B.EYE_R:OF_SEAT_CAM.z}/* the outfield seat view stands on the walkway */
+import(new URL('outfield.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{OUTF=M;if(parkCur)applyOutfield(PARKS[parkCur.id]||PARK_DEFAULT)}).catch(err=>console.warn('outfield bank off',err));
 let skyCur=SKIES.night;
 /* #208 item 5: colour mood per park (render/grade.js, pure): light colours graded, exposure scaled. Loaded once; applySky reruns when it arrives (without it the sky's own values stand). */
 for(const k in SKIES)SKIES[k].mood=k;
@@ -871,7 +887,7 @@ function drawParkLogo(id){const g=parkLogoC.getContext('2d');g.clearRect(0,0,PAR
   if(im&&im.complete&&im.naturalWidth)g.drawImage(im,0,0,PARK_LOGO_PX,PARK_LOGO_PX);parkLogoTex.needsUpdate=true}
 function applyPark(){const T=TEAMS.find(t=>t.id===PARK_Q)||TEAMS[game&&game.teams?game.teams[1]:1]||{};if(parkCur&&parkCur.id===T.id)return;
   const P=PARKS[T.id]||PARK_DEFAULT,c=new THREE.Color(P.trim);parkCur={id:T.id,home:T.short||'',trimCss:'#'+c.getHexString()};
-  const S=SKIES[P.sky]||SKIES.night;applySky(S);applyBackdrop(P,S);applyUpper(P);applyLinks(P);applyTurf(P);drawAds(P.pad,T.id);adTex.needsUpdate=true;yellowPaint.color.copy(c);yellowPaint.emissive.copy(c);for(const m of deckRings||[])m.color.copy(c);drawParkLogo(T.id);sbKey=''}
+  const S=SKIES[P.sky]||SKIES.night;applySky(S);applyBackdrop(P,S);applyUpper(P);applyLinks(P);applyOutfield(P);applyTurf(P);drawAds(P.pad,T.id);adTex.needsUpdate=true;yellowPaint.color.copy(c);yellowPaint.emissive.copy(c);for(const m of deckRings||[])m.color.copy(c);drawParkLogo(T.id);sbKey=''}
 parkHook=applyPark;applyPark();
 import(new URL('ads.js',document.currentScript&&document.currentScript.src||location.href.replace(/[^/]*$/,'render/')).href).then(M=>{ADS=M;if(parkCur){drawAds((PARKS[parkCur.id]||PARK_DEFAULT).pad,parkCur.id);adTex.needsUpdate=true}}).catch(err=>console.warn('ad boards default',err));
 
@@ -2369,7 +2385,7 @@ function poseScene(e,u,dt,ei){
     /* the whole defensive play (who fields, who covers, every throw and its timing) is e.plan, computed by the engine */
     const p=e.play,PL=e.plan,f=fielders[p.fielder],T=p.hang,u2=u-ARRIVE,hr=p.res==='HR',hit=PL.hit;
     const nt=hr||!!(p.groundRule&&GRDP);/* #718 part 2: a home run or a ground-rule double is dead at the wall: the fielder pulls up short, no catch, pickup or throw is drawn */
-    const land=[p.lx,hr?6+(p.dist-114)*.15:bunt&&BCL?BUNT_GROUND_Y:(hit||p.type==='GB'?.15:1.5),p.lz];
+    const land=[p.lx,hr?(ofShut&&OUTF?.15+OUTF.bankY(Math.hypot(p.lx,p.lz),Math.atan2(p.lx,-p.lz)/D2R):6+(p.dist-114)*.15):bunt&&BCL?BUNT_GROUND_Y:(hit||p.type==='GB'?.15:1.5),p.lz];
     const rollEnd=RL&&hit&&!bunt&&!OFF.has('pickout')?RL.rollEndFor(land,PL.target,.15):[PL.target[0],bunt&&BCL?BUNT_GROUND_Y:.15,PL.target[1]];/* #1622 part 13: a hit rests ROLL_PICK_OUT m out front of the fielder, not on his axis; ?off=pickout = old */
     /* #43 item 5: a bunt goes down off the bat, hops low and rolls slowing to the engine's stop point at T (render/bunt_clip.js buntRoll) */
     const RP=hit&&!hr&&RL?RL.rollPlan(land,rollEnd,PL.catchT-T,!!(DUST&&DUST.onDirt(p.lx,p.lz)),p.type==='GB'?0:Math.min(30,9.81*T/2)):null;if(RP&&bunt){RP.hop=RP.th=0;RP.hops=[]}/* impact speed of the fly arc ~ g*T/2 */
@@ -2380,7 +2396,7 @@ function poseScene(e,u,dt,ei){
     const CV=PL.CV,tagPlay=PL.tagPlay,tagA=PL.actions.find(a=>a.a==='tag'&&a.f===CV.key),tg=tagA?{t:tagA.t,out:true}:tagPlay?{t:PL.arrive+TAG_LATE_SWEEP,out:false}:null,solo=PL.solo,dp=PL.dp,PV=PL.PV,PVspot=PL.PVspot,pv=dp?fielders[PV]:null,PIVOT_XFER=PL.pxfer,tp=!!PL.tp,B3=PL.bag3,touch3=PL.touch3;/* #775: 5-4-3, 3B steps on third (touch3), then throws from the bag */
     const catchT=PL.catchT,D=PL.D,cx=PL.stand[0],cz=PL.stand[1];
     const DR0=IFD&&PL.drop?IFD.dropPlan(e):null,armT=DR0?DR0.at:catchT;/* #739: a dropped infield fly: he gets there when it comes down (dropAt), picks it up at catchT */
-    const BB=BPTH&&hit0?BPTH.ballPlan({play:OFF.has('flight')?null:p,/* #1625 part 11: a ball with a launch flies the engine's flight (render/launch_path.js); ?off=flight = the old path */p0:hit0,land,rollEnd,stand:PL.stand,T,catchT,type:p.type,hit,hr,grd:!!p.groundRule,dirt:!!(DUST&&DUST.onDirt(p.lx,p.lz)),flat:bunt,restY:bunt&&BCL?land[1]:.15,pre:p.type==='GB'?(bunt&&BCL?t=>BCL.buntRoll(hit0,land,T,t):null):flyPath(e,hit0,land,T),drop:DR0?t=>IFD.dropAt(DR0,t):null}):null;/* #1621: the one path of the batted ball until someone holds it */BBcur=BB;
+    const BB=BPTH&&hit0?BPTH.ballPlan({play:OFF.has('flight')?null:p,bank:ofShut/* #479 */,/* #1625 part 11: a ball with a launch flies the engine's flight (render/launch_path.js); ?off=flight = the old path */p0:hit0,land,rollEnd,stand:PL.stand,T,catchT,type:p.type,hit,hr,grd:!!p.groundRule,dirt:!!(DUST&&DUST.onDirt(p.lx,p.lz)),flat:bunt,restY:bunt&&BCL?land[1]:.15,pre:p.type==='GB'?(bunt&&BCL?t=>BCL.buntRoll(hit0,land,T,t):null):flyPath(e,hit0,land,T),drop:DR0?t=>IFD.dropAt(DR0,t):null}):null;/* #1621: the one path of the batted ball until someone holds it */BBcur=BB;
     const CH=BB?BPTH.chasePlan(D,armT,FIELD_REACT,RUN_ACCEL):null,chFin=CH?BPTH.chaseFinal(BB,PL.stand,armT,hit?[land[0],land[2]]:[hit0[0],hit0[2]]):0;/* #1621: his run is there at armT whatever the distance; he squares up to where the ball comes from */
     const R3=rd3On(e),tgt=R3?[rd3M.HOME_SPOT[0],1.4,rd3M.HOME_SPOT[1]]:[CV.spot[0],PL.wild?.15:1.4,CV.spot[1]],tgtF=dp?[PVspot[0],1.4,PVspot[1]]:tgt,TD=PL.TD,TH={v:PL.v,xfer:tp?PL.t0-PL.touch3:PL.xfer},TD2=PL.TD2,V2=PL.V2,TT2=PL.TT2;
     const BAG=[BASES[1][0],BASES[1][1]],DB=Math.hypot(BAG[0]-cx,BAG[1]-cz),soloAt=PL.soloAt;

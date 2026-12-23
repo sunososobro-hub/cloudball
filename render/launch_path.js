@@ -8,12 +8,14 @@
  *   hit in the air            play.hang, on the grass; the roll to the engine's pickup spot follows
  *   fielded grounder          play.hang, bounces and roll included
  *   grounder hit              launch.t, when its fielder picks it up (play.hang is only the old d / speed there); off, see LP_GB_HIT
- *   home run                  play.hang; from where it comes down into the bleachers it stays with the fan who has it
+ *   home run                  play.hang; from where it comes down into the bleachers it stays with the fan who has it (`bank: true`, a park
+ *                             without outfield stands, #479: it comes down on the grass bank of outfield.js and stays there)
  * The engine's flight starts over the plate at FLIGHT_CONTACT_H and counts the ground at the ball's radius; the picture starts at the bat
  * (p0) and ends at the glove or on the drawn ground. Those two offsets are spread along the flight in a straight line (sideways over all
  * of it, height up to the first touch), which adds a constant velocity under 1 m/s to a fly and leaves the curve itself alone. */
 import { flightOf, flightAt } from '../engine/rules/flight.js';
 import { FENCE_R, BALL_R } from '../engine/constants.js';
+import { bankY } from './outfield.js';
 
 export const LP_GROUND_Y = .15;        /* the drawn ball centre on the ground (gb_path.js GB_GROUND_Y, roll.js ROLL_Y) */
 export const LP_TOL_M = .15;           /* the flight must be this near the event's spot at T, else it is not this event's flight (another engine version) */
@@ -47,7 +49,7 @@ export function flightFor(play) {
   return fl;
 }
 
-export function launchPath({ play, p0, land, rollEnd, hit, hr, gbHit = LP_GB_HIT }) {
+export function launchPath({ play, p0, land, rollEnd, hit, hr, bank = false, gbHit = LP_GB_HIT }) {
   const gb = !!play && play.type === 'GB', pick = gb && hit && !!play.launch && Number.isFinite(play.launch.t);
   const fl = play && p0 && !play.bunt && (gbHit || !pick) ? flightFor(play) : null;
   if (!fl) return null;
@@ -61,7 +63,12 @@ export function launchPath({ play, p0, land, rollEnd, hit, hr, gbHit = LP_GB_HIT
     return [q.x + d0[0] + (dT[0] - d0[0]) * k, q.y + d0[1] + (dT[1] - d0[1]) * ky, q.z + d0[2] + (dT[2] - d0[2]) * k];
   };
   let at = fly;
-  if (hr) {
+  if (hr && bank) {   /* first point on the bank; past its back foot the flight runs on to the ground */
+    const top = q => LP_GROUND_Y + bankY(Math.hypot(q[0], q[2]), Math.atan2(q[0], -q[2]) * 180 / Math.PI);
+    let tS = T;
+    for (let i = 0; i < fl.n; i++) { const q = fl.H[i] > FENCE_R ? fly(fl.T[i]) : null; if (q && q[1] <= top(q)) { tS = Math.min(T, fl.T[i]); break } }
+    at = t => { const q = fly(Math.min(t, tS)); return t < tS ? q : [q[0], Math.max(q[1], top(q)), q[2]] };
+  } else if (hr) {
     let tS = T;
     for (let i = 0; i < fl.n; i++) if (fl.H[i] > FENCE_R && fly(fl.T[i])[1] <= seatY(fl.H[i])) { tS = fl.T[i]; break }
     at = t => fly(Math.min(t, tS));

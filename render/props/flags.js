@@ -35,6 +35,7 @@
  * Frame: stand-local as in game.js stand(): +z = up the rows (away from home), x along the stand, y up. World: home plate at the origin. */
 import * as THREE from 'three/webgpu';
 import {mat,cyl,reliefMaps} from '../pbr.js';
+import {BANK} from '../outfield.js';
 import {TEAMS} from '../../league/teams.js';
 
 export const FL={WALL_TOP:12.9,/* back wall top of the outfield bleachers (base 2.4 + front 1 + 10 rows x .55 + back wall 4) */WALL_Z:9.5,/* its centre line */
@@ -178,7 +179,7 @@ export function buildFlags(ctx){const g=new THREE.Group();g.name='prop:flags';
   const lg=flagTex();drawLeague(lg);put(-FL.CF,FL.CF_H,FL.CF_W,FL.CF_FH,lg,1);
   homeTex=flagTex();put(FL.CF,FL.CF_H,FL.CF_W,FL.CF_FH,homeTex,2);
   FL.ROW.forEach((d,i)=>{const T=TEAMS[i%TEAMS.length],tx=flagTex();drawTeam(tx,T);put(d,FL.ROW_H,FL.ROW_W,FL.ROW_FH,tx,10+i)});
-  let homeId=null,Wd=WINDS.league;/* null, not undefined: a park with no known trim (id undefined) still gets the league flag drawn once */g.userData.recolor=p=>{const id=p&&TRIM_TEAM[p.trim],T=TEAMS.find(x=>x.id===id);if(id===homeId)return;homeId=id;Wd=WINDS[id]||WINDS.league;
+  let homeId=null,Wd=WINDS.league;/* null, not undefined: a park with no known trim (id undefined) still gets the league flag drawn once */g.userData.recolor=p=>{g.position.y=p&&p.shape&&p.shape.outfield==='bank'?BANK.Y[2]-FL.WALL_TOP:0;/* #479: no back wall there, the poles stand on the bank's walkway */const id=p&&TRIM_TEAM[p.trim],T=TEAMS.find(x=>x.id===id);if(id===homeId)return;homeId=id;Wd=WINDS[id]||WINDS.league;
     for(const C of cloths)C.cl.rotation.y=Wd.yaw;if(T)drawTeam(homeTex,T);else drawLeague(homeTex)};
   g.userData.recolor(ctx&&ctx.park&&ctx.park());
   /* each pole feels a gust front later the further downwind it stands (its world position along the wind) */

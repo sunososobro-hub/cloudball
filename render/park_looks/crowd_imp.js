@@ -158,6 +158,13 @@ export function gameFans(people) {
  * an alphaTest quad over the stand) thin out first and the near stands keep their fans. Weight 1 within FAN_NEAR m of the plate, falling
  * linearly to FAN_FAR_W at FAN_FAR m (outfield stands start at about 111 m, game.js OF_R). Order: exponential race, key = -ln(u) / w
  * ascending (a prefix is a weighted sample without replacement). Every fan is still drawn at density 1; only who goes first changes. */
+/* #479: the card corners (crn, 8 numbers per card) with the cards of `hidden` fans shrunk to a point; null = all shown. The list, its order and a tier's
+ * prefix stay, so nobody else changes. */
+export function hideCards(crn, hidden) {
+  const out = Float32Array.from(crn);
+  if (hidden) for (let i = 0; i < hidden.length; i++) if (hidden[i]) out.fill(0, i * 8, i * 8 + 8);
+  return out;
+}
 export const FAN_NEAR = 60, FAN_FAR = 115, FAN_FAR_W = .3;
 export function fanWeight(x, z) {
   const t = Math.min(1, Math.max(0, (Math.hypot(x, z) - FAN_NEAR) / (FAN_FAR - FAN_NEAR)));
