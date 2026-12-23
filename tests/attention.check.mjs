@@ -1,6 +1,6 @@
 /* #1620 part 1: the park's one attention point (render/attention.js), plain Node over the locked game (seed 704). The module is run:
  *   - inside every frame the point never moves faster than ATTN_VMAX (no jump) at 60 Hz, and never leaves the park (r <= ATTN_PARK_R, 0 <= y <= ATTN_Y_MAX)
- *   - a pitch frame starts on the pitcher, the point is at the plate at ARRIVE, on the engine's land point at the hang time of a batted ball,
+ *   - a pitch frame starts on the pitcher, the point is at the plate at ARRIVE, on the engine's land point at the hang time of a batted ball (a launched home run: in the seats),
  *     and back on the mound when the frame is long enough; dead frames (PRE, BRK, CHG, ...) stay on the mound
  *   - opt.ball (the renderer's drawn ball) is followed in flight, eased in and out without a jump
  *   - the consumer rule: head first then torso, inside the role limits; gazeStep never turns faster than the role's rate; an acting figure (w 0) goes back to rest
@@ -15,7 +15,8 @@ import { readFileSync } from 'node:fs';
 import { simGame, RELEASE, ARRIVE, FIELD_HOME, FIELDER_KEYS } from '../engine/index.js';
 import { attentionAt, attentionOf, attentionTrack, frameAt, gazeWant, gazeStep, gazeYaw, gazeWeight, gazeFigure, ATTN_NEAR, ATTN_MOVE, ATTN_CLIP_YAW, ATTN_TWIST, ATTN_RELEASE_K, ATTN_ROLE, ATTN_MOUND, ATTN_PARK_R, ATTN_Y_MAX, ATTN_VMAX, ATTN_TORSO_RATE_K } from '../render/attention.js';
 import { ballPlan, ballAt } from '../render/ball_path.js';
-import { BASES } from '../engine/index.js';
+import { rollEndFor } from '../render/roll.js';
+import { BASES, FENCE_R } from '../engine/index.js';
 import { ATTN_FOUL_TO, ATTN_FOUL_DUR, ATTN_WP, wpPlan } from '../render/attention.js';
 import { foulBuntBall, FB_T } from '../render/foul_bunt.js';
 import { GB_GROUND_Y } from '../render/gb_path.js';
@@ -61,8 +62,10 @@ for (const e of ev) {
   if (Math.abs(at[2] - .6) > 1e-6 || Math.abs(at[0] - e.zx) > 1e-6) b(`pitch t ${e.t}: not at the plate at ARRIVE (${at})`);
   if (attentionAt(e, (RELEASE + ARRIVE) / 2).kind !== 'pitch') b(`pitch t ${e.t}: kind at mid flight is not 'pitch'`);
   if (e.r === 'inplay' && e.play) {
-    const q = attentionAt(e, ARRIVE + e.play.hang).p, r = Math.hypot(e.play.lx, e.play.lz), k = r > ATTN_PARK_R ? ATTN_PARK_R / r : 1;
-    if (Math.hypot(q[0] - e.play.lx * k, q[2] - e.play.lz * k) > .05) b(`play t ${e.t} ${e.play.type}: not on the engine's land point at the hang time (${q} vs ${e.play.lx},${e.play.lz})`);
+    /* #1625 part 11: a home run with a launch stops in the seats on its way to the land point */
+    const hr = e.play.launch && e.play.res === 'HR', q = attentionAt(e, ARRIVE + e.play.hang).p, r = Math.hypot(e.play.lx, e.play.lz), k = r > ATTN_PARK_R ? ATTN_PARK_R / r : 1;
+    if (hr) { const h = Math.hypot(q[0], q[2]); if (h < FENCE_R || h > ATTN_PARK_R + 1e-6 || Math.abs(q[0] * e.play.lz - q[2] * e.play.lx) / r > .05) b(`play t ${e.t} HR: not behind the wall on the line to the engine's land point (${q} vs ${e.play.lx},${e.play.lz})`); }
+    else if (Math.hypot(q[0] - e.play.lx * k, q[2] - e.play.lz * k) > .05) b(`play t ${e.t} ${e.play.type}: not on the engine's land point at the hang time (${q} vs ${e.play.lx},${e.play.lz})`);
     if (attentionAt(e, ARRIVE + e.play.hang / 2).kind !== 'ball') b(`play t ${e.t}: kind in flight is not 'ball'`);
     for (const s of attentionTrack(e)) if (!(s.b > s.a)) b(`play t ${e.t}: empty segment ${s.kind}`);
   }
@@ -172,7 +175,8 @@ const facing = {}, face = (role, ok) => { const s = facing[role] || (facing[role
   for (const e of ev) { const p = e.play, PL = e.plan; if (!(e.r === 'inplay' && p && PL && PL.hit && PL.target && p.res !== 'HR' && !p.groundRule && p.hang > 0 && PL.catchT > p.hang)) continue;
     const T = p.hang, gb = p.type === 'GB', land = [p.lx, GB_GROUND_Y, p.lz], spot = [Number.isFinite(e.zx) ? e.zx : 0, .45 + (Number.isFinite(e.zy) ? e.zy : .5) * .75, .6], pick = [PL.target[0], GB_GROUND_Y, PL.target[1]];
     const fly = t => { const k = Math.max(0, Math.min(1, t / T)), q = [0, 1, 2].map(i => spot[i] + (land[i] - spot[i]) * k); q[1] += (Number.isFinite(p.peak) ? p.peak : 0) * 4 * k * (1 - k); return q; };
-    const B = ballPlan({ p0: spot, land, rollEnd: pick, stand: PL.stand || PL.target, T, catchT: PL.catchT, type: p.type, hit: true, hr: false, pre: gb ? null : fly, restY: GB_GROUND_Y });
+    const F = ballPlan({ play: p, p0: spot, land, rollEnd: rollEndFor(land, PL.target, GB_GROUND_Y), stand: PL.stand || PL.target, T, catchT: PL.catchT, type: p.type, hit: true, hr: false, restY: GB_GROUND_Y });   /* #1625 part 11: flies its launch */
+    const B = F.launch ? F : ballPlan({ p0: spot, land, rollEnd: pick, stand: PL.stand || PL.target, T, catchT: PL.catchT, type: p.type, hit: true, hr: false, pre: gb ? null : fly, restY: GB_GROUND_Y });
     for (let k = 1; k <= 9; k++) { const t = T + (PL.catchT - T) * k / 10, got = attentionAt(e, ARRIVE + t).p, want = ballAt(B, t); if (!want) continue;
       n++; const d = d3(got, want); worst = Math.max(worst, d); if (d > 1e-6) b(`frame t ${e.t}: roll point ${got.map(x => x.toFixed(2))} is not ballAt ${want.map(x => x.toFixed(2))}`);
       const f = (t - T) / (PL.catchT - T), line = [0, 1, 2].map(i => land[i] + (pick[i] - land[i]) * f); if (d3(got, line) > .05) off++; } }

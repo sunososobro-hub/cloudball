@@ -25,7 +25,7 @@ for (const seed of [704, ...Array.from({ length: 40 }, (_, i) => i + 1)]) {
     if (isOwner) firstHit = false;
     if (p.res === 'HR' || p.groundRule || PL.drop || PL.rd2 || PL.rd3 || p.obstruction) continue;
     const p0 = [e.zx, .45 + e.zy * .75, .3], land = [p.lx, hit || p.type === 'GB' ? .15 : 1.5, p.lz], rollEnd = [PL.target[0], .15, PL.target[1]];
-    const B = ballPlan({ p0, land, rollEnd, stand: PL.stand, T, catchT: PL.catchT, type: p.type, hit, hr: false, grd: false, dirt: onDirt(p.lx, p.lz), restY: .15,
+    const B = ballPlan({ play: p, p0, land, rollEnd, stand: PL.stand, T, catchT: PL.catchT, type: p.type, hit, hr: false, grd: false, dirt: onDirt(p.lx, p.lz), restY: .15,
       pre: p.type === 'GB' ? null : arcAt(p0, land, p.peak || 0, T) });
     const at = t => ballAt(B, t), busy = [p.fielder, PL.CV && PL.CV.key, PL.PV, PL.ldTp && PL.ldTp.key];
     S.balls++;
