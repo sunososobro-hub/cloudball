@@ -2,7 +2,8 @@
  * Same bands and constants as folds.js (FOLD), evaluated per pixel on positionGeometry (the bind-pose position, so the folds ride the skinned
  * body), then the normal is tilted by the screen-space slope of that height (Mikkelsen bump: dFdx/dFdy of height and view position, no UVs).
  * The bump sits on top of the material's own normal (fabric weave normalMap when present). It fades out once a pixel covers more than a few
- * millimetres, so the broadcast shot never shimmers. ?off=folds keeps today's materials. */
+ * millimetres, so the broadcast shot never shimmers. ?off=folds keeps today's materials.
+ * #1678 part 11: with the baked map loaded the kit uses applyKitBake (end of this file) instead; the bands are the fallback (?off=kitbake). */
 import * as THREE from 'three/webgpu';
 import { FOLD } from './folds.js';
 import { CLOTH_FOLD_ATTR, CLOTH_FOLD_GAIN, SIMFOLDS_OFF } from './cloth_folds.js';
@@ -71,4 +72,17 @@ export function applyKitAO(m) {
   const T = THREE.TSL, base = m.customProgramCacheKey.bind(m);
   if (!m.aoNode) { m.aoNode = T.sub(1, T.clamp(T.attribute(KIT_AO_ATTR, 'float'), 0, 1).mul(KIT_AO_STRENGTH)); AO_NODES.add(m.aoNode) }
   AO_DONE.add(m); m.customProgramCacheKey = () => base() + '|kitao'; m.needsUpdate = true; return true;
+}
+
+/* #1678 part 11: the baked uniform (assets/tools/kit_bake.py, one texture over the kit UVs): R, G = the fold normal in tangent space (+y up), B = occlusion
+ * (1 = open, ambient light only). It takes the place of applyFolds + applyKitAO on a material, never on top of them. The fabric weave (the material's own
+ * normalMap) is added at KIT_BAKE.weave tiles per UV unit; mip maps fade both with distance. Vertices off the kit sit at uv (0, 0), a flat, open texel. */
+export const KIT_BAKE = { gain: 1, weave: 14 };
+const xyOf = (T, c) => c.xy.mul(2).sub(1);
+export function applyKitBake(m, tex, kind = 'kit') {   /* kind: materials whose other nodes differ (pairMat's slot channel) need their own program key, see foldCacheKey */
+  if (OFF || !m || !tex || DONE.has(m)) return false;
+  const T = THREE.TSL, base = m.customProgramCacheKey.bind(m), uv = T.uv(), t = T.texture(tex, uv), f = xyOf(T, t).mul(KIT_BAKE.gain);
+  const z = T.sqrt(T.max(T.sub(1, f.dot(f)), .05)), xy = m.normalMap ? f.add(xyOf(T, T.texture(m.normalMap, uv.mul(KIT_BAKE.weave))).mul(m.normalScale.x)) : f;
+  DONE.add(m); m.normalNode = T.normalMap(T.vec3(xy, z).normalize().mul(.5).add(.5)); m.aoNode = t.z; AO_DONE.add(m); AO_NODES.add(m.aoNode);
+  m.customProgramCacheKey = () => base() + '|kitbake:' + kind; m.needsUpdate = true; return true;
 }
