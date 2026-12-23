@@ -1,7 +1,7 @@
 /* Every tunable number of the engine lives here, with a name.
  * Units: metres, seconds, metres/second unless stated. Probabilities are 0..1. */
 
-export const ENGINE_VERSION = '0.4.56';
+export const ENGINE_VERSION = '0.4.57';
 
 /* ---- game structure ---- */
 export const REGULATION_INNINGS = 9;
@@ -779,10 +779,22 @@ export const PU_HIT_LA_MIN = 25;   /* deg */
  * Statcast calls a batted ball under 10 deg a grounder and its grounders centre a few degrees below level (estimate); topspin
  * GB_LAUNCH_SPIN rpm (negative = the lift pushes down; a ball hit above its centre, estimate). A spot pulled toward its fielder (the
  * reach pull) is flown at that spot's own direction, `launch.spray` (bearingDeg); no speed fits = no launch, old timing. */
+/* #1625 part 10: a grounder HIT (single or double, not a bunt) is one launch with the same numbers: flightReach solves the exit speed that
+ * puts the ball at its pickup spot when its fielder picks it up (`launch.t`, seconds from contact: the later of the old d / GB_HIT_SPEED +
+ * HIT_ROLL_TIME and his run there), so the ball is fielded on its path and no result or time moves. No new constant. */
 export const GB_LAUNCH_LA = -4;        /* deg */
 export const GB_LAUNCH_SPIN = -800;    /* rpm */
 export const GB_EV_LO = 2;             /* m/s */
 export const GB_EV_HI = 55;            /* m/s */
+/* #1625 part 10: flightReach's solver (false position, Illinois step): the first bracket is the ball's average speed h / t and
+ * FLIGHT_REACH_BRACKET times it (grounders leave the bat 1.1 to 1.6 times faster than they average to the pickup; outside it the bracket
+ * widens to the caller's top speed), it stops within FLIGHT_REACH_EPS m of the spot, after at most FLIGHT_REACH_STEPS probes. */
+export const FLIGHT_REACH_BRACKET = 1.6;
+export const FLIGHT_REACH_EPS = 0.005;   /* m */
+export const FLIGHT_REACH_STEPS = 16;
+export const FLIGHT_REACH_TOL = 0.02;    /* m: a solved grounder is this close to its spot; a miss up to FLIGHT_THRU_TOL was a speed stuck at a jump (a hop turning into a roll, a
+                                            change of surface), and the event's rounded spray and time put the ball on the other side of it */
+export const FLIGHT_REACH_GRID = 0.001;  /* m/s: the exit speed an event carries (round3 in the stream) */
 export const GB_BEARING_STEPS = 24;   /* halvings of 180 deg: about 0.00001 deg */
 export const FLIGHT_THRU_LA = [-5, 40];
 export const FLIGHT_THRU_TOL = 0.1;   /* m */

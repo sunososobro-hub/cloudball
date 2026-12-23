@@ -19,6 +19,7 @@ import { simGame, BASE_PATH, BASES, leadAt, fielderStart, ARRIVE, FIELD_HOME, FI
 import { attentionAt, gazeYaw, gazeWant, ATTN_ROLE } from '../../render/attention.js';
 import { parseRecording } from '../../league/recording.js';
 import { gbPlan, gbPath, gbGlove, GB_GROUND_Y } from '../../render/gb_path.js';
+import { ballPlan, ballAt } from '../../render/ball_path.js';
 import { rollPlan, rollAt, rollEndFor, ROLL_Y, ROLL_G, ROLL_VIN_MAX } from '../../render/roll.js';
 import { grdPlan, grdAt } from '../../render/grd_path.js';
 import { dropPlan, dropAt } from '../../render/iffdrop.js';
@@ -35,6 +36,7 @@ import { LEG_LEN } from '../../render/rest.js';
 export const REALISM_MAX_RULES = 10;
 export const STUDIO_SEEDS = 40;          /* render/game.js STUDIO_SEEDS: the action studio's seed bank */
 export const FPS = 60;                   /* sampling rate of the drawn ball, frames per second */
+export const FLY_GLOVE_Y = 1.5;           /* game.js land y of a caught fly: the glove, m */
 export const HIT0 = [0, 1, .3];          /* game.js HIT0: bat contact point of a swing, m */
 export const BALL_R = .0365;             /* baseball radius, m (official 7.3-7.5 cm across) */
 export const BALL_SPEED_MAX = 55;        /* m/s; the hardest batted balls measured are ~54 m/s (120 mph) */
@@ -72,11 +74,17 @@ export const MEASURED = [
 const tally = new Map(MEASURED.map(r => [r.name, { pass: 0, fail: 0, worst: '' }]));
 const mark = (name, ok, where) => { const t = tally.get(name); if (ok) t.pass++; else { t.fail++; if (!t.worst) t.worst = where(); } };
 
-/* The ball a pure module draws for one in-play event: { t0, t1, at(t) } in seconds after contact, or null (home run, bunt, caught fly). */
+/* The ball a pure module draws for one in-play event: { t0, t1, at(t) } in seconds after contact, or null (bunt; a home run or caught fly without a launch).
+ * #1625 part 11: a ball with a launch is the renderer's own ballPlan / ballAt, the engine's flight from the bat to the catch, the pickup or the seats. */
 export function drawnBall(e) {
   const p = e.play, PL = e.plan;
-  if (!p || !PL || p.bunt || p.res === 'HR' || !Number.isFinite(p.hang)) return null;
-  const T = p.hang, gb = p.type === 'GB', hit = !!PL.hit, dirt = onDirt(p.lx, p.lz), land = [p.lx, GB_GROUND_Y, p.lz];
+  if (!p || !PL || p.bunt || !Number.isFinite(p.hang)) return null;
+  const T = p.hang, gb = p.type === 'GB', hit = !!PL.hit, hr = p.res === 'HR', dirt = onDirt(p.lx, p.lz), land = [p.lx, GB_GROUND_Y, p.lz];
+  if (p.launch && !p.groundRule && !PL.drop) {
+    const spot = hit || gb ? land : [p.lx, FLY_GLOVE_Y, p.lz], F = ballPlan({ play: p, p0: HIT0, land: spot, rollEnd: hit && !hr ? rollEndFor(land, PL.target, ROLL_Y) : land, stand: PL.stand, T, catchT: PL.catchT, type: p.type, hit, hr, dirt, restY: ROLL_Y });
+    if (F.launch) return { t0: 1e-6, t1: hr ? T : Math.max(PL.catchT, T), at: t => ballAt(F, t) };
+  }
+  if (hr) return null;
   if (p.groundRule) { const G = grdPlan(land); return { t0: T, t1: T + G.dur, at: t => grdAt(G, t - T) }; }
   const D = dropPlan(e);
   if (D) return { t0: D.at, t1: D.pick - 1e-6, at: t => dropAt(D, t) };
