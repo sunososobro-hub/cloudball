@@ -6,7 +6,7 @@ with Blender's Python module from the shipped pack (no MakeHuman clone, no third
   3. each pose's fold height (the sim's move along the normal, high-passed: the silhouette stays the pack's) is added up with the pose's
      weight on the rest pose, and Cycles bakes that surface onto the pack's mesh: tangent-space normal (R, G; +y up) and occlusion (B, 1 = open).
 The normal build is baked; the other builds share its vertices, so they share the map. render/players.js (loadKitBake) and render/folds_tsl.js (applyKitBake) read them.
-Usage: python3 assets/tools/kit_bake.py <assets folder> [proof folder]   (needs `pip install bpy`, pillow, scipy; ~6 min on 2 cores)
+Usage: python3 assets/tools/kit_bake.py <assets folder> [proof folder]   (needs `pip install bpy`, pillow, scipy; 2-6 min on 2 cores, byte for byte repeatable)
 Rerun it after any rebuild of players.b64.txt (after garment_pass.py). The uv file has skin_uv.py's format (YDUV)."""
 import sys, json, struct, base64, numpy as np
 sys.path.insert(0, __import__('os').path.dirname(__file__))
