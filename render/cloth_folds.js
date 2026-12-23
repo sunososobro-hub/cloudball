@@ -28,7 +28,7 @@ export function decodeClothFolds(b64, n) {
   return h;
 }
 
-/* The pack grows by UV seam copies at load (players.js joinSkinUV: vertex n0 + e copies seam[e]); a copy takes its source's height */
+/* The pack grows by UV seam copies at load (players.js joinUV: vertex n0 + e copies seam[e]); a copy takes its source's height */
 export function growClothFolds(h, seam, n0) {
   if (!h || !seam || !seam.length) return h;
   const g = new Float32Array(n0 + seam.length); g.set(h.subarray(0, n0));

@@ -27,7 +27,7 @@ if(h){
     const off=nz.filter(i=>!kit[i]);
     if(off.length)bad.push(`${off.length} sim folds sit off the kit (first vertex ${off[0]})`);
   }
-  /* Seam copies (players.js joinSkinUV) take their source vertex's height */
+  /* Seam copies (players.js joinUV) take their source vertex's height */
   const seam=new Uint32Array([nz[0],nz[1],5]),g=growClothFolds(h,seam,n);
   if(g.length!==n+3||g[n]!==h[nz[0]]||g[n+1]!==h[nz[1]]||g[n+2]!==h[5])bad.push('growClothFolds does not copy the seam source heights');
   if(growClothFolds(h,null,n)!==h)bad.push('growClothFolds without seams must return the heights unchanged');
