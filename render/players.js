@@ -354,12 +354,16 @@ function makeGlove(leather) {
   let web;
   if (GLOVE_WEB) web = new THREE.Mesh(GLOVE_WEB, stdMat(0x5a3a1c, .7));
   else { web = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), stdMat(0x5a3a1c, .7)); web.scale.set(.02, .05, .045); web.position.set(.025, -.14, .07) }
+  if (MLIB) { MLIB.dress(pad, 'gear/glove', 'leather'); MLIB.dress(web, 'gear/glove', 'web', true) }
   g.add(pad, web); return g;
 }
+/* #1857: the shared model library (render/modlib.js); null until loadPlayerAssets has asked it, or when the module is missing */
+let MLIB = null; const mlibP = import('./modlib.js').then(M => MLIB = M.modlib()).catch(err => { console.warn('model library off', err); return null });
+export const modelLib = () => MLIB;
 export function makeBat(color = 0xc9a06a) {
   /* Handle at the origin, growing along +y (same as the bat inside the old batPivot) */
   const pts = [[0, .012], [.004, .016], [.012, .013], [.2, .014], [.42, .022], [.62, .033], [.8, .034], [.85, .03], [.855, 0]].map(([y, r]) => new THREE.Vector2(r, y - .03));
-  const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 12), stdMat(color, .45)); m.castShadow = true; return m;
+  const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 12), stdMat(color, .45)); if (MLIB) MLIB.dress(m, 'gear/bat', 'bat', true); m.castShadow = true; return m;
 }
 
 /* ---------- Two-bone IK: make the root-to-tip distance = d, direction unchanged ---------- */
@@ -785,15 +789,20 @@ let PACK = null, CLOTH_H = null, CLOTH_M = null, KAO_H = null, KAO_M = null, KIT
 /* #1678 part 11: the baked uniform (assets/tools/kit_bake.py): kit UVs + one texture (R, G = tangent-space fold normal, B = occlusion). With it the
  * per-vertex fold heights and occlusion are neither fetched nor drawn; ?off=kitbake or a missing / stale file = the old folds. */
 const KITBAKE_OFF = (() => { try { return (new URLSearchParams(location.search).get('off') || '').split(',').includes('kitbake') } catch (e) { return false } })();
-function loadKitBake(base) {
+function loadKitBake(at) {
   if (KITBAKE_OFF) return Promise.resolve(null);
-  return Promise.all([fetch(base + 'kit_uv.b64.txt').then(r => r.ok ? r.text() : ''), new THREE.TextureLoader().loadAsync(base + 'tex/kit_folds.webp')])
+  return Promise.all([fetch(at('kit_uv.b64.txt')).then(r => r.ok ? r.text() : ''), new THREE.TextureLoader().loadAsync(at('tex/kit_folds.webp'))])
     .then(([uv, tex]) => { if (!uv) return null; tex.anisotropy = 4; return { uv, tex } }).catch(e => { console.warn('baked uniform off', e); return null });
 }
 export async function loadPlayerAssets(base = './assets/') {
-  LOGO_BASE = base; const kitP = loadKitBake(base);
+  LOGO_BASE = base; const lib = await mlibP, [B] = lib ? await Promise.all([lib.bodies(), lib.loadShapes(n => !n.startsWith('props/'))]) : [null];
+  if (B) try { return await loadBodies(base, f => B['assets/' + f] || base + f) } catch (e) { console.warn('model library: bodies unusable, built-in ones', e) }
+  return loadBodies(base, f => base + f);
+}
+async function loadBodies(base, at) {
+  const kitP = loadKitBake(at);
   /* Hosting only accepts common extensions, so the binary is stored as base64 text (.b64.txt, about 800 KB) */
-  const b64 = await (await fetch(base + 'players.b64.txt')).text(), bin = atob(b64.trim()), u8 = new Uint8Array(bin.length);
+  const b64 = await (await fetch(at('players.b64.txt'))).text(), bin = atob(b64.trim()), u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   const buf = u8.buffer;
   if (new TextDecoder().decode(new Uint8Array(buf, 0, 4)) !== 'YDPL') throw new Error('players.bin: bad format');
@@ -812,12 +821,12 @@ export async function loadPlayerAssets(base = './assets/') {
   else {
     /* #1421 part 25: the cloth sim's fold heights (optional file; missing or stale = zeros, the analytic folds stay) */
     CLOTH_M = await import('./cloth_folds.js').catch(() => null);
-    CLOTH_H = CLOTH_M && CLOTH_M.decodeClothFolds(await fetch(base + 'cloth_folds.b64.txt').then(r => r.ok ? r.text() : '').catch(() => ''), n);
+    CLOTH_H = CLOTH_M && CLOTH_M.decodeClothFolds(await fetch(at('cloth_folds.b64.txt')).then(r => r.ok ? r.text() : '').catch(() => ''), n);
     /* #1678 part 1: the uniform's baked occlusion (optional file; missing or stale = zeros = today's light) */
     KAO_M = await import('./kit_ao.js').catch(() => null);
-    KAO_H = KAO_M && !KAO_M.KITAO_OFF ? KAO_M.decodeKitAO(await fetch(base + 'kit_ao.b64.txt').then(r => r.ok ? r.text() : '').catch(() => ''), n) : null;
+    KAO_H = KAO_M && !KAO_M.KITAO_OFF ? KAO_M.decodeKitAO(await fetch(at('kit_ao.b64.txt')).then(r => r.ok ? r.text() : '').catch(() => ''), n) : null;
   }
-  RAW = { H, P0, SI, SW, WQ: Wq, D: Dk, IX, base, uv: UVJ && UVJ.uv, seam: UVJ && UVJ.seam };
+  RAW = { H, P0, SI, SW, WQ: Wq, D: Dk, IX, base, at, uv: UVJ && UVJ.uv, seam: UVJ && UVJ.seam };
   makePack(H, P0, Dk, SI, SW, Wq, IX, UVJ);
   if (!skinWatch) skinWatch = setInterval(skinTick, SKIN_POLL_MS);
   return ASSETS;
@@ -841,11 +850,12 @@ function makePack(H, P0, Dk, SI, SW, Wq, IX, UVJ, full = false) {
 }
 /* #207 max switch: once on, fetch the UVs and the three maps (once), rebuild every live body with UVs, give each its map; off = plain skin */
 let RAW = null, skinWatch = 0, skinUp = null, skinWas = false;
+const skinImg = (tl, base, f) => { const u = MLIB && MLIB.over('assets/' + f); return u ? tl.loadAsync(u).catch(() => tl.loadAsync(base + f)) : tl.loadAsync(base + f) };
 function skinUpgrade() {
   if (skinUp) return skinUp;
-  const { H, P0, SI, SW, WQ, D, IX, base, uv, seam } = RAW, tl = new THREE.TextureLoader();
-  return skinUp = Promise.all([fetch(base + 'skin_uv.b64.txt').then(r => r.ok ? r.text() : null),
-    ...SKIN_KEYS.map(k => tl.loadAsync(base + SKIN.maps[k].file).then(t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; skinTexs[k] = t }))])
+  const { H, P0, SI, SW, WQ, D, IX, base, at, uv, seam } = RAW, tl = new THREE.TextureLoader();
+  return skinUp = Promise.all([fetch(at('skin_uv.b64.txt')).then(r => r.ok ? r.text() : null),
+    ...SKIN_KEYS.map(k => skinImg(tl, base, SKIN.maps[k].file).then(t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; skinTexs[k] = t }))])
     .then(([txt]) => { const H2 = { ...H }, IX2 = IX.slice();   /* joinUV grows H.n and rewrites indices: copies, the live bodies keep theirs until rebuilt */
       const UVJ = txt && joinUV(txt, H2, { P0, SI, SW, WQ, D, IX: IX2, uv, seam }); if (!UVJ) throw new Error('skin UVs did not load');
       makePack(H2, UVJ.P0, UVJ.D, UVJ.SI, UVJ.SW, UVJ.WQ, IX2, UVJ, true); return true })

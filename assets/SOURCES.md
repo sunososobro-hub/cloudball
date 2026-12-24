@@ -43,3 +43,6 @@ The CC0 dedication in `assets/LICENSE` does not cover them; forks must not use t
 (MIT): `node tools/og_cards.mjs` rasterises `cardSvg()` from `functions/g/[id].js` in headless Chromium; team names
 are set in the system Noto Sans CJK font (SIL OFL; rendered text in an image carries no font licence). Rerun after
 a team name or colour changes. Added download: 0 bytes to a game page (only link-preview crawlers fetch them).
+
+Shared model library (#1857): the page may replace the files of `render/modlib_base.js` by newer versions from
+https://github.com/sunososobro-hub/meshmoor (licences per folder there: `base/README.md`, `games/cloudball/README.md`).

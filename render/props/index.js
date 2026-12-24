@@ -47,7 +47,8 @@ export function loadProps(){return all||(all=Promise.allSettled(SLOTS.map(([,f])
   console.warn(`prop slot ${SLOTS[i][0]} off, old meshes kept`,r.reason);return[]})))}
 
 export async function mountProps(ctx){withCtx(ctx);const live=[];
-  for(const P of await loadProps()){try{const g=P.build(ctx),old=P.old(ctx)||[];ctx.scene.add(g);live.push({g,old})}catch(e){console.warn(`prop ${P.name} off, old one kept`,e)}}
+  if(ctx.lib)await ctx.lib.loadShapes(n=>n.startsWith('props/'));/* #1857: changed props of the shared model library */
+  for(const P of await loadProps()){try{const g=P.build(ctx),old=P.old(ctx)||[];if(ctx.lib)ctx.lib.dressProp(g,P.name);ctx.scene.add(g);live.push({g,old})}catch(e){console.warn(`prop ${P.name} off, old one kept`,e)}}
   let pk,on;
   const tick=()=>{const t=PROPS_ON(ctx),p=ctx.park();
     if(t!==on){on=t;for(const L of live){L.g.visible=t;for(const m of L.old)m.visible=!t}}
