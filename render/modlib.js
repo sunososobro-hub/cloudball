@@ -1,60 +1,52 @@
-/* render/modlib.js: the shared model library (#1857), https://github.com/sunososobro-hub/meshmoor (docs/connect-a-game.md there).
- * The game is deployed once; games/cloudball/version.json on the library's main names the commit ({"ref": 40 hex}) whose files are drawn.
+/* render/modlib.js: the shared model library (#1857), https://github.com/sunososobro-hub/meshmoor (docs/connect-a-game.md, docs/r2-plan.md there).
+ * The game is deployed once; v/cloudball/version.json on the library's download site (Cloudflare R2) names the commit ({"ref": 40 hex}) whose files are drawn.
  * This build carries its own copy of every connected file and shape, taken from BASE.ref (modlib_base.js). So:
- *   version file unreachable, broken, or naming BASE.ref -> nothing is downloaded, the park is the built-in one;
- *   another commit -> its file list (GitHub tree, kept in localStorage: a commit never changes) is compared with BASE.files by git blob sha and
- *   only the files that differ are fetched, jsDelivr first, raw.githubusercontent.com when jsDelivr refuses (it refuses a repo over 50 MB).
- * Any file that fails keeps its built-in copy. Switches: ?lib=0 off, ?lib=main or ?lib=<commit> to look at a model before it is released. */
+ *   version file unreachable, broken, or naming BASE.ref -> nothing more is downloaded, the park is the built-in one;
+ *   another commit -> its list r/<commit>.json {ref, files: {path: "<git blob sha>.<ext>"}} is compared with BASE.files by that sha and only the files
+ *   that differ are fetched, from o/<git blob sha>.<ext> (named by content: an unchanged file keeps its URL and stays in the browser's cache).
+ * Two layers only: R2, then built-in. No list = all built-in; a single file that fails keeps its built-in copy.
+ * Test sites (*.cloudball-3uy.pages.dev) follow the library's newest commit (v/main.json). Switches: ?lib=0 off, ?lib=live the version file on a test site too,
+ * ?lib=main the newest commit anywhere, ?lib=<commit of the library's main> to look at a model before it is released. */
 import { BASE } from './modlib_base.js';
 
-export const LIB = { REPO: 'sunososobro-hub/meshmoor', GAME: 'games/cloudball/', VERSION_MS: 2500, TREE_MS: 4000, FILE_MS: 20000,
+export const LIB = { HOST: 'https://models.jovenven.com/', NAME: 'cloudball', GAME: 'games/cloudball/', PREVIEW: '.cloudball-3uy.pages.dev', VERSION_MS: 2500, LIST_MS: 4000, FILE_MS: 20000,
   LOADER: 'https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/loaders/GLTFLoader.js' };
-const RAW = 'https://raw.githubusercontent.com/' + LIB.REPO + '/', CDN = 'https://cdn.jsdelivr.net/gh/' + LIB.REPO + '@';
-const HEX = /^[0-9a-f]{40}$/;
+const HEX = /^[0-9a-f]{40}$/, STORED = /^[0-9a-f]{40}(\.[a-z0-9]+)?$/;
 export const cleanRef = v => v && typeof v.ref === 'string' && HEX.test(v.ref) ? v.ref : null;
 
-/* which connected files of the tree differ from this build's copies; no tree (rate limit, offline) = every one of them */
-export function changedFiles(tree, files = BASE.files) {
-  const all = Object.keys(files); if (!tree) return new Set(all);
-  const sha = new Map(tree.map(t => [t[0], t[1]])); return new Set(all.filter(p => sha.has(p) && sha.get(p) !== files[p].sha));
+/* which connected files of a commit's list differ from this build's copies; one the list does not name, or names oddly, stays built-in */
+export function changedFiles(list, files = BASE.files) {
+  return new Set(Object.keys(files).filter(p => typeof list[p] === 'string' && STORED.test(list[p]) && list[p].split('.')[0] !== files[p].sha));
 }
 
-async function timed(url, ms, opt) {
+async function timed(url, ms) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
-  try { const r = await fetch(url, { ...opt, signal: c.signal }); if (!r.ok) throw new Error(r.status + ' ' + url); return await r.arrayBuffer() } finally { clearTimeout(t) }
+  try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw new Error(r.status + ' ' + url); return await r.arrayBuffer() } finally { clearTimeout(t) }
 }
-const json = b => JSON.parse(new TextDecoder().decode(b));
-async function treeOf(ref) {
-  const key = 'cb_lib_tree', keep = HEX.test(ref);
-  if (keep) try { const c = JSON.parse(localStorage.getItem(key)); if (c && c.ref === ref) return c.tree } catch (e) { }
-  try {
-    const t = json(await timed(`https://api.github.com/repos/${LIB.REPO}/git/trees/${ref}?recursive=1`, LIB.TREE_MS));
-    if (t.truncated || !Array.isArray(t.tree)) return null;
-    const tree = t.tree.filter(x => BASE.files[x.path]).map(x => [x.path, x.sha]);
-    if (keep) try { localStorage.setItem(key, JSON.stringify({ ref, tree })) } catch (e) { }
-    return tree;
-  } catch (e) { console.warn('model library: no file list, fetching every file', e.message); return null }
+const json = async (path, ms) => JSON.parse(new TextDecoder().decode(await timed(LIB.HOST + path, ms)));
+async function listOf(path, ref) {   /* ref = the commit it must be of, null = whichever it names */
+  const l = await json(path, LIB.LIST_MS), got = cleanRef(l); if (!got || ref && got !== ref || !l.files || typeof l.files !== 'object') throw new Error('bad file list ' + path); return l;
 }
 
-export function makeLib(query = '') {
-  const q = new URLSearchParams(query).get('lib'); let ref = null, changed = new Set(), root = null; const shapes = new Map(), byLocal = new Map();
+export function makeLib(query = '', hostname = '') {
+  const q = new URLSearchParams(query).get('lib'); let ref = null, changed = new Set(), names = {}; const shapes = new Map(), byLocal = new Map();
   for (const p in BASE.files) if (BASE.files[p].local) byLocal.set(BASE.files[p].local, p);
-  const roots = () => ref === 'main' ? [RAW + 'main/'] : [CDN + ref + '/', RAW + ref + '/'];
-  async function get(path) {   /* bytes of a library file; a host that fails once is not asked again */
-    let err; for (const r of root ? [root] : roots()) try { const b = await timed(r + path, LIB.FILE_MS); root = root || r; return b } catch (e) { err = e } throw err;
-  }
+  const url = p => LIB.HOST + 'o/' + names[p], newest = q === 'main' || !q && hostname.endsWith(LIB.PREVIEW);
+  const get = p => timed(url(p), LIB.FILE_MS);   /* bytes of a changed library file */
   const L = {
     get ref() { return ref }, get changed() { return changed }, get,
     ready: (async () => {
       if (q === '0') return;
-      try { ref = q === 'main' || HEX.test(q || '') ? q : cleanRef(json(await timed(RAW + 'main/' + LIB.GAME + 'version.json', LIB.VERSION_MS, { cache: 'no-cache' }))) }
-      catch (e) { console.warn('model library: version file not read, built-in models', e.message) }
-      if (!ref || ref === BASE.ref) return;
-      changed = changedFiles(await treeOf(ref)); const first = [...changed][0];
-      if (first) try { await get(first) } catch (e) { console.warn('model library: unreachable, built-in models', e.message); changed = new Set() }
+      let list = null;
+      try {
+        if (newest) { list = await listOf('v/main.json', null); ref = list.ref }
+        else ref = HEX.test(q || '') ? q : cleanRef(await json(`v/${LIB.NAME}/version.json`, LIB.VERSION_MS));
+        if (!ref) throw new Error('no commit in the version file'); if (ref === BASE.ref) return;
+        names = (list || await listOf(`r/${ref}.json`, ref)).files; changed = changedFiles(names);
+      } catch (e) { console.warn('model library: not read, built-in models', e.message) }
     })(),
     /* library URL of a local file ('assets/tex/x.webp'), or null = use the local one */
-    over(local) { const p = byLocal.get(local); return p && root && changed.has(p) ? root + p : null },
+    over(local) { const p = byLocal.get(local); return p && changed.has(p) ? url(p) : null },
     /* the body files belong together: all changed ones arrive, or none is used. -> {local path: blob URL} or null */
     async bodies() {
       await L.ready; const P = [...changed].filter(p => p.startsWith(LIB.GAME + 'body/')); if (!P.length) return null;
@@ -106,4 +98,4 @@ export function fit(src, old) {
 }
 
 let one = null;
-export const modlib = () => one || (one = makeLib(typeof location === 'undefined' ? '' : location.search));
+export const modlib = () => one || (one = typeof location === 'undefined' ? makeLib() : makeLib(location.search, location.hostname));
