@@ -737,14 +737,18 @@ function eyeMat(kind, phase = 0) {
 /* Join a UV file to the pack (format in assets/tools/skin_uv.py; skin_uv.b64.txt, and #1678 part 11 kit_uv.b64.txt): seam vertices get copies (same
  * position, weights, offsets) carrying their other UV, and the listed corners point at the copies. The two files name disjoint corners by the file's own
  * vertex ids (H.nPack), so one joins on top of the other: uv and seam are carried on. Returns the grown arrays, or null if the files do not match. */
+const STALE_UV = 'a UV file does not match players.b64.txt: rerun assets/tools/skin_uv.py / kit_bake.py';
 export function joinUV(txt, H, A) {
   const bin = atob(txt.trim()), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   const buf = u8.buffer; if (new TextDecoder().decode(u8.subarray(0, 4)) !== 'YDUV') return null;
   const hl = new DataView(buf).getUint32(4, true), U = JSON.parse(new TextDecoder().decode(u8.subarray(8, 8 + hl)));
-  const np = H.nPack || H.n; if (U.n !== np || U.ni !== H.ni) { console.warn('a UV file does not match players.b64.txt: rerun assets/tools/skin_uv.py / kit_bake.py'); return null }
+  const np = H.nPack || H.n; if (U.n !== np || U.ni !== H.ni) { console.warn(STALE_UV); return null }
   const n = H.n, ne = U.nExtra; let o = 8 + hl;
   const UV = new Uint16Array(buf, o, np * 2); o += np * 4; const EX = new Uint16Array(buf.slice(o, o + ne * 6)); o += ne * 6; o += (4 - o % 4) % 4;
-  const FX = new Uint32Array(buf, o, U.nFix * 2), N = n + ne, grow = (a, k) => { const b = new a.constructor(N * k); b.set(a); return b };
+  const FX = new Uint32Array(buf, o, U.nFix * 2);
+  /* #1847: a pack rebuilt with the same counts can still reorder its corners: every listed corner must hold the vertex its copy is made from */
+  for (let f = 0; f < U.nFix; f++) if (A.IX[FX[f * 2]] !== EX[FX[f * 2 + 1] * 3]) { console.warn(STALE_UV); return null }
+  const N = n + ne, grow = (a, k) => { const b = new a.constructor(N * k); b.set(a); return b };
   const P0 = grow(A.P0, 3), SI = grow(A.SI, 4), SW = grow(A.SW, 4), WQ = grow(A.WQ, 4), D = {}, uv = A.uv ? grow(A.uv, 2) : new Float32Array(N * 2), seam = new Uint32Array(n - np + ne); if (A.seam) seam.set(A.seam);
   for (const k in A.D) D[k] = grow(A.D[k], 3);
   for (let i = 0; i < np * 2; i++) if (UV[i] && !uv[i]) uv[i] = UV[i] / U.q;   /* the first file keeps its vertices */
