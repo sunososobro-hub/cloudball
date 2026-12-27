@@ -422,5 +422,6 @@ await window.READY;document.getElementById('enter').textContent='進場（開聲
 {const hb=document.getElementById('enterHl');if(!hb.hidden){const PE=await import('./ui/pick_end.js'),pe=PE.pickEntry(location.search),be=PE.backEntry(location.search),bk=document.getElementById('hlBack');if(be&&bk){bk.textContent=be.text;bk.dataset.href=be.href;bk.onclick=()=>{location.href=be.href}}if(pe){const eb=document.getElementById('enter');hb.textContent=pe.hl;eb.textContent=pe.full;hb.classList.add('go');eb.classList.remove('go');eb.before(hb)}}}
 for(const id of ['enter','enterHl','enterMute'])document.getElementById(id).disabled=false;B.mark('button');if(window.BOOTWAIT)BOOTWAIT.hide(document);
 </script>
+<script src="https://game.jovenven.com/count.js" data-game="cloudball" async></script>
 </body>
 </html>
