@@ -39,7 +39,7 @@ W15. dev push `full` red: playability red, parent green -> reviewer reverts that
 13. Baseball rules are real: an out exists only with a legal reason recorded by the engine
     (force = fielder holding the ball touching the base; tag = the tag; fly = the catch).
 14. No magic numbers in `engine/`: named constants. 15. Commentary is written after the game; it reads past events only.
-16. Assets are CC0 or code-generated (owner exception 2026-11-22: CMU mocap, #186); sources in `assets/SOURCES.md`.
+16. Assets are CC0 or code-generated (owner exception 2026-11-22: CMU mocap, #186); sources in `assets/SOURCES.md`. Shared parts first (owner 2026-12-25): before building anything read https://github.com/sunososobro-hub/partmoor/blob/main/PARTS.md; use or extend what partmoor / meshmoor have; own code of the same kind needs a PR line `自己寫 <part>：<why>`; never rewrite working code for this.
 17. No paid API call anywhere, at runtime or by an agent, even with a key present: put the command and its `--dry-run`
     cost at the top of the PR; the owner runs it.
 18. Code MIT; third-party assets and league data CC0; owner art and audio CC BY 4.0; names, logos, characters reserved (TRADEMARKS.md).
